@@ -544,7 +544,9 @@ own truncation flag. The 32KiB screenshot report cannot contain a possible 512Ki
 saves raw traces as separate source-bound attachments, retaining their SHA-256 and byte count in the
 small report. The driver checks the file, source, digest and budgets; each complete attachment is
 bounded to 1MiB including its envelope. The scene limit stays 32KiB. Three Rust regressions cover
-large traces, original failure retention, u64 strings, quotas and redirected paths. The Windows
+large traces, original failure retention, u64 strings, quotas and redirected paths. The Mac/Windows
+workflow runs these attachment checks and uploads `qa-trace-tests.log`; Personal package checks also
+trigger for changes to the local parser source. New platform results remain pending. The Windows
 phase deadline is still an unresolved actual failure until fresh runtime evidence confirms the fix.
 Only the SSH QA build records these traces; normal builds and ordinary performance polling do not
 collect raw traces.

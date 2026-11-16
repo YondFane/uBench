@@ -6,6 +6,7 @@ on:
     paths:
       - macos/**
       - crates/**
+      - vendor/term-wm-vt100/**
       - src/**
       - shared/**
       - scripts/macos-native-test.sh

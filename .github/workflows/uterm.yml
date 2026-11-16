@@ -159,9 +159,9 @@ jobs:
         run: pnpm test 2>&1 | tee ci-evidence/frontend-tests.log
       - name: Backend tests
         shell: bash
-        run:
-          cargo test --manifest-path src-tauri/Cargo.toml --locked 2>&1 | tee
-          ci-evidence/backend-tests.log
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --locked 2>&1 | tee ci-evidence/backend-tests.log
+          cargo test --manifest-path src-tauri/Cargo.toml --features qa --locked qa_trace::tests 2>&1 | tee ci-evidence/qa-trace-tests.log
       - name: Desktop build
         shell: bash
         run:
