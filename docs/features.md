@@ -454,12 +454,17 @@ their own Mac execution.
 
 Actual same-source originals also expose a terminal-cell mismatch: the native 17px cell is 10px wide
 while ordinary WebGL uses 9px, despite equal measured font advances. SwiftTerm rounds to the nearest
-device pixel; xterm WebGL floors. The paired collector now checks actual cell geometry within half a
-device pixel, in addition to font identity and each fitted grid; equal font labels cannot accept
-this difference. No output/viewport rewrite or relaxed assertion masks the loss. Six exact-copy
-Linux Swift6.1.2 root regressions and 88 evidence-policy tests pass, including exact success/failure
-trace preservation and rejected mismatched cells. Changed Swift syntax, formatting and bilingual
-documentation checks pass; corrected Mac rendering remains pending.
+device pixel; xterm WebGL floors. The ordinary terminal compensates through its public spacing
+option, recalculating on font, viewport, backing-scale and renderer changes. DOM fallback restores
+zero extra spacing. Stored fonts, terminal bytes and the host protocol remain unchanged. Forty-one
+focused Linux Node26 regressions pass, including six backing scales and GPU loss/reactivation/idle
+eviction; type checks and production build pass. This spacing fix still requires its own real Mac
+screenshots. The paired collector now checks actual cell geometry within half a device pixel, in
+addition to font identity and each fitted grid; equal font labels cannot accept this difference. No
+output/viewport rewrite or relaxed assertion masks the loss. Six exact-copy Linux Swift6.1.2 root
+regressions and 88 evidence-policy tests pass, including exact success/failure trace preservation
+and rejected mismatched cells. Changed Swift syntax, formatting and bilingual documentation checks
+pass; corrected Mac rendering remains pending.
 
 The
 [ARM performance build artifact](https://github.com/YondFane/uTerm/actions/runs/43358947620/artifacts/14007752932)

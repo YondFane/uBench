@@ -4,6 +4,25 @@ type AcceleratedRenderer = ITerminalAddon & {
   onContextLoss: (listener: () => void) => IDisposable;
 };
 
+export function terminalPixelSpacing(
+  characterWidth: number,
+  backingScale: number,
+  accelerated: boolean,
+) {
+  if (
+    !accelerated ||
+    !Number.isFinite(characterWidth) ||
+    !Number.isFinite(backingScale) ||
+    characterWidth <= 0 ||
+    backingScale <= 0
+  )
+    return 0;
+  const pixels = characterWidth * backingScale;
+  // Match SwiftTerm's nearest-pixel grid; WebGL otherwise floors the font advance.
+  // 对齐 SwiftTerm 的最近设备像素网格，WebGL 原本会将字体前进宽度向下取整。
+  return Math.round(pixels) - Math.floor(pixels);
+}
+
 /** Uses GPU rendering while available; disposal restores xterm's DOM renderer. / 可用时使用 GPU 渲染，释放后恢复 xterm 的 DOM 渲染器。 */
 export function attachTerminalRenderer(
   terminal: Terminal,
@@ -38,7 +57,11 @@ export function attachTerminalRenderer(
 export function createTerminalRendererPool(maxIdle = 3, idleMs = 15000) {
   const idle = new Map<object, () => void>();
   return {
-    register(terminal: Terminal, createRenderer: () => AcceleratedRenderer) {
+    register(
+      terminal: Terminal,
+      createRenderer: () => AcceleratedRenderer,
+      onRendererChanged?: (accelerated: boolean) => void,
+    ) {
       const key = {};
       let visible = false;
       let disposed = false;
@@ -67,8 +90,12 @@ export function createTerminalRendererPool(maxIdle = 3, idleMs = 15000) {
                 failed = true;
                 release = undefined;
                 removeIdle();
+                onRendererChanged?.(false);
               });
-              if (!failed) release = attached;
+              if (!failed) {
+                release = attached;
+                onRendererChanged?.(true);
+              }
             }
           } else if (release) {
             idle.set(key, evict);

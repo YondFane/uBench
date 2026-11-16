@@ -24,7 +24,7 @@ import type { AgentActivityEvent } from "../lib/terminal-frame";
 import type { CoreInputControl } from "../lib/core-contract.generated";
 import { attachTerminalScrollInput } from "../lib/terminal-scroll";
 import { attachTerminalFit, createTerminalResizeQueue } from "../lib/terminal-resize";
-import { terminalRendererPool } from "../lib/terminal-renderer";
+import { terminalPixelSpacing, terminalRendererPool } from "../lib/terminal-renderer";
 import { attachTerminalAccessibilityLimit } from "../lib/terminal-accessibility";
 import {
   registerTerminalPerformanceProbe,
@@ -40,6 +40,18 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import type { PaneFrame, SessionConfig } from "../lib/workspace";
 import type { TerminalStatus } from "../lib/ssh";
 import "@xterm/xterm/css/xterm.css";
+
+function synchronizeTerminalPixelGrid(term: Terminal, accelerated: boolean) {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return;
+  context.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
+  const spacing = terminalPixelSpacing(
+    context.measureText("W").width,
+    devicePixelRatio,
+    accelerated,
+  );
+  if (term.options.letterSpacing !== spacing) term.options.letterSpacing = spacing;
+}
 
 type Connection = {
   id: string;
@@ -175,6 +187,7 @@ export function TerminalView({
   const performanceRenderDelay = useRef(0);
   const performanceRenderPaused = useRef(false);
   const renderer = useRef<ReturnType<typeof terminalRendererPool.register> | null>(null);
+  const rendererAccelerated = useRef(false);
   const fitLayout = useRef<ReturnType<typeof attachTerminalFit> | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
   const connection = useRef<Connection | null>(null);
@@ -457,7 +470,10 @@ export function TerminalView({
     const layout = attachTerminalFit(
       term,
       container.current,
-      () => fit.fit(),
+      () => {
+        synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
+        fit.fit();
+      },
       () => !connection.current?.replaying && connection.current?.inputControl?.owned !== false,
       (reason) => setError(String(reason)),
       () => {
@@ -467,7 +483,17 @@ export function TerminalView({
       },
     );
     fitLayout.current = layout;
+    let scaleQuery: MediaQueryList | undefined;
+    const watchScale = () => {
+      scaleQuery?.removeEventListener("change", watchScale);
+      scaleQuery = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      scaleQuery.addEventListener("change", watchScale);
+      synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
+      layout.schedule();
+    };
+    watchScale();
     return () => {
+      scaleQuery?.removeEventListener("change", watchScale);
       const current = connection.current;
       connection.current = null;
       if (current) {
@@ -512,6 +538,7 @@ export function TerminalView({
       scrollback: settings.scrollback,
       theme: { ...theme, background: "#00000000" },
     });
+    synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
     fitLayout.current?.schedule();
     Terminal.strings.promptLabel = tx("终端输入");
     Terminal.strings.tooMuchOutput = tx("输出过多，请移动到各行以读取。");
@@ -525,7 +552,15 @@ export function TerminalView({
     term.options.screenReaderMode = visible;
     // A small idle cache avoids rebuilding WebGL on every tab switch.
     // 小型空闲缓存避免每次切换标签都重建 WebGL。
-    renderer.current ??= terminalRendererPool.register(term, () => new WebglAddon());
+    renderer.current ??= terminalRendererPool.register(
+      term,
+      () => new WebglAddon(),
+      (accelerated) => {
+        rendererAccelerated.current = accelerated;
+        synchronizeTerminalPixelGrid(term, accelerated);
+        fitLayout.current?.schedule();
+      },
+    );
     renderer.current.setVisible(visible);
   }, [visible]);
   useEffect(() => {
