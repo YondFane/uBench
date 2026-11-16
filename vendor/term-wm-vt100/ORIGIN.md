@@ -15,11 +15,12 @@ Local patches / 本地补丁：
   widening, keep the active wrapped line's physical rows so a shell's old-row-count redraw cannot
   overwrite preceding output. Reflow history and the live viewport separately, keeping historical
   prefixes outside a later full-screen repaint and enforcing the configured history capacity. Cursor
-  movement alone must not erase retained output.
+  movement alone must not erase retained output. The normal-history capacity setter trims excess
+  older rows and clamps its viewport offset without replacing decoder state or the alternate buffer.
 - `src/screen.rs`: check whether a wide glyph fits before both wrapping policies, avoiding
   one-column margin underflow. Raw PTY bytes remain unchanged.
 
-- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充；仅缩小高度时也将末尾保留在历史中。变宽时保留当前软换行行的物理行，避免 shell 按旧行数重绘时覆盖先前输出。历史与当前视口分别重排，避免后续整屏重绘覆盖历史前缀，并遵守配置的历史容量上限。仅移动光标不能删除保留输出。
+- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充；仅缩小高度时也将末尾保留在历史中。变宽时保留当前软换行行的物理行，避免 shell 按旧行数重绘时覆盖先前输出。历史与当前视口分别重排，避免后续整屏重绘覆盖历史前缀，并遵守配置的历史容量上限。仅移动光标不能删除保留输出。正常历史容量设置器裁掉超出的较早行并收紧视口偏移，不替换解码状态或备用缓冲区。
 - `src/screen.rs`：两种换行策略均先检查宽字符能否放入，避免单列边距下溢；原始 PTY 字节不变。
 
 Host regressions live in `crates/utermd-local/src/daemon.rs`; the fixture retains the identity and

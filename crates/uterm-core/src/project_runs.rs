@@ -79,6 +79,7 @@ mod tests {
     fn keeps_live_java_and_python_tasks_with_exact_identity_and_removed_roots() {
         let task = |id: &str, action: &str, running: bool| TaskSession {
             spec: SessionSpec {
+                scrollback: None,
                 id: id.into(),
                 directory: "/removed 中文 & %/".into(),
                 shell: "default".into(),

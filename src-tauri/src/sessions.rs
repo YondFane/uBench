@@ -47,6 +47,8 @@ impl Sessions {
 #[derive(Deserialize)]
 pub struct StartRequest {
     #[serde(default)]
+    scrollback: Option<usize>,
+    #[serde(default)]
     existing_only: bool,
     id: String,
     attachment: String,
@@ -174,6 +176,7 @@ pub async fn start_session(
     events: Channel<Response>,
 ) -> Result<(), String> {
     let StartRequest {
+        scrollback,
         existing_only,
         id,
         attachment,
@@ -226,6 +229,7 @@ pub async fn start_session(
             }
         }
         let spec = SessionSpec {
+            scrollback,
             id: id.clone(),
             directory: directory.into(),
             shell,
@@ -292,6 +296,7 @@ pub async fn session_action(
     rows: Option<u16>,
     cols: Option<u16>,
     sequence: Option<serde_json::Value>,
+    scrollback: Option<usize>,
 ) -> Result<(), String> {
     let sequence = sequence
         .as_ref()
@@ -302,7 +307,9 @@ pub async fn session_action(
     }
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        state.links.action(&id, &action, data, rows, cols, sequence)
+        state
+            .links
+            .action_with_scrollback(&id, &action, data, rows, cols, sequence, scrollback)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -372,6 +379,7 @@ mod update_tests {
     fn project_runs_count_live_language_roots_and_exclude_builds_and_history() {
         let task = |root: &str, action: &str, running: bool| TaskSession {
             spec: SessionSpec {
+                scrollback: None,
                 id: uuid::Uuid::new_v4().to_string(),
                 directory: root.into(),
                 shell: "default".into(),

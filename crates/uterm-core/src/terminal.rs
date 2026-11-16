@@ -34,6 +34,8 @@ pub struct TerminalHeader {
     pub foreground_agent: Option<String>,
     pub sequence: u64,
     pub reset: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resize_reset: bool,
     pub rows: u16,
     pub cols: u16,
     pub exited: bool,
@@ -311,6 +313,20 @@ impl Links {
         cols: Option<u16>,
         sequence: Option<u64>,
     ) -> Result<(), String> {
+        self.action_with_scrollback(attachment, action, data, rows, cols, sequence, None)
+    }
+
+    pub fn action_with_scrollback(
+        &self,
+        attachment: &str,
+        action: &str,
+        data: Option<Vec<u8>>,
+        rows: Option<u16>,
+        cols: Option<u16>,
+        sequence: Option<u64>,
+        scrollback: Option<usize>,
+    ) -> Result<(), String> {
+        utermd_local::daemon::validate_scrollback(scrollback).map_err(|error| error.to_string())?;
         if action == "detach" {
             if let Ok(link) = self.get(attachment) {
                 link.stop();
@@ -345,6 +361,7 @@ impl Links {
             if let (Some(rows), Some(cols)) = (rows, cols) {
                 link.client
                     .request(Operation::Resize {
+                        scrollback,
                         id: link.session.clone(),
                         generation: link.generation.clone(),
                         rows,
@@ -379,6 +396,7 @@ impl Links {
                 data: data.ok_or("Missing input")?,
             },
             "resize" => Operation::Resize {
+                scrollback,
                 id,
                 generation,
                 rows: rows.ok_or("Missing rows")?,
@@ -422,6 +440,7 @@ pub fn encode_frame(frame: &Frame, identity: Option<(&str, &str)>) -> Vec<u8> {
         foreground_agent: frame.foreground_agent.clone(),
         sequence: frame.sequence,
         reset: frame.reset,
+        resize_reset: frame.resize_reset,
         rows: frame.rows,
         cols: frame.cols,
         exited: frame.exited,
@@ -549,6 +568,11 @@ mod tests {
             let frame = Frame {
                 data,
                 resize_reset,
+                sequence: if resize_reset {
+                    u64::MAX
+                } else {
+                    frame.sequence
+                },
                 ..frame.clone()
             };
             let bytes = encode_frame(&frame, None);
@@ -557,7 +581,6 @@ mod tests {
                 serde_json::from_slice(&bytes[4..4 + length]).unwrap();
             let mut expected = serde_json::to_value(&frame).unwrap();
             expected.as_object_mut().unwrap().remove("data");
-            expected.as_object_mut().unwrap().remove("resize_reset");
             assert_eq!(metadata, expected);
             assert_eq!(&bytes[4 + length..], frame.data);
         }

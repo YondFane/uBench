@@ -707,7 +707,7 @@ export function TerminalView({
             connection.current === current
           ) {
             traceLayout("host-resize-before", undefined, { rows, cols });
-            await action(current.id, "resize", { rows, cols });
+            await action(current.id, "resize", { rows, cols, scrollback: term.options.scrollback });
             traceLayout("host-resize-after", undefined, { rows, cols });
           }
         },
@@ -784,7 +784,12 @@ export function TerminalView({
               retainedViewport =
                 logView && !followOutput.current ? term.buffer.active.viewportY : null;
               current.renderingFrame = true;
-              current.replaying = event.reset;
+              current.replaying = event.reset && event.resize_reset !== true;
+              term.options.disableStdin =
+                logView ||
+                current.exited ||
+                current.inputControl?.owned === false ||
+                current.replaying;
               if (import.meta.env.VITE_UTERM_STATE_QA === "1" && session.ssh)
                 traceLayout("frame-before", { ...event, data });
               if (event.reset) {
@@ -877,6 +882,7 @@ export function TerminalView({
         ssh: session.ssh ?? null,
         create: allowSshCreate,
         existing_only: existingOnly,
+        scrollback: term.options.scrollback,
         rows: term.rows,
         cols: term.cols,
       },

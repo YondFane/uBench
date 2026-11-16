@@ -167,6 +167,14 @@ jobs:
         run:
           node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle -- --locked 2>&1 |
           tee ci-evidence/desktop-build.log
+      - name: Windows window-capture pixel regressions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run:
+          ./scripts/windows-window-capture.ps1 -SelfTest |
+          Tee-Object -FilePath ci-evidence/windows-window-capture-tests.json
       - name: Isolated native shared-state, SSH and Redis QA
         shell: bash
         env:

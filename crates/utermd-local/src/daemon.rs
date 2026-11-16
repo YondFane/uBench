@@ -26,12 +26,21 @@ const BACKGROUND_PROCESS_FLAGS: u32 = DETACHED_BACKGROUND_PROCESS_FLAGS | CREATE
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scrollback: Option<usize>,
     pub id: String,
     pub directory: PathBuf,
     pub shell: String,
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<crate::ssh::SshTarget>,
+}
+
+pub fn validate_scrollback(value: Option<usize>) -> Result<()> {
+    if value.is_some_and(|value| !(100..=100_000).contains(&value)) {
+        bail!("Terminal scrollback must be between 100 and 100000 lines");
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -133,6 +142,8 @@ pub enum Operation {
         generation: String,
         rows: u16,
         cols: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scrollback: Option<usize>,
     },
     Close {
         id: String,
@@ -663,6 +674,8 @@ struct Output {
     activity_error: Option<String>,
     structured_activity: bool,
     parser: vt100::Parser<TerminalReplies>,
+    history_capacity: usize,
+    canonical_resizes: bool,
     boundary: crate::terminal_boundary::TerminalBoundary,
     pending_resize_reset: bool,
     evicted_through: u64,
@@ -688,6 +701,8 @@ impl Output {
             activity_error: None,
             structured_activity: false,
             parser: vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default()),
+            history_capacity: 3000,
+            canonical_resizes: true,
             boundary: Default::default(),
             pending_resize_reset: false,
             evicted_through: 0,
@@ -705,17 +720,48 @@ impl Output {
     }
 
     fn reset_parser(&mut self, rows: u16, cols: u16) {
-        self.parser =
-            vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default());
+        self.parser = vt100::Parser::new_with_callbacks(
+            rows,
+            cols,
+            self.history_capacity,
+            TerminalReplies::default(),
+        );
     }
 
+    fn configured(
+        rows: u16,
+        cols: u16,
+        agent: Option<&str>,
+        scrollback: Option<usize>,
+        task_log: bool,
+    ) -> Self {
+        let mut output = Self::new(rows, cols, agent);
+        output.task_log = task_log;
+        output.history_capacity = scrollback.unwrap_or(3000);
+        output.canonical_resizes = scrollback.is_some();
+        output.reset_parser(rows, cols);
+        output
+    }
+
+    #[cfg(test)]
     fn resize(&mut self, rows: u16, cols: u16) -> bool {
-        if self.parser.screen().size() == (rows, cols) {
+        self.resize_with_scrollback(rows, cols, None)
+    }
+
+    fn resize_with_scrollback(&mut self, rows: u16, cols: u16, scrollback: Option<usize>) -> bool {
+        let capacity_changed = scrollback.is_some_and(|capacity| {
+            let changed = capacity != self.history_capacity || !self.canonical_resizes;
+            self.parser.screen_mut().set_scrollback_capacity(capacity);
+            self.history_capacity = capacity;
+            self.canonical_resizes = true;
+            changed
+        });
+        if self.parser.screen().size() == (rows, cols) && !capacity_changed {
             return false;
         }
         self.parser.screen_mut().set_size(rows, cols);
         self.sequence += 1;
-        self.pending_resize_reset = !self.task_log;
+        self.pending_resize_reset = self.canonical_resizes && !self.task_log;
         self.record_resize_snapshot(false);
         true
     }
@@ -968,7 +1014,7 @@ impl Output {
             data.extend_from_slice(b"\x1b[?1049h");
         } else {
             let mut history = screen.clone();
-            history.set_scrollback(3000);
+            history.set_scrollback(usize::MAX);
             let count = history.scrollback();
             for offset in (1..=count).rev() {
                 history.set_scrollback(offset);
@@ -1114,6 +1160,7 @@ impl Host {
         task: Option<(crate::tasks::TaskInfo, crate::tasks::Launch)>,
     ) -> Result<Arc<Entry>> {
         crate::size(rows, cols)?;
+        validate_scrollback(spec.scrollback)?;
         if spec.id.is_empty() || spec.id.len() > 200 {
             bail!("Invalid session identifier");
         }
@@ -1125,7 +1172,11 @@ impl Host {
             if entry.task.is_some() || task.is_some() {
                 bail!("JAVA_TASK_ATTACH_ONLY");
             }
-            if entry.spec != spec {
+            let mut process_spec = spec.clone();
+            // A display preference must not change the retained process identity.
+            // 显示偏好不能改变保留进程的身份。
+            process_spec.scrollback = entry.spec.scrollback;
+            if entry.spec != process_spec {
                 bail!("Session configuration differs from its running process");
             }
             return Ok(entry.clone());
@@ -1171,7 +1222,13 @@ impl Host {
         }
         drop(sessions);
         let output = Arc::new((
-            Mutex::new(Output::new(rows, cols, spec.agent.as_deref())),
+            Mutex::new(Output::configured(
+                rows,
+                cols,
+                spec.agent.as_deref(),
+                spec.scrollback,
+                task.is_some(),
+            )),
             Condvar::new(),
         ));
         let sink = output.clone();
@@ -1620,7 +1677,11 @@ impl Host {
                 lock(&self.sessions).remove(&id);
                 // Restart never clears explicit-close history and restores replay if a new spawn fails.
                 // 重启不清除明确关闭记录；新进程启动失败时恢复旧回放。
-                match self.open_session_locked(entry.spec.clone(), rows, cols, true, None, None) {
+                let mut spec = entry.spec.clone();
+                let output = lock(&entry.output.0);
+                spec.scrollback = output.canonical_resizes.then_some(output.history_capacity);
+                drop(output);
+                match self.open_session_locked(spec, rows, cols, true, None, None) {
                     Ok(next) => Ok(Reply::Opened {
                         generation: next.generation.clone(),
                     }),
@@ -1727,6 +1788,7 @@ impl Host {
                 })
             }
             Operation::Resize {
+                scrollback,
                 id,
                 generation,
                 rows,
@@ -1734,12 +1796,13 @@ impl Host {
             } => {
                 let entry = self.entry(&id, &generation)?;
                 crate::size(rows, cols)?;
+                validate_scrollback(scrollback)?;
                 self.with_input_control(&entry, |control, now| {
                     control.authorize(view, now)?;
                     if !lock(&entry.output.0).exited {
                         entry.session.resize(rows, cols)?;
                         let mut output = lock(&entry.output.0);
-                        if output.resize(rows, cols) {
+                        if output.resize_with_scrollback(rows, cols, scrollback) {
                             entry.output.1.notify_all();
                         }
                     }
@@ -1997,6 +2060,7 @@ mod tests {
         });
         let host = &fixture.0;
         let spec = SessionSpec {
+            scrollback: None,
             id: "restart-fixture".into(),
             directory: project.clone(),
             shell: "default".into(),
@@ -2067,6 +2131,7 @@ mod tests {
                 data: b"STALE\r".to_vec(),
             },
             Operation::Resize {
+                scrollback: None,
                 id: spec.id.clone(),
                 generation: old.clone(),
                 rows: 12,
@@ -2171,6 +2236,7 @@ mod tests {
         let task = std::thread::spawn(move || {
             starting.open_session(
                 SessionSpec {
+                    scrollback: None,
                     id: "slow".into(),
                     directory: work,
                     shell: "default".into(),
@@ -2320,6 +2386,107 @@ mod tests {
             assert_eq!(history.size(), (rows, cols));
             assert!(output.error.is_none());
         }
+    }
+
+    #[test]
+    fn configured_history_above_three_thousand_survives_resize_and_reopen() {
+        let mut output = Output::configured(24, 80, None, Some(5000), false);
+        let data = (0..4000)
+            .map(|index| format!("CAPACITY_{index:04}\r\n"))
+            .collect::<String>()
+            .into_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        assert_eq!(output.frame(Some(0)).data, data);
+        output.resize_with_scrollback(24, 79, Some(5000));
+        let resize = output.frame(Some(1));
+        assert!(resize.reset && resize.resize_reset);
+        for frame in [resize, output.frame(None)] {
+            let text = String::from_utf8(frame.data).unwrap();
+            assert!(text.contains("CAPACITY_0000"));
+            assert!(text.contains("CAPACITY_3999"));
+            assert!(text.len() < HISTORY_BYTES);
+        }
+        assert!(!output.resize_with_scrollback(24, 79, Some(5000)));
+        assert!(output.resize_with_scrollback(24, 79, Some(100)));
+        let reduced = String::from_utf8(output.frame(None).data).unwrap();
+        assert!(!reduced.contains("CAPACITY_0000"));
+        assert!(reduced.contains("CAPACITY_3999"));
+        let mut history = output.parser.screen().clone();
+        history.set_scrollback(usize::MAX);
+        assert!(history.scrollback() <= 100);
+    }
+
+    #[test]
+    fn a_task_waiting_for_its_first_pipe_bytes_never_inserts_a_display_snapshot() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        output.resize_with_scrollback(20, 79, Some(5000));
+        let resized = output.frame(Some(0));
+        assert!(!resized.reset && resized.data.is_empty());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first task line\n".to_vec(),
+        });
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        assert_eq!(output.frame(None).data, b"\x1bcfirst task line\r\n");
+    }
+
+    #[test]
+    fn legacy_clients_keep_legacy_resize_until_they_request_confirmed_history() {
+        let mut output = Output::configured(24, 80, None, None, false);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"legacy".to_vec(),
+        });
+        output.resize(24, 79);
+        let frame = output.frame(Some(1));
+        assert!(!frame.reset && frame.data.is_empty());
+        output.resize_with_scrollback(24, 79, Some(5000));
+        let updated = output.frame(Some(frame.sequence));
+        assert!(updated.resize_reset && updated.reset);
+        assert_eq!(output.history_capacity, 5000);
+        for limit in [0, 99, 100_001, usize::MAX] {
+            assert!(validate_scrollback(Some(limit)).is_err());
+        }
+        for limit in [100, 3000, 5000, 100_000] {
+            assert!(validate_scrollback(Some(limit)).is_ok());
+        }
+        assert!(validate_scrollback(None).is_ok());
+    }
+
+    #[test]
+    fn changing_history_capacity_preserves_partial_unicode_and_the_alternate_buffer() {
+        let mut output = Output::configured(24, 80, None, Some(3000), false);
+        let bytes = "中文".as_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[..2].to_vec(),
+        });
+        output.resize_with_scrollback(24, 80, Some(5000));
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[2..].to_vec(),
+        });
+        let frame = output.frame(None);
+        assert!(String::from_utf8(frame.data).unwrap().contains("中文"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049hALT".to_vec(),
+        });
+        let cursor = output.sequence;
+        output.resize_with_scrollback(24, 80, Some(100));
+        assert!(!output.frame(Some(cursor)).reset);
+        assert!(output.parser.screen().alternate_screen());
+        assert!(output.parser.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        assert!(String::from_utf8(output.frame(None).data)
+            .unwrap()
+            .contains("中文"));
     }
 
     #[test]

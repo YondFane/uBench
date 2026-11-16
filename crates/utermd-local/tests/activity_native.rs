@@ -114,6 +114,7 @@ fn installed_codex_reports_two_turns_without_hooks() {
         .client
         .request(Operation::Open {
             spec: SessionSpec {
+                scrollback: None,
                 id: "codex".into(),
                 directory: workspace,
                 shell: "default".into(),

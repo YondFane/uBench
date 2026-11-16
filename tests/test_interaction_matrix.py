@@ -120,6 +120,7 @@ class InteractionEvidenceTests(unittest.TestCase):
             for name in names:
                 image = name + ".png"
                 (root / image).write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(1024))
+                (root / (image + ".capture.json")).write_text(json.dumps(self.valid_windows_capture()), encoding="utf-8")
                 scenes.append({**source, "scenario": name, "screenshot": image, "checks": {"text": "中文 é"}})
             report = {**source, "passed": True, "platform": "win32", "architecture": "x64", "system": "fixture", "scenes": scenes}
             (root / "report.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
@@ -136,6 +137,27 @@ class InteractionEvidenceTests(unittest.TestCase):
         for changes in ({"sourceHeadSHA": "old"}, {"testedMergeSHA": "old"}, {"sourceTreeDirty": True}, {"productionDataAccess": True}, {"failure": "failed"}, {"cleanupErrors": ["host survived"]}):
             with self.subTest(changes=changes), self.assertRaises(AssertionError):
                 matrix.verify_source({**valid, **changes}, "head", "merge")
+
+    def valid_windows_capture(self):
+        return dict(accepted=True, title="uTerm Shared State QA", processId=42, handle=100,
+                    width=976, height=659, unobstructed=False, attempts=[{}],
+                    clientContent=dict(hasContent=True, intensityRange=200, testedSamples=1000, nonblackSamples=800),
+                    method="Win32 PrintWindow PW_RENDERFULLCONTENT on owned QA HWND")
+
+    def test_title_bar_only_unaccepted_and_occluded_desktop_copies_are_not_evidence(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            target = root / "scene.png.capture.json"
+            capture = self.valid_windows_capture()
+            target.write_text("\ufeff" + json.dumps(capture), encoding="utf-8")
+            matrix.windows_capture_evidence(root, ["scene.png"])
+            for change in [dict(accepted=False), dict(processId=0), dict(title="Other app"),
+                           dict(clientContent=dict(hasContent=False, intensityRange=0)),
+                           dict(clientContent=dict(hasContent=True, intensityRange=0)),
+                           dict(method="CopyFromScreen with sampled occlusion checks")]:
+                target.write_text(json.dumps({**capture, **change}), encoding="utf-8")
+                with self.subTest(change=change), self.assertRaises(AssertionError):
+                    matrix.windows_capture_evidence(root, ["scene.png"])
 
     def test_original_image_files_must_exist_inside_artifact_directory(self):
         with tempfile.TemporaryDirectory() as path:

@@ -1066,6 +1066,7 @@ fn python_task_replays_exact_pipe_bytes_and_survives_client_detach() {
     let Reply::Opened { generation } = client
         .request(Operation::OpenTask {
             spec: utermd_local::daemon::SessionSpec {
+                scrollback: None,
                 id: "foreign-task".into(),
                 directory: root.clone(),
                 shell: "default".into(),
@@ -1472,6 +1473,7 @@ fn open_upgrade_session(client: &Client, directory: &std::path::Path) -> String 
     match client
         .request(Operation::Open {
             spec: utermd_local::daemon::SessionSpec {
+                scrollback: None,
                 id: "helper-upgrade-session".into(),
                 directory: directory.into(),
                 shell: if cfg!(windows) { "cmd" } else { "default" }.into(),

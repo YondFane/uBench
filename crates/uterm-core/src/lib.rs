@@ -101,6 +101,17 @@ pub struct ViewSnapshot {
     pub layout: Value,
 }
 
+fn terminal_scrollback(params: &Value) -> Result<Option<usize>> {
+    let Some(value) = params.get("scrollback").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let value = value
+        .as_u64()
+        .filter(|value| (100..=100_000).contains(value))
+        .ok_or_else(|| CoreError::new("INVALID_ARGUMENT", "Invalid terminal scrollback"))?;
+    Ok(Some(value as usize))
+}
+
 pub struct Core {
     store: store::Store,
     host: OnceLock<host::HostBroker>,
@@ -917,6 +928,7 @@ impl Core {
                         .map_err(|e| host_error(e.to_string()))?;
                 }
                 let spec = SessionSpec {
+                    scrollback: terminal_scrollback(&params)?,
                     id: id.clone(),
                     directory,
                     shell,
@@ -1013,7 +1025,15 @@ impl Core {
                     ));
                 }
                 self.links
-                    .action(&attachment, &action, None, rows, cols, sequence)
+                    .action_with_scrollback(
+                        &attachment,
+                        &action,
+                        None,
+                        rows,
+                        cols,
+                        sequence,
+                        terminal_scrollback(&params)?,
+                    )
                     .map_err(host_error)?;
                 Ok(Value::Null)
             }

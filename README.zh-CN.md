@@ -138,6 +138,9 @@ ARM64／X64 DMG和ZIP附件，不设置自动过期、下载无需登录。 **ma
 `python3 -B scripts/macos-updates-smoke.py --personal`
 验证真实 SDK 更新。详见[个人安装与更新步骤](docs/features.zh-CN.md#macos-个人应用)。已有 Tauri／QA 配置和稳定发布工作流保持独立。
 
+Windows CI另运行 `pwsh -File scripts/windows-window-capture.ps1 -SelfTest`
+检查空白客户区截图；这些合成像素判断测试与真实应用截图分开执行。
+
 共享核心检查使用 `pnpm test:core` 和 `pnpm contracts:check`。共享 Java 任务检查需要 JDK 21（设置
 `JAVA_HOME` 并将其 `bin` 加入 `PATH`）；应用构建仍不要求或捆绑 JDK。`uterm-core::{java,python}`
 管理共用运行配置及任务规则，Tauri 提供平台适配，生成的 DTO 保持 Swift／TypeScript 边界一致。执行

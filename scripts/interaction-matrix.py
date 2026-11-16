@@ -24,6 +24,25 @@ def image_evidence(directory, names):
     return names
 
 
+def windows_capture_evidence(directory, names):
+    for name in names:
+        capture = json.loads((directory / (name + ".capture.json")).read_text(encoding="utf-8-sig"))
+        assert capture.get("accepted") is True, "Windows capture was not accepted"
+        assert capture.get("title") == "uTerm Shared State QA", "Wrong native QA window"
+        for field in ["processId", "handle"]:
+            assert type(capture.get(field)) is int and capture[field] > 0, "Missing owned-window identity"
+        assert capture.get("width", 0) >= 600 and capture.get("height", 0) >= 400, "Invalid capture dimensions"
+        content = capture.get("clientContent", {})
+        assert content.get("hasContent") is True and content.get("intensityRange", 0) >= 8, "Empty native client capture"
+        assert content.get("testedSamples", 0) > 0 and content.get("nonblackSamples", 0) >= 8, "Missing client pixel checks"
+        assert 1 <= len(capture.get("attempts", [])) <= 5, "Missing bounded capture attempts"
+        method = capture.get("method")
+        assert method in ["Win32 PrintWindow PW_RENDERFULLCONTENT on owned QA HWND", "CopyFromScreen with sampled occlusion checks"], "Unknown capture method"
+        if method.startswith("CopyFromScreen"):
+            assert capture.get("unobstructed") is True, "Occluded desktop-copy evidence"
+            assert capture.get("samples") and all(sample["visibleRoot"] == capture["handle"] for sample in capture["samples"]), "Desktop-copy ownership changed"
+
+
 def capability(detail, implementation="implemented", automatic="passed", native="passed automated native actions", build="passed"):
     return {"implementation": implementation, "build": build, "automaticTest": automatic, "nativeAcceptance": native,
             "manualAcceptance": "waived by user; not represented as executed", "detail": detail}
@@ -130,6 +149,8 @@ def tauri_matrix(directory, head, tested):
         assert scene["scenario"] != "failure"
     captures = [str(((directory / scene["screenshot"]) if not Path(scene["screenshot"]).is_absolute() else Path(scene["screenshot"])).resolve().relative_to(directory.resolve())) for scene in scenes if scene.get("screenshot")]
     image_evidence(directory, captures)
+    if report["platform"] == "win32":
+        windows_capture_evidence(directory, captures)
     return {
         "platform": report["platform"], "architecture": report["architecture"], "system": report["system"],
         "reports": ["report.json"], "captures": captures, "sceneCount": len(scenes),

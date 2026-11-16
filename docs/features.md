@@ -676,23 +676,55 @@ both clients render at the confirmed host grid without restoring a different gri
 Snapshots wait for complete UTF-8 and control sequences, preserve original fragments, and defer
 through alternate-screen use. Task logs retain their pipe bytes without inserting display snapshots.
 Ordered resize resets keep activity events; actual byte-budget eviction still requires replay. The
-optional local-host `resize_reset` marker defaults to false for older frames and does not change the
-Core binary header or its decimal u64 sequence representation.
+optional `resize_reset` field also identifies live resize snapshots in the Core JSON header, keeping
+input enabled while those snapshots render. Initial replay still blocks input until consumption
+finishes. Missing markers retain the older behavior; packet framing and exact u64 sequence/ACK
+representation remain compatible.
+
+The existing Terminal → Scrollback lines setting supplies the host's history capacity when opening
+and resizing a session, from 100 to 100,000 rows. Increasing the value retains more subsequent
+output; it cannot restore already evicted rows. Lowering it discards older rows above the new limit.
+Changing this display preference when reopening preserves the existing generation and first cached
+grid. Sessions created by older clients that omit the preference keep legacy resizing until a newer
+client explicitly enables canonical snapshots. Already running older helpers retain their own
+cache/resize behavior until they can be safely replaced while idle.
 
 The captured regression fails before the fix and passes afterward through both initial and reopened
 redraws; a separate capacity regression covers repeated width changes. The retained reopen client
 reset is evidence of the old damaged cache, and is not fed back as PTY output during host replay.
 
-Linux validation passes 87 host checks / 2 existing ignores plus integration. The shared
-canonical-resize fixture compares all host frames against the production xterm writer using 52
-initial raw packets and 5 raw reopen packets; the old damaged client reset is replaced only by the
-new host snapshot. Both phases require all 541 non-whitespace prefix characters. Boundary tests
-cover split Unicode/control sequences, alternate screens, task logs, activity events, complete queue
-eviction and maximum-u64 ordering. The capacity test clears the live viewport before resizing.
-Core/FFI, 17 production backend checks / 1 existing ignore, 30 QA backend checks / 1 existing
-ignore, 515 Node checks / 11 conditional skips, 117 Python tooling checks, type checking and
-production/desktop builds pass. Fresh actual Windows/Mac execution and original-window inspection
-remain required; this captured-input regression is not native runtime acceptance.
+Linux validation passes 91 host checks / 2 existing ignores plus integration, including a real PTY
+case that emits 4,000 records with a 5,000-row capacity, resizes, reopens with different display
+preferences and retains the generation, first record and last record. Reducing the capacity to 100
+then discards only the older records. The production xterm replay of the same configured snapshot
+also retains both ends. The shared canonical-resize fixture compares all host frames against the
+production xterm writer using 52 initial raw packets and 5 raw reopen packets; the old damaged
+client reset is replaced only by the new host snapshot. Both phases require all 541 non-whitespace
+prefix characters. Boundary tests cover split Unicode/control sequences, alternate screens, task
+logs, activity events, complete queue eviction and maximum-u64 ordering. The capacity test clears
+the live viewport before resizing.
+
+Targeted Core framing and 25 Node checks cover the optional marker, maximum-u64 decoding and
+acknowledgement, live input during a resize snapshot, blocked initial replay, and the outgoing
+history preference. Complete Core/FFI, 17 production backend checks / 1 existing ignore, 30 QA
+backend checks / 1 existing ignore, 516 Node checks / 11 conditional skips, 118 Python tooling
+checks, types, production/desktop builds and five Linux Foundation packet/queue checks pass. The
+initial host rerun hit an existing temporary Agent fixture `ETXTBSY`; its failure log is retained,
+and the same implementation passes the complete host suite serially. No Agent behavior was changed.
+
+Cross-platform acceptance requires source-bound real application checks and original-window review;
+captured-input regressions and Linux Foundation decoding do not replace AppKit or Windows execution.
+Current source SHAs, reports and outstanding checks are recorded in the
+[linked evidence](https://github.com/YondFane/uTerm/issues/53#issuecomment-6918050701).
+
+Native terminal smoke collection retains up to 1,024 events and 4MiB per terminal so repeated resize
+snapshots do not omit later raw packets. Other Personal fixture traces retain their 512-event/1MiB
+budget. A truncated trace still fails strict replay acceptance. Windows capture rejects
+title-bar-only or uniform client images, retries foreground activation for the owned QA window at
+most five times, and uses desktop copy only after ownership/occlusion checks. CI exercises its
+synthetic pixel predicate separately from real application screenshots; Linux metadata tests reject
+empty, unaccepted and occluded desktop-copy evidence. Windows PowerShell execution and fresh
+screenshots remain platform checks.
 
 The same `0a68f2e` Intel Native job also stops during compilation: its
 [retained build log](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)

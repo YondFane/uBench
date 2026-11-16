@@ -43,6 +43,22 @@ final class TerminalPacketTests: XCTestCase {
         }
     }
 
+    func testOrderedResizeMarkerKeepsUInt64PrecisionAndCannotMarkAnIncrementalFrame() throws {
+        for fixture in try fixtures() {
+            let expected = try XCTUnwrap(UInt64(fixture.sequence))
+            for marker in ["false", "true"] {
+                let header = String(fixture.header.dropLast()) + ",\"resize_reset\":" + marker + "}"
+                let packet = try TerminalPacket(frame(header))
+                XCTAssertEqual(packet.header.resize_reset, marker == "true")
+                XCTAssertEqual(packet.header.sequence, expected)
+                XCTAssertEqual(packet.header.agent_events?.first?.sequence, expected)
+            }
+            let incremental = fixture.header.replacingOccurrences(of: "\"reset\":true", with: "\"reset\":false")
+            let malformed = String(incremental.dropLast()) + ",\"resize_reset\":true}"
+            XCTAssertThrowsError(try TerminalPacket(frame(malformed)))
+        }
+    }
+
     func testMalformedFramesDoNotConsumeTheQueueBudgetOrEndOtherAttachments() throws {
         let stream = AsyncThrowingStream<TerminalPacket, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let failures = AsyncStream<TerminalFailure>.makeStream(bufferingPolicy: .bufferingOldest(8))

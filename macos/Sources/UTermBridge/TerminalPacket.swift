@@ -21,7 +21,8 @@ public struct TerminalPacket: Sendable {
         }
         header = try JSONDecoder().decode(CoreTerminalHeader.self, from: data.subdata(in: 4..<(4 + size)))
         guard header.attachment?.isEmpty == false, header.generation?.isEmpty == false,
-              header.rows > 0, header.rows <= 1000, header.cols > 0, header.cols <= 1000 else {
+              header.rows > 0, header.rows <= 1000, header.cols > 0, header.cols <= 1000,
+              header.resize_reset != true || header.reset else {
             throw BridgeFailure(code: "TERMINAL_FRAME", message: "Invalid stream identity or dimensions")
         }
         bytes = data.suffix(from: 4 + size)

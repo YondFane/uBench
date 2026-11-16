@@ -1551,6 +1551,7 @@ pub fn start(client: &Client, prepared: (TaskInfo, Launch)) -> Result<TaskSessio
     }
     let (task, launch) = prepared;
     let spec = SessionSpec {
+        scrollback: None,
         id: uuid::Uuid::new_v4().to_string(),
         directory: task.root.clone(),
         shell: "default".into(),

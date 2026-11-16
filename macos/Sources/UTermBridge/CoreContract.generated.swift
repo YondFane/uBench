@@ -475,6 +475,7 @@ public struct CoreTerminalHeader: Codable, Sendable {
     public var generation: String?
     public var input_control: CoreInputControl?
     public var reset: Bool
+    public var resize_reset: Bool?
     public var rows: UInt16
     public var sequence: UInt64
 }

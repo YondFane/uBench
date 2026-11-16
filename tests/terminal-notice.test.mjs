@@ -83,12 +83,15 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const writes = [],
-    resizes = [];
+    resizes = [],
+    capacities = [];
   let failWrite = false;
   let stream, attachment;
   mockIPC((command, args) => {
-    if (command === "session_action" && args.action === "resize")
+    if (command === "session_action" && args.action === "resize") {
       resizes.push({ cols: args.cols, rows: args.rows });
+      capacities.push(args.scrollback);
+    }
     if (command === "start_session") {
       stream = args.events;
       attachment = args.request.attachment;
@@ -131,7 +134,11 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
     await act(async () => setUiLanguage("zh-Hans"));
     const term = globalThis.noticeTerminal;
     term.options.disableStdin = false;
-    for (const reset of [false, true]) {
+    for (const [index, [reset, resizeReset]] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ].entries()) {
       if (reset)
         await act(async () => {
           term.resize(40, 24);
@@ -150,10 +157,11 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
         JSON.stringify({
           attachment,
           generation: "notice-output",
-          sequence: reset ? 2 : 1,
+          sequence: index + 1,
           rows: 24,
           cols: 80,
           reset,
+          resize_reset: resizeReset,
           exited: false,
           code: null,
           error: null,
@@ -171,12 +179,17 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
       });
       assert.equal(typeof complete, "function");
       await act(async () => term.paste("during-output"));
-      assert.deepEqual(writes, reset ? [] : [Array.from(Buffer.from("during-output"))]);
+      assert.deepEqual(
+        writes,
+        reset && !resizeReset ? [] : [Array.from(Buffer.from("during-output"))],
+      );
       await act(async () => complete());
       assert.equal(term.cols, 80);
       assert.deepEqual(resizes, []);
       if (!reset) {
+        term.options.scrollback = 5000;
         await act(async () => globalThis.noticeFit());
+        assert.equal(capacities.at(-1), 5000);
         assert.deepEqual(resizes, [{ cols: 40, rows: 24 }]);
         assert.equal(term.cols, 80);
       }

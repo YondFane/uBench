@@ -80,6 +80,8 @@ export function decodeTerminalFrame(payload: ArrayBuffer): TerminalFrame {
   }
   if (
     typeof metadata.reset !== "boolean" ||
+    (metadata.resize_reset !== undefined && typeof metadata.resize_reset !== "boolean") ||
+    (metadata.resize_reset === true && metadata.reset !== true) ||
     typeof metadata.exited !== "boolean" ||
     !Number.isInteger(metadata.rows) ||
     metadata.rows < 1 ||

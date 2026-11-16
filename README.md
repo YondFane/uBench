@@ -157,6 +157,9 @@ Run `python3 -B scripts/macos-updates-smoke.py --personal` for actual SDK update
 See [personal installation and update steps](docs/features.md#personal-macos-app). Existing Tauri/QA
 profiles and the stable release workflow remain separate.
 
+Windows CI also runs `pwsh -File scripts/windows-window-capture.ps1 -SelfTest` to reject empty
+client captures. These synthetic pixel checks are separate from actual application screenshots.
+
 Shared core checks: `pnpm test:core` and `pnpm contracts:check`. The shared Java task checks require
 JDK 21 (`JAVA_HOME` and its `bin` on `PATH`); application builds still do not bundle or require a
 JDK. `uterm-core::{java,python}` owns shared run configuration and task rules; Tauri provides

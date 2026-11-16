@@ -126,6 +126,12 @@ impl Screen {
         self.grid_mut().set_scrollback(rows);
     }
 
+    /// Change normal-screen history capacity without replacing the active decoder or alternate buffer.
+    /// 调整正常屏幕历史容量，不替换活动解码器或备用缓冲区。
+    pub fn set_scrollback_capacity(&mut self, rows: usize) {
+        self.grid.set_scrollback_len(rows);
+    }
+
     /// Returns the current position in the scrollback.
     ///
     /// This position indicates the offset from the top of the screen, and is

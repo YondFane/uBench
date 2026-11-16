@@ -234,6 +234,7 @@ impl Core {
             client.require_ssh_jump_support().map_err(failure)?;
         }
         let spec = SessionSpec {
+            scrollback: None,
             id: id.into(),
             directory: entry.directory.into(),
             shell: string(&entry.session, "shell")?,

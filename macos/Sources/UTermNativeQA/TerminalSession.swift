@@ -78,7 +78,9 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
             && WorkspaceModel.argument("--qa-data-root") != nil
             && (WorkspaceModel.argument("--terminal-smoke-report") != nil || WorkspaceModel.argument("--terminal-reconnect-report") != nil)
         guard profile.personalFixture || terminalSmoke else { return }
-        guard qaLayoutEvents.count < 512, qaLayoutTraceBytes < 1_048_576 else { qaLayoutTraceTruncated = true; return }
+        let eventLimit = terminalSmoke ? 1024 : 512
+        let byteLimit = terminalSmoke ? 4_194_304 : 1_048_576
+        guard qaLayoutEvents.count < eventLimit, qaLayoutTraceBytes < byteLimit else { qaLayoutTraceTruncated = true; return }
         let terminal = view.getTerminal()
         var record: [String: Any] = ["event": event, "uptime": ProcessInfo.processInfo.systemUptime]
         record["columns"] = terminal.cols; record["rows"] = terminal.rows
@@ -98,10 +100,11 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         if let packet {
             guard packet.bytes.count <= 262_144 else { qaLayoutTraceTruncated = true; return }
             record["sequence"] = String(packet.header.sequence); record["reset"] = packet.header.reset
+            record["resizeReset"] = packet.header.resize_reset == true
             record["packetColumns"] = Int(packet.header.cols); record["packetRows"] = Int(packet.header.rows)
             record["bytesBase64"] = packet.bytes.base64EncodedString()
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: record), qaLayoutTraceBytes + data.count <= 1_048_576 else { qaLayoutTraceTruncated = true; return }
+        guard let data = try? JSONSerialization.data(withJSONObject: record), qaLayoutTraceBytes + data.count <= byteLimit else { qaLayoutTraceTruncated = true; return }
         qaLayoutTraceBytes += data.count; qaLayoutEvents.append(record)
     }
     var qaHostGrid: [String: Int] {
@@ -148,7 +151,11 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         let spacing = CGFloat(settings["lineHeight"].number ?? 1)
         if view.lineSpacing != spacing { view.lineSpacing = spacing }
         let scrollback = Int(settings["scrollback"].number ?? 3000)
-        if view.getTerminal().options.scrollback != scrollback { view.getTerminal().changeScrollback(scrollback) }
+        if view.getTerminal().options.scrollback != scrollback {
+            view.getTerminal().changeScrollback(scrollback)
+            desiredSize = viewportSize ?? (view.getTerminal().cols, view.getTerminal().rows)
+            Task { await resizeIfNeeded() }
+        }
         let theme = NativePreferences.terminalTheme(settings, catalog: catalog)
         view.nativeBackgroundColor = NativePreferences.color(theme["background"], fallback: light ? .white : NSColor(calibratedWhite: 0.06, alpha: 1))
         view.nativeForegroundColor = NativePreferences.color(theme["foreground"], fallback: light ? .black : NSColor(calibratedWhite: 0.9, alpha: 1))
@@ -187,7 +194,8 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
                     "id": .string(self.id), "attachment": .string(token),
                     "directory": .string(self.entry.directory),
                     "shell": self.entry.session["shell"], "rows": .number(Double(terminal.rows)),
-                    "cols": .number(Double(terminal.cols)), "reconnectOnly": .bool(reconnectOnly)
+                    "cols": .number(Double(terminal.cols)), "reconnectOnly": .bool(reconnectOnly),
+                    "scrollback": .number(Double(terminal.options.scrollback))
                 ]
                 if let agent = self.entry.session["agent"].string { params["agent"] = .string(agent) }
                 if self.taskGeneration != nil { params["taskOnly"] = .bool(true) }
@@ -368,7 +376,8 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         traceLayout("resize-send")
         do { _ = try await bridge.call("terminal.action", params: .object([
             "attachment": .string(attachment), "action": .string("resize"),
-            "cols": .number(Double(cols)), "rows": .number(Double(rows))
+            "cols": .number(Double(cols)), "rows": .number(Double(rows)),
+            "scrollback": .number(Double(view.getTerminal().options.scrollback))
         ])); traceLayout("resize-completed") } catch { self.error = error.localizedDescription; changed?() }
     }
 
