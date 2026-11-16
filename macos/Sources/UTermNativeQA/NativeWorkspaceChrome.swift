@@ -83,28 +83,10 @@ struct NativeSidebarNavigation: View {
         GeometryReader { geometry in
             let trafficPadding: CGFloat = model.fullScreen ? 0 : 36
             let menuWidth = max(0, geometry.size.width - trafficPadding - 5 - 6 - 36 + 7)
-            let workspaceName = model.groupItems.first { $0.id == model.groupID }?.name ?? localized("Workspace", "工作区")
             HStack(spacing: 6) {
-                Menu {
-                    ForEach(model.groupItems) { group in
-                        Button(group.name) { Task { await model.mutate("workspace.switch", ["id": .string(group.id)]) } }
-                    }
-                    Divider()
-                    Button(localized("New workspace…", "新建工作区…")) { model.newWorkspace() }
-                    Button(localized("Rename workspace…", "重命名工作区…")) { model.renameWorkspace() }
-                    Button(localized("Delete workspace…", "删除工作区…")) { model.removeWorkspace() }.disabled(!model.canRemoveWorkspace)
-                } label: {
-                    // Bound the caption before Cocoa clips its menu, matching the shared 12px title and insets.
-                    // 在 Cocoa 裁剪菜单前约束标题宽度，匹配共用的 12px 字号及内边距。
-                    Text(workspaceName)
-                        .font(.custom(NativePreferences.semiboldFont(model.settings["interfaceFont"].string ?? "", size: 12).fontName, size: 12))
-                        .lineLimit(1).truncationMode(.tail)
-                        .frame(width: max(0, menuWidth - 10), alignment: .leading).padding(.horizontal, 2)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .frame(width: menuWidth, alignment: .leading)
-                    .clipped()
-                    .help(workspaceName)
-                    .accessibilityIdentifier("native-workspace-switcher")
+                NativeWorkspaceMenu(model: model)
+                    .frame(width: max(0, menuWidth - 4), height: CGFloat(CoreChrome.titlebarHeight))
+                    .padding(.horizontal, 2)
                 Button { model.sidebarVisible = false } label: { NativeChromeIcon(sidebar: .sidebar).frame(width: 18, height: 18).frame(width: 36, height: 36).contentShape(Circle()) }
                     .help(localized("Hide sidebar", "隐藏侧栏")).accessibilityLabel(localized("Hide sidebar", "隐藏侧栏"))
                     .frame(width: 36, height: 36).padding(.trailing, -7)
@@ -115,6 +97,85 @@ struct NativeSidebarNavigation: View {
         }
         .frame(height: CGFloat(CoreChrome.titlebarHeight))
         .disabled(!model.ready || model.busy || model.gitFavoritesRecoveryPresented)
+    }
+}
+
+@MainActor
+struct NativeWorkspaceMenu: NSViewRepresentable {
+    @ObservedObject var model: WorkspaceModel
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.identifier = .init("native-workspace-switcher")
+        button.isBordered = false; button.alignment = .left
+        button.imagePosition = .noImage
+        button.cell?.usesSingleLineMode = true
+        button.cell?.lineBreakMode = .byTruncatingTail
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        (button.cell as? NSPopUpButtonCell)?.altersStateOfSelectedItem = false
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let menu = NSMenu(); menu.autoenablesItems = false; menu.delegate = context.coordinator
+        button.menu = menu; context.coordinator.button = button
+        return button
+    }
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.model = model
+        button.isEnabled = context.environment.isEnabled && model.ready && !model.busy && !model.gitFavoritesRecoveryPresented
+        button.font = NativePreferences.semiboldFont(model.settings["interfaceFont"].string ?? "", size: 12)
+        button.setAccessibilityLabel(localized("Switch workspace", "切换工作区"))
+        if !context.coordinator.tracking, let menu = button.menu { context.coordinator.populate(menu) }
+    }
+    @MainActor final class Coordinator: NSObject, NSMenuDelegate {
+        var model: WorkspaceModel
+        weak var button: NSPopUpButton?
+        private(set) var tracking = false
+        init(_ model: WorkspaceModel) { self.model = model }
+        func menuNeedsUpdate(_ menu: NSMenu) { populate(menu) }
+        func menuWillOpen(_ menu: NSMenu) { tracking = true }
+        func menuDidClose(_ menu: NSMenu) { tracking = false }
+        func populate(_ menu: NSMenu) {
+            guard let button else { return }
+            let name = model.groupItems.first { $0.id == model.groupID }?.name ?? localized("Workspace", "工作区")
+            let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
+            // Set the actual Cocoa caption: SwiftUI Menu discarded the label's truncation in real windows.
+            // 设置实际 Cocoa 标题：真实窗口中的 SwiftUI Menu 未采用标签的截断规则。
+            let caption = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            caption.attributedTitle = NSAttributedString(string: name, attributes: [
+                .font: button.font ?? NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph,
+                .foregroundColor: NativePreferences.color(NativePreferences.interfacePalette(model.settings, catalog: model.settingsCatalog)["text"], fallback: .labelColor)
+            ])
+            menu.removeAllItems(); menu.addItem(caption)
+            func add(_ title: String, action: String, target: String? = nil, enabled: Bool = true) {
+                let item = NSMenuItem(title: title, action: #selector(choose(_:)), keyEquivalent: "")
+                item.target = self; item.isEnabled = enabled
+                item.representedObject = ["action": action, "workspace": model.groupID,
+                    "revision": model.state?.snapshot.revision ?? "", "target": target ?? model.groupID]
+                if action == "switch" { item.state = target == model.groupID ? .on : .off }
+                menu.addItem(item)
+            }
+            for group in model.groupItems { add(group.name, action: "switch", target: group.id) }
+            menu.addItem(.separator())
+            add(localized("New workspace…", "新建工作区…"), action: "new")
+            add(localized("Rename workspace…", "重命名工作区…"), action: "rename")
+            add(localized("Delete workspace…", "删除工作区…"), action: "remove", enabled: model.canRemoveWorkspace)
+            button.selectItem(at: 0); button.toolTip = name; button.setAccessibilityHelp(name)
+        }
+        @objc private func choose(_ item: NSMenuItem) {
+            guard button?.isEnabled == true, item.isEnabled, model.ready, !model.busy, !model.gitFavoritesRecoveryPresented,
+                  let values = item.representedObject as? [String: String], let action = values["action"],
+                  let revision = values["revision"], !revision.isEmpty, let target = values["target"] else { return }
+            guard model.groupID == values["workspace"], model.state?.snapshot.revision == revision else {
+                model.error = localized("The workspace changed. Open its menu again.", "工作区已变化，请重新打开菜单。")
+                return
+            }
+            switch action {
+            case "switch": Task { await model.mutate("workspace.switch", ["id": .string(target)], revision: revision) }
+            case "new": model.newWorkspace()
+            case "rename": model.renameWorkspace(id: target)
+            case "remove": model.removeWorkspace(id: target)
+            default: break
+            }
+        }
     }
 }
 

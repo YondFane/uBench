@@ -454,31 +454,34 @@ regressions without claiming improvement. The
 contains 54 mechanical pairs and 110 verified original PNGs. These results establish their specific
 checks; full visual and functional acceptance remains open.
 
-Workspace names truncate at the sidebar's available width and expose their full name on hover. The
-native menu retains its workspace switch/create/rename/delete actions and busy guards. Its caption
-uses the ordinary client's 12px text, a finite caption width and the same 36px sidebar-toggle target
-with matching header spacing. The source `3594fb4` same-architecture ARM
-[original pair](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)
-shows the earlier larger, directly clipped native title. The adjusted caption and hit area pass
-Linux Swift syntax, format and documentation checks; their actual Mac painting, truncation and
-keyboard behavior still require new source-bound window validation.
+Workspace names expose their full name on hover. The native AppKit popup explicitly sets its actual
+caption cell to single-line tail truncation and 12px text, with a finite width and the matching 36px
+sidebar-toggle target. It retains switch/create/rename/delete actions and busy guards; captured menu
+actions refuse a changed workspace or revision. The source `0772218` same-architecture ARM
+[original pair](https://github.com/YondFane/uTerm/actions/runs/43824885304/artifacts/14206274428)
+shows that the preceding SwiftUI label still clipped its caption at 640px despite passing the
+mechanical checks. Personal QA now inspects the mounted AppKit cell, focuses it and opens/closes the
+actual menu with Space/Escape, invokes its real rename menu action, cancels the draft without
+changing canonical data or the terminal generation, and checks refusal of a captured item after a
+real revision advance. Report policies reject missing controls, 13px or clipped captions and absent
+action/revision guards. Linux Swift 6.1.2 syntax checks on the two changed files, 92 evidence-policy
+tests, full formatting and both-guide checks passed. These checks do not establish actual Mac
+painting, truncation or keyboard acceptance; new source-bound windows remain required.
 
-Native Java/Python status receives the active language as a view input, so retained panels update
-without a task-state change. The
-[ARM native originals](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)
-expose the earlier failure: `native-workspace-panel-java-zh-Hans-light-640.png` and its Python
-counterpart still show “Not running” among Chinese controls. All 20 workspace originals were viewed;
-that visible failure keeps scope acceptance open despite passed CI. Status text is rendered by a
-read-only native text field with the active palette. QA reads that displayed field in English and
-Chinese and requires it to be mounted in the actual window and visible, rejecting model-only
-observations, retained English, missing controls, duplicate scenes and stale source evidence. Source
-`9d026f6` / tested merge `f2fa2c8` has an
-[actual ARM observation failure](https://github.com/YondFane/uTerm/actions/runs/43812285837/artifacts/14202350645):
-`workspace-panels-native.json` records an empty label at the first English scene, before reaching
-Chinese, when traversing SwiftUI accessibility proxies. That failure remains retained; the native
-field observer replaces the indirect traversal while preserving the language assertions. Linux
-passes 73 evidence-policy checks, changed Swift syntax and shell syntax; the revised native label
-and observer still require their own Mac execution.
+Native Java/Python status receives the active language as a view input and renders in a read-only
+native text field using the active palette. QA reads the displayed English/Chinese field from the
+actual window, requires it to be mounted and visible, and rejects model-only observations, retained
+English, missing controls, duplicate scenes and stale source evidence.
+
+Source `0772218` / tested merge `d5824f2` has four passing actual ARM label proofs in
+[`workspace-panels-native.json`](https://github.com/YondFane/uTerm/actions/runs/43824885235/artifacts/14207521661).
+The two viewed `native-workspace-panel-java-zh-Hans-light-640.png` and
+`native-workspace-panel-python-zh-Hans-light-640.png` originals visibly show “未运行”. The earlier
+[retained-English originals](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)
+and
+[empty SwiftUI accessibility observation](https://github.com/YondFane/uTerm/actions/runs/43812285837/artifacts/14202350645)
+remain recorded failures. These passing language checks only establish that source's corresponding
+behavior; the revised workspace menu and overall visual scope still require fresh Mac acceptance.
 
 Personal sidebar checks wait for the actual Active disclosure to be mounted, visible and enabled
 before each single collapse/expand click. Reports retain initial presence, enabled/busy state,

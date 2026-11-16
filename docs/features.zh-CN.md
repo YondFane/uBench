@@ -257,17 +257,21 @@ CI 产物将其和实际 Swift 日志一同保留。十项精确副本帧／解�
 源码 `3594fb4`／实际测试 merge `f6a2500` 的双架构完整 Native 与 Personal
 CI 均通过 96 项 Swift 测试；Personal 初次／替换安装各完成 16 次真实窄／宽缩放，Unicode 标记保留。普通 Windows 与 Mac 应用任务通过，21／27 份来源绑定报告已核对；三平台性能任务完成，原始报告保留回归，不宣称提速。[实际配对产物](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)包含 54 组机械配对及 110 张已核对摘要的原始 PNG。这些结果只验收对应检查，完整视觉及功能验收仍开放。
 
-工作区名称按侧栏可用宽度显示省略号，悬停查看完整名称。原生菜单保留切换／新建／重命名／删除动作和忙碌禁用；标题采用普通版的 12px 字号、明确的可用宽度，以及匹配间距的 36px 侧栏按钮点击区域。源码
-`3594fb4` 的同架构 ARM
-[原始配对](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)显示此前原生标题较大且直接裁切。调整后的标题与点击区域通过 Linux
-Swift 语法、格式及文档检查；实际 Mac 绘制、省略号及键盘行为仍须新的来源绑定窗口验证。
+工作区名称悬停显示完整内容。原生 AppKit 菜单明确将实际标题单元格设置为单行尾部省略、12px 字号及有限宽度，侧栏按钮采用匹配的 36px 点击区域；保留切换／新建／重命名／删除动作及忙碌禁用，已捕获的菜单动作拒绝变化的工作区或修订号。源码
+`0772218` 的同架构 ARM
+[原始配对](https://github.com/YondFane/uTerm/actions/runs/43824885304/artifacts/14206274428)显示此前 SwiftUI 标签虽通过机械检查，在 640px 下仍直接裁切标题。Personal
+QA 现检查真实挂载的 AppKit 单元格，聚焦后用 Space／Escape 打开并关闭实际菜单，再调用实际重命名菜单动作，取消草稿后核对规范数据及终端 generation 不变，并在真实修订号推进后检查旧菜单拒绝执行。报告策略拒绝缺失控件、13px／直接裁切标题以及缺少动作／修订号保护的结果。Linux
+Swift
+6.1.2 对两个改动文件的语法检查、92 项证据策略测试、完整格式及双语指南检查通过。这些检查不能验收实际 Mac 绘制、省略号或键盘行为，仍需新的来源绑定窗口验证。
 
-原生 Java／Python 状态控件现将当前语言作为视图输入，保留面板在任务状态不变时也可随语言更新。[ARM 原生原图](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)显示旧问题：`native-workspace-panel-java-zh-Hans-light-640.png`
-及对应 Python 图的中文控件间仍显示 “Not
-running”。20 张工作区原图已逐张查看；该可见错误使范围验收继续开放。状态文字现由使用当前调色板的原生只读文本控件显示。QA 在中英文场景中读取该实际显示控件，要求挂载于目标窗口且可见，拒绝只读取模型、保留英文、缺失控件、缺失／重复场景及过期来源证据。源码
-`9d026f6`／实际测试 merge `f2fa2c8`
-的[ARM 实际读取失败](https://github.com/YondFane/uTerm/actions/runs/43812285837/artifacts/14202350645)中，`workspace-panels-native.json`
-在首个英文场景读取 SwiftUI 无障碍代理时记录空标签，尚未进入中文检查。该失败继续保留；新的原生文本控件读取替代间接遍历，语言断言不变。Linux 通过 73 项证据策略检查、改动 Swift 语法及 Shell 语法；修订后的原生标签及读取仍须自己的 Mac 执行。
+原生 Java／Python 状态控件将当前语言作为视图输入，使用当前调色板的原生只读文本控件显示。QA 从真实窗口读取英中可见文字，要求实际挂载且可见；拒绝只读模型、保留英文、缺失控件、重复场景及过期来源证据。
+
+源码 `0772218`／实际测试 merge `d5824f2` 的
+[`workspace-panels-native.json`](https://github.com/YondFane/uTerm/actions/runs/43824885235/artifacts/14207521661)
+中，四项 ARM 实际标签检查通过。已查看 `native-workspace-panel-java-zh-Hans-light-640.png` 及
+`native-workspace-panel-python-zh-Hans-light-640.png` 两张原图，均可见“未运行”。此前的
+[保留英文原图](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)和
+[SwiftUI 无障碍读取空值](https://github.com/YondFane/uTerm/actions/runs/43812285837/artifacts/14202350645)仍作为失败保留。这些通过结果仅证明该源码对应的语言行为；修订后的工作区菜单及完整视觉范围仍需新的 Mac 验收。
 
 Personal 侧栏检查在每次折叠／展开的单次点击前，等待真实 Active 控件挂载、可见且启用。报告保留初始存在／启用／忙碌状态、实际就绪观察及耗时；操作后仍须证明规范数据与终端 generation 不变。源码
 `9d026f6`／实际测试 merge `f2fa2c8`

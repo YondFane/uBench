@@ -468,6 +468,76 @@ enum PersonalSmoke {
         } catch { fputs("Personal QA report could not be written\n", stderr) }
     }
 
+    @MainActor private final class WorkspaceMenuKeyboardProbe: NSObject {
+        var began = false
+        var ended = false
+        var forcedCancellation = false
+        weak var menu: NSMenu?
+        @objc func didBegin(_ notification: Notification) { began = true }
+        @objc func didEnd(_ notification: Notification) { ended = true }
+        @objc func cancelTimedOutMenu(_ timer: Timer) { forcedCancellation = true; menu?.cancelTracking() }
+    }
+
+    private static func verifyWorkspaceMenu(model: WorkspaceModel, window: NSWindow, report: inout [String: Any]) async throws -> NSMenuItem {
+        func popup() -> NSPopUpButton? {
+            window.contentView.flatMap { TerminalSmoke.descendants($0).first(where: { $0.identifier?.rawValue == "native-workspace-switcher" }) as? NSPopUpButton }
+        }
+        try await TerminalSmoke.wait("Actual workspace popup is mounted and enabled") {
+            popup()?.window === window && popup()?.isEnabled == true && model.ready && !model.busy && model.nameDraft == nil
+        }
+        guard let button = popup(), let cell = button.cell as? NSPopUpButtonCell, let menu = button.menu,
+              let bridge = model.bridge, let name = model.groupItems.first(where: { $0.id == model.groupID })?.name,
+              button.font?.pointSize == 12, cell.lineBreakMode == .byTruncatingTail, cell.usesSingleLineMode,
+              button.toolTip == name, button.title == name, !button.isHiddenOrHasHiddenAncestor, !button.visibleRect.isEmpty else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Actual workspace caption lacks bounded native truncation or full-name help")
+        }
+        let before = try await bridge.snapshot(), session = model.selectedID, generation = model.selectedTerminal?.generation
+        let probe = WorkspaceMenuKeyboardProbe(), notifications = NotificationCenter.default
+        probe.menu = menu
+        notifications.addObserver(probe, selector: #selector(WorkspaceMenuKeyboardProbe.didBegin(_:)), name: NSMenu.didBeginTrackingNotification, object: menu)
+        notifications.addObserver(probe, selector: #selector(WorkspaceMenuKeyboardProbe.didEnd(_:)), name: NSMenu.didEndTrackingNotification, object: menu)
+        defer { notifications.removeObserver(probe) }
+        guard window.makeFirstResponder(button), window.firstResponder === button,
+              let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49),
+              let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Actual workspace popup cannot receive keyboard focus")
+        }
+        // Queue Escape before entering Cocoa's synchronous keyboard menu tracking loop.
+        // 在进入 Cocoa 同步键盘菜单跟踪循环前排入 Escape 事件。
+        let timeout = Timer(timeInterval: 2, target: probe, selector: #selector(WorkspaceMenuKeyboardProbe.cancelTimedOutMenu(_:)), userInfo: nil, repeats: false)
+        RunLoop.main.add(timeout, forMode: .common); RunLoop.main.add(timeout, forMode: .eventTracking)
+        defer { timeout.invalidate() }
+        NSApp.postEvent(escape, atStart: false)
+        button.keyDown(space)
+        timeout.invalidate()
+        report["nativeWorkspaceMenuKeyboardDiagnostics"] = ["began": probe.began, "ended": probe.ended, "forcedCancellation": probe.forcedCancellation]
+        guard probe.began, probe.ended, !probe.forcedCancellation, model.nameDraft == nil else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Actual keyboard menu open and Escape did not complete")
+        }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        guard let rename = menu.items.firstIndex(where: { ($0.representedObject as? [String: String])?["action"] == "rename" && $0.isEnabled }) else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Actual workspace rename menu action is unavailable")
+        }
+        menu.performActionForItem(at: rename)
+        let draft = model.nameDraft
+        let renamed = draft?.target == model.groupID && draft?.name == name && draft?.revision == before.revision
+        if renamed { model.nameDraft = nil }
+        guard renamed else { throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Actual workspace menu did not open the original revision's rename draft") }
+        let after = try await bridge.snapshot()
+        guard before.revision == after.revision, before.document.workspace == after.document.workspace,
+              before.document.settings == after.document.settings, model.selectedID == session, model.selectedTerminal?.generation == generation else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Opening and cancelling workspace rename changed saved data or terminal identity")
+        }
+        report["nativeWorkspaceMenuProof"] = ["actualMountedPopup": true, "fontSize": button.font?.pointSize ?? 0,
+            "lineBreakMode": "byTruncatingTail", "fullCaption": name, "fullNameHelp": button.toolTip == name,
+            "actualKeyboardFocus": true, "actualKeyboardOpenAndEscape": true,
+            "actualRenameMenuAction": true, "originalRevision": before.revision, "cancelledDraft": model.nameDraft == nil,
+            "canonicalDataUnchanged": true, "terminalGenerationRetained": true, "passed": true]
+        return menu.items[rename]
+    }
+
     private static func verifySidebar(model: WorkspaceModel, window: NSWindow, root: URL, phase: String, report: inout [String: Any]) async throws {
         guard let content = window.contentView, let table = TerminalSmoke.descendants(content).first(where: { $0.identifier?.rawValue == "native-sidebar" }) as? NSTableView,
               let coordinator = table.delegate as? NativeSidebar.Coordinator,
@@ -476,6 +546,7 @@ enum PersonalSmoke {
         }
         model.sidebarSection = "all"; model.sidebarQuery = ""
         window.makeKeyAndOrderFront(nil)
+        let capturedWorkspaceRename = try await verifyWorkspaceMenu(model: model, window: window, report: &report)
         func row(_ name: String) -> Int? {
             (0..<table.numberOfRows).first { (table.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSTableCellView)?.textField?.stringValue == name }
         }
@@ -522,6 +593,22 @@ enum PersonalSmoke {
             throw BridgeFailure(code: "PERSONAL_SIDEBAR", message: "A stale reorder overwrote current data")
         }
         await model.reload()
+        let beforeStaleMenu = try await bridge.snapshot(), previousError = model.error
+        guard let action = capturedWorkspaceRename.action,
+              (capturedWorkspaceRename.representedObject as? [String: String])?["revision"] != beforeStaleMenu.revision,
+              NSApp.sendAction(action, to: capturedWorkspaceRename.target, from: capturedWorkspaceRename), model.nameDraft == nil,
+              model.error == localized("The workspace changed. Open its menu again.", "工作区已变化，请重新打开菜单。") else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Captured workspace menu did not refuse the actual advanced revision")
+        }
+        let afterStaleMenu = try await bridge.snapshot()
+        model.error = previousError
+        guard beforeStaleMenu.revision == afterStaleMenu.revision, beforeStaleMenu.document.workspace == afterStaleMenu.document.workspace,
+              beforeStaleMenu.document.settings == afterStaleMenu.document.settings else {
+            throw BridgeFailure(code: "PERSONAL_WORKSPACE_MENU", message: "Stale workspace menu changed saved data")
+        }
+        var workspaceMenuProof = report["nativeWorkspaceMenuProof"] as? [String: Any] ?? [:]
+        workspaceMenuProof["staleCapturedMenuRefused"] = true; workspaceMenuProof["observedAdvancedRevision"] = beforeStaleMenu.revision
+        report["nativeWorkspaceMenuProof"] = workspaceMenuProof
         await model.patchSettings(["breakInterval": previousInterval])
         try click("Sidebar order", localized("Remove project", "移除项目"))
         try await TerminalSmoke.wait("Remove only the empty project") { model.projects.count == 1 && !model.busy }
