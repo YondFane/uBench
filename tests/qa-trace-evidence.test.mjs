@@ -35,6 +35,14 @@ function fixture() {
         columns: 80,
         bytesBase64: Buffer.from("\u0000中文 é").toString("base64"),
       },
+      hostCacheReads: {
+        after: "18446744073709551614",
+        target: "18446744073709551615",
+        through: "18446744073709551615",
+        completeThroughSnapshot: true,
+        failure: null,
+        frames: [{ sequence: "18446744073709551615", bytesBase64: "ACs=" }],
+      },
     },
   };
   mkdirSync(dirname(join(source, file)), { recursive: true });

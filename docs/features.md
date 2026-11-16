@@ -643,14 +643,34 @@ decimal sequence string and Base64 raw bytes. Raw cache data is capped at 256KiB
 the existing 512KiB event budget; the complete attachment still cannot exceed 1MiB. Probe failures
 are retained separately and do not replace the original scene failure. Two Rust regressions cover
 binary/Unicode bytes, maximum u64, failure preservation and invalid/oversized snapshots; the Node
-export regression preserves this extra snapshot byte for byte. Actual probe results remain pending
-the next platform run.
+export regression preserves this extra snapshot byte for byte. At `0ce30e4` / tested merge
+`1a63847`, the
+[actual Windows archive](https://github.com/YondFane/uTerm/actions/runs/43938540554/artifacts/14263221872)
+contains the probe: all 96 recorded client checkpoints match, but the initial cache already lacks
+one `+` before quit. After reopening, later client and cache states lose additional prefix text.
+Both inspected original windows retain the visible long marker; that does not establish history
+retention. A model using 41 captured initial packets and a final resize passes, so it does not
+reproduce the omitted trailing host events.
+
+The isolated probe now uses existing authenticated incremental reads to capture the interval after
+the final client checkpoint, preserving each frame's grid, decimal u64 sequence, Base64 bytes and
+original error. Collection stops at the observed snapshot sequence, with at most eight frames and
+64KiB of additional raw bytes; a frame may also contain newer output already batched by the host.
+Reset gaps, missing or future cursors, nonadvancing reads, reader failures and exhausted budgets
+remain explicit incomplete diagnostics. They do not replace the scene failure or claim complete
+replay. Eight targeted Rust tests and three Node export checks pass on Linux, including mixed grids,
+maximum u64, binary/Unicode bytes and bounded failure paths. The complete attachment remains limited
+to 1MiB. Actual trailing-frame collection and the output-loss fix still require fresh platform
+validation.
 
 The same `0a68f2e` Intel Native job also stops during compilation: its
 [retained build log](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)
 records Apple Swift 6.1.2 terminating with signal 11 in LLVM `CoroSplitPass` while compiling
 `GitHubSmoke.swift.o`. This job did not execute its later application checks. Fresh actual Intel
-compilation and execution remain required; the earlier successful source is not substituted.
+compilation and execution remain required; the earlier successful source is not substituted. At
+`0ce30e4`, Intel Native compilation and the source-bound Java/Python live reports pass
+([run-panel artifact](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14264660507));
+complete native per-session replay and both architectures still require acceptance.
 
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,

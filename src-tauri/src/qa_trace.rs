@@ -2,6 +2,74 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+pub fn observe_host_cache(
+    trace: &mut Value,
+    id: &str,
+    generation: &str,
+    mut read: impl FnMut(Option<u64>) -> Result<utermd_local::daemon::Frame, String>,
+) -> Result<(), String> {
+    use base64::Engine;
+    let after = trace["events"].as_array().and_then(|events| {
+        events
+            .iter()
+            .rev()
+            .find(|event| event["event"] == "frame-after")
+            .and_then(|event| event["sequence"].as_str()?.parse::<u64>().ok())
+    });
+    let snapshot = read(None)?;
+    attach_host_cache_snapshot(trace, id, generation, &snapshot)?;
+    let target = snapshot.sequence;
+    let mut frames = Vec::new();
+    let mut bytes = 0usize;
+    let mut cursor = after.unwrap_or(target);
+    let mut failure = if after.is_none() {
+        Some("Missing captured client sequence".to_owned())
+    } else if cursor > target {
+        Some("Captured client sequence is ahead of the cache".to_owned())
+    } else {
+        None
+    };
+    // Capture output that arrived after the client trace, without claiming input or resizing.
+    // 补采客户端追踪结束后到达的输出，不认领输入或调整尺寸。
+    while failure.is_none() && cursor < target && frames.len() < 8 {
+        let frame = match read(Some(cursor)) {
+            Ok(frame) => frame,
+            Err(error) => {
+                failure = Some(error.chars().take(1024).collect());
+                break;
+            }
+        };
+        if frame.sequence <= cursor || frame.rows == 0 || frame.cols == 0 {
+            failure = Some("Invalid or nonadvancing QA cache frame".to_owned());
+            break;
+        }
+        if frame.data.len() > (64 * 1024usize).saturating_sub(bytes) {
+            failure = Some("QA cache reads exceed the 64KiB byte budget".to_owned());
+            break;
+        }
+        bytes += frame.data.len();
+        frames.push(json!({
+            "after": cursor.to_string(), "sequence": frame.sequence.to_string(),
+            "rows": frame.rows, "columns": frame.cols, "reset": frame.reset,
+            "bytesBase64": base64::engine::general_purpose::STANDARD.encode(&frame.data),
+            "error": frame.error, "exited": frame.exited,
+        }));
+        cursor = frame.sequence;
+        if frame.reset {
+            failure = Some("QA cache reads encountered a reset gap".to_owned());
+        }
+    }
+    if failure.is_none() && cursor < target {
+        failure = Some("QA cache reads exceed the eight-frame budget".to_owned());
+    }
+    trace["hostCacheReads"] = json!({
+        "after": after.map(|value| value.to_string()), "target": target.to_string(),
+        "through": cursor.to_string(), "completeThroughSnapshot": failure.is_none(),
+        "failure": failure, "frames": frames,
+    });
+    Ok(())
+}
+
 pub fn attach_host_cache_snapshot(
     trace: &mut Value,
     id: &str,
@@ -159,6 +227,102 @@ mod tests {
             exited: false,
             code: None,
             error: Some("Original cache error".into()),
+        }
+    }
+
+    #[test]
+    fn trailing_cache_reads_keep_grid_boundaries_raw_bytes_and_full_u64() {
+        use base64::Engine;
+        let mut trace =
+            json!({"events": [{"event": "frame-after", "sequence": (u64::MAX - 2).to_string()}]});
+        let mut calls = Vec::new();
+        observe_host_cache(&mut trace, "session", "generation", |after| {
+            calls.push(after);
+            let mut frame = cache_frame();
+            if let Some(after) = after {
+                frame.reset = false;
+                frame.sequence = after + 1;
+                frame.cols = if frame.sequence == u64::MAX { 34 } else { 35 };
+            }
+            Ok(frame)
+        })
+        .unwrap();
+        assert_eq!(calls, [None, Some(u64::MAX - 2), Some(u64::MAX - 1)]);
+        assert_eq!(trace["hostCacheReads"]["completeThroughSnapshot"], true);
+        assert_eq!(trace["hostCacheReads"]["through"], u64::MAX.to_string());
+        let frames = trace["hostCacheReads"]["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0]["columns"], 35);
+        assert_eq!(frames[1]["columns"], 34);
+        assert_eq!(frames[0]["error"], "Original cache error");
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(frames[1]["bytesBase64"].as_str().unwrap())
+                .unwrap(),
+            cache_frame().data
+        );
+    }
+
+    #[test]
+    fn trailing_cache_reads_bound_frames_bytes_and_failed_readers() {
+        for mode in 0..5 {
+            let mut trace = json!({"events": [{"event": "frame-after", "sequence": "0"}]});
+            let mut calls = 0;
+            observe_host_cache(&mut trace, "session", "generation", |after| {
+                calls += 1;
+                let mut frame = cache_frame();
+                frame.sequence = 10;
+                if let Some(after) = after {
+                    if mode == 4 {
+                        return Err("reader unavailable".to_owned());
+                    }
+                    frame.sequence = if mode == 0 { after } else { after + 1 };
+                    frame.reset = mode == 1;
+                    frame.data = if mode == 2 { vec![0; 65537] } else { vec![] };
+                }
+                Ok(frame)
+            })
+            .unwrap();
+            assert!(calls <= 9);
+            assert_eq!(trace["hostCacheReads"]["completeThroughSnapshot"], false);
+            let failure = trace["hostCacheReads"]["failure"].as_str().unwrap();
+            assert!(failure.contains(match mode {
+                0 => "nonadvancing",
+                1 => "reset gap",
+                2 => "64KiB",
+                3 => "eight-frame",
+                _ => "reader unavailable",
+            }));
+            assert_eq!(trace["hostCacheSnapshot"]["sequence"], "10");
+            assert_eq!(trace["hostCacheSnapshot"]["error"], "Original cache error");
+            if mode == 1 {
+                assert_eq!(trace["hostCacheReads"]["frames"][0]["reset"], true);
+            }
+        }
+    }
+
+    #[test]
+    fn trailing_cache_reads_never_guess_a_missing_or_future_sequence() {
+        for sequence in [Value::Null, json!("9007199254740993"), json!("invalid")] {
+            let mut trace = json!({"events": [
+                {"event": "frame-after", "sequence": "0"},
+                {"event": "frame-after", "sequence": sequence}
+            ]});
+            let mut calls = 0;
+            observe_host_cache(&mut trace, "session", "generation", |_| {
+                calls += 1;
+                let mut frame = cache_frame();
+                frame.sequence = 5;
+                Ok(frame)
+            })
+            .unwrap();
+            assert_eq!(calls, 1);
+            assert_eq!(trace["hostCacheReads"]["completeThroughSnapshot"], false);
+            assert!(trace["hostCacheReads"]["frames"]
+                .as_array()
+                .unwrap()
+                .is_empty());
+            assert_eq!(trace["hostCacheSnapshot"]["sequence"], "5");
         }
     }
 
