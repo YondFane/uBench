@@ -434,23 +434,36 @@ settings scenes, then fails its first workspace capture: the formerly rendered U
 absent from the full buffer. The
 [actual failure14069114979](https://github.com/YondFane/uTerm/actions/runs/43491526926/artifacts/14069114979)
 records 25 equal received/rendered/ACK frames, one replay reset, a 51×30 host/local grid and no
-connection error; the original shows the activity ring and missing output. The exact failing event
-is not established. No parser loss was reproduced in the isolated model. Native workspace capture
-requires the marker inside the current renderer viewport and equal received/rendered/ACK counts,
-with the actual grid and frame state stable for 250ms. Reports include visible text, host grid and
-failure diagnostics; no output is cleared or viewport forced to manufacture a match. Three
-exact-copy SwiftTerm parser tests pass on Linux Swift6.1.2 at the locked dependency revision,
-including Unicode preservation across repeated resizes and host-sized reset replay. These model
-tests do not replace new Mac window validation. Isolated Personal fixtures retain at most 512
-frame/layout events with a 1MiB serialized-event budget. Successful captures and renderer failures
-both persist the phase-specific raw-byte, string-sequence, grid and text trace; normal applications
-do not collect it. Before the first workspace capture, each phase checks visible output and
-received/rendered/ACK equality after eight narrow/wide resize cycles, recording all 16 results. The
-package collector validates source, phase and bounds and refuses symlinks and paths outside the
-fixture before copying exact bytes. Source `4185b70` / tested merge `4f99079` passes both Personal
-CI jobs, but that intermittent success does not resolve the earlier loss. Its Intel report passes 92
-Swift tests and both installation phases. New resize stress and success-trace evidence still require
-their own Mac execution.
+connection error; the original shows the activity ring and missing output. The later
+[source-bound trace](https://github.com/YondFane/uTerm/actions/runs/43794544626/artifacts/14194173758)
+at `7667201` / tested merge `3dcd55a` identifies the cause: a 28-column in-flight frame is parsed
+into a locally expanded 51-column grid; the following shell redraw overwrites retained output. Linux
+Swift6.1.2 reproduces all 121 original text/cursor states exactly, including loss at event 113. Both
+renderers now parse every frame at its recorded host dimensions, restoring only the input owner's
+viewport afterward; read-only viewers retain the host grid. Tauri queues writes and fits together,
+acknowledges only after parsing, and drops pending writes after close or stale attachment. The
+shared regression fixture retains the actual ordered bytes, resize events and original source,
+artifact and trace digest. CI retains that fixture beside its actual Swift test log in both native
+and Personal artifacts. Ten exact-copy packet/SwiftTerm tests, including three new trace
+regressions, and 49 actual xterm/terminal Node checks pass, covering old-code reproduction, output
+preservation, read-only size, u64 maximum, paused output, ordering, cancellation and failures. The
+complete Node suite passes 507 checks with 11 existing platform skips after selecting a real Linux
+JDK21; type/production build, format and bilingual documentation checks pass. Real Mac validation of
+this fix remains pending. Native workspace capture requires the marker inside the current renderer
+viewport and equal received/rendered/ACK counts, with the actual grid and frame state stable for
+250ms. Reports include visible text, host grid and failure diagnostics; no output is cleared or
+viewport forced to manufacture a match. Three exact-copy SwiftTerm parser tests pass on Linux
+Swift6.1.2 at the locked dependency revision, including Unicode preservation across repeated resizes
+and host-sized reset replay. These model tests do not replace new Mac window validation. Isolated
+Personal fixtures retain at most 512 frame/layout events with a 1MiB serialized-event budget.
+Successful captures and renderer failures both persist the phase-specific raw-byte, string-sequence,
+grid and text trace; normal applications do not collect it. Before the first workspace capture, each
+phase checks visible output and received/rendered/ACK equality after eight narrow/wide resize
+cycles, recording all 16 results. The package collector validates source, phase and bounds and
+refuses symlinks and paths outside the fixture before copying exact bytes. Source `4185b70` / tested
+merge `4f99079` passes both Personal CI jobs, but that intermittent success does not resolve the
+earlier loss. Its Intel report passes 92 Swift tests and both installation phases. New resize stress
+and success-trace evidence still require their own Mac execution.
 
 Actual same-source originals also expose a terminal-cell mismatch: the native 17px cell is 10px wide
 while ordinary WebGL uses 9px, despite equal measured font advances. SwiftTerm rounds to the nearest

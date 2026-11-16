@@ -16,6 +16,7 @@ import {
 import { autoCloseAgent, closeAttachedSession } from "../lib/session-lifecycle";
 import { decodeTerminalFrame, terminalAcknowledgement } from "../lib/terminal-frame";
 import {
+  createTerminalFrameWriter,
   followTaskReplayViewport,
   restoreTaskReplayViewport,
   taskLogText,
@@ -47,7 +48,7 @@ function synchronizeTerminalPixelGrid(term: Terminal, accelerated: boolean) {
   context.font = `${term.options.fontSize}px ${term.options.fontFamily}`;
   const spacing = terminalPixelSpacing(
     context.measureText("W").width,
-    devicePixelRatio,
+    window.devicePixelRatio,
     accelerated,
   );
   if (term.options.letterSpacing !== spacing) term.options.letterSpacing = spacing;
@@ -189,6 +190,7 @@ export function TerminalView({
   const renderer = useRef<ReturnType<typeof terminalRendererPool.register> | null>(null);
   const rendererAccelerated = useRef(false);
   const fitLayout = useRef<ReturnType<typeof attachTerminalFit> | null>(null);
+  const frameWriter = useRef<ReturnType<typeof createTerminalFrameWriter> | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
   const connection = useRef<Connection | null>(null);
   const closeRef = useRef(close);
@@ -329,6 +331,8 @@ export function TerminalView({
     });
     term.open(container.current);
     terminal.current = term;
+    const writer = createTerminalFrameWriter(term);
+    frameWriter.current = writer;
     const disposePerformanceProbe =
       import.meta.env.VITE_UTERM_STATE_QA === "1"
         ? registerTerminalPerformanceProbe(
@@ -481,12 +485,15 @@ export function TerminalView({
         if (existingOnly && current && !current.replaying && (!logView || followOutput.current))
           current.replayViewport = followTaskReplayViewport(term, current.replayViewport);
       },
+      (operation) => {
+        void writer.run(operation).catch((reason) => setError(String(reason)));
+      },
     );
     fitLayout.current = layout;
     let scaleQuery: MediaQueryList | undefined;
     const watchScale = () => {
       scaleQuery?.removeEventListener("change", watchScale);
-      scaleQuery = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+      scaleQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
       scaleQuery.addEventListener("change", watchScale);
       synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
       layout.schedule();
@@ -503,6 +510,8 @@ export function TerminalView({
         current.ready.then(() => action(current.id, "detach")).catch(console.error);
       }
       layout.dispose();
+      writer.dispose();
+      frameWriter.current = null;
       fitLayout.current = null;
       fitAddon.current = null;
       searchListener.dispose();
@@ -589,7 +598,7 @@ export function TerminalView({
     setError("");
     setInputControl(undefined);
     setStatus("starting");
-    term.reset();
+    void frameWriter.current?.run(() => term.reset()).catch((reason) => setError(String(reason)));
     term.options.disableStdin = true;
     const events = new Channel<ArrayBuffer>();
     const current: Connection = {
@@ -659,20 +668,7 @@ export function TerminalView({
           return;
         }
       }
-      // Replay at the saved dimensions before fitting, so wrapped output stays intact.
-      if (event.reset) {
-        current.replaying = true;
-        current.replayViewport = null;
-        fitLayout.current?.cancel();
-        term.reset();
-        term.resize(event.cols, event.rows);
-      } else if (event.input_control?.owned === false) {
-        fitLayout.current?.cancel();
-        if (term.cols !== event.cols || term.rows !== event.rows)
-          term.resize(event.cols, event.rows);
-      }
-      const retainedViewport =
-        logView && !followOutput.current ? term.buffer.active.viewportY : null;
+      let retainedViewport: number | null = null;
       if (import.meta.env.VITE_UTERM_STATE_QA === "1") {
         performanceStats.current.receivedFrames++;
         performanceStats.current.largestFrameBytes = Math.max(
@@ -682,73 +678,101 @@ export function TerminalView({
       }
       const render = () => {
         if (current.closed) return;
-        if (import.meta.env.VITE_UTERM_STATE_QA === "1")
-          performanceStats.current.waitingToRender = false;
-        term.write(data, () => {
-          if (current.closed) return;
-          if (import.meta.env.VITE_UTERM_STATE_QA === "1") {
-            performanceStats.current.frames++;
-            performanceStats.current.bytes += data.length;
-            if (event.reset) performanceStats.current.resets++;
-          }
-          if (event.reset) {
-            current.replaying = false;
-            // A resized host buffer can replay logs into scrollback and leave the screen blank.
-            // 宿主缓冲区调整尺寸后，回放可能把日志放入滚动历史并留下空白屏幕。
-            if (existingOnly && (!logView || followOutput.current))
-              current.replayViewport = restoreTaskReplayViewport(term);
-            fitLayout.current?.schedule();
-          } else if (existingOnly && data.length && (!logView || followOutput.current)) {
-            current.replayViewport = followTaskReplayViewport(term, current.replayViewport);
-          }
-          if (gainedControl) fitLayout.current?.schedule();
-          if (retainedViewport !== null) term.scrollToLine(retainedViewport);
-          if (event.exited) {
-            current.exited = true;
-            term.options.disableStdin = true;
-            setStatus("exited");
-            if (!autoCloseAgent(session.agent, event.code))
-              term.writeln(tx("\r\n[会话已退出：{p0}]", { p0: event.code ?? tx("未知") }));
-          }
-          // Acknowledge after xterm consumes the bytes to keep output backpressure bounded.
-          current.ready
-            .then(() => {
-              if (!current.closed)
-                return action(current.id, "ack", {
-                  sequence: terminalAcknowledgement(event.sequence),
-                });
-            })
-            .then(() => {
-              if (import.meta.env.VITE_UTERM_STATE_QA === "1" && !current.closed) {
-                performanceStats.current.acknowledgedFrames++;
-                performanceStats.current.sequence = event.sequence.toString();
-                performanceStats.current.lastAckMilliseconds = performance.now();
-              }
-              // Close agent chats only after consuming and acknowledging their final output.
-              // 仅在消费并确认最后的输出后关闭 Agent 聊天。
+        void frameWriter.current
+          ?.write(
+            { cols: event.cols, rows: event.rows, reset: event.reset, data },
+            () => !current.closed && connection.current === current,
+            () => current.inputControl?.owned !== false,
+            async () => {
               if (
-                event.exited &&
-                autoCloseAgent(session.agent, event.code) &&
-                !event.error &&
-                !current.closed &&
-                connection.current === current
-              )
-                return closeRef.current();
-            })
-            .catch((reason: unknown) => {
-              if (!current.closed) setError(session.ssh ? sshError(reason) : String(reason));
-            });
-        });
+                import.meta.env.VITE_UTERM_STATE_QA === "1" &&
+                performanceRenderDelay.current > 0
+              ) {
+                performanceStats.current.waitingToRender = true;
+                while (performanceRenderPaused.current && !current.closed)
+                  await new Promise((resolve) => setTimeout(resolve, 25));
+                if (current.closed) return;
+                await new Promise((resolve) => setTimeout(resolve, performanceRenderDelay.current));
+              }
+              if (import.meta.env.VITE_UTERM_STATE_QA === "1")
+                performanceStats.current.waitingToRender = false;
+              retainedViewport =
+                logView && !followOutput.current ? term.buffer.active.viewportY : null;
+              current.replaying = true;
+              if (event.reset) {
+                current.replayViewport = null;
+                fitLayout.current?.cancel();
+              } else if (event.input_control?.owned === false) fitLayout.current?.cancel();
+            },
+            () => {
+              if (current.closed) return;
+              current.replaying = false;
+              if (import.meta.env.VITE_UTERM_STATE_QA === "1") {
+                performanceStats.current.frames++;
+                performanceStats.current.bytes += data.length;
+                if (event.reset) performanceStats.current.resets++;
+              }
+              if (event.reset) {
+                // A resized host buffer can replay logs into scrollback and leave the screen blank.
+                // 宿主缓冲区调整尺寸后，回放可能把日志放入滚动历史并留下空白屏幕。
+                if (existingOnly && (!logView || followOutput.current))
+                  current.replayViewport = restoreTaskReplayViewport(term);
+                fitLayout.current?.schedule();
+              } else if (existingOnly && data.length && (!logView || followOutput.current)) {
+                current.replayViewport = followTaskReplayViewport(term, current.replayViewport);
+              }
+              if (gainedControl) fitLayout.current?.schedule();
+              if (retainedViewport !== null) term.scrollToLine(retainedViewport);
+              if (event.exited) {
+                current.exited = true;
+                term.options.disableStdin = true;
+                setStatus("exited");
+                if (!autoCloseAgent(session.agent, event.code))
+                  term.writeln(tx("\r\n[会话已退出：{p0}]", { p0: event.code ?? tx("未知") }));
+              }
+              // Acknowledge after xterm consumes the bytes to keep output backpressure bounded.
+              current.ready
+                .then(() => {
+                  if (!current.closed)
+                    return action(current.id, "ack", {
+                      sequence: terminalAcknowledgement(event.sequence),
+                    });
+                })
+                .then(() => {
+                  if (import.meta.env.VITE_UTERM_STATE_QA === "1" && !current.closed) {
+                    performanceStats.current.acknowledgedFrames++;
+                    performanceStats.current.sequence = event.sequence.toString();
+                    performanceStats.current.lastAckMilliseconds = performance.now();
+                  }
+                  // Close agent chats only after consuming and acknowledging their final output.
+                  // 仅在消费并确认最后的输出后关闭 Agent 聊天。
+                  if (
+                    event.exited &&
+                    autoCloseAgent(session.agent, event.code) &&
+                    !event.error &&
+                    !current.closed &&
+                    connection.current === current
+                  )
+                    return closeRef.current();
+                })
+                .catch((reason: unknown) => {
+                  if (!current.closed) setError(session.ssh ? sshError(reason) : String(reason));
+                });
+            },
+          )
+          .catch((reason) => {
+            current.replaying = false;
+            if (!current.closed) {
+              current.closed = true;
+              current.resize.dispose();
+              term.options.disableStdin = true;
+              setStatus("disconnected");
+              setError(session.ssh ? sshError(reason) : String(reason));
+              void action(current.id, "detach").catch((error) => setError(String(error)));
+            }
+          });
       };
-      if (import.meta.env.VITE_UTERM_STATE_QA === "1" && performanceRenderDelay.current > 0) {
-        performanceStats.current.waitingToRender = true;
-        const schedule = () => {
-          if (current.closed) return;
-          if (performanceRenderPaused.current) setTimeout(schedule, 25);
-          else setTimeout(render, performanceRenderDelay.current);
-        };
-        schedule();
-      } else render();
+      render();
     };
     current.ready = invoke<void>("start_session", {
       request: {

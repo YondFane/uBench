@@ -235,21 +235,17 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         let pausedAnchor = taskGeneration != nil && !taskLogFollowsOutput
             ? terminal.buffer.totalLinesTrimmed + terminal.buffer.yDisp : nil
         if taskGeneration != nil { applyingTaskLogViewport = true }
+        let intended = viewportSize ?? desiredSize ?? (terminal.cols, terminal.rows)
+        applyingReplay = true
         if packet.header.reset {
             qaReplayResets += 1
-            let intended = viewportSize ?? desiredSize ?? (terminal.cols, terminal.rows)
             viewportSize = intended
-            applyingReplay = true
             terminal.resetToInitialState()
-            terminal.resize(cols: Int(packet.header.cols), rows: Int(packet.header.rows))
-            feedFromHost(packet.bytes)
-            if inputControl?.owned != false { terminal.resize(cols: intended.0, rows: intended.1) }
-            applyingReplay = false
-            desiredSize = intended
-        } else {
-            restorePassiveSize()
-            feedFromHost(packet.bytes)
         }
+        packet.renderAtHostSize(restoring: inputControl?.owned == false ? nil : intended,
+                                resize: { terminal.resize(cols: $0, rows: $1) }, feed: feedFromHost)
+        applyingReplay = false
+        if packet.header.reset { desiredSize = intended }
         if previousControl == false && inputControl?.owned == true, let viewportSize {
             applyingReplay = true
             terminal.resize(cols: viewportSize.0, rows: viewportSize.1)

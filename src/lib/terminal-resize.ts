@@ -47,6 +47,7 @@ export function attachTerminalFit(
   canFit: () => boolean,
   onError: (reason: unknown) => void,
   afterFit?: () => void,
+  afterOutput: (operation: () => void) => void = (operation) => terminal.write("", operation),
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let revision = 0;
@@ -64,7 +65,7 @@ export function attachTerminalFit(
     // 拖动期间保持终端网格稳定，改变尺寸前先消费旧尺寸的输出。
     timer = setTimeout(() => {
       timer = undefined;
-      terminal.write("", () => {
+      afterOutput(() => {
         if (
           disposed ||
           expected !== revision ||

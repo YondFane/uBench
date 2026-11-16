@@ -61,3 +61,60 @@ export function followTaskReplayViewport(
   }
   return restoredViewport;
 }
+
+export function createTerminalFrameWriter(
+  terminal: Pick<Terminal, "cols" | "rows" | "reset" | "resize" | "write">,
+) {
+  let queue = Promise.resolve();
+  let disposed = false;
+  function run(operation: () => void | Promise<void>) {
+    const pending = queue.then(() => {
+      if (!disposed) return operation();
+    });
+    // Return the original rejection to the caller while letting guarded follow-up operations drain.
+    // 将原始失败返回调用方，同时允许受保护的后续操作排空。
+    queue = pending.catch(() => {});
+    return pending;
+  }
+  return {
+    run,
+    write(
+      frame: { cols: number; rows: number; reset: boolean; data: Uint8Array },
+      active: () => boolean,
+      restoreViewport: () => boolean,
+      before: () => void | Promise<void>,
+      after: () => void,
+    ) {
+      return run(async () => {
+        if (!active()) return;
+        await before();
+        if (disposed || !active()) return;
+        const viewport = { cols: terminal.cols, rows: terminal.rows };
+        await new Promise<void>((resolve, reject) => {
+          try {
+            if (frame.reset) terminal.reset();
+            // Parse bytes at their host grid; queued writes and fits must not resize one another.
+            // 按宿主网格解析字节，排队的写入与窗口适配不能互相改变尺寸。
+            terminal.resize(frame.cols, frame.rows);
+            terminal.write(frame.data, () => {
+              try {
+                if (!disposed && active()) {
+                  if (restoreViewport()) terminal.resize(viewport.cols, viewport.rows);
+                  after();
+                }
+                resolve();
+              } catch (reason) {
+                reject(reason);
+              }
+            });
+          } catch (reason) {
+            reject(reason);
+          }
+        });
+      });
+    },
+    dispose() {
+      disposed = true;
+    },
+  };
+}
