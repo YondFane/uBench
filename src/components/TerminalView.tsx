@@ -550,7 +550,12 @@ export function TerminalView({
       container.current,
       () => {
         synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
-        fit.fit();
+        const current = connection.current;
+        const size = fit.proposeDimensions();
+        // Keep parsing at the confirmed grid until the host delivers its ordered resize frame.
+        // 宿主交付有序尺寸帧前，始终按已确认的网格解析输出。
+        if (size && current?.receivedInitialFrame && !current.closed)
+          current.resize.request({ cols: size.cols, rows: size.rows });
       },
       () =>
         !connection.current?.replaying &&
@@ -699,9 +704,7 @@ export function TerminalView({
             current.inputControl?.owned !== false &&
             (!logView || !current.exited) &&
             !current.replaying &&
-            connection.current === current &&
-            term.rows === rows &&
-            term.cols === cols
+            connection.current === current
           ) {
             traceLayout("host-resize-before", undefined, { rows, cols });
             await action(current.id, "resize", { rows, cols });
@@ -764,7 +767,7 @@ export function TerminalView({
           ?.write(
             { cols: event.cols, rows: event.rows, reset: event.reset, data },
             () => !current.closed && connection.current === current,
-            () => current.inputControl?.owned !== false,
+            () => false,
             async () => {
               if (
                 import.meta.env.VITE_UTERM_STATE_QA === "1" &&
@@ -801,13 +804,6 @@ export function TerminalView({
                 if (event.reset) performanceStats.current.resets++;
               }
               if (event.reset) {
-                // Restoring the local grid can make the later fit a no-op; explicitly synchronize the host.
-                // 恢复本地网格后，后续适配可能不再触发尺寸事件，必须显式同步宿主。
-                if (
-                  current.inputControl?.owned !== false &&
-                  (term.cols !== event.cols || term.rows !== event.rows)
-                )
-                  current.resize.request({ cols: term.cols, rows: term.rows });
                 // A resized host buffer can replay logs into scrollback and leave the screen blank.
                 // 宿主缓冲区调整尺寸后，回放可能把日志放入滚动历史并留下空白屏幕。
                 if (existingOnly && (!logView || followOutput.current))

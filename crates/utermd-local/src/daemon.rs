@@ -48,6 +48,8 @@ pub struct Frame {
     pub foreground_agent: Option<String>,
     pub sequence: u64,
     pub reset: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resize_reset: bool,
     pub rows: u16,
     pub cols: u16,
     pub data: Vec<u8>,
@@ -647,6 +649,7 @@ impl vt100::Callbacks for TerminalReplies {
 
 struct OutputChunk {
     sequence: u64,
+    reset: bool,
     rows: u16,
     cols: u16,
     data: Vec<u8>,
@@ -660,6 +663,9 @@ struct Output {
     activity_error: Option<String>,
     structured_activity: bool,
     parser: vt100::Parser<TerminalReplies>,
+    boundary: crate::terminal_boundary::TerminalBoundary,
+    pending_resize_reset: bool,
+    evicted_through: u64,
     sequence: u64,
     chunks: VecDeque<OutputChunk>,
     task_log: bool,
@@ -682,6 +688,9 @@ impl Output {
             activity_error: None,
             structured_activity: false,
             parser: vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default()),
+            boundary: Default::default(),
+            pending_resize_reset: false,
+            evicted_through: 0,
             sequence: 0,
             chunks: VecDeque::new(),
             task_log: false,
@@ -706,7 +715,46 @@ impl Output {
         }
         self.parser.screen_mut().set_size(rows, cols);
         self.sequence += 1;
+        self.pending_resize_reset = !self.task_log;
+        self.record_resize_snapshot(false);
         true
+    }
+
+    fn retain_chunk(&mut self, data: Vec<u8>, reset: bool) {
+        let (rows, cols) = self.parser.screen().size();
+        self.bytes += data.len();
+        self.chunks.push_back(OutputChunk {
+            sequence: self.sequence,
+            reset,
+            rows,
+            cols,
+            data,
+        });
+        while self.bytes > HISTORY_BYTES {
+            if let Some(chunk) = self.chunks.pop_front() {
+                self.bytes -= chunk.data.len();
+                self.evicted_through = chunk.sequence;
+            }
+        }
+    }
+
+    fn record_resize_snapshot(&mut self, advance: bool) {
+        if !self.pending_resize_reset
+            || !self.boundary.ready()
+            || self.parser.screen().alternate_screen()
+        {
+            return;
+        }
+        // Deliver original fragments first; reset only at a complete normal-screen boundary.
+        // 先交付原始片段，仅在正常屏幕的完整边界插入重置快照。
+        if advance {
+            let Some(next) = self.sequence.checked_add(1) else {
+                return;
+            };
+            self.sequence = next;
+        }
+        self.pending_resize_reset = false;
+        self.retain_chunk(self.snapshot(), true);
     }
 
     fn record(&mut self, event: Event) {
@@ -728,6 +776,7 @@ impl Output {
                     self.pending_notice.get_or_insert_with(Instant::now);
                 }
                 let (rows, cols) = self.parser.screen().size();
+                self.boundary.feed(&data);
                 let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !self.task_log {
                         self.parser.process(&data);
@@ -742,18 +791,8 @@ impl Output {
                 } else {
                     self.error = None;
                 }
-                self.bytes += data.len();
-                self.chunks.push_back(OutputChunk {
-                    sequence: self.sequence,
-                    rows,
-                    cols,
-                    data,
-                });
-                while self.bytes > HISTORY_BYTES {
-                    if let Some(chunk) = self.chunks.pop_front() {
-                        self.bytes -= chunk.data.len();
-                    }
-                }
+                self.retain_chunk(data, false);
+                self.record_resize_snapshot(true);
             }
             Event::Exit { code } => {
                 self.exited = true;
@@ -838,26 +877,31 @@ impl Output {
         let current_grid = screen.size();
         let (mut rows, mut cols) = current_grid;
         let mut sequence = self.sequence;
-        let reset = after.is_none_or(|cursor| {
-            cursor > self.sequence
-                || self
-                    .chunks
-                    .front()
-                    .is_some_and(|first| cursor.saturating_add(1) < first.sequence)
-        });
-        let data = if reset {
+        let replay_reset =
+            after.is_none_or(|cursor| cursor > self.sequence || cursor < self.evicted_through);
+        let mut resize_reset = false;
+        let data = if replay_reset {
             self.snapshot()
         } else {
             let chunks = self
                 .chunks
                 .iter()
                 .filter(|chunk| after.is_some_and(|cursor| chunk.sequence > cursor));
-            if let Some(first) = chunks.clone().next() {
+            let first = chunks.clone().next();
+            if let Some(first) = first {
                 (rows, cols) = (first.rows, first.cols);
+                resize_reset = first.reset;
             }
-            // Redraws from different grids cannot share one frame header, even when a later grid repeats.
-            // 不同网格的重绘不能共用帧头，即使后续再次出现相同网格，也必须保留中间边界。
-            let batch = chunks.take_while(|chunk| (chunk.rows, chunk.cols) == (rows, cols));
+            // A resize snapshot occupies its own ordered frame and never consumes later raw output.
+            // 尺寸快照独占有序帧，绝不吞并后续原始输出。
+            let batch = chunks.take_while(|chunk| {
+                (chunk.rows, chunk.cols) == (rows, cols)
+                    && if resize_reset {
+                        first.is_some_and(|first| chunk.sequence == first.sequence)
+                    } else {
+                        !chunk.reset
+                    }
+            });
             let length = batch.clone().map(|chunk| chunk.data.len()).sum();
             let mut data = Vec::with_capacity(length);
             let mut included = None;
@@ -880,7 +924,7 @@ impl Output {
         Frame {
             input_control: None,
             agent_activity_error: self.activity_error.clone(),
-            agent_events: Some(if reset {
+            agent_events: Some(if replay_reset {
                 vec![]
             } else {
                 self.activity_events
@@ -895,7 +939,8 @@ impl Output {
             agent_state: self.agent_state.clone(),
             foreground_agent: self.foreground_agent.clone(),
             sequence,
-            reset,
+            reset: replay_reset || resize_reset,
+            resize_reset,
             rows,
             cols,
             data,
@@ -2326,6 +2371,64 @@ mod tests {
     }
 
     #[test]
+    fn canonical_windows_stream_matches_the_shared_client_fixture() {
+        let captured: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-tail-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(24, 80, None);
+        let mut stream = Vec::new();
+        for phase in ["frames", "reopenFrames"] {
+            let initial = output.frame(None);
+            stream.push(serde_json::json!({
+                "phase": phase, "sequence": initial.sequence.to_string(),
+                "rows": initial.rows, "columns": initial.cols, "reset": true,
+                "resizeReset": false, "snapshotText": String::from_utf8(initial.data).unwrap(),
+            }));
+            let mut cursor = initial.sequence;
+            for (index, input) in captured[phase].as_array().unwrap().iter().enumerate() {
+                if phase == "reopenFrames" && input["reset"] == true {
+                    continue;
+                }
+                output.resize(
+                    input["rows"].as_u64().unwrap() as u16,
+                    input["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(input["data"].clone()).unwrap(),
+                });
+                while cursor < output.sequence {
+                    let frame = output.frame(Some(cursor));
+                    assert!(frame.sequence > cursor);
+                    let mut saved = serde_json::json!({
+                        "phase": phase, "sequence": frame.sequence.to_string(),
+                        "rows": frame.rows, "columns": frame.cols, "reset": frame.reset,
+                        "resizeReset": frame.resize_reset,
+                    });
+                    if frame.reset {
+                        assert!(frame.resize_reset);
+                        saved["snapshotText"] = String::from_utf8(frame.data).unwrap().into();
+                    } else {
+                        assert_eq!(
+                            frame.data,
+                            serde_json::from_value::<Vec<u8>>(input["data"].clone()).unwrap()
+                        );
+                        saved["inputIndex"] = index.into();
+                    }
+                    stream.push(saved);
+                    cursor = frame.sequence;
+                }
+            }
+        }
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-canonical-resize.json"
+        ))
+        .unwrap();
+        assert_eq!(serde_json::json!(stream), expected["frames"]);
+    }
+
+    #[test]
     fn recorded_native_peer_output_survives_cached_reopen() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../shared/fixtures/terminal-macos-peer-replay.json"
@@ -2619,7 +2722,11 @@ mod tests {
         assert_eq!((before.rows, before.cols), (28, 28));
         assert_eq!(before.sequence.to_string(), expected[0]["sequence"]);
         assert_eq!(before.data, first);
-        let after = output.frame(Some(before.sequence));
+        let resized = output.frame(Some(before.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert_eq!((resized.rows, resized.cols, resized.sequence), (30, 51, 34));
+        let after = output.frame(Some(resized.sequence));
+        assert!(!after.reset);
         assert_eq!((after.rows, after.cols), (30, 51));
         assert_eq!(after.sequence.to_string(), expected[1]["sequence"]);
         assert_eq!(after.data, second);
@@ -2643,19 +2750,26 @@ mod tests {
             data: b"last".to_vec(),
         });
         let mut cursor = 0;
-        for (cols, sequence, data) in [
-            (80, 1, b"first".as_slice()),
-            (40, 3, b"middle".as_slice()),
-            (80, 5, b"last".as_slice()),
+        let mut raw = Vec::new();
+        for (cols, sequence, reset) in [
+            (80, 1, false),
+            (40, 2, true),
+            (40, 3, false),
+            (80, 4, true),
+            (80, 5, false),
         ] {
             let frame = output.frame(Some(cursor));
-            assert!(!frame.reset);
             assert_eq!(
-                (frame.cols, frame.sequence, frame.data.as_slice()),
-                (cols, sequence, data)
+                (frame.cols, frame.sequence, frame.reset),
+                (cols, sequence, reset)
             );
+            assert_eq!(frame.resize_reset, reset);
+            if !reset {
+                raw.push(frame.data);
+            }
             cursor = frame.sequence;
         }
+        assert_eq!(raw, [b"first".as_slice(), b"middle", b"last"]);
         let snapshot = output.frame(None);
         assert!(snapshot.reset);
         assert_eq!(
@@ -2683,7 +2797,11 @@ mod tests {
         assert!(!first.exited);
         assert_eq!(first.code, None);
         assert!(first.agent_events.as_ref().unwrap().is_empty());
-        let last = output.frame(Some(first.sequence));
+        let resized = output.frame(Some(first.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert!(!resized.exited);
+        assert!(resized.agent_events.as_ref().unwrap().is_empty());
+        let last = output.frame(Some(resized.sequence));
         assert_eq!(last.data, b"after");
         assert!(last.exited);
         assert_eq!(last.code, Some(0));
@@ -2698,7 +2816,7 @@ mod tests {
     }
 
     #[test]
-    fn grid_batches_preserve_empty_resize_updates_after_older_bytes() {
+    fn grid_batches_preserve_resize_snapshots_after_older_bytes() {
         let mut output = Output::new(24, 80, None);
         output.record(Event::Output {
             sequence: 0,
@@ -2709,7 +2827,10 @@ mod tests {
         assert_eq!((first.cols, first.sequence), (80, 1));
         let resized = output.frame(Some(first.sequence));
         assert_eq!((resized.rows, resized.cols, resized.sequence), (30, 40, 2));
-        assert!(resized.data.is_empty());
+        assert!(resized.reset && resized.resize_reset);
+        let mut replay = vt100::Parser::new(30, 40, 3000);
+        replay.process(&resized.data);
+        assert!(replay.screen().contents().contains("old grid"));
         assert!(!output.resize(30, 40));
         assert_eq!(output.sequence, 2);
     }
@@ -2732,7 +2853,13 @@ mod tests {
         assert!(serde_json::to_string(&first)
             .unwrap()
             .contains("\"sequence\":18446744073709551613"));
-        let last = output.frame(Some(first.sequence));
+        let resized = output.frame(Some(first.sequence));
+        assert_eq!(resized.sequence, u64::MAX - 1);
+        assert!(resized.reset && resized.resize_reset);
+        assert!(serde_json::to_string(&resized)
+            .unwrap()
+            .contains("18446744073709551614"));
+        let last = output.frame(Some(resized.sequence));
         assert_eq!(last.sequence, u64::MAX);
         assert_eq!(last.data, b"last");
         let consumed = output.frame(Some(last.sequence));
@@ -2759,6 +2886,100 @@ mod tests {
         assert_eq!(first.data, bytes[..2]);
         assert_eq!(last.data, bytes[2..]);
         assert_eq!([first.data, last.data].concat(), bytes);
+        let resized = output.frame(Some(last.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert_eq!(resized.sequence, 4);
+        let mut replay = vt100::Parser::new(resized.rows, resized.cols, 3000);
+        replay.process(&resized.data);
+        assert!(replay.screen().contents().contains("中文"));
+    }
+
+    #[test]
+    fn resize_snapshots_wait_for_split_controls_and_preserve_original_fragments() {
+        for (head, tail) in [
+            (b"\x1b[31".as_slice(), b"mRED\x1b[m".as_slice()),
+            (b"\x1b]0;ti", b"tle\x07TEXT"),
+            (b"\x1bP1qignored", b"payload\x1b\\TEXT"),
+        ] {
+            let mut output = Output::new(24, 80, None);
+            output.record(Event::Output {
+                sequence: 0,
+                data: head.to_vec(),
+            });
+            output.resize(20, 40);
+            output.record(Event::Output {
+                sequence: 0,
+                data: tail.to_vec(),
+            });
+            let first = output.frame(Some(0));
+            let last = output.frame(Some(first.sequence));
+            assert!(!first.reset && !last.reset);
+            assert_eq!([first.data, last.data].concat(), [head, tail].concat());
+            let snapshot = output.frame(Some(last.sequence));
+            assert!(snapshot.reset && snapshot.resize_reset);
+            assert_eq!(
+                (snapshot.rows, snapshot.cols, snapshot.sequence),
+                (20, 40, 4)
+            );
+        }
+    }
+
+    #[test]
+    fn resize_snapshots_preserve_alternate_screens_and_do_not_recurse_task_logs() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"NORMAL\x1b[?1049hALT".to_vec(),
+        });
+        output.resize(20, 40);
+        let alternate = output.frame(Some(1));
+        assert!(!alternate.reset && alternate.data.is_empty());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        let leave = output.frame(Some(2));
+        assert!(!leave.reset);
+        assert_eq!(leave.data, b"\x1b[?1049l");
+        let normal = output.frame(Some(leave.sequence));
+        assert!(normal.reset && normal.resize_reset);
+        assert!(String::from_utf8_lossy(&normal.data).contains("NORMAL"));
+
+        let mut task = Output::new(24, 80, None);
+        task.task_log = true;
+        task.record(Event::Output {
+            sequence: 0,
+            data: b"task\n".to_vec(),
+        });
+        task.resize(20, 40);
+        let size = task.frame(Some(1));
+        assert!(!size.reset && size.data.is_empty());
+        assert_eq!(task.chunks.len(), 1);
+        assert_eq!(task.frame(None).data, b"\x1bctask\r\n");
+    }
+
+    #[test]
+    fn resize_snapshots_retain_activity_and_recover_an_evicted_entire_queue() {
+        let mut output = Output::new(24, 80, Some("codex"));
+        output.activity("notice", "hook");
+        output.resize(20, 40);
+        let frame = output.frame(Some(0));
+        assert!(frame.reset && frame.resize_reset);
+        assert_eq!(frame.agent_events.unwrap().len(), 1);
+        let mut legacy = serde_json::to_value(output.frame(None)).unwrap();
+        assert!(legacy.get("resize_reset").is_none());
+        legacy.as_object_mut().unwrap().remove("resize_reset");
+        assert!(
+            !serde_json::from_value::<Frame>(legacy)
+                .unwrap()
+                .resize_reset
+        );
+
+        output.retain_chunk(vec![b'x'; HISTORY_BYTES + 1], false);
+        assert!(output.chunks.is_empty());
+        let fallback = output.frame(Some(0));
+        assert!(fallback.reset && !fallback.resize_reset);
+        assert!(!fallback.data.is_empty());
     }
 
     #[test]

@@ -44,6 +44,15 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
       createRequire(import.meta.url)(`@xterm/addon-${name}`),
     ),
   );
+  const ActualFitAddon = globalThis.noticeAddons.FitAddon;
+  globalThis.noticeAddons.FitAddon = class extends ActualFitAddon {
+    proposeDimensions() {
+      return { cols: 40, rows: 24 };
+    }
+    fit() {
+      throw new Error("A local fit must wait for the confirmed host frame");
+    }
+  };
   const server = await createServer({
     configFile: false,
     ssr: { noExternal: [/^@xterm\//] },
@@ -64,7 +73,7 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
             return "export const {FitAddon, SearchAddon, WebLinksAddon, WebglAddon} = globalThis.noticeAddons;";
           if (id === "\0notice-layout")
             return `
-          export function attachTerminalFit() { return { schedule() {}, cancel() {}, dispose() {} }; }
+          export function attachTerminalFit(_term, _container, fit) { globalThis.noticeFit = fit; return { schedule() {}, cancel() {}, dispose() {} }; }
           export function createTerminalResizeQueue(send) { return { request(size) { void send(size); }, dispose() {} }; }
         `;
         },
@@ -164,7 +173,13 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
       await act(async () => term.paste("during-output"));
       assert.deepEqual(writes, reset ? [] : [Array.from(Buffer.from("during-output"))]);
       await act(async () => complete());
-      if (reset) assert.deepEqual(resizes, [{ cols: 40, rows: 24 }]);
+      assert.equal(term.cols, 80);
+      assert.deepEqual(resizes, []);
+      if (!reset) {
+        await act(async () => globalThis.noticeFit());
+        assert.deepEqual(resizes, [{ cols: 40, rows: 24 }]);
+        assert.equal(term.cols, 80);
+      }
       writes.length = 0;
     }
     t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -50,12 +50,12 @@ pub fn observe_host_cache(
         bytes += frame.data.len();
         frames.push(json!({
             "after": cursor.to_string(), "sequence": frame.sequence.to_string(),
-            "rows": frame.rows, "columns": frame.cols, "reset": frame.reset,
+            "rows": frame.rows, "columns": frame.cols, "reset": frame.reset, "resizeReset": frame.resize_reset,
             "bytesBase64": base64::engine::general_purpose::STANDARD.encode(&frame.data),
             "error": frame.error, "exited": frame.exited,
         }));
         cursor = frame.sequence;
-        if frame.reset {
+        if frame.reset && !frame.resize_reset {
             failure = Some("QA cache reads encountered a reset gap".to_owned());
         }
     }
@@ -221,6 +221,7 @@ mod tests {
             foreground_agent: None,
             sequence: u64::MAX,
             reset: true,
+            resize_reset: false,
             rows: 24,
             cols: 80,
             data: "\0中文 é".as_bytes().to_vec(),
@@ -261,6 +262,21 @@ mod tests {
                 .unwrap(),
             cache_frame().data
         );
+    }
+
+    #[test]
+    fn trailing_cache_reads_distinguish_ordered_resize_snapshots_from_gaps() {
+        let mut trace = json!({"events": [{"event": "frame-after", "sequence": "0"}]});
+        observe_host_cache(&mut trace, "session", "generation", |after| {
+            let mut frame = cache_frame();
+            frame.sequence = 1;
+            frame.resize_reset = after.is_some();
+            Ok(frame)
+        })
+        .unwrap();
+        assert_eq!(trace["hostCacheReads"]["completeThroughSnapshot"], true);
+        assert_eq!(trace["hostCacheReads"]["frames"][0]["resizeReset"], true);
+        assert_eq!(trace["hostCacheReads"]["frames"][0]["reset"], true);
     }
 
     #[test]

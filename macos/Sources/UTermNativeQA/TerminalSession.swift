@@ -254,14 +254,11 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
             viewportSize = intended
             terminal.resetToInitialState()
         }
-        packet.renderAtHostSize(restoring: inputControl?.owned == false ? nil : intended,
+        packet.renderAtHostSize(restoring: nil,
                                 resize: { terminal.resize(cols: $0, rows: $1) }, feed: feedFromHost)
         applyingReplay = false
         if packet.header.reset { desiredSize = intended }
         if previousControl == false && inputControl?.owned == true, let viewportSize {
-            applyingReplay = true
-            terminal.resize(cols: viewportSize.0, rows: viewportSize.1)
-            applyingReplay = false
             desiredSize = viewportSize
         }
         if taskGeneration != nil {

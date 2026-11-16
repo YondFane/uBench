@@ -668,20 +668,31 @@ retains 52 initial packets, including the missing tail, and 6 reopen packets. Wi
 replaying those bytes matches the actual damaged host snapshot exactly: shrinking 35 to 34 columns
 retains the `+`, then the remote full-screen redraw overwrites it at the viewport boundary.
 
-The host now reflows older history and the live viewport independently, preventing rewritten history
+The host reflows older history and the live viewport independently, preventing rewritten history
 from being pulled into the screen the PTY is about to repaint. History remains bounded by its
-configured capacity.
+configured capacity. During resizing, the host delivers a normal-screen snapshot in sequence before
+new-grid output. The WebView requests its proposed dimensions without first resizing its parser;
+both clients render at the confirmed host grid without restoring a different grid after each packet.
+Snapshots wait for complete UTF-8 and control sequences, preserve original fragments, and defer
+through alternate-screen use. Task logs retain their pipe bytes without inserting display snapshots.
+Ordered resize resets keep activity events; actual byte-budget eviction still requires replay. The
+optional local-host `resize_reset` marker defaults to false for older frames and does not change the
+Core binary header or its decimal u64 sequence representation.
 
 The captured regression fails before the fix and passes afterward through both initial and reopened
 redraws; a separate capacity regression covers repeated width changes. The retained reopen client
 reset is evidence of the old damaged cache, and is not fed back as PTY output during host replay.
 
-Linux validation passes 81 host checks / 2 existing ignores plus integration, Core/FFI, 17
-production backend checks / 1 existing ignore, 29 QA backend checks / 1 existing ignore, 514 Node
-checks / 11 conditional skips, 117 Python tooling checks, type checking and production/desktop
-builds. The capacity test also clears the live viewport before resizing, keeping its unused rows
-from expanding the history allowance. Fresh actual Windows/Mac execution must still verify the
-production fix.
+Linux validation passes 87 host checks / 2 existing ignores plus integration. The shared
+canonical-resize fixture compares all host frames against the production xterm writer using 52
+initial raw packets and 5 raw reopen packets; the old damaged client reset is replaced only by the
+new host snapshot. Both phases require all 541 non-whitespace prefix characters. Boundary tests
+cover split Unicode/control sequences, alternate screens, task logs, activity events, complete queue
+eviction and maximum-u64 ordering. The capacity test clears the live viewport before resizing.
+Core/FFI, 17 production backend checks / 1 existing ignore, 30 QA backend checks / 1 existing
+ignore, 515 Node checks / 11 conditional skips, 117 Python tooling checks, type checking and
+production/desktop builds pass. Fresh actual Windows/Mac execution and original-window inspection
+remain required; this captured-input regression is not native runtime acceptance.
 
 The same `0a68f2e` Intel Native job also stops during compilation: its
 [retained build log](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)

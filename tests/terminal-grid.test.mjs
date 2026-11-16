@@ -21,6 +21,64 @@ const frame = (event) => ({
   data: Buffer.from(event.bytesBase64, "base64"),
 });
 
+test("canonical host resize frames retain the complete Windows prefix through reopening", async () => {
+  const captured = JSON.parse(
+    readFileSync(
+      new URL("../shared/fixtures/terminal-windows-ssh-tail-replay.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const canonical = JSON.parse(
+    readFileSync(
+      new URL("../shared/fixtures/terminal-windows-ssh-canonical-resize.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const normalize = (value) => value.replace(/\s/gu, "");
+  const expected = normalize(captured.expectedPrefixText);
+  assert.equal(expected.length, 541);
+  for (const phase of ["frames", "reopenFrames"]) {
+    const term = new xterm.Terminal({
+      cols: 80,
+      rows: 24,
+      scrollback: 3000,
+      allowProposedApi: true,
+    });
+    const writer = createTerminalFrameWriter(term);
+    let seen = false;
+    let previous;
+    let rawCount = 0;
+    try {
+      for (const event of canonical.frames.filter((event) => event.phase === phase)) {
+        const sequence = BigInt(event.sequence);
+        if (previous !== undefined) assert(sequence > previous);
+        previous = sequence;
+        const data = event.reset
+          ? Buffer.from(event.snapshotText)
+          : Buffer.from(captured[phase][event.inputIndex].data);
+        if (!event.reset) rawCount++;
+        await writer.write(
+          { cols: event.columns, rows: event.rows, reset: event.reset, data },
+          () => true,
+          () => false,
+          () => {},
+          () => {},
+        );
+        const retained = normalize(text(term)).includes(expected);
+        if (seen) assert(retained, `${phase} loses the complete prefix at ${event.sequence}`);
+        seen ||= retained;
+        assert.equal(term.cols, event.columns);
+        assert.equal(term.rows, event.rows);
+      }
+      assert(seen, `${phase} never renders the complete prefix`);
+      assert.equal(rawCount, phase === "frames" ? 52 : 5);
+    } finally {
+      writer.dispose();
+      term.dispose();
+    }
+  }
+});
+
 test("SSH replay validation detects a missing column even when the short marker survives", async () => {
   const fixture = JSON.parse(
     readFileSync(new URL("../shared/fixtures/ssh-qa.json", import.meta.url), "utf8"),

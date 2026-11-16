@@ -285,6 +285,7 @@ impl Links {
                             foreground_agent: None,
                             sequence: 0,
                             reset: false,
+                            resize_reset: false,
                             rows,
                             cols,
                             data: vec![],
@@ -536,6 +537,7 @@ mod tests {
             foreground_agent: None,
             sequence: 42,
             reset: true,
+            resize_reset: false,
             rows: 24,
             cols: 80,
             data: (0..=255).collect(),
@@ -543,9 +545,10 @@ mod tests {
             code: Some(1),
             error: Some("连接错误".into()),
         };
-        for data in [frame.data.clone(), vec![]] {
+        for (data, resize_reset) in [(frame.data.clone(), false), (vec![], true)] {
             let frame = Frame {
                 data,
+                resize_reset,
                 ..frame.clone()
             };
             let bytes = encode_frame(&frame, None);
@@ -554,6 +557,7 @@ mod tests {
                 serde_json::from_slice(&bytes[4..4 + length]).unwrap();
             let mut expected = serde_json::to_value(&frame).unwrap();
             expected.as_object_mut().unwrap().remove("data");
+            expected.as_object_mut().unwrap().remove("resize_reset");
             assert_eq!(metadata, expected);
             assert_eq!(&bytes[4 + length..], frame.data);
         }
@@ -592,6 +596,7 @@ mod tests {
                 agent_activity_error: None,
                 foreground_agent: None,
                 reset: true,
+                resize_reset: false,
                 rows: 24,
                 cols: 80,
                 data: vec![0, 255],
