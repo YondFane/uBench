@@ -3,6 +3,7 @@
 
 def policy_scenes(fixture, phase, head, tested, system):
     rows = []
+    heading, paragraph = fixture['files']['README.md'].strip().split('\n\n')
     for item in fixture['runPanelScenes']:
         for kind in fixture['runPanelKinds']:
             for state in fixture['runPanelStates']:
@@ -10,6 +11,7 @@ def policy_scenes(fixture, phase, head, tested, system):
                 rows.append(dict(item, kind=kind, state=state, passed=True, actualToolbarButton=True,
                                  actualExpandAndRestore=True, retainedPanelView=True, terminalGenerationRetained=True,
                                  canonicalWorkspaceRetained=True, fileVisible=state == 'file',
+                                 filePreviewHeadingVisible=state == 'file', filePreviewHeading=heading.removeprefix('# ') if state == 'file' else '', filePreviewParagraph=paragraph if state == 'file' else '',
                                  panelLeft=100, panelTop=item['height']-height, panelWidth=item['width']-200, panelHeight=height, panelHeaderHeight=46,
                                  sourceHeadSHA=head, testedMergeSHA=tested, platform='macOS', architecture='arm64', system=system,
                                  screenshot=f"personal-{phase}-run-{kind}-{state}-{item['language']}-{item['appearance']}-{item['width']}.png"))

@@ -5,6 +5,7 @@ import { visibleControlBounds } from "./visible-bounds";
 
 type Scene = { language: "en" | "zh-Hans"; appearance: string; width: number; height: number };
 type Fixture = {
+  files: Record<string, string>;
   runPanelKinds: string[];
   runPanelScenes: Scene[];
   runFormInput: {
@@ -19,14 +20,20 @@ type Fixture = {
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
-async function until<T>(read: () => T | Promise<T>, label: string): Promise<NonNullable<T>> {
+async function until<T>(
+  read: () => T | Promise<T>,
+  label: string,
+  diagnose?: () => unknown,
+): Promise<NonNullable<T>> {
   const deadline = performance.now() + 20000;
   while (performance.now() < deadline) {
     const value = await read();
     if (value) return value as NonNullable<T>;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new Error("Run-panel parity timed out: " + label);
+  throw new Error(
+    "Run-panel parity timed out: " + label + (diagnose ? ": " + JSON.stringify(diagnose()) : ""),
+  );
 }
 export async function runPanelParity(
   fixture: Fixture,
@@ -45,6 +52,9 @@ export async function runPanelParity(
   const generation = host.sessions.find((entry) => entry.spec.id === "ui-parity-0")?.generation;
   assert(generation, "Missing actual terminal generation");
   const workspace = await snapshot();
+  const [readmeHeading, readmeParagraph] = fixture.files["README.md"].trim().split("\n\n");
+  const expectedHeading = readmeHeading.replace(/^# /, "");
+  assert(expectedHeading && readmeParagraph, "Missing shared Markdown preview fixture");
   const unchanged = async () => {
     const after = await invoke<typeof host>("qa_host_status");
     assert(
@@ -126,7 +136,13 @@ export async function runPanelParity(
       const capture = async (state: string) => {
         await unchanged();
         assert(panel.isConnected, "The retained panel was replaced");
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        // Restore the form viewport after Save scrolled its button into view.
+        // 保存操作滚动到按钮后，还原表单视口以对照同一组可见字段。
+        const configuration = panel.querySelector<HTMLElement>(".java-run-configuration");
+        assert(configuration, "Missing actual configuration viewport");
+        configuration.scrollTop = 0;
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
         const bounds = panel.getBoundingClientRect();
         assert(
           bounds.left >= 0 &&
@@ -144,6 +160,45 @@ export async function runPanelParity(
             ),
             "Run panel is beside a different file",
           );
+        const preview = fileVisible
+          ? await until(
+              () => {
+                const article = document.querySelector<HTMLElement>(
+                  ".file-editor .markdown-preview",
+                );
+                const heading = article?.querySelector<HTMLElement>("h1");
+                const paragraph = article?.querySelector<HTMLElement>("p");
+                if (!article || !heading || !paragraph) return null;
+                article.scrollTop = 0;
+                const rect = heading.getBoundingClientRect(),
+                  visible = visibleControlBounds(heading);
+                return heading.innerText.trim() === expectedHeading &&
+                  paragraph.innerText.trim() === readmeParagraph &&
+                  rect.width > 0 &&
+                  rect.height > 0 &&
+                  Math.abs(visible.width - rect.width) <= 0.5 &&
+                  Math.abs(visible.height - rect.height) <= 0.5 &&
+                  getComputedStyle(heading).visibility === "visible"
+                  ? { heading: heading.innerText.trim(), paragraph: paragraph.innerText.trim() }
+                  : null;
+              },
+              "actual visible Markdown heading and fixture paragraph beside retained run panel",
+              () => {
+                const article = document.querySelector<HTMLElement>(
+                  ".file-editor .markdown-preview",
+                );
+                const heading = article?.querySelector<HTMLElement>("h1");
+                return {
+                  actualText: article?.innerText,
+                  articleBounds: article?.getBoundingClientRect().toJSON(),
+                  headingBounds: heading?.getBoundingClientRect().toJSON(),
+                  visibleHeadingBounds: heading ? visibleControlBounds(heading) : null,
+                  headingVisibility: heading ? getComputedStyle(heading).visibility : null,
+                  editorError: document.querySelector(".file-editor [role=alert]")?.textContent,
+                };
+              },
+            )
+          : null;
         const sample = terminalPerformanceSnapshot("ui-parity-0");
         assert(
           sample && sample.columns > 0 && sample.rows > 0,
@@ -160,6 +215,9 @@ export async function runPanelParity(
           terminalGenerationRetained: true,
           canonicalWorkspaceRetained: true,
           fileVisible,
+          filePreviewHeadingVisible: !!preview,
+          filePreviewHeading: preview?.heading ?? "",
+          filePreviewParagraph: preview?.paragraph ?? "",
           panelLeft: bounds.left,
           panelTop: bounds.top,
           panelWidth: bounds.width,

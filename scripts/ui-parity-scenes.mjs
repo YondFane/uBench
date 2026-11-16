@@ -77,6 +77,23 @@ export function assertParityOperations(scenes, fixture) {
     ])
       assert.equal(checks[key], true, `Unverified run-panel control: ${key}`);
     assert.equal(checks.fileVisible, checks.state === "file");
+    const fileVisible = checks.state === "file";
+    const [heading, paragraph] = fixture.files["README.md"].trim().split("\n\n");
+    assert.equal(
+      checks.filePreviewHeadingVisible,
+      fileVisible,
+      "Unverified visible Markdown heading",
+    );
+    assert.equal(
+      checks.filePreviewHeading,
+      fileVisible ? heading.replace(/^# /, "") : "",
+      "Wrong actual Markdown heading",
+    );
+    assert.equal(
+      checks.filePreviewParagraph,
+      fileVisible ? paragraph : "",
+      "Wrong actual Markdown paragraph",
+    );
   }
   const forms = scenes.filter((row) => row.scenario.startsWith("run-form-"));
   const expectedForms = fixture.runPanelScenes.flatMap((scene) =>

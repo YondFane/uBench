@@ -161,6 +161,19 @@ class ParityEvidenceTests(unittest.TestCase):
         self.n = copy.deepcopy(original); self.n["runPanelActualFileCloseAndHideVerified"] = False
         with self.assertRaises(AssertionError): self.run_compare()
 
+    def test_run_file_scenes_reject_blank_hidden_and_substituted_markdown(self):
+        native, ordinary = copy.deepcopy(self.n), copy.deepcopy(self.t)
+        for side in ['native', 'ordinary']:
+            for field, values in [('filePreviewHeadingVisible', [None, False, 1, 'true']),
+                                  ('filePreviewHeading', [None, '', 'Different heading']),
+                                  ('filePreviewParagraph', [None, '', 'Stale paragraph'])]:
+                for value in values:
+                    self.n, self.t = copy.deepcopy(native), copy.deepcopy(ordinary)
+                    rows = self.n['runPanelScenes'] if side == 'native' else [row['checks'] for row in self.t['scenes'] if row['scenario'].startswith('run-')]
+                    next(row for row in rows if row.get('state') == 'file')[field] = value
+                    with self.subTest(side=side, field=field, value=value), self.assertRaises(AssertionError):
+                        self.run_compare()
+
     def test_pr_tool_width_and_missing_or_modified_operations_are_rejected(self):
         baseline = copy.deepcopy(self.n)
         for key, value in [("modalWidth",128), ("readableFields",False), ("noGitHubWrites",False), ("form",{}), ("modalLeft", float("nan"))]:

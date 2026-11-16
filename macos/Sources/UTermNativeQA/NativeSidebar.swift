@@ -389,14 +389,21 @@ struct NativeSidebar: NSViewRepresentable {
             if rows[row].key == "ssh-quick" {
                 let width = max(1, (tableView.tableColumns.first?.width ?? tableView.bounds.width) - 16)
                 let title = quickSSHTitle(rows[row].name, settings: model?.settings ?? .null)
-                let height = title.boundingRect(with: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
-                return max(28, ceil(height)) + 4
+                let storage = NSTextStorage(attributedString: title), layout = NSLayoutManager()
+                let container = NSTextContainer(containerSize: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+                container.lineFragmentPadding = 0; storage.addLayoutManager(layout); layout.addTextContainer(container)
+                var lines = 0
+                layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(for: container)) { _, _, _, _, _ in lines += 1 }
+                let paragraph = title.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+                // Match CSS line boxes instead of adding Cocoa font leading again after wrapping.
+                // 使用与 CSS 相同的行框，避免换行后再次叠加 Cocoa 字体行间距。
+                return max(28, CGFloat(max(1, lines)) * (paragraph?.minimumLineHeight ?? 18)) + 4
             }
             guard rows[row].sectionID != nil else { return tableView.rowHeight }
             return CGFloat(CoreChrome.sidebarSectionHeight + (row == 0 ? 0 : CoreChrome.sidebarSectionGap))
         }
         private func quickSSHTitle(_ name: String, settings: JSONValue) -> NSAttributedString {
-            let font = NativePreferences.semiboldFont(settings["interfaceFont"].string ?? "", size: CGFloat(settings["interfaceSize"].number ?? 13))
+            let font = NativePreferences.font(settings["interfaceFont"].string ?? "", size: CGFloat(settings["interfaceSize"].number ?? 13))
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center; paragraph.lineBreakMode = .byWordWrapping
             paragraph.minimumLineHeight = max(18, font.pointSize * 1.4); paragraph.maximumLineHeight = paragraph.minimumLineHeight
@@ -636,7 +643,7 @@ struct NativeSidebar: NSViewRepresentable {
                     button.cell?.wraps = true; button.cell?.usesSingleLineMode = false; button.cell?.lineBreakMode = .byWordWrapping
                     button.contentTintColor = NativePreferences.color(palette["text"], fallback: .labelColor)
                     button.identifier = NSUserInterfaceItemIdentifier("native-ssh-quick")
-                    button.font = NativePreferences.semiboldFont(settings["interfaceFont"].string ?? "", size: CGFloat(settings["interfaceSize"].number ?? 13))
+                    button.font = NativePreferences.font(settings["interfaceFont"].string ?? "", size: CGFloat(settings["interfaceSize"].number ?? 13))
                     button.attributedTitle = quickSSHTitle(item.name, settings: settings)
                     button.isEnabled = model?.busy == false
                     control = button

@@ -76,6 +76,11 @@ def validate_run_panels(scenes, fixture):
         for key in ['passed', 'actualToolbarButton', 'actualExpandAndRestore', 'retainedPanelView', 'terminalGenerationRetained', 'canonicalWorkspaceRetained']:
             assert row.get(key) is True, 'Unverified run-panel operation: ' + key
         assert type(row.get('fileVisible')) is bool and row['fileVisible'] == (row['state'] == 'file'), 'Run-panel file coexistence was not executed'
+        file_visible = row['state'] == 'file'
+        heading, paragraph = fixture['files']['README.md'].strip().split('\n\n')
+        assert row.get('filePreviewHeadingVisible') is file_visible, 'Actual visible Markdown heading was not verified'
+        assert row.get('filePreviewHeading') == (heading.removeprefix('# ') if file_visible else ''), 'Wrong or empty actual Markdown heading'
+        assert row.get('filePreviewParagraph') == (paragraph if file_visible else ''), 'Wrong or empty actual Markdown paragraph'
         for key in ['panelLeft', 'panelTop', 'panelWidth', 'panelHeight', 'panelHeaderHeight']:
             value = row.get(key)
             assert type(value) in [int, float] and math.isfinite(value) and value >= 0, 'Missing actual run-panel geometry: ' + key

@@ -145,6 +145,9 @@ const runEvidence = fixture.runPanelScenes.flatMap((item) =>
         terminalGenerationRetained: true,
         canonicalWorkspaceRetained: true,
         fileVisible: state === "file",
+        filePreviewHeadingVisible: state === "file",
+        filePreviewHeading: state === "file" ? "UI parity" : "",
+        filePreviewParagraph: state === "file" ? "Temporary comparison project." : "",
         panelLeft: 100,
         panelTop: 240,
         panelWidth: item.width - 200,
@@ -449,6 +452,16 @@ test("run-panel proof rejects unexecuted controls, duplicate scenes, invalid fra
   assert.throws(() => verify([...runEvidence.slice(1), runEvidence[1]]));
   assert.throws(() => verify(runEvidence.slice(1)));
   assert.throws(() => verify(runEvidence, null));
+  for (const [field, values] of [
+    ["filePreviewHeadingVisible", [undefined, false, 1, "true"]],
+    ["filePreviewHeading", [undefined, "", "Other document"]],
+    ["filePreviewParagraph", [undefined, "", "Stale preview"]],
+  ])
+    for (const value of values) {
+      const rows = structuredClone(runEvidence);
+      rows.find((row) => row.checks.state === "file").checks[field] = value;
+      assert.throws(() => verify(rows), `Missing or substituted Markdown preview: ${field}`);
+    }
   const rows = structuredClone(runEvidence);
   rows[0].checks.panelTop = 900;
   assert.throws(() => verify(rows));

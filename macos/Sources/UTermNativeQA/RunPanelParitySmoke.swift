@@ -3,6 +3,27 @@ import UTermBridge
 
 @MainActor
 enum RunPanelParitySmoke {
+    private static func previewProof(_ content: ContentWindow, fixture: JSONValue) async throws -> [String: Any] {
+        guard let markdown = fixture["files"]["README.md"].string else { throw BridgeFailure(code: "RUN_PARITY", message: "Missing shared Markdown preview fixture") }
+        let parts = markdown.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n\n")
+        guard parts.count == 2, parts[0].hasPrefix("# ") else { throw BridgeFailure(code: "RUN_PARITY", message: "Invalid shared Markdown preview fixture") }
+        let expected = String(decoding: try JSONEncoder().encode(["heading": String(parts[0].dropFirst(2)), "paragraph": parts[1]]), as: UTF8.self)
+        // A mounted editor alone also passed when the ordinary screenshot had no Markdown body.
+        // 普通版截图正文为空时，仅挂载编辑器的检查也曾通过，必须检查实际预览内容和可见标题。
+        let script = """
+            (() => {
+              const article=document.querySelector('.file-editor .markdown-preview'), heading=article?.querySelector('h1'), paragraph=article?.querySelector('p');
+              if(!article || !heading || !paragraph) return {filePreviewHeadingVisible:false,filePreviewHeading:'',filePreviewParagraph:''};
+              article.scrollTop=0;
+              const rect=heading.getBoundingClientRect(), clip=article.getBoundingClientRect();
+              const visible=rect.width>0 && rect.height>0 && rect.left>=Math.max(0,clip.left)-0.5 && rect.right<=Math.min(innerWidth,clip.right)+0.5 && rect.top>=Math.max(0,clip.top)-0.5 && rect.bottom<=Math.min(innerHeight,clip.bottom)+0.5 && getComputedStyle(heading).visibility==='visible';
+              return {filePreviewHeadingVisible:visible,filePreviewHeading:heading.innerText.trim(),filePreviewParagraph:paragraph.innerText.trim()};
+            })()
+            """
+        try await ContentSmoke.wait(content, "(() => {const actual=" + script + ", expected=" + expected + "; return actual.filePreviewHeadingVisible && actual.filePreviewHeading===expected.heading && actual.filePreviewParagraph===expected.paragraph;})()")
+        guard let proof = try await content.webView.evaluateJavaScript(script) as? [String: Any], proof["filePreviewHeadingVisible"] as? Bool == true else { throw BridgeFailure(code: "RUN_PARITY", message: "Actual Markdown preview stopped being visible before capture") }
+        return proof
+    }
     static func run(model: WorkspaceModel, window: NSWindow, output: URL, fixture: JSONValue, phase: String, report: inout [String: Any], captures: inout [String]) async throws {
         guard let bridge = model.bridge, let terminal = model.selectedTerminal, let generation = terminal.generation,
               let root = window.contentView else { throw BridgeFailure(code: "RUN_PARITY", message: "Missing retained run-panel fixture") }
@@ -70,6 +91,8 @@ enum RunPanelParitySmoke {
                     let activeFile = model.documents.active(in: model.inspectorContextKey)
                     let fileVisible = activeFile?.content.webView.window === window
                     guard fileVisible == (state == "file"), !fileVisible || activeFile?.content.path == "README.md" else { throw BridgeFailure(code: "RUN_PARITY", message: "Unexpected actual file visibility beside the run panel") }
+                    var preview: [String: Any] = ["filePreviewHeadingVisible": false, "filePreviewHeading": "", "filePreviewParagraph": ""]
+                    if fileVisible, let activeFile { preview = try await previewProof(activeFile.content, fixture: fixture) }
                     try await Task.sleep(for: .milliseconds(200))
                     guard let measured = TerminalSmoke.descendants(root).first(where: { $0.identifier?.rawValue == "native-run-panel-frame-" + panel.id }) else { throw BridgeFailure(code: "RUN_PARITY", message: "Missing actual native panel frame") }
                     guard let header = TerminalSmoke.descendants(root).first(where: { $0.identifier?.rawValue == "native-run-panel-header-" + panel.id }), header.bounds.height > 0 else { throw BridgeFailure(code: "RUN_PARITY", message: "Missing actual run-panel header frame") }
@@ -81,6 +104,7 @@ enum RunPanelParitySmoke {
                     var row: [String: Any] = ["kind": kind, "state": state, "language": language, "appearance": appearance, "width": Int(width), "height": Int(height), "screenshot": name,
                         "passed": true, "actualToolbarButton": true, "actualExpandAndRestore": true, "retainedPanelView": true, "terminalGenerationRetained": true, "canonicalWorkspaceRetained": true,
                         "fileVisible": fileVisible, "panelLeft": bounds.minX, "panelTop": top, "panelWidth": bounds.width, "panelHeight": bounds.height, "panelHeaderHeight": header.bounds.height]
+                    for (key, value) in preview { row[key] = value }
                     for key in ["sourceHeadSHA", "testedMergeSHA", "platform", "architecture", "system"] { row[key] = report[key] }
                     scenes.append(row); report["runPanelScenes"] = scenes
                 }

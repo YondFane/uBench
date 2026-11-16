@@ -454,32 +454,36 @@ regressions without claiming improvement. The
 contains 54 mechanical pairs and 110 verified original PNGs. These results establish their specific
 checks; full visual and functional acceptance remains open.
 
-Workspace names expose their full name on hover. The native AppKit popup explicitly sets its actual
-caption cell to single-line tail truncation and 12px text, with a finite width and the matching 36px
-sidebar-toggle target. It retains switch/create/rename/delete actions and busy guards; captured menu
-actions refuse a changed workspace or revision. The source `0772218` same-architecture ARM
-[original pair](https://github.com/YondFane/uTerm/actions/runs/43824885304/artifacts/14206274428)
-shows that the preceding SwiftUI label still clipped its caption at 640px despite passing the
-mechanical checks. Personal QA now inspects the mounted AppKit cell, focuses it and opens/closes the
-actual menu with Space/Escape, invokes its real rename menu action, cancels the draft without
-changing canonical data or the terminal generation, and checks refusal of a captured item after a
-real revision advance. Report policies reject missing controls, 13px or clipped captions and absent
-action/revision guards. Linux Swift 6.1.2 syntax checks on the two changed files, 92 evidence-policy
-tests, full formatting and both-guide checks passed. These checks do not establish actual Mac
-painting, truncation or keyboard acceptance; new source-bound windows remain required. The
-[actual Intel build log](https://github.com/YondFane/uTerm/actions/runs/43831333890/artifacts/14209576099)
-records source `f4cde69` failing on an obsolete QA method signature; the check now uses
-`keyDown(with:)`. Source `af394d4` / tested merge `f2e87f2` passes actual initial-window menu,
-Space/Escape, rename/cancel and stale-item checks on both
-[ARM](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210413143) and
-[Intel](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210039787). Its
-package validator incorrectly required decimal snapshot revisions and stopped before replacement.
-Revisions are opaque nonempty string tokens; the corrected policy compares them exactly, retaining
-the advanced-token and unchanged-data guards. Both saved initial reports pass this corrected policy.
-The viewed 640px originals now show ellipses; a measured four-pixel caption inset is adjusted. New
-insets and complete install/replacement still require fresh source-bound Mac checks. The
-[ARM reconnect visibility report](https://github.com/YondFane/uTerm/actions/runs/43833335310/artifacts/14211280323)
-rejected an overlapping `UserNotificationCenter` window; the invalid capture remains rejected.
+Workspace names expose their full name on hover. The native AppKit popup uses single-line tail
+truncation, 12px text and a finite caption width, beside a 36px sidebar-toggle target. Captured
+switch/create/rename/delete actions retain the original workspace and opaque revision token;
+changed-context actions are refused. Personal QA operates the mounted popup with Space/Escape,
+invokes its rename item, cancels without changing canonical data or terminal generation, and checks
+refusal of an old menu item after a real revision advance.
+
+At source `fb4bce5` / actual tested merge `e98ba468`, both
+[ARM](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14214076696) and
+[Intel](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14215051642) complete
+initial/replacement and real signed-update checks. Native reports pass on both architectures;
+ordinary Windows/Mac and six Maven reports were also reviewed. All 54 real paired originals and 20
+additional native workspace originals were viewed. The
+[paired originals](https://github.com/YondFane/uTerm/actions/runs/43840088829/artifacts/14215516354)
+still show a four-pixel narrow caption offset, different English Quick SSH spacing, settings/control
+layout and entry differences. Usage, updater-enabled state, Python interpreter and some scroll
+positions also differ between fixtures. Some ordinary file/run pictures have no visible Markdown
+body. These pictures do not establish full visual or functional parity; the
+[remaining checks](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621) stay open.
+
+The caption adjustment now affects only narrow windows. Quick SSH uses regular interface text and
+counts wrapped lines at the shared line height instead of adding Cocoa font leading. Before
+run-panel capture, both clients require the actual README heading and paragraph, with the heading
+visible in its clipped viewport; report policies reject blank, hidden or substituted previews. The
+ordinary form returns to its top after Save so corresponding fields can be compared.
+
+These changes pass 507 Node tests and 83 evidence-policy tests on Linux; 11 platform/service checks
+are skipped. Type checking, production build, formatting, both-guide checks and syntax parsing of
+the three changed Swift files pass. Fresh source-bound Mac execution and original-image review
+remain required; Linux checks do not accept AppKit painting or document readiness.
 
 Native Java/Python status receives the active language as a view input and renders in a read-only
 native text field using the active palette. QA reads the displayed English/Chinese field from the

@@ -257,19 +257,18 @@ CI 产物将其和实际 Swift 日志一同保留。十项精确副本帧／解�
 源码 `3594fb4`／实际测试 merge `f6a2500` 的双架构完整 Native 与 Personal
 CI 均通过 96 项 Swift 测试；Personal 初次／替换安装各完成 16 次真实窄／宽缩放，Unicode 标记保留。普通 Windows 与 Mac 应用任务通过，21／27 份来源绑定报告已核对；三平台性能任务完成，原始报告保留回归，不宣称提速。[实际配对产物](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)包含 54 组机械配对及 110 张已核对摘要的原始 PNG。这些结果只验收对应检查，完整视觉及功能验收仍开放。
 
-工作区名称悬停显示完整内容。原生 AppKit 菜单明确将实际标题单元格设置为单行尾部省略、12px 字号及有限宽度，侧栏按钮采用匹配的 36px 点击区域；保留切换／新建／重命名／删除动作及忙碌禁用，已捕获的菜单动作拒绝变化的工作区或修订号。源码
-`0772218` 的同架构 ARM
-[原始配对](https://github.com/YondFane/uTerm/actions/runs/43824885304/artifacts/14206274428)显示此前 SwiftUI 标签虽通过机械检查，在 640px 下仍直接裁切标题。Personal
-QA 现检查真实挂载的 AppKit 单元格，聚焦后用 Space／Escape 打开并关闭实际菜单，再调用实际重命名菜单动作，取消草稿后核对规范数据及终端 generation 不变，并在真实修订号推进后检查旧菜单拒绝执行。报告策略拒绝缺失控件、13px／直接裁切标题以及缺少动作／修订号保护的结果。Linux
-Swift
-6.1.2 对两个改动文件的语法检查、92 项证据策略测试、完整格式及双语指南检查通过。这些检查不能验收实际 Mac 绘制、省略号或键盘行为，仍需新的来源绑定窗口验证。
-[实际 Intel 构建日志](https://github.com/YondFane/uTerm/actions/runs/43831333890/artifacts/14209576099)记录源码
-`f4cde69` 因 QA 使用旧方法签名而编译失败；当前改为 `keyDown(with:)`。源码 `af394d4`／实际测试 merge
-`f2e87f2` 的 [ARM](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210413143)
-与 [Intel](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210039787)
-初次窗口报告中，实际菜单、Space／Escape、重命名／取消及旧菜单拒绝检查均通过。其打包校验错误地要求快照修订号为十进制，在替换安装前停止。修订号是不透明的非空字符串；修正后的策略只精确比较令牌，保留推进后的不同令牌及数据不变断言，两个已保存的初次报告均通过修正策略。已查看的 640px 原图现有省略号，测得的四像素标题内边距也已调整；新的内边距及完整安装／替换仍需当前源码的 Mac 验证。
-[ARM 重连可见性报告](https://github.com/YondFane/uTerm/actions/runs/43833335310/artifacts/14211280323)因重叠的
-`UserNotificationCenter` 窗口拒绝截图，无效图仍不验收。
+工作区名称悬停显示完整内容。原生 AppKit 菜单使用单行尾部省略、12px 字号及有限标题宽度，旁边保留 36px 侧栏按钮点击区域。切换／新建／重命名／删除动作携带原工作区和不透明修订号令牌；上下文变化后拒绝旧动作。Personal
+QA 使用 Space／Escape 操作已挂载菜单，调用重命名项，取消后核对规范数据与终端 generation 不变，并在真实修订号推进后验证旧菜单项拒绝执行。
+
+源码 `fb4bce5`／实际测试 merge `e98ba468` 的
+[ARM](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14214076696) 与
+[Intel](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14215051642)
+初次／替换安装及真实签名更新检查完整通过。双架构 Native 报告通过，普通 Windows／Mac 及六组 Maven 报告也已复核。54 组真实配对原图与另 20 张原生工作台原图均已逐张查看。
+[配对原图](https://github.com/YondFane/uTerm/actions/runs/43840088829/artifacts/14215516354)仍显示窄标题四像素偏移、英文快速 SSH 间距、设置／控件布局及入口差异；两版用量、更新启用状态、Python 解释器和部分滚动位置的测试前提也不同。部分普通版文件／运行场景图中没有可见 Markdown 正文。这些截图不能验收完整视觉或功能一致性，[剩余检查](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621)继续开放。
+
+标题修正现在只影响窄窗口。快速 SSH 使用常规界面字重，按共用行高计算换行数，避免叠加 Cocoa 字体行间距。两版运行面板截图前均要求实际 README 标题和正文，且标题在裁剪视口内可见；报告策略拒绝空白、隐藏或被替换的预览。普通版保存后将表单滚回顶部，以便对照相同字段。
+
+这些改动在 Linux 通过 507 项 Node 测试和 83 项证据策略测试；11 项平台／服务检查跳过。类型检查、生产构建、格式、双语指南检查及三个改动 Swift 文件的语法检查通过。仍需新的来源绑定 Mac 执行和原图审阅；Linux 检查不能验收 AppKit 绘制或文档就绪状态。
 
 原生 Java／Python 状态控件将当前语言作为视图输入，使用当前调色板的原生只读文本控件显示。QA 从真实窗口读取英中可见文字，要求实际挂载且可见；拒绝只读模型、保留英文、缺失控件、重复场景及过期来源证据。
 
