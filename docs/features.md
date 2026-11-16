@@ -469,9 +469,20 @@ observations, retained English, missing controls, duplicate scenes and stale sou
 Chinese, when traversing SwiftUI accessibility proxies. That failure remains retained; the native
 field observer replaces the indirect traversal while preserving the language assertions. Linux
 passes 73 evidence-policy checks, changed Swift syntax and shell syntax; the revised native label
-and observer still require their own Mac execution. The input/grid fix also passes 50 focused and
-507 full Node checks with 11 existing platform skips. Failed isolated QA retains bounded parser,
-input, cursor, host/grid and accessibility diagnostics.
+and observer still require their own Mac execution.
+
+Personal sidebar checks wait for the actual Active disclosure to be mounted, visible and enabled
+before each single collapse/expand click. Reports retain initial presence, enabled/busy state,
+readiness observations and elapsed time; canonical data and terminal generation must remain
+unchanged afterward. The
+[actual Intel failure](https://github.com/YondFane/uTerm/actions/runs/43812286306/artifacts/14202716406)
+at source `9d026f6` / tested merge `f2fa2c8` reports “Missing actual Active disclosure,” while
+`personal-initial-failure.png` shows the control. The earlier guard conflated absence and
+disability, so its precise readiness failure remains unproven. The bounded wait performs no
+application writes or action retries; it still requires new actual Mac evidence.
+
+The input/grid fix also passes 50 focused and 507 full Node checks with 11 existing platform skips.
+Failed isolated QA retains bounded parser, input, cursor, host/grid and accessibility diagnostics.
 
 Native workspace capture requires the Unicode marker in the actual viewport, equal received,
 rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each installation phase

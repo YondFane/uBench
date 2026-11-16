@@ -541,12 +541,35 @@ enum PersonalSmoke {
         expected.append("projects")
         guard sections == expected else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_SECTIONS", message: "Actual sidebar section order differs from the workspace categories") }
         func sectionButton() -> NSButton? { window.contentView.flatMap { TerminalSmoke.descendants($0).first(where: { $0.identifier?.rawValue == "native-sidebar-section-active" }) as? NSButton } }
-        guard let collapse = sectionButton(), collapse.isEnabled else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_SECTIONS", message: "Missing actual Active disclosure") }
+        var sectionReadiness: [[String: Any]] = []
+        defer { report["nativeSidebarSectionDisclosureReadiness"] = sectionReadiness }
+        func readySectionButton(_ action: String) async throws -> NSButton {
+            let initial = sectionButton(), started = Date(), index = sectionReadiness.count
+            sectionReadiness.append(["action": action, "initiallyPresent": initial != nil, "initiallyEnabled": initial?.isEnabled ?? false, "initiallyBusy": model.busy, "passed": false])
+            // A completed Core operation can precede AppKit enabling its newly mounted controls.
+            // Core 操作完成后，AppKit 新挂载控件可能尚未完成启用。
+            try await TerminalSmoke.wait("Actual Active disclosure is mounted, visible and enabled before " + action) {
+                let button = sectionButton()
+                let mounted = button?.window === window
+                let visible = button?.isHiddenOrHasHiddenAncestor == false && button?.visibleRect.isEmpty == false
+                let enabled = button?.isEnabled == true
+                sectionReadiness[index]["present"] = button != nil
+                sectionReadiness[index]["mounted"] = mounted; sectionReadiness[index]["visible"] = visible
+                sectionReadiness[index]["enabled"] = enabled; sectionReadiness[index]["busy"] = model.busy
+                sectionReadiness[index]["ready"] = model.ready
+                sectionReadiness[index]["elapsedSeconds"] = Date().timeIntervalSince(started)
+                return mounted && visible && enabled && model.ready && !model.busy
+            }
+            guard let button = sectionButton(), button.window === window, !button.isHiddenOrHasHiddenAncestor, !button.visibleRect.isEmpty, button.isEnabled, model.ready, !model.busy else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_SECTIONS", message: "Active disclosure lost its ready state before " + action) }
+            sectionReadiness[index]["passed"] = true
+            return button
+        }
+        let collapse = try await readySectionButton("collapse")
         collapse.performClick(nil)
-        try await TerminalSmoke.wait("Collapse Active through its actual sidebar control") { row(projectName) == nil }
-        guard let expand = sectionButton(), expand.isEnabled else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_SECTIONS", message: "Missing updated Active disclosure") }
+        try await TerminalSmoke.wait("Collapse Active through its actual sidebar control") { model.sidebarCollapsed.contains("active") && row(projectName) == nil }
+        let expand = try await readySectionButton("expand")
         expand.performClick(nil)
-        try await TerminalSmoke.wait("Expand Active through its actual sidebar control") { row(projectName) != nil }
+        try await TerminalSmoke.wait("Expand Active through its actual sidebar control") { !model.sidebarCollapsed.contains("active") && row(projectName) != nil }
         let afterSections = try await bridge.snapshot()
         guard afterSections.revision == snapshot.revision, afterSections.document.workspace == snapshot.document.workspace, afterSections.document.settings == snapshot.document.settings, model.selectedID == selected, model.selectedTerminal?.generation == generation else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_SECTIONS", message: "Section collapse changed shared data or a session") }
         report["nativeSidebarSectionOrderAndReadOnlyCollapse"] = true
