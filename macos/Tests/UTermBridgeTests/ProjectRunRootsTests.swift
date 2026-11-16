@@ -2,6 +2,22 @@ import XCTest
 @testable import UTermBridge
 
 final class ProjectRunRootsTests: XCTestCase {
+    func testLocalAliasesMatchCanonicalTasksWithoutChangingTheSavedSpelling() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let actual = root.appendingPathComponent("project 中文 & %")
+        let alias = root.appendingPathComponent("alias")
+        try FileManager.default.createDirectory(at: actual, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: actual.appendingPathComponent("tree"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: actual)
+        let saved = alias.path
+        let canonical = actual.resolvingSymlinksInPath().path
+        XCTAssertNotEqual(ProjectRunRoots.key(saved), ProjectRunRoots.key(canonical))
+        XCTAssertEqual(ProjectRunRoots.localKey(saved), ProjectRunRoots.key(canonical))
+        XCTAssertEqual(ProjectRunRoots.localKey(alias.appendingPathComponent("tree").path), ProjectRunRoots.key(actual.appendingPathComponent("tree").resolvingSymlinksInPath().path))
+        XCTAssertEqual(saved, alias.path)
+        XCTAssertEqual(ProjectRunRoots.localKey(#"C:\Work\中文\"#), #"c:\work\中文"#)
+    }
     private func task(_ root: String, _ action: String = "run", running: Bool = true) -> JSONValue {
         .object(["running": .bool(running), "task": .object(["root": .string(root), "action": .string(action)])])
     }

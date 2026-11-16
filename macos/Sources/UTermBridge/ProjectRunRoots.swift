@@ -1,6 +1,12 @@
 import Foundation
 
 public enum ProjectRunRoots {
+    public static func localKey(_ path: String) -> String {
+        // Resolve filesystem aliases only for display matching; saved paths and task identities stay literal.
+        // 仅为显示匹配解析文件系统别名，保存路径及任务身份仍保留原文。
+        guard path.hasPrefix("/") else { return key(path) }
+        return key(URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path)
+    }
     public static func key(_ path: String) -> String {
         var display = path
         let windows = path.replacingOccurrences(of: "/", with: "\\")

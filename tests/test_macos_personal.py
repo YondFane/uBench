@@ -185,6 +185,56 @@ class PersonalPackageTests(unittest.TestCase):
             self.assertEqual((evidence / "failure.png").read_bytes(), image)
             self.assertEqual(captures, ["failure.png"])
 
+    def test_failed_renderer_keeps_exact_source_bound_trace_before_acceptance(self):
+        for phase in ["initial", "replacement"]:
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                root, evidence = Path(temporary) / "source", Path(temporary) / "evidence"
+                root.mkdir(); evidence.mkdir()
+                name = f"personal-{phase}-terminal-layout-trace.json"
+                report = dict(passed=False, failure="Renderer output lost", captures=[], sourceHeadSHA="a"*40,
+                              testedMergeSHA="b"*40, workspaceTerminalLayoutTrace=name)
+                raw = json.dumps(report)
+                trace = json.dumps(dict(sourceHeadSHA="a"*40, testedMergeSHA="b"*40, phase=phase,
+                                        platform="macOS", truncated=False,
+                                        events=[dict(event="packet-before", sequence="18446744073709551615", bytesBase64="5Lit5paH")]))
+                (root / f"personal-{phase}.json").write_text(raw)
+                (root / name).write_text(trace)
+                copied, captures = package.preserve_smoke_outputs(root, evidence, phase)
+                self.assertEqual(copied, report)
+                self.assertEqual(captures, [])
+                self.assertEqual((evidence / name).read_bytes(), (root / name).read_bytes())
+                self.assertEqual((evidence / f"personal-{phase}.json").read_text(), raw)
+                with self.assertRaises(AssertionError):
+                    package.validate_smoke_report(copied, "a"*40, "b"*40, phase)
+
+    def test_trace_rejects_foreign_sources_paths_symlinks_and_unbounded_files(self):
+        for mutation in ["escape", "symlink", "head", "merge", "phase", "size", "events"]:
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temporary:
+                root, evidence = Path(temporary) / "source", Path(temporary) / "evidence"
+                root.mkdir(); evidence.mkdir()
+                name = "personal-initial-terminal-layout-trace.json"
+                value = dict(sourceHeadSHA="a"*40, testedMergeSHA="b"*40, phase="initial",
+                             platform="macOS", truncated=False, events=[])
+                report = dict(passed=False, failure="Original renderer failure", captures=[], sourceHeadSHA="a"*40,
+                              testedMergeSHA="b"*40, workspaceTerminalLayoutTrace=name)
+                if mutation == "head": value["sourceHeadSHA"] = "c"*40
+                if mutation == "merge": value["testedMergeSHA"] = "c"*40
+                if mutation == "phase": value["phase"] = "replacement"
+                if mutation == "events": value["events"] = [{}]*513
+                target = root / name
+                target.write_text(json.dumps(value))
+                if mutation == "size": target.write_bytes(b" "*(4*1024*1024+1))
+                if mutation == "escape": report["workspaceTerminalLayoutTrace"] = "../" + name
+                if mutation == "symlink":
+                    outside = Path(temporary) / name
+                    target.rename(outside); target.symlink_to(outside)
+                raw = json.dumps(report)
+                (root / "personal-initial.json").write_text(raw)
+                with self.assertRaises(AssertionError):
+                    package.preserve_smoke_outputs(root, evidence, "initial")
+                self.assertEqual((evidence / "personal-initial.json").read_text(), raw)
+                self.assertFalse((evidence / name).exists())
+
     def test_capture_paths_cannot_escape_the_isolated_smoke_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "source"

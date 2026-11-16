@@ -211,7 +211,7 @@ struct NativeSidebar: NSViewRepresentable {
                 let id = project["id"].string ?? ""
                 let suffix = tree["missing"] == .bool(true) ? localized(" (missing)", "（缺失）") : ""
                 let root = tree["path"].string ?? ""
-                var rows = [Row(key: "w:" + (tree["id"].string ?? ""), name: (tree["name"].string ?? "") + suffix, symbol: "arrow.triangle.branch", projectID: id, worktreeID: tree["id"].string, depth: depth, runRoot: root, runLanguage: runningRoots[ProjectRunRoots.key(root)], resourceActive: project["sessions"].array.contains { $0["worktreeId"] == tree["id"] })]
+                var rows = [Row(key: "w:" + (tree["id"].string ?? ""), name: (tree["name"].string ?? "") + suffix, symbol: "arrow.triangle.branch", projectID: id, worktreeID: tree["id"].string, depth: depth, runRoot: root, runLanguage: runningRoots[ProjectRunRoots.localKey(root)], resourceActive: project["sessions"].array.contains { $0["worktreeId"] == tree["id"] })]
                 rows += model.orderedSessions(project["sessions"].array.filter { $0["worktreeId"] == tree["id"] }).map { sessionRow($0, depth: depth + 1) }
                 return rows
             }
@@ -219,7 +219,7 @@ struct NativeSidebar: NSViewRepresentable {
                 let id = project["id"].string ?? ""
                 let collapsed = project["collapsed"].bool == true
                 let root = project["directory"].string ?? ""
-                var rows = [Row(key: "p:" + id, name: project["name"].string ?? "", symbol: project["pinned"].bool == true ? "pin.fill" : "folder", projectID: id, collapsed: collapsed, runRoot: root, runLanguage: runningRoots[ProjectRunRoots.key(root)], resourceActive: !project["sessions"].array.isEmpty)]
+                var rows = [Row(key: "p:" + id, name: project["name"].string ?? "", symbol: project["pinned"].bool == true ? "pin.fill" : "folder", projectID: id, collapsed: collapsed, runRoot: root, runLanguage: runningRoots[ProjectRunRoots.localKey(root)], resourceActive: !project["sessions"].array.isEmpty)]
                 if collapsed { return rows }
                 rows += model.orderedSessions(project["sessions"].array.filter { $0["worktreeId"].string == nil }).map { sessionRow($0, depth: 1) }
                 for tree in project["worktrees"].array where !project["sessions"].array.isEmpty || project["pinned"].bool == true || tree["pinned"].bool != true {
@@ -342,7 +342,7 @@ struct NativeSidebar: NSViewRepresentable {
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
         func hasRunIndicator(root: String, language: String?) -> Bool {
             guard let model, let table,
-                  let index = rows.firstIndex(where: { $0.runRoot.map(ProjectRunRoots.key) == ProjectRunRoots.key(root) }),
+                  let index = rows.firstIndex(where: { $0.runRoot.map(ProjectRunRoots.localKey) == ProjectRunRoots.localKey(root) }),
                   rows[index].runLanguage == language,
                   let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSTableCellView else { return false }
             let row = rows[index]
@@ -355,6 +355,23 @@ struct NativeSidebar: NSViewRepresentable {
                 expected = NativeChromeImages.sidebar(row.worktreeID == nil ? (row.collapsed ? .folderClosed : .folder) : .branch)
             }
             return actual === expected && cell.window?.isVisible == true && !cell.isHiddenOrHasHiddenAncestor
+        }
+        func runIndicatorDiagnostics(root: String, language: String?) -> [String: Any] {
+            var result: [String: Any] = ["requestedRoot": root, "resolvedRoot": ProjectRunRoots.localKey(root), "requestedLanguage": language ?? "stopped"]
+            var candidates: [[String: Any]] = []
+            for (index, row) in rows.enumerated() {
+                guard let directory = row.runRoot else { continue }
+                var item: [String: Any] = ["root": directory, "resolvedRoot": ProjectRunRoots.localKey(directory), "language": row.runLanguage ?? "stopped"]
+                if let model, let cell = table?.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSTableCellView {
+                    let actual = cell.subviews.compactMap { $0 as? DisclosureButton }.first?.image ?? cell.imageView?.image
+                    let expected = language.map { NativeChromeImages.projectRun($0, running: true, light: NativePreferences.light(model.settings)) }
+                    item["mounted"] = cell.window?.isVisible == true && !cell.isHiddenOrHasHiddenAncestor
+                    item["sameImageObject"] = actual === expected
+                    item["sameImageBytes"] = actual?.tiffRepresentation != nil && actual?.tiffRepresentation == expected?.tiffRepresentation
+                }
+                candidates.append(item)
+            }
+            result["rows"] = candidates; return result
         }
         func measuredGeometry(in root: NSView) -> [String: Double]? {
             guard let table, let first = rows.firstIndex(where: { $0.sectionID != nil }),

@@ -370,6 +370,18 @@ def preserve_smoke_outputs(root, evidence, phase):
     path = root / f"personal-{phase}.json"
     shutil.copyfile(path, evidence / path.name)
     report = json.loads(path.read_text())
+    trace_name = report.get("workspaceTerminalLayoutTrace")
+    if trace_name is not None:
+        assert trace_name == f"personal-{phase}-terminal-layout-trace.json"
+        trace = root / trace_name
+        assert not trace.is_symlink() and trace.resolve().is_relative_to(root.resolve())
+        assert trace.is_file() and trace.stat().st_size <= 4 * 1024 * 1024
+        value = json.loads(trace.read_text())
+        assert value["sourceHeadSHA"] == report["sourceHeadSHA"] and value["testedMergeSHA"] == report["testedMergeSHA"]
+        assert value["phase"] == phase and value["platform"] == "macOS"
+        assert isinstance(value["events"], list) and len(value["events"]) <= 512
+        assert type(value["truncated"]) is bool
+        shutil.copyfile(trace, evidence / trace_name)
     rollback = root / f"personal-{phase}-rollback.json"
     if rollback.is_file():
         shutil.copyfile(rollback, evidence / rollback.name)

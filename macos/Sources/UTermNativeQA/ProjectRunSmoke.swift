@@ -10,15 +10,22 @@ enum ProjectRunSmoke {
         }
         return nil
     }
-    static func verifySidebar(model: WorkspaceModel, root: String, language: String?) async throws {
+    static func verifySidebar(model: WorkspaceModel, root: String, language: String?, report: inout [String: Any]) async throws {
         await model.projectRuns.refresh()
-        try await TerminalSmoke.wait("The actual sidebar image matches the current task root and running state") {
-            guard let coordinator = sidebar()?.delegate as? NativeSidebar.Coordinator else { return false }
-            return coordinator.hasRunIndicator(root: root, language: language)
+        do {
+            try await TerminalSmoke.wait("The actual sidebar image matches the current task root and running state") {
+                guard let coordinator = sidebar()?.delegate as? NativeSidebar.Coordinator else { return false }
+                return coordinator.hasRunIndicator(root: root, language: language)
+            }
+        } catch {
+            if let coordinator = sidebar()?.delegate as? NativeSidebar.Coordinator {
+                report["sidebarRunIndicatorDiagnostics"] = coordinator.runIndicatorDiagnostics(root: root, language: language)
+            }
+            throw error
         }
     }
     static func verifyStopped(model: WorkspaceModel, root: String, language: String, evidence: URL, report: inout [String: Any]) async throws {
-        try await verifySidebar(model: model, root: root, language: nil)
+        try await verifySidebar(model: model, root: root, language: nil, report: &report)
         guard let window = sidebar()?.window else { throw BridgeFailure(code: "RUN_LIST", message: "Missing actual sidebar after stopping task") }
         let screenshot = "native-" + language + "-run-stopped-workspace.png"
         try await TerminalSmoke.capture(window: window, path: evidence.appendingPathComponent(screenshot))
@@ -117,7 +124,7 @@ enum ProjectRunSmoke {
         let terminal = (controller as? JavaWindow)?.model.terminal ?? (controller as? PythonWindow)?.model.terminal
         guard terminal?.id == id, terminal?.generation == generation else { throw BridgeFailure(code: "RUN_LIST", message: "Launch selection replaced the task generation") }
         report[language + "DockedRunPanel"] = try await RunPanelSmoke.run(model: model, panel: panel, window: window, prefix: "native-live-" + language, evidence: evidence)
-        try await verifySidebar(model: model, root: task["task"]["root"].string ?? "", language: language)
+        try await verifySidebar(model: model, root: task["task"]["root"].string ?? "", language: language, report: &report)
         let screenshot = "native-" + language + "-launch-list-workspace.png"
         try await TerminalSmoke.capture(window: window, path: evidence.appendingPathComponent(screenshot))
         guard let content = window.contentView else { throw BridgeFailure(code: "RUN_LIST", message: "Missing actual workspace view") }

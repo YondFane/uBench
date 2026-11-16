@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-13
+updated: 2026-11-16
 ---
 
 # uTerm feature guide
@@ -192,10 +192,13 @@ Code semibold uses its bundled exact face.
 
 Running Java/Python projects and Worktrees use their language icon in the sidebar, matched to the
 exact task root. Task refreshes update these rows even when the workspace snapshot is unchanged.
-Build/history tasks do not light the icon, stopping restores the folder/branch, and Python takes
-precedence when both languages share a root. Toolbar and sidebar use the same running colors.
-Projects, Worktrees and saved SSH rows with open sessions retain the ordinary green activity ring,
-including while collapsed; a run task alone does not create a session ring.
+Local filesystem aliases are resolved only for this display match, so a project selected through
+`/var` or a symbolic link matches its canonical running-task root. Saved paths and task identities
+retain their original values. Build/history tasks do not light the icon, stopping restores the
+folder/branch, and Python takes precedence when both languages share a root. Toolbar and sidebar use
+the same running colors. Projects, Worktrees and saved SSH rows with open sessions retain the
+ordinary green activity ring, including while collapsed; a run task alone does not create a session
+ring.
 
 **Activity-indicator validation**
 
@@ -443,10 +446,17 @@ failure diagnostics; no output is cleared or viewport forced to manufacture a ma
 exact-copy SwiftTerm parser tests pass on Linux Swift6.1.2 at the locked dependency revision,
 including Unicode preservation across repeated resizes and host-sized reset replay. These model
 tests do not replace new Mac window validation. Isolated Personal fixtures now retain at most 512
-frame/layout events with a 1MiB serialized-event budget and publish a source-bound trace on this
-failure. The trace includes raw output bytes, string sequence, dimensions, settings and parsed text;
-regular applications do not collect it. No output/viewport rewrite or relaxed assertion masks the
-loss.
+frame/layout events with a 1MiB serialized-event budget. The package collector preserves the
+declared phase-specific trace before acceptance checks, including failed runs, and verifies its
+source head/merge, phase, platform and bounded file/event sizes. Symlinks and paths outside the
+owned fixture are refused. The trace includes raw output bytes, string sequence, dimensions,
+settings and parsed text; regular applications do not collect it. Source `876b1be` reports named the
+trace but its artifacts omitted the file; fresh Mac artifacts are still required to diagnose the
+loss. No output/viewport rewrite or relaxed assertion masks the loss. Linux Swift6.1.2 passes five
+exact-copy run-root regressions, including a real symbolic-link project and Worktree. Eighty-seven
+evidence policies pass, including exact failed-trace preservation and rejection of foreign sources,
+symlinks and oversized records. Changed Swift syntax, full formatting and bilingual documentation
+checks pass; native rendering and new trace artifacts await Mac CI.
 
 The
 [ARM performance build artifact](https://github.com/YondFane/uTerm/actions/runs/43358947620/artifacts/14007752932)
