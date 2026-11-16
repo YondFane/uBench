@@ -9,7 +9,7 @@ public enum CoreChromeTextMetrics {
         // Resolve a concrete CTFont instead of passing AppKit virtual fonts through NSString drawing.
         // 解析具体 CTFont，避免将 AppKit 虚拟字体传入 NSString 绘制接口。
         let font = CTFontCreateWithName((fontName.isEmpty ? "Helvetica" : fontName) as CFString, CGFloat(size), nil)
-        let attributes = [kCTFontAttributeName: font] as CFDictionary
+        let attributes = [kCTFontAttributeName as String: font] as CFDictionary
         guard let string = CFAttributedStringCreate(nil, text as CFString, attributes) else { return 0 }
         let measured = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(string), nil, nil, nil)
         return measured.isFinite ? max(0, measured) : 0

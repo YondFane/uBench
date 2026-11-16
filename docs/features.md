@@ -579,10 +579,11 @@ Mac capture must establish whether the surface is actually transparent.
 The ARM artifact also retains an earlier Inspector crash in `inspector-native-stderr.log`:
 `NSInvalidArgumentException` occurs while the terminal header measures a virtual AppKit font through
 `NSString.size(withAttributes:)`. Header widths now resolve a concrete CoreText font and use
-`CTLineGetTypographicBounds`. Mac-only regressions compare Latin, CJK, combining text and emoji
-against concrete AppKit fonts and repeatedly measure system-font names. Linux checks syntax only;
-the new Mac tests and actual Inspector window remain unverified. Whether that crash caused the later
-notification window is unknown.
+`CTLineGetTypographicBounds`, bridging attribute keys through Swift strings before dictionary
+conversion. Mac-only regressions compare Latin, CJK, combining text and emoji against concrete
+AppKit fonts and repeatedly measure system-font names. Linux checks syntax only; the new Mac tests
+and actual Inspector window remain unverified. Whether that crash caused the later notification
+window is unknown.
 
 The same source's
 [Intel Native artifact](https://github.com/YondFane/uTerm/actions/runs/43903670070/artifacts/14248197076)

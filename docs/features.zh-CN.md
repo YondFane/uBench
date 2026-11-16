@@ -324,7 +324,7 @@ QA 构建记录这些追踪；普通构建和常规性能轮询不采集原始�
 ARM 产物还在 `inspector-native-stderr.log` 中保留了更早的 Inspector 崩溃：终端顶栏通过
 `NSString.size(withAttributes:)` 测量 AppKit 虚拟字体时触发
 `NSInvalidArgumentException`。顶栏宽度现解析为具体 CoreText 字体并使用
-`CTLineGetTypographicBounds`。仅 Mac 执行的回归对照具体 AppKit 字体的拉丁文、中文、组合字符及 emoji 测量，并反复检查系统字体名称。Linux 仅检查语法；新 Mac 测试及真实 Inspector 窗口仍待验证。该崩溃是否引发后续通知窗口尚不明确。
+`CTLineGetTypographicBounds`，属性键先经 Swift 字符串再转换为字典。仅 Mac 执行的回归对照具体 AppKit 字体的拉丁文、中文、组合字符及 emoji 测量，并反复检查系统字体名称。Linux 仅检查语法；新 Mac 测试及真实 Inspector 窗口仍待验证。该崩溃是否引发后续通知窗口尚不明确。
 
 同一源码的
 [Intel Native 产物](https://github.com/YondFane/uTerm/actions/runs/43903670070/artifacts/14248197076)通过初次真实窗口流程，但退出／重开后报告“Replay
