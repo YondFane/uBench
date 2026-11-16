@@ -510,7 +510,7 @@ enum PersonalSmoke {
         RunLoop.main.add(timeout, forMode: .common); RunLoop.main.add(timeout, forMode: .eventTracking)
         defer { timeout.invalidate() }
         NSApp.postEvent(escape, atStart: false)
-        button.keyDown(space)
+        button.keyDown(with: space)
         timeout.invalidate()
         report["nativeWorkspaceMenuKeyboardDiagnostics"] = ["began": probe.began, "ended": probe.ended, "forcedCancellation": probe.forcedCancellation]
         guard probe.began, probe.ended, !probe.forcedCancellation, model.nameDraft == nil else {

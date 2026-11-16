@@ -466,7 +466,11 @@ changing canonical data or the terminal generation, and checks refusal of a capt
 real revision advance. Report policies reject missing controls, 13px or clipped captions and absent
 action/revision guards. Linux Swift 6.1.2 syntax checks on the two changed files, 92 evidence-policy
 tests, full formatting and both-guide checks passed. These checks do not establish actual Mac
-painting, truncation or keyboard acceptance; new source-bound windows remain required.
+painting, truncation or keyboard acceptance; new source-bound windows remain required. The
+[actual Intel build log](https://github.com/YondFane/uTerm/actions/runs/43831333890/artifacts/14209576099)
+records source `f4cde69` failing to compile because the keyboard check used an obsolete AppKit
+method signature. The check now calls `keyDown(with:)`; fresh Mac compilation and execution remain
+pending.
 
 Native Java/Python status receives the active language as a view input and renders in a read-only
 native text field using the active palette. QA reads the displayed English/Chinese field from the
