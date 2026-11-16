@@ -804,6 +804,10 @@ impl Output {
     }
 
     fn record(&mut self, event: Event) {
+        self.record_with_terminal(event, true);
+    }
+
+    fn record_with_terminal(&mut self, event: Event, parse_terminal: bool) {
         self.sequence += 1;
         match event {
             Event::Output { mut data, .. } => {
@@ -824,7 +828,7 @@ impl Output {
                 let (rows, cols) = self.parser.screen().size();
                 self.boundary.feed(&data);
                 let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if !self.task_log {
+                    if parse_terminal {
                         self.parser.process(&data);
                     }
                 }));
@@ -1243,7 +1247,7 @@ impl Host {
             Some(crate::task_output::Capture::start(move |data| {
                 let mut output = lock(&sink.0);
                 output.task_log = true;
-                output.record(Event::Output { sequence: 0, data });
+                output.record_with_terminal(Event::Output { sequence: 0, data }, false);
                 output.parser.callbacks_mut().bytes.clear();
                 drop(output);
                 sink.1.notify_all();
@@ -1329,6 +1333,8 @@ impl Host {
                     }
                 }
                 let mut output = lock(&sink.0);
+                // ConPTY startup queries still need replies before a task connects its log pipe.
+                // 任务连接日志管道前，ConPTY 启动查询仍需应答。
                 output.record(event);
                 let replies = std::mem::take(&mut output.parser.callbacks_mut().bytes);
                 drop(output);
@@ -2417,6 +2423,46 @@ mod tests {
         let mut history = output.parser.screen().clone();
         history.set_scrollback(usize::MAX);
         assert!(history.scrollback() <= 100);
+    }
+
+    #[test]
+    fn a_task_answers_split_pty_cursor_queries_before_the_log_pipe_connects() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        for fragment in [b"\x1bc\x1b[".as_slice(), b"6n".as_slice()] {
+            output.record(Event::Output {
+                sequence: 0,
+                data: fragment.to_vec(),
+            });
+        }
+        assert_eq!(output.parser.callbacks_mut().bytes, b"\x1b[1;1R");
+        output.resize_with_scrollback(20, 79, Some(5000));
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        output.record(Event::Exit { code: Some(7) });
+        let frame = output.frame(None);
+        assert!(frame.exited);
+        assert_eq!(frame.code, Some(7));
+    }
+
+    #[test]
+    fn task_pipe_bytes_do_not_generate_pty_query_replies() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        let bytes = "\x1b[6n完整日志\n".as_bytes();
+        for byte in bytes {
+            output.record_with_terminal(
+                Event::Output {
+                    sequence: 0,
+                    data: vec![*byte],
+                },
+                false,
+            );
+        }
+        assert!(output.parser.callbacks_mut().bytes.is_empty());
+        output.resize_with_scrollback(20, 79, Some(5000));
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        assert_eq!(
+            output.frame(None).data,
+            "\x1bc\x1b[6n完整日志\r\n".as_bytes()
+        );
     }
 
     #[test]

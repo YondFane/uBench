@@ -675,6 +675,10 @@ new-grid output. The WebView requests its proposed dimensions without first resi
 both clients render at the confirmed host grid without restoring a different grid after each packet.
 Snapshots wait for complete UTF-8 and control sequences, preserve original fragments, and defer
 through alternate-screen use. Task logs retain their pipe bytes without inserting display snapshots.
+
+PTY startup queries still receive terminal replies before a task connects its log pipe; captured
+stdout/stderr never produce PTY replies.
+
 Ordered resize resets keep activity events; actual byte-budget eviction still requires replay. The
 optional `resize_reset` field also identifies live resize snapshots in the Core JSON header, keeping
 input enabled while those snapshots render. Initial replay still blocks input until consumption
@@ -693,16 +697,19 @@ The captured regression fails before the fix and passes afterward through both i
 redraws; a separate capacity regression covers repeated width changes. The retained reopen client
 reset is evidence of the old damaged cache, and is not fed back as PTY output during host replay.
 
-Linux validation passes 91 host checks / 2 existing ignores plus integration, including a real PTY
-case that emits 4,000 records with a 5,000-row capacity, resizes, reopens with different display
-preferences and retains the generation, first record and last record. Reducing the capacity to 100
-then discards only the older records. The production xterm replay of the same configured snapshot
-also retains both ends. The shared canonical-resize fixture compares all host frames against the
-production xterm writer using 52 initial raw packets and 5 raw reopen packets; the old damaged
-client reset is replaced only by the new host snapshot. Both phases require all 541 non-whitespace
-prefix characters. Boundary tests cover split Unicode/control sequences, alternate screens, task
-logs, activity events, complete queue eviction and maximum-u64 ordering. The capacity test clears
-the live viewport before resizing.
+Linux validation passes 93 host checks / 2 existing ignores plus integration. A split startup cursor
+query regression fails before the reply fix and passes afterward; captured log queries never send
+PTY replies, and tasks never insert display snapshots. Actual JDK 21 encoding diagnostics and Maven
+3.9.9 build, test, install, run, reconnect and stop workflows also pass on Linux. Coverage includes
+a real PTY case that emits 4,000 records with a 5,000-row capacity, resizes, reopens with different
+display preferences and retains the generation, first record and last record. Reducing the capacity
+to 100 then discards only the older records. The production xterm replay of the same configured
+snapshot also retains both ends. The shared canonical-resize fixture compares all host frames
+against the production xterm writer using 52 initial raw packets and 5 raw reopen packets; the old
+damaged client reset is replaced only by the new host snapshot. Both phases require all 541
+non-whitespace prefix characters. Boundary tests cover split Unicode/control sequences, alternate
+screens, task logs, activity events, complete queue eviction and maximum-u64 ordering. The capacity
+test clears the live viewport before resizing.
 
 Targeted Core framing and 25 Node checks cover the optional marker, maximum-u64 decoding and
 acknowledgement, live input during a resize snapshot, blocked initial replay, and the outgoing
