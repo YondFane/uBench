@@ -3,12 +3,30 @@ import UTermBridge
 
 @MainActor
 enum WorkspacePanelsSmoke {
+    // Read the mounted accessibility tree so retained-view language checks observe the actual UI.
+    // 读取已挂载的无障碍树，验证保留视图切换语言后的真实界面。
+    private static func taskStateLabel(in root: NSView, id: String) -> String? {
+        var pending: [AnyObject] = [root]
+        var visited = Set<ObjectIdentifier>()
+        while let object = pending.popLast(), visited.count < 2048 {
+            guard visited.insert(ObjectIdentifier(object)).inserted, let node = object as? NSObject else { continue }
+            func value(_ name: String) -> AnyObject? {
+                let selector = NSSelectorFromString(name)
+                return node.responds(to: selector) ? node.perform(selector)?.takeUnretainedValue() : nil
+            }
+            if value("accessibilityIdentifier") as? String == id { return value("accessibilityLabel") as? String }
+            pending += value("accessibilityChildren") as? [AnyObject] ?? []
+        }
+        return nil
+    }
+
     static func run(model: WorkspaceModel, window: NSWindow, report: inout [String: Any]) async throws {
         guard model.ready, let bridge = model.bridge, let reportPath = WorkspaceModel.argument("--panels-smoke-report"), WorkspaceModel.argument("--qa-data-root") != nil else { throw BridgeFailure(code: "PANELS_FIXTURE", message: "Missing isolated workspace-panel QA context") }
         let evidence = URL(fileURLWithPath: reportPath).deletingLastPathComponent()
         var profileWriteAttempts: [String: Int] = [:]
         var profileReadRetries = 0
-        defer { report["profileFixtureWriteAttempts"] = profileWriteAttempts; report["profileFixtureReadRetries"] = profileReadRetries }
+        var taskStateLanguageProof: [[String: Any]] = []
+        defer { report["profileFixtureWriteAttempts"] = profileWriteAttempts; report["profileFixtureReadRetries"] = profileReadRetries; report["taskStateLanguageProof"] = taskStateLanguageProof }
         func profileSnapshot() async throws -> CoreSnapshot {
             for attempt in 1...3 {
                 do { return try await bridge.snapshot() }
@@ -74,6 +92,17 @@ enum WorkspacePanelsSmoke {
                 await model.patchSettings(["language": .string(language), "appearance": .string(appearance)])
                 window.setContentSize(NSSize(width: CGFloat(width), height: 720))
                 try await TerminalSmoke.wait("Actual panel window reaches requested width") { abs((window.contentView?.bounds.width ?? 0) - CGFloat(width)) < 1 }
+                if ["java", "python"].contains(kind) {
+                    let id = "native-" + kind + "-task-state", expected = language == "en" ? "Not running" : "未运行"
+                    let index = taskStateLanguageProof.count
+                    taskStateLanguageProof.append(["kind": kind, "language": language, "width": width, "id": id, "expected": expected, "passed": false])
+                    try await TerminalSmoke.wait("Retained run-panel status follows the actual UI language") {
+                        let actual = window.contentView.flatMap { taskStateLabel(in: $0, id: id) }
+                        taskStateLanguageProof[index]["actual"] = actual ?? ""
+                        return actual == expected
+                    }
+                    taskStateLanguageProof[index]["passed"] = true
+                }
                 if kind == "ssh" { try await WorkbenchLayoutSmoke.ssh(model: model, window: window, language: language, appearance: appearance, width: width, report: &report) }
                 if ["database", "redis"].contains(kind) {
                     try await WorkbenchLayoutSmoke.connections(model: model, window: window, kind: kind, language: language, appearance: appearance, width: width, evidence: evidence, report: &report, captures: &captures)

@@ -1,7 +1,33 @@
 """Synthetic rejection tests, not native acceptance. 合成拒绝策略测试，不代表原生验收。"""
 import copy
 import unittest
-from scripts.ui_parity_workbench import validate_workbench_layout
+from scripts.ui_parity_workbench import validate_workbench_layout, validate_task_state_language
+
+
+class TaskStateLanguagePolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.report = dict(sourceHeadSHA='a'*40, sourceSHA='b'*40, taskStateLanguageProof=[
+            dict(kind=kind, language=language, width=width, id='native-' + kind + '-task-state', expected=label, actual=label, passed=True)
+            for kind in ['java', 'python'] for language, width, label in [('en', 1100, 'Not running'), ('zh-Hans', 640, '未运行')]
+        ])
+    def check(self, report):
+        return validate_task_state_language(report, 'a'*40, 'b'*40)
+    def test_actual_language_switch_requires_both_panels_and_languages(self):
+        self.assertEqual(len(self.check(self.report)), 4)
+    def test_observed_retained_english_and_forged_expected_label_are_rejected(self):
+        for rewrite_expected in [False, True]:
+            report=copy.deepcopy(self.report); report['taskStateLanguageProof'][1]['actual']='Not running'
+            if rewrite_expected: report['taskStateLanguageProof'][1]['expected']='Not running'
+            with self.subTest(rewrite_expected=rewrite_expected), self.assertRaises(AssertionError): self.check(report)
+    def test_missing_duplicate_stale_and_unmounted_control_evidence_is_rejected(self):
+        variants=[]
+        report=copy.deepcopy(self.report); report['taskStateLanguageProof'].pop(); variants.append(report)
+        report=copy.deepcopy(self.report); report['taskStateLanguageProof'][1]=copy.deepcopy(report['taskStateLanguageProof'][0]); variants.append(report)
+        report=copy.deepcopy(self.report); report['sourceSHA']='c'*40; variants.append(report)
+        for key, value in [('id', 'model-status'), ('passed', False), ('actual', '')]:
+            report=copy.deepcopy(self.report); report['taskStateLanguageProof'][0][key]=value; variants.append(report)
+        for index, report in enumerate(variants):
+            with self.subTest(index=index), self.assertRaises(AssertionError): self.check(report)
 
 
 class WorkbenchLayoutPolicyTests(unittest.TestCase):

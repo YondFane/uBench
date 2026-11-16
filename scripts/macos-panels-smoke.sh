@@ -6,7 +6,7 @@ launchctl print "gui/$(id -u)" >/dev/null
 pgrep -x WindowServer >/dev/null
 python3 -B - "$PWD/macos/.build/qa/UTermNativeQA.app" "$PWD/macos/.build/evidence" <<'PY'
 import json, os, subprocess, sys, tempfile
-from scripts.ui_parity_workbench import validate_workbench_layout
+from scripts.ui_parity_workbench import validate_workbench_layout, validate_task_state_language
 from pathlib import Path
 app, evidence = map(Path, sys.argv[1:]); evidence.mkdir(parents=True, exist_ok=True)
 report = evidence / 'workspace-panels-native.json'; report.unlink(missing_ok=True)
@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix='uterm-native-qa-panels-') as directory:
     assert data['directNativePanelSwitchRetainsAndRemountsExactViews'] is True
     assert data['coreReady'] and not data['productionDataAccess']
     assert data['bundleIdentifier'] == 'sh.uterm.desktop.qa.native'
+    validate_task_state_language(data, data['sourceHeadSHA'], data['sourceSHA'])
     required = {
         **{kind: ['retainedViewAfterTabSwitch', 'terminalGenerationRetained', 'actualCloseButton'] for kind in ['java', 'python', 'ssh']},
         **{kind: ['initialSelectionDelivered', 'retainedDocumentAfterReopen', 'actualCloseButton'] for kind in ['database', 'redis']},

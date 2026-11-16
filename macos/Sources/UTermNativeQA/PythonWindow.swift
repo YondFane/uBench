@@ -389,7 +389,7 @@ struct PythonRunView: View {
     }
     private var taskToolbar: some View {
         NativeRunToolbarLayout() {
-            NativeRunTaskState(running: model.running, busy: model.busy, selected: model.selectedTask)
+            NativeRunTaskState(running: model.running, busy: model.busy, selected: model.selectedTask, preference: NativeLocale.preference, id: "native-python-task-state")
             if let running = model.tasks.first(where: { $0["running"].bool == true }), let url = PythonRunDraft.serviceURL(task: running) {
                 Button(url.absoluteString) {
                     if !NSWorkspace.shared.open(url) { model.error = localized("Could not open the service address.", "无法打开服务地址。") }

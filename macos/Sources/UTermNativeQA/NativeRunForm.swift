@@ -313,19 +313,27 @@ struct NativeRunTaskState: View {
     let running: Bool
     let busy: Bool
     let selected: JSONValue
+    // Retained SwiftUI children must receive locale changes as an explicit view input.
+    // 保留的 SwiftUI 子视图必须通过显式输入接收语言变化。
+    let preference: String
+    let id: String
     var successLabel = false
+    private func text(_ english: String, _ chinese: String) -> String {
+        localized(english, chinese, preference: preference)
+    }
     private var title: String {
-        if running { return localized("Process running", "进程运行中") }
-        if busy { return localized("Reading…", "正在读取…") }
+        if running { return text("Process running", "进程运行中") }
+        if busy { return text("Reading…", "正在读取…") }
         if selected != .null {
-            if successLabel && selected["code"].number == 0 { return localized("Task succeeded", "任务成功") }
-            return localized("Exited, code ", "已退出，退出码 ") + (selected["code"].number.map { String(Int($0)) } ?? localized("unknown", "未知"))
+            if successLabel && selected["code"].number == 0 { return text("Task succeeded", "任务成功") }
+            return text("Exited, code ", "已退出，退出码 ") + (selected["code"].number.map { String(Int($0)) } ?? text("unknown", "未知"))
         }
-        return localized("Not running", "未运行")
+        return text("Not running", "未运行")
     }
     var body: some View {
         HStack(spacing: 6) { Circle().fill(running ? Color.green : Color.secondary).frame(width: 6, height: 6); Text(title) }
-            .font(.system(size: 11)).accessibilityLabel(title)
+            .font(.system(size: 11)).accessibilityElement(children: .ignore)
+            .accessibilityIdentifier(id).accessibilityLabel(title)
     }
 }
 

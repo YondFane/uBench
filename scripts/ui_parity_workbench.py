@@ -2,6 +2,18 @@
 import math
 
 
+def validate_task_state_language(report, head, tested):
+    assert report.get('sourceHeadSHA') == head and report.get('sourceSHA') == tested, 'Stale task-state language evidence'
+    proof = report.get('taskStateLanguageProof', [])
+    expected = {(kind, language, width) for kind in ['java', 'python'] for language, width in [('en', 1100), ('zh-Hans', 640)]}
+    assert len(proof) == 4 and {(row.get('kind'), row.get('language'), row.get('width')) for row in proof} == expected, 'Missing or duplicate task-state language scenes'
+    for row in proof:
+        label = 'Not running' if row['language'] == 'en' else '未运行'
+        assert row.get('id') == 'native-' + row['kind'] + '-task-state', 'Wrong actual task-state control'
+        assert row.get('passed') is True and row.get('expected') == row.get('actual') == label, 'Retained task-state label uses the wrong language'
+    return proof
+
+
 def validate_workbench_layout(report, head, tested):
     scenes = {('en', 'dark', 1100), ('zh-Hans', 'light', 640)}
     def key(row):

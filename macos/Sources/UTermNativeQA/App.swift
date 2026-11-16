@@ -7,7 +7,12 @@ enum NativeLocale { static var preference = "system" }
 
 @MainActor
 func localized(_ english: String, _ chinese: String) -> String {
-    let chinesePreferred = NativeLocale.preference == "zh-Hans" || (NativeLocale.preference == "system" && Locale.preferredLanguages.first?.hasPrefix("zh") == true)
+    localized(english, chinese, preference: NativeLocale.preference)
+}
+
+@MainActor
+func localized(_ english: String, _ chinese: String, preference: String) -> String {
+    let chinesePreferred = preference == "zh-Hans" || (preference == "system" && Locale.preferredLanguages.first?.hasPrefix("zh") == true)
     return chinesePreferred ? chinese : english
 }
 

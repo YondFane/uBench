@@ -443,25 +443,29 @@ output. Linux Swift6.1.2 reproduces all 121 original text/cursor states exactly.
 regression fixture retains 41 ordered byte/resize steps, original source, artifact and trace digest;
 native and Personal CI artifacts copy it beside their real Swift logs. Ten exact-copy packet/parser
 checks cover old-code reproduction, retained Unicode, read-only dimensions, u64 precision and
-backpressure. At source `410736b` / tested merge `55ad151`, both native CI jobs pass. The Intel
-Personal
-[artifact14196558715](https://github.com/YondFane/uTerm/actions/runs/43799290483/artifacts/14196558715)
-passes both installation phases, each with 16 real narrow/wide resizes, retained output and eight
-workspace captures. These source-bound results do not accept later source or complete paired visual
-parity.
+backpressure.
 
-The same source's ordinary
-[Windows artifact14196860003](https://github.com/YondFane/uTerm/actions/runs/43799290364/artifacts/14196860003)
-and
-[Mac artifact14197565239](https://github.com/YondFane/uTerm/actions/runs/43799290364/artifacts/14197565239)
-time out at initial prompt/input readiness. Its ARM
-[performance artifact14196615683](https://github.com/YondFane/uTerm/actions/runs/43799290420/artifacts/14196615683)
-times out waiting for common output and ACK. The follow-up separates normal frame parsing from reset
-input protection and explicitly sends a restored grid to the host. Real DOM tests reject both the
-old input block and omitted host synchronization; 50 focused Node checks and the full suite's 507
-checks pass, with 11 existing platform skips. Failed isolated QA now records bounded parser, input,
-cursor, host/grid and accessibility diagnostics. The new source still requires real Mac and Windows
-execution; earlier passes do not waive these failures.
+At source `3594fb4` / tested merge `f6a2500`, both architectures' complete native and Personal CI
+jobs pass 96 Swift tests. Personal initial and replacement installs each retain the Unicode marker
+through 16 real narrow/wide resizes. Ordinary Windows and Mac application jobs pass, with 21/27
+source-bound reports verified; all three performance jobs complete, and their raw reports retain
+regressions without claiming improvement. The
+[actual pair artifact](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)
+contains 54 mechanical pairs and 110 verified original PNGs. These results establish their specific
+checks; full visual and functional acceptance remains open.
+
+Native Java/Python status receives the active language as a view input, so retained panels update
+without a task-state change. The
+[ARM native originals](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)
+expose the earlier failure: `native-workspace-panel-java-zh-Hans-light-640.png` and its Python
+counterpart still show “Not running” among Chinese controls. All 20 workspace originals were viewed;
+that visible failure keeps scope acceptance open despite passed CI. New QA reads the mounted
+accessibility label for each panel in English and Chinese and rejects retained English, missing
+controls, duplicate scenes and stale source evidence. Linux passes 73 evidence-policy checks,
+changed Swift syntax and shell syntax; the new view input and accessibility checks still require
+their own Mac execution. The input/grid fix also passes 50 focused and 507 full Node checks with 11
+existing platform skips. Failed isolated QA retains bounded parser, input, cursor, host/grid and
+accessibility diagnostics.
 
 Native workspace capture requires the Unicode marker in the actual viewport, equal received,
 rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each installation phase
@@ -477,13 +481,13 @@ device pixel; xterm WebGL floors. The ordinary terminal compensates through its 
 option, recalculating on font, viewport, backing-scale and renderer changes. DOM fallback restores
 zero extra spacing. Stored fonts, terminal bytes and the host protocol remain unchanged. Forty-one
 focused Linux Node26 regressions pass, including six backing scales and GPU loss/reactivation/idle
-eviction; type checks and production build pass. This spacing fix still requires its own real Mac
-screenshots. The paired collector now checks actual cell geometry within half a device pixel, in
-addition to font identity and each fitted grid; equal font labels cannot accept this difference. No
-output/viewport rewrite or relaxed assertion masks the loss. Six exact-copy Linux Swift6.1.2 root
-regressions and 88 evidence-policy tests pass, including exact success/failure trace preservation
-and rejected mismatched cells. Changed Swift syntax, formatting and bilingual documentation checks
-pass; corrected Mac rendering remains pending.
+eviction; type checks and production build pass. Source `3594fb4` records 10×20px cells in both
+actual ARM clients at 17px; full visual acceptance remains open. The paired collector now checks
+actual cell geometry within half a device pixel, in addition to font identity and each fitted grid;
+equal font labels cannot accept this difference. No output/viewport rewrite or relaxed assertion
+masks the loss. Six exact-copy Linux Swift6.1.2 root regressions and 88 evidence-policy tests pass,
+including exact success/failure trace preservation and rejected mismatched cells. Changed Swift
+syntax, formatting and bilingual documentation checks pass; corrected Mac rendering remains pending.
 
 The
 [ARM performance build artifact](https://github.com/YondFane/uTerm/actions/runs/43358947620/artifacts/14007752932)
