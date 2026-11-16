@@ -13,7 +13,9 @@ portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
-vt100 = "0.16"
+# Preserve normal-screen text and saved cursors when the replay cache changes size.
+# 回放缓存改变尺寸时，保留正常屏幕文字和已保存光标。
+vt100 = { package = "term-wm-vt100", version = "=0.16.2-patch7" }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
 tungstenite = "0.28"
 tokio = { version = "1", features = ["rt", "sync", "time"] }

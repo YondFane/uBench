@@ -512,18 +512,50 @@ host/session generation. `ssh-ssh-terminal.png` and `ssh-reopen-failure.png` ret
 before/after windows. Later database/Redis application phases were not reached; their unfinished
 reports are not independent service failures. SSH replay acceptance remains open.
 
-Isolated SSH QA now records frame bytes as Base64, full-range sequence strings, local/host grids,
-cursor/text state and actual resize requests before quit and after reopening. Recording stops at 512
-events or 512KiB of encoded event data and labels truncation; per-event text is limited to 8192
-characters with its own truncation flag. Only the SSH QA build records these traces; normal builds
-and ordinary performance polling do not collect raw traces.
+At source `ad68a49` / tested merge `9d1d26f`, the
+[Windows report](https://github.com/YondFane/uTerm/actions/runs/43876797246/artifacts/14232945228)
+stops during the first SSH terminal phase after SFTP succeeds. The application does not finish
+within the driver's 180-second deadline; SSH reopen is not reached. Its cause is not established.
+The QA driver now attempts an owned native-window capture and writes process/scene diagnostics
+before cleanup on a phase deadline, recording any capture error instead of inventing an image.
 
-A constructed Linux diagnostic reproduces recent-line loss when the host's `vt100` cache shrinks
-from 24 rows/36 columns to 14 rows/35 columns; xterm retains the same marker. This identifies a
-candidate failure mode, not an exact replay of the Mac bytes. The new actual trace is needed before
-assigning the replay root cause. Local checks pass 510 Node tests with 11 conditional skips, 84
-evidence-policy tests, type checking, production build and Swift syntax. These results do not accept
-the remaining Mac failure.
+Isolated SSH QA now records frame bytes as Base64, full-range sequence strings, local/host grids,
+cursor/text state and actual resize requests before quit and after reopening. The actual renderer
+recovery completes before either trace snapshot is frozen. Recording stops at 512 events or 512KiB
+of encoded event data and labels truncation; per-event text is limited to 8192 characters with its
+own truncation flag. Only the SSH QA build records these traces; normal builds and ordinary
+performance polling do not collect raw traces.
+
+The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
+reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,
+locating the captured loss before client rendering. The initial trace ends before renderer recovery,
+so the complete intervening resize/output sequence is unavailable.
+
+The host replay cache now uses the MIT-licensed, pinned `term-wm-vt100 0.16.2-patch7` parser to
+reflow the normal screen and preserve recent lines and saved cursors when dimensions change. The
+alternate screen retains terminal-grid resize behavior. Session identity, the wire format and ACK
+ordering are unchanged. Existing live hosts keep their loaded code: finish work and use Close
+Session for all sessions, quit all clients, let the empty host exit, then reopen the updated app;
+active sessions are not forcibly terminated.
+
+`terminal-macos-ssh-replay.json` retains seven actual startup packets, source/merge identities and
+report digests. Its reopen size models the actual reset header; it is not an exact replay of the
+missing interval or a separately captured corrected snapshot. The old cache loses a captured date
+digit; the corrected host retains every captured non-whitespace prefix character. Focused host
+regressions also cover recent Unicode lines after shrink, saved cursors, alternate-screen return and
+color, plus bounded snapshots and scrollback through a one-column resize.
+
+The real SSH flow now prints and checks a complete 129-character logical line before quit, after
+reopen and after renderer recovery. The command echo cannot satisfy this check. A headless xterm
+regression rejects one missing character even when the earlier short marker survives. Fresh
+same-source Mac and Windows runtime, complete CI and original-window review are still required;
+local results do not accept the remaining runtime failure.
+
+Linux Node 26.13.0 / Temurin 21 checks pass 511 Node cases with 11 conditional skips, 94
+evidence-policy cases, all host/Core/FFI/backend suites, type checking and the production/desktop
+builds. Formatting and bilingual documentation checks pass. Normal application assets exclude raw
+SSH trace labels. These local results establish regression and build coverage, not Mac or Windows
+acceptance.
 
 The
 [paired originals](https://github.com/YondFane/uTerm/actions/runs/43861215102/artifacts/14226810840)

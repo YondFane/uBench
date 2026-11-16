@@ -60,6 +60,7 @@ export interface TerminalPerformanceSnapshot {
   largestFrameBytes: number;
   alternateScreen: boolean;
   layoutTrace?: TerminalLayoutTraceSnapshot;
+  logicalText?: string;
   viewport?: TerminalViewportSnapshot;
   cursorLine: string;
   parserState?: {

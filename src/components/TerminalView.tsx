@@ -446,6 +446,7 @@ export function TerminalView({
                 writable: !term.options.disableStdin,
                 alternateScreen: term.buffer.active.type === "alternate",
                 ...(viewport ? { viewport } : {}),
+                ...(measureViewport && session.ssh ? { logicalText: taskLogText(buffer) } : {}),
                 ...(measureViewport && layoutTrace.current
                   ? { layoutTrace: layoutTrace.current.snapshot() }
                   : {}),
@@ -781,7 +782,8 @@ export function TerminalView({
                 logView && !followOutput.current ? term.buffer.active.viewportY : null;
               current.renderingFrame = true;
               current.replaying = event.reset;
-              traceLayout("frame-before", { ...event, data });
+              if (import.meta.env.VITE_UTERM_STATE_QA === "1" && session.ssh)
+                traceLayout("frame-before", { ...event, data });
               if (event.reset) {
                 current.replayViewport = null;
                 fitLayout.current?.cancel();

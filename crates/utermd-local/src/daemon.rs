@@ -2162,6 +2162,150 @@ mod tests {
     }
 
     #[test]
+    fn recorded_ssh_startup_text_survives_cached_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-ssh-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(24, 80, None);
+        for frame in fixture["frames"].as_array().unwrap() {
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            output.record(Event::Output {
+                sequence: 0,
+                data: serde_json::from_value(frame["data"].clone()).unwrap(),
+            });
+        }
+        // The startup bytes are captured; this reopen resize models the actual reset header.
+        // 启动字节来自真实采集，此处重开尺寸按实际重置帧头建模。
+        output.resize(
+            fixture["reopenRows"].as_u64().unwrap() as u16,
+            fixture["reopenColumns"].as_u64().unwrap() as u16,
+        );
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let mut history = replay.screen().clone();
+        history.set_scrollback(3000);
+        let count = history.scrollback();
+        let mut actual = String::new();
+        for offset in (1..=count).rev() {
+            history.set_scrollback(offset);
+            actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+        }
+        actual.push_str(&replay.screen().contents());
+        let normalized = |text: &str| {
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .collect::<String>()
+        };
+        assert_eq!(
+            normalized(&actual),
+            normalized(fixture["expectedPrefixText"].as_str().unwrap())
+        );
+    }
+
+    #[test]
+    fn shrinking_cached_screen_retains_recent_unicode_output() {
+        let mut output = Output::new(24, 36, None);
+        for index in 0..18 {
+            output.record(Event::Output {
+                sequence: 0,
+                data: format!("retained line {index:02}\r\n").into_bytes(),
+            });
+        }
+        output.record(Event::Output {
+            sequence: 0,
+            data: "UTERM_SSH_TAURI_QA 中文 é\r\nprompt> ".as_bytes().to_vec(),
+        });
+        output.resize(14, 35);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\r\x1b[2Kprompt> ".to_vec(),
+        });
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay
+            .screen()
+            .contents()
+            .contains("UTERM_SSH_TAURI_QA 中文 é"));
+    }
+
+    #[test]
+    fn cached_normal_screen_and_saved_cursor_survive_reflow() {
+        let mut output = Output::new(6, 12, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"0123456789AB\x1b7CD".to_vec(),
+        });
+        output.resize(6, 5);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b8!".to_vec(),
+        });
+        output.resize(6, 16);
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay.screen().contents().contains("0123456789AB!D"));
+    }
+
+    #[test]
+    fn alternate_screen_resize_retains_hidden_normal_text_and_colors() {
+        let mut output = Output::new(8, 32, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "\x1b[31mnormal 中文 é content\x1b[0m\r\n\x1b[?1049hALT"
+                .as_bytes()
+                .to_vec(),
+        });
+        output.resize(6, 16);
+        let alternate = output.frame(None);
+        let mut replay = vt100::Parser::new(alternate.rows, alternate.cols, 3000);
+        replay.process(&alternate.data);
+        assert!(replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        output.resize(8, 32);
+        let normal = output.frame(None);
+        let mut replay = vt100::Parser::new(normal.rows, normal.cols, 3000);
+        replay.process(&normal.data);
+        assert!(!replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("normal 中文 é content"));
+        assert!((0..normal.rows).any(|row| (0..normal.cols).any(|col| {
+            replay.screen().cell(row, col).is_some_and(|cell| {
+                cell.contents() == "n" && cell.fgcolor() == vt100::Color::Idx(1)
+            })
+        })));
+    }
+
+    #[test]
+    fn narrow_reflow_with_wide_cells_is_bounded_and_does_not_panic() {
+        let mut output = Output::new(8, 20, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "中文 é\r\nprompt> ".as_bytes().to_vec(),
+        });
+        for (rows, cols) in [(1, 1), (2, 2), (8, 3), (8, 5), (8, 20)] {
+            output.resize(rows, cols);
+            let frame = output.frame(None);
+            assert_eq!((frame.rows, frame.cols), (rows, cols));
+            assert!(frame.reset);
+            assert!(frame.data.len() < HISTORY_BYTES);
+            let mut history = output.parser.screen().clone();
+            history.set_scrollback(usize::MAX);
+            assert!(history.scrollback() <= 3000);
+        }
+        assert!(output.parser.screen().contents().contains("中文 é"));
+    }
+
+    #[test]
     fn captured_mac_redraws_are_framed_at_their_original_grid_boundaries() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../shared/fixtures/terminal-macos-mixed-grid.json"

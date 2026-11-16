@@ -145,7 +145,9 @@ const sshQA = JSON.parse(sshFixtureJSON) as {
   originalFile: string;
   sourceFile: string;
   previewText: string;
+  replayToken: string;
 };
+const sshReplayMarker = `UTERM_SSH_REPLAY_${sshQA.replayToken}_END`;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let observerBusyReads = 0;
 let favoritePreviewReloads = 0;
@@ -2614,12 +2616,29 @@ async function runSSH(context: Context) {
       () => terminal.textContent?.includes("UTERM_SSH_TAURI_QA"),
       "SSH replay after actual app quit and reopen",
     );
+    await until(
+      () =>
+        terminalPerformanceSnapshot(previous.sessionID, false, true)?.logicalText?.includes(
+          sshReplayMarker,
+        ),
+      "complete long SSH output after actual quit and reopen",
+    );
+    const rendererRecovery = await sshRenderedOutput(terminal);
+    await until(
+      () =>
+        terminalPerformanceSnapshot(previous.sessionID, false, true)?.logicalText?.includes(
+          sshReplayMarker,
+        ),
+      "complete long SSH output after renderer recovery",
+    );
     await scene("ssh-reopened", {
       ...previous,
       authenticatedRemoteReplay: true,
+      replayTextMarker: sshReplayMarker,
+      replayTextRetained: true,
       terminalTrace: terminalPerformanceSnapshot(previous.sessionID, false, true)?.layoutTrace,
       sameHostAndGeneration: true,
-      rendererRecovery: await sshRenderedOutput(terminal),
+      rendererRecovery,
     });
     await invoke("qa_request_exit");
     return;
@@ -2717,8 +2736,8 @@ async function runSSH(context: Context) {
   clipboard.setData(
     "text/plain",
     context.platform === "windows"
-      ? `powershell -NoProfile -Command "Write-Output ('UTERM_' + 'SSH_TAURI_QA')"`
-      : "printf 'UTERM_%s\\n' 'SSH_TAURI_QA'",
+      ? `powershell -NoProfile -Command "Write-Output ('UTERM_' + 'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '${sshQA.replayToken}' + '_END')"`
+      : `printf 'UTERM_%s\\nUTERM_SSH_REPLAY_%s_END\\n' 'SSH_TAURI_QA' '${sshQA.replayToken}'`,
   );
   input.dispatchEvent(
     new ClipboardEvent("paste", { clipboardData: clipboard, bubbles: true, cancelable: true }),
@@ -2739,11 +2758,30 @@ async function runSSH(context: Context) {
     () => terminal.textContent?.includes("UTERM_SSH_TAURI_QA"),
     "authenticated remote shell output",
   );
+  await until(
+    () =>
+      terminalPerformanceSnapshot(
+        terminal.dataset.sessionId ?? "",
+        false,
+        true,
+      )?.logicalText?.includes(sshReplayMarker),
+    "complete long authenticated SSH output",
+  );
   const status = await host();
   const session = status.sessions.find((item) => item.spec.id === terminal.dataset.sessionId);
   assert(
     session?.running && session.spec.ssh?.host === fixture.alias,
     "The visible process is not the expected SSH session",
+  );
+  // Include renderer recovery's resize events before freezing the trace for the evidence report.
+  // 将渲染回退触发的尺寸变化纳入追踪，再为证据报告冻结快照。
+  const rendererRecovery = await sshRenderedOutput(terminal);
+  await until(
+    () =>
+      terminalPerformanceSnapshot(session.spec.id, false, true)?.logicalText?.includes(
+        sshReplayMarker,
+      ),
+    "complete long SSH output after renderer recovery",
   );
   await scene("ssh-terminal", {
     sessionID: session.spec.id,
@@ -2752,10 +2790,12 @@ async function runSSH(context: Context) {
     connectionID: session.spec.ssh.connection_id,
     actualRemoteShell: true,
     renderedOutput: "UTERM_SSH_TAURI_QA",
+    replayTextMarker: sshReplayMarker,
+    replayTextRetained: true,
     terminalTrace: terminalPerformanceSnapshot(session.spec.id, false, true)?.layoutTrace,
     input: "DOM paste/key events through real xterm",
     manualPickerAndIMEAcceptance: false,
-    rendererRecovery: await sshRenderedOutput(terminal),
+    rendererRecovery,
   });
   await invoke("qa_request_exit");
 }

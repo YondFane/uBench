@@ -342,6 +342,9 @@ ARM／Intel 通过，持久标签／窗口顺序及完整编辑验收仍待完�
 原生文件面板通过 `src/native-files.tsx` 与限定范围的 `FilesHost.swift` 调用接入共用
 `src/components/FilePanel.tsx`，文件操作保留根目录检查与编辑器草稿保护。同一工作区内替换原生面板后保留已复制文件的来源，路径不写入磁盘。仍要求当前源码的原生交互及匹配截图；Git／GitHub 工作台嵌入及跨工作区文件复制对齐仍待完成。
 
+宿主回放缓存使用 Cargo 清单和锁文件固定的 MIT 许可 `term-wm-vt100`
+解析器。终端尺寸变化时，正常屏幕文字重新换行；备用屏幕应用保留矩阵布局。Cargo 在常规构建时下载该依赖。
+
 共享回环控制服务位于
 `crates/utermd-local/src/control/server.rs`，Tauri 与核心操作复用同一队列及生命周期；宿主为该服务直接声明 Tokio 和 tempfile。`pnpm test:host`
 包含真实独立 CLI／socket 回归，`pnpm test:core`

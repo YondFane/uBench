@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import xterm from "@xterm/xterm";
-import { createTerminalFrameWriter } from "../src/lib/terminal-replay.ts";
+import { createTerminalFrameWriter, taskLogText } from "../src/lib/terminal-replay.ts";
 
 const fixture = JSON.parse(
   readFileSync(new URL("../shared/fixtures/terminal-macos-resize.json", import.meta.url), "utf8"),
@@ -19,6 +19,32 @@ const frame = (event) => ({
   rows: event.packetRows,
   reset: event.reset,
   data: Buffer.from(event.bytesBase64, "base64"),
+});
+
+test("SSH replay validation detects a missing column even when the short marker survives", async () => {
+  const fixture = JSON.parse(
+    readFileSync(new URL("../shared/fixtures/ssh-qa.json", import.meta.url), "utf8"),
+  );
+  const complete = `UTERM_SSH_REPLAY_${fixture.replayToken}_END`;
+  for (const cropped of [false, true]) {
+    const term = new xterm.Terminal({
+      cols: 35,
+      rows: 14,
+      scrollback: 3000,
+      allowProposedApi: true,
+    });
+    try {
+      const line = cropped ? complete.slice(0, 34) + complete.slice(35) : complete;
+      await new Promise((done) => term.write(`UTERM_SSH_TAURI_QA\r\n${line}\r\nprompt> `, done));
+      term.resize(34, 13);
+      term.resize(80, 24);
+      const replayed = taskLogText(term.buffer.active);
+      assert.equal(replayed.includes("UTERM_SSH_TAURI_QA"), true);
+      assert.equal(replayed.includes(complete), !cropped);
+    } finally {
+      term.dispose();
+    }
+  }
 });
 
 for (const corrected of [false, true]) {

@@ -29,6 +29,8 @@ const editorFixture = JSON.parse(
   readFileSync(resolve("shared/fixtures/editor-draft-qa.json"), "utf8"),
 );
 const gitQA = JSON.parse(readFileSync(resolve("shared/fixtures/git-qa.json"), "utf8"));
+const sshQA = JSON.parse(readFileSync(resolve("shared/fixtures/ssh-qa.json"), "utf8"));
+assert.match(sshQA.replayToken, /^[A-Z0-9]{108}$/);
 const previewQA = JSON.parse(
   readFileSync(resolve("shared/fixtures/content-preview-qa.json"), "utf8"),
 );
@@ -685,6 +687,11 @@ print(number.uint32Value)
             }
           }
           if (["ssh-terminal", "ssh-reopened"].includes(value.scene)) {
+            assert.equal(
+              value.checks.replayTextMarker,
+              `UTERM_SSH_REPLAY_${sshQA.replayToken}_END`,
+            );
+            assert.equal(value.checks.replayTextRetained, true);
             const renderer = value.checks.rendererRecovery;
             assert.equal(renderer.recoveredRenderer, "dom");
             assert(renderer.domText.includes("UTERM_SSH_TAURI_QA"));
@@ -1051,6 +1058,34 @@ print(number.uint32Value)
           break;
         }
         await delay(100);
+      }
+      if (!(sshPhase ? mainExited : closed)) {
+        const screenshot = `${phase}-timeout.png`;
+        let captureError;
+        try {
+          capture(join(output, screenshot));
+        } catch (error) {
+          captureError = String(error);
+        }
+        // Preserve the owned window before cleanup, even when the app cannot acknowledge a scene.
+        // 即使应用无法确认场景，也须在清理前保留所属窗口证据。
+        writeFileSync(
+          join(output, `${phase}-timeout.json`),
+          JSON.stringify(
+            {
+              ...metadata,
+              passed: false,
+              phase,
+              process: processState(),
+              observedScenes: [...observed],
+              screenshot: captureError ? null : screenshot,
+              captureError: captureError ?? null,
+              reason: "The application did not finish the phase before the driver deadline",
+            },
+            null,
+            2,
+          ),
+        );
       }
       assert(
         sshPhase ? mainExited : closed,
