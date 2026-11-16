@@ -144,8 +144,9 @@ src/assets/fonts/LICENSE，随两版安装包分发；来源及摘要记录在 m
 
 Terminal replay parser / 终端回放解析器
 
-term-wm-vt100 0.16.2-patch7 is used through the vt100 Cargo dependency name.
-宿主以 vt100 的 Cargo 依赖名称使用 term-wm-vt100 0.16.2-patch7。
+A locally patched copy of term-wm-vt100 0.16.2-patch7 is used through the vt100 Cargo dependency name.
+宿主以 vt100 的 Cargo 依赖名称使用 term-wm-vt100 0.16.2-patch7 的局部修补副本。
+Local source, origin digest and patches / 本地源码、来源摘要及补丁：vendor/term-wm-vt100/ORIGIN.md
 Source / 来源：https://github.com/jzombie/term-wm-vt100
 Package / 软件包：https://crates.io/crates/term-wm-vt100/0.16.2-patch7
 

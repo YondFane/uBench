@@ -687,6 +687,22 @@ print(number.uint32Value)
             }
           }
           if (["ssh-terminal", "ssh-reopened"].includes(value.scene)) {
+            const reference = value.checks.terminalTraceEvidence;
+            assert.match(reference.file, /^terminal-traces\/[A-Za-z0-9-]+\.json$/);
+            assert.match(reference.sha256, /^[a-f0-9]{64}$/);
+            const tracePath = join(evidence, reference.file);
+            assert(!lstatSync(dirname(tracePath)).isSymbolicLink());
+            const traceStat = lstatSync(tracePath);
+            assert(traceStat.isFile() && !traceStat.isSymbolicLink());
+            assert(traceStat.size <= 1024 * 1024);
+            const traceBytes = readFileSync(tracePath);
+            assert.equal(traceBytes.length, reference.bytes);
+            assert.equal(createHash("sha256").update(traceBytes).digest("hex"), reference.sha256);
+            const attachment = JSON.parse(traceBytes.toString("utf8"));
+            assert.equal(attachment.context.head, head);
+            assert.equal(attachment.context.tested, tested);
+            assert(attachment.trace.events.length <= 512);
+            assert(attachment.trace.encodedBytes <= 512 * 1024);
             assert.equal(
               value.checks.replayTextMarker,
               `UTERM_SSH_REPLAY_${sshQA.replayToken}_END`,

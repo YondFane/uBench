@@ -26,6 +26,7 @@ enum TerminalSmoke {
             }
             report["restoredTerminalViewsVisible"] = true
             report["replayed"] = true
+            report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
             report["sessions"] = model.terminals.values.map { ["id": $0.id, "generation": $0.generation ?? ""] }
             guard let layout = model.state?.layout, layout["kind"].string == "split",
                   let reportPath = WorkspaceModel.argument("--terminal-reconnect-report") else { throw BridgeFailure(code: "SMOKE_REPLAY", message: "The reopened split layout or report destination is missing") }
@@ -152,6 +153,7 @@ enum TerminalSmoke {
         try await wait("Continue real output after simulated sleep/display notifications") { resumed.text.contains("WAKE_OK") }
         guard lifecycleIdentities == model.terminals.values.map({ $0.id + ":" + ($0.generation ?? "") }).sorted(), ObjectIdentifier(first.view) == firstView else { throw BridgeFailure(code: "SMOKE_WAKE_IDENTITY", message: "Lifecycle notifications replaced a session or view") }
         report["lifecycleSimulation"] = ["passed": true, "driver": "Posted NSWorkspace sleep/wake and display-parameter notifications; programmatic window movement", "physicalSleep": false, "physicalMultipleDisplays": false, "availableDisplays": NSScreen.screens.count, "sameGenerationAndView": true, "realPTYOutputAfterWake": true] as [String: Any]
+        report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
         report["sidebarHiddenAndRestored"] = model.sidebarVisible
         report["captures"] = captures
         report["viewIdentityRetained"] = true

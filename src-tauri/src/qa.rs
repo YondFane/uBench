@@ -440,7 +440,7 @@ fn valid_scene_name(name: &str) -> bool {
 }
 
 #[tauri::command]
-pub async fn qa_scene(app: tauri::AppHandle, name: String, value: Value) -> Result<(), String> {
+pub async fn qa_scene(app: tauri::AppHandle, name: String, mut value: Value) -> Result<(), String> {
     let root = check(&app)?;
     if !valid_scene_name(&name) {
         return Err("Invalid QA scene".into());
@@ -501,11 +501,22 @@ pub async fn qa_scene(app: tauri::AppHandle, name: String, value: Value) -> Resu
         }
         return Ok(());
     }
-    let bytes = serde_json::to_vec_pretty(
-        &json!({"context":qa_context(app)?, "scene":name,"checks":value}),
-    )
-    .map_err(|e| e.to_string())?;
+    let context = qa_context(app)?;
+    if phase == "ssh" || phase == "ssh-reopen" {
+        crate::qa_trace::retain_terminal_traces(
+            &root.join("evidence"),
+            &context,
+            &mut value,
+            &format!("{phase}-{name}"),
+        )?;
+    }
+    let bytes = serde_json::to_vec_pretty(&json!({"context":context, "scene":name,"checks":value}))
+        .map_err(|e| e.to_string())?;
     if bytes.len() > 32768 {
+        eprintln!(
+            "QA scene {phase}/{name} rejected: {} bytes exceeds 32768",
+            bytes.len()
+        );
         return Err("Oversized QA report".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

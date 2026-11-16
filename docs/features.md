@@ -519,24 +519,49 @@ within the driver's 180-second deadline; SSH reopen is not reached. Its cause is
 The QA driver now attempts an owned native-window capture and writes process/scene diagnostics
 before cleanup on a phase deadline, recording any capture error instead of inventing an image.
 
+At source `b8d0c5e` / tested merge `b3bbc5d`, the
+[ordinary Mac report and original](https://github.com/YondFane/uTerm/actions/runs/43891842853/artifacts/14237189584)
+stop earlier at Git Unfavorite with “Another writer owns the canonical store”.
+`tauri-state-qa/git-failure.png` retains the visible error; SSH was not reached in this run. A
+canonical observer read also takes the store lock. QA now flushes pending workspace writes and waits
+for the actual favorite indicator to disappear before reading the saved result, avoiding a
+verification read while the menu write is outstanding. Failed UI writes are not replayed; fresh
+runtime verification is required.
+
+At the same source/merge, the
+[ARM Native report and actual window](https://github.com/YondFane/uTerm/actions/runs/43891842706/artifacts/14237819720)
+fail to restore `UTERM_中文 é` after bulk output and reopen. `terminal-reconnect.json` and
+`native-terminal-failure.png` retain the failure. A model regression confirms the upstream reflow
+also drops written rows below the cursor after cursor-up and a width change; the local patch retains
+them, including the Unicode bulk tail. This is a modeled failure mode, not an exact replay of the
+unrecorded Native interval; fresh Native acceptance remains required.
+
 Isolated SSH QA now records frame bytes as Base64, full-range sequence strings, local/host grids,
 cursor/text state and actual resize requests before quit and after reopening. The actual renderer
 recovery completes before either trace snapshot is frozen. Recording stops at 512 events or 512KiB
 of encoded event data and labels truncation; per-event text is limited to 8192 characters with its
-own truncation flag. Only the SSH QA build records these traces; normal builds and ordinary
-performance polling do not collect raw traces.
+own truncation flag. The 32KiB screenshot report cannot contain a possible 512KiB trace. SSH QA now
+saves raw traces as separate source-bound attachments, retaining their SHA-256 and byte count in the
+small report. The driver checks the file, source, digest and budgets; each complete attachment is
+bounded to 1MiB including its envelope. The scene limit stays 32KiB. Three Rust regressions cover
+large traces, original failure retention, u64 strings, quotas and redirected paths. The Windows
+phase deadline is still an unresolved actual failure until fresh runtime evidence confirms the fix.
+Only the SSH QA build records these traces; normal builds and ordinary performance polling do not
+collect raw traces.
 
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,
 locating the captured loss before client rendering. The initial trace ends before renderer recovery,
 so the complete intervening resize/output sequence is unavailable.
 
-The host replay cache now uses the MIT-licensed, pinned `term-wm-vt100 0.16.2-patch7` parser to
-reflow the normal screen and preserve recent lines and saved cursors when dimensions change. The
-alternate screen retains terminal-grid resize behavior. Session identity, the wire format and ACK
-ordering are unchanged. Existing live hosts keep their loaded code: finish work and use Close
-Session for all sessions, quit all clients, let the empty host exit, then reopen the updated app;
-active sessions are not forcibly terminated.
+The host replay cache uses a local copy of the MIT-licensed `term-wm-vt100 0.16.2-patch7` parser,
+with its original package digest and patches recorded in `vendor/term-wm-vt100/ORIGIN.md`. It
+reflows the normal screen and preserves recent lines, saved cursors and written/styled rows below
+the cursor when dimensions change. A second local fix avoids a wide-glyph margin underflow on
+one-column grids. The alternate screen retains terminal-grid resize behavior. Session identity, the
+wire format and ACK ordering are unchanged. Existing live hosts keep their loaded code: finish work
+and use Close Session for all sessions, quit all clients, let the empty host exit, then reopen the
+updated app; active sessions are not forcibly terminated.
 
 `terminal-macos-ssh-replay.json` retains seven actual startup packets, source/merge identities and
 report digests. Its reopen size models the actual reset header; it is not an exact replay of the
@@ -595,10 +620,12 @@ Failed isolated QA retains bounded parser, input, cursor, host/grid and accessib
 Native workspace capture requires the Unicode marker in the actual viewport, equal received,
 rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each installation phase
 checks eight narrow/wide resize cycles before its first workspace capture. Isolated Personal
-fixtures retain at most 512 frame/layout events with a 1MiB serialized-event budget on success and
-failure. The collector validates source, phase, bounds and owned paths before copying exact bytes;
-normal applications do not capture these traces. No output clearing, forced viewport or relaxed
-assertion is used to hide a failure.
+fixtures and explicitly requested Native PTY smoke tests in a private QA data root retain at most
+512 frame/layout events per terminal with a 1MiB serialized-event budget on success and failure.
+Native bulk-output diagnostics retain a bounded text tail and label text/event truncation. The
+collector validates source, phase, bounds and owned paths before copying exact bytes; normal
+applications do not capture these traces. No output clearing, forced viewport or relaxed assertion
+is used to hide a failure.
 
 Actual same-source originals also expose a terminal-cell mismatch: the native 17px cell is 10px wide
 while ordinary WebGL uses 9px, despite equal measured font advances. SwiftTerm rounds to the nearest

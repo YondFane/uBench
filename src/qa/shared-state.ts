@@ -1736,14 +1736,19 @@ async function runGit(context: Context) {
     () => document.querySelector('[data-node="refs/heads/main"]')?.textContent?.includes("★"),
     "imported old Git favorite",
   );
+  await flushSharedState();
   await referenceMenu();
   await click("Unfavorite");
-  await until(async () => {
-    const saved = (await observeCore("git.favorites.read", {
-      directory: context.project,
-    })) as unknown as { references: string[] };
-    return saved.references.length === 0;
+  // A canonical observer also takes the store lock; wait for the real UI write before verifying it.
+  // 规范数据观察读取同样占用存储锁，须先等待真实界面写入完成，再核对保存结果。
+  await until(() => {
+    const row = document.querySelector('[data-node="refs/heads/main"]');
+    return row && !row.textContent?.includes("★");
   }, "shared favorite removed by actual Tauri menu");
+  const removed = (await observeCore("git.favorites.read", {
+    directory: context.project,
+  })) as unknown as { references: string[] };
+  assert(removed.references.length === 0, "The actual Unfavorite action did not commit");
   await referenceMenu();
   await click("Favorite branch");
   await until(

@@ -1,0 +1,26 @@
+# Terminal replay parser / 终端回放解析器
+
+Unmodified files come from `term-wm-vt100 0.16.2-patch7`, under the retained MIT license in
+`LICENSE`. Original package: https://crates.io/crates/term-wm-vt100/0.16.2-patch7 Upstream:
+https://github.com/jzombie/term-wm-vt100/tree/4cdd2b82cf63b93e6907ed45128b55e6cc7f626d Published
+crate SHA-256: `762b2c3aad638a9227dc22442dbf0670d7eb88a932fb55d5fbd35c9eb639793e`.
+
+未修改的文件来自 `term-wm-vt100 0.16.2-patch7`，适用 `LICENSE`
+中保留的 MIT 许可。上列链接及摘要标明原软件包和上游源码。
+
+Local patches / 本地补丁：
+
+- `src/grid.rs`: retain written or styled rows below the cursor during normal-screen width reflow;
+  trim only trailing default padding. Cursor movement alone must not erase retained output.
+- `src/screen.rs`: check whether a wide glyph fits before both wrapping policies, avoiding
+  one-column margin underflow. Raw PTY bytes remain unchanged.
+
+- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充。仅移动光标不能删除保留输出。
+- `src/screen.rs`：两种换行策略均先检查宽字符能否放入，避免单列边距下溢；原始 PTY 字节不变。
+
+Host regressions live in `crates/utermd-local/src/daemon.rs`; the fixture retains the identity and
+scope of the actual captured Mac startup packets. Model regressions do not replace native
+acceptance.
+
+宿主回归位于
+`crates/utermd-local/src/daemon.rs`；样例保留真实 Mac 启动包的来源身份及范围。模型回归不能代替原生验收。

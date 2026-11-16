@@ -1737,6 +1737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } catch {
             report["failure"] = error.localizedDescription
             report["terminalDiagnostics"] = model.terminals.values.map { ["id": $0.id, "generation": $0.generation ?? "", "error": $0.error, "exited": $0.exited, "suppressedRendererReplyBytes": $0.qaSuppressedReplyBytes, "text": String($0.text.suffix(4096))] as [String: Any] }
+            report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
             if let window {
                 let name = "native-terminal-failure.png"
                 do {

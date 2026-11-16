@@ -2286,6 +2286,56 @@ mod tests {
     }
 
     #[test]
+    fn cached_text_below_the_cursor_survives_a_width_change() {
+        let mut output = Output::new(8, 40, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "header\r\nretained line\r\nUTERM_中文 é\x1b[H"
+                .as_bytes()
+                .to_vec(),
+        });
+        output.resize(8, 20);
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
+    fn cached_bulk_tail_survives_cursor_up_and_repeated_width_changes() {
+        let mut output = Output::new(24, 100, None);
+        let mut data = Vec::new();
+        for index in 0..1024 {
+            data.extend_from_slice(
+                format!("line {index:04} {} 中文 é\r\n", "x".repeat(80)).as_bytes(),
+            );
+        }
+        data.extend_from_slice("NATIVE_END_READY\r\nUTERM_中文 é\x1b[H".as_bytes());
+        output.record(Event::Output { sequence: 0, data });
+        for (rows, cols) in [(14, 48), (32, 100), (14, 48), (32, 100)] {
+            output.resize(rows, cols);
+        }
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
+    fn one_column_wide_output_does_not_reset_the_cache_or_change_raw_bytes() {
+        let mut output = Output::new(2, 1, None);
+        let data = "中文A".as_bytes().to_vec();
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        assert!(output.error.is_none());
+        assert_eq!(output.frame(Some(0)).data, data);
+        assert!(output.parser.screen().contents().contains('A'));
+    }
+
+    #[test]
     fn narrow_reflow_with_wide_cells_is_bounded_and_does_not_panic() {
         let mut output = Output::new(8, 20, None);
         output.record(Event::Output {

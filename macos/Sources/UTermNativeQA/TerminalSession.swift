@@ -66,10 +66,18 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
     private(set) var qaLayoutEvents: [[String: Any]] = []
     private(set) var qaLayoutTraceTruncated = false
     private var qaLayoutTraceBytes = 0
+    var qaLayoutTraceSnapshot: [String: Any] {
+        ["id": id, "generation": generation ?? "", "events": qaLayoutEvents,
+         "encodedBytes": qaLayoutTraceBytes, "truncated": qaLayoutTraceTruncated]
+    }
     private func traceLayout(_ event: String, packet: TerminalPacket? = nil) {
-        // Record only isolated Personal fixtures, with a fixed memory budget; never capture user sessions.
-        // 仅记录隔离个人版样例并限制内存用量，不采集用户会话。
-        guard WorkspaceModel.applicationProfile.personalFixture else { return }
+        // Record only isolated Personal fixtures or explicitly requested native PTY smoke tests.
+        // 仅记录隔离个人版样例，或明确指定的原生 PTY 冒烟测试。
+        let profile = WorkspaceModel.applicationProfile
+        let terminalSmoke = profile.mode == .qa && profile.identifier == "sh.uterm.desktop.qa.native"
+            && WorkspaceModel.argument("--qa-data-root") != nil
+            && (WorkspaceModel.argument("--terminal-smoke-report") != nil || WorkspaceModel.argument("--terminal-reconnect-report") != nil)
+        guard profile.personalFixture || terminalSmoke else { return }
         guard qaLayoutEvents.count < 512, qaLayoutTraceBytes < 1_048_576 else { qaLayoutTraceTruncated = true; return }
         let terminal = view.getTerminal()
         var record: [String: Any] = ["event": event, "uptime": ProcessInfo.processInfo.systemUptime]
@@ -82,7 +90,8 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         record["hostColumns"] = hostSize?.0 ?? -1; record["hostRows"] = hostSize?.1 ?? -1
         record["inputControl"] = inputControl.map { $0.owned ? "owner" : "viewer" } ?? "unknown"
         let rendered = text
-        record["text"] = String(rendered.prefix(8192)); record["textTruncated"] = rendered.count > 8192
+        record["text"] = terminalSmoke ? String(rendered.suffix(8192)) : String(rendered.prefix(8192))
+        record["textTruncated"] = rendered.count > 8192; record["textSlice"] = terminalSmoke ? "tail" : "prefix"
         if let packet {
             guard packet.bytes.count <= 262_144 else { qaLayoutTraceTruncated = true; return }
             record["sequence"] = String(packet.header.sequence); record["reset"] = packet.header.reset

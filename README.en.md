@@ -471,9 +471,11 @@ editor draft guards. Current-source native interaction and matching screenshots 
 Copied file sources survive native panel replacement within the same workspace, without saving paths
 to disk. Git/GitHub workbench embedding and cross-workspace file-copy alignment remain pending.
 
-The host replay cache uses the MIT-licensed `term-wm-vt100` parser pinned in its Cargo manifest and
-lockfiles. Normal-screen text reflows across terminal size changes; alternate-screen applications
-keep their matrix layout. Cargo downloads this dependency during the normal build.
+The host replay cache uses a local copy of the MIT-licensed `term-wm-vt100` parser in
+`vendor/term-wm-vt100`. Its origin, package digest and two local fixes are recorded in `ORIGIN.md`.
+Normal-screen text reflows without discarding written rows below the cursor; alternate-screen
+applications keep their matrix layout. Cargo resolves the local source and downloads its registry
+dependencies during the normal build.
 
 The shared loopback control server is in `crates/utermd-local/src/control/server.rs`; Tauri and core
 operations use the same queue and lifecycle. The host directly declares Tokio and tempfile for this
