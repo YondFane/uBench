@@ -445,14 +445,28 @@ native and Personal CI artifacts copy it beside their real Swift logs. Ten exact
 checks cover old-code reproduction, retained Unicode, read-only dimensions, u64 precision and
 backpressure.
 
-At source `3594fb4` / tested merge `f6a2500`, both architectures' complete native and Personal CI
-jobs pass 96 Swift tests. Personal initial and replacement installs each retain the Unicode marker
-through 16 real narrow/wide resizes. Ordinary Windows and Mac application jobs pass, with 21/27
-source-bound reports verified; all three performance jobs complete, and their raw reports retain
-regressions without claiming improvement. The
-[actual pair artifact](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)
-contains 54 mechanical pairs and 110 verified original PNGs. These results establish their specific
-checks; full visual and functional acceptance remains open.
+The host retains the recorded rows and columns with each output chunk. A frame stops at the first
+grid boundary and acknowledges only the bytes it contains, including when sizes alternate and return
+to an earlier value. Pending older grids are delivered before exit status or later activity events.
+Reset replay still uses the current host snapshot, and task logs retain their original bytes.
+
+A second
+[actual ARM trace](https://github.com/YondFane/uTerm/actions/runs/43852564343/artifacts/14220446418)
+at source `956b9bd` / tested merge `91e91ab` records 128 events and still loses the Unicode marker.
+Linux reproduces all 128 text/cursor states exactly.
+
+The failing 181-byte frame combines a recorded 90-byte 28-column redraw and a 91-byte 51-column
+redraw under one 51-column header. Replaying exactly the same bytes at their separate grids retains
+the output; skipping empty frames or holding the host grid does not fix this case.
+
+The committed mixed-grid fixture retains 44 ordered parsing/resize steps, original source and trace
+digest. Its expected split responses are model expectations, not separately captured frames. The
+host regression fails before the fix and passes after it.
+
+Thirteen exact-copy Swift checks retain both actual failures, UTF-8 across grids, viewport
+restoration, read-only dimensions, u64 precision and backpressure. Host, Core and FFI tests pass on
+Linux; the new batching fix still requires fresh Mac execution and original-window review. Complete
+visual and functional acceptance remains open.
 
 Workspace names expose their full name on hover. The native AppKit popup uses single-line tail
 truncation, 12px text and a finite caption width, beside a 36px sidebar-toggle target. Captured

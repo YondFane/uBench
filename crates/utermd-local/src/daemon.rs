@@ -645,6 +645,13 @@ impl vt100::Callbacks for TerminalReplies {
     }
 }
 
+struct OutputChunk {
+    sequence: u64,
+    rows: u16,
+    cols: u16,
+    data: Vec<u8>,
+}
+
 struct Output {
     notifications: crate::activity::TerminalNotifications,
     activity_events: VecDeque<crate::activity::ActivityEvent>,
@@ -654,7 +661,7 @@ struct Output {
     structured_activity: bool,
     parser: vt100::Parser<TerminalReplies>,
     sequence: u64,
-    chunks: VecDeque<(u64, Vec<u8>)>,
+    chunks: VecDeque<OutputChunk>,
     task_log: bool,
     task_carriage_return: bool,
     bytes: usize,
@@ -693,6 +700,15 @@ impl Output {
             vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default());
     }
 
+    fn resize(&mut self, rows: u16, cols: u16) -> bool {
+        if self.parser.screen().size() == (rows, cols) {
+            return false;
+        }
+        self.parser.screen_mut().set_size(rows, cols);
+        self.sequence += 1;
+        true
+    }
+
     fn record(&mut self, event: Event) {
         self.sequence += 1;
         match event {
@@ -727,10 +743,15 @@ impl Output {
                     self.error = None;
                 }
                 self.bytes += data.len();
-                self.chunks.push_back((self.sequence, data));
+                self.chunks.push_back(OutputChunk {
+                    sequence: self.sequence,
+                    rows,
+                    cols,
+                    data,
+                });
                 while self.bytes > HISTORY_BYTES {
-                    if let Some((_, data)) = self.chunks.pop_front() {
-                        self.bytes -= data.len();
+                    if let Some(chunk) = self.chunks.pop_front() {
+                        self.bytes -= chunk.data.len();
                     }
                 }
             }
@@ -814,13 +835,15 @@ impl Output {
     }
     fn frame(&self, after: Option<u64>) -> Frame {
         let screen = self.parser.screen();
-        let (rows, cols) = screen.size();
+        let current_grid = screen.size();
+        let (mut rows, mut cols) = current_grid;
+        let mut sequence = self.sequence;
         let reset = after.is_none_or(|cursor| {
             cursor > self.sequence
                 || self
                     .chunks
                     .front()
-                    .is_some_and(|(first, _)| cursor + 1 < *first)
+                    .is_some_and(|first| cursor.saturating_add(1) < first.sequence)
         });
         let data = if reset {
             self.snapshot()
@@ -828,16 +851,32 @@ impl Output {
             let chunks = self
                 .chunks
                 .iter()
-                .filter(|(sequence, _)| after.is_some_and(|cursor| *sequence > cursor));
-            // Reserve once and copy whole chunks instead of growing the buffer byte by byte.
-            // 一次预分配并整块复制，避免逐字节扩充缓冲区。
-            let length = chunks.clone().map(|(_, data)| data.len()).sum();
+                .filter(|chunk| after.is_some_and(|cursor| chunk.sequence > cursor));
+            if let Some(first) = chunks.clone().next() {
+                (rows, cols) = (first.rows, first.cols);
+            }
+            // Redraws from different grids cannot share one frame header, even when a later grid repeats.
+            // 不同网格的重绘不能共用帧头，即使后续再次出现相同网格，也必须保留中间边界。
+            let batch = chunks.take_while(|chunk| (chunk.rows, chunk.cols) == (rows, cols));
+            let length = batch.clone().map(|chunk| chunk.data.len()).sum();
             let mut data = Vec::with_capacity(length);
-            for (_, chunk) in chunks {
-                data.extend_from_slice(chunk);
+            let mut included = None;
+            for chunk in batch {
+                data.extend_from_slice(&chunk.data);
+                included = Some(chunk.sequence);
+            }
+            if let Some(last) = included {
+                let newer_output = self
+                    .chunks
+                    .back()
+                    .is_some_and(|chunk| chunk.sequence > last);
+                if newer_output || (rows, cols) != current_grid {
+                    sequence = last;
+                }
             }
             data
         };
+        let caught_up = sequence == self.sequence;
         Frame {
             input_control: None,
             agent_activity_error: self.activity_error.clone(),
@@ -846,19 +885,24 @@ impl Output {
             } else {
                 self.activity_events
                     .iter()
-                    .filter(|event| after.is_some_and(|cursor| event.sequence > cursor))
+                    .filter(|event| {
+                        after.is_some_and(|cursor| event.sequence > cursor)
+                            && event.sequence <= sequence
+                    })
                     .cloned()
                     .collect()
             }),
             agent_state: self.agent_state.clone(),
             foreground_agent: self.foreground_agent.clone(),
-            sequence: self.sequence,
+            sequence,
             reset,
             rows,
             cols,
             data,
-            exited: self.exited,
-            code: self.code,
+            // The stream must deliver every older grid before an exit can end its ACK loop.
+            // 退出状态终止 ACK 循环前，流必须先交付所有较早网格的输出。
+            exited: self.exited && caught_up,
+            code: if caught_up { self.code } else { None },
             error: self.error.clone(),
         }
     }
@@ -867,8 +911,8 @@ impl Output {
             // Task pipes retain the source bytes; replay them at the current width without grid cropping.
             // 任务管道保留原始字节，按当前宽度回放，避免网格裁剪。
             let mut data = b"\x1bc".to_vec();
-            for (_, chunk) in &self.chunks {
-                data.extend_from_slice(chunk);
+            for chunk in &self.chunks {
+                data.extend_from_slice(&chunk.data);
             }
             return data;
         }
@@ -1650,9 +1694,7 @@ impl Host {
                     if !lock(&entry.output.0).exited {
                         entry.session.resize(rows, cols)?;
                         let mut output = lock(&entry.output.0);
-                        if output.parser.screen().size() != (rows, cols) {
-                            output.parser.screen_mut().set_size(rows, cols);
-                            output.sequence += 1;
+                        if output.resize(rows, cols) {
                             entry.output.1.notify_all();
                         }
                     }
@@ -2117,6 +2159,172 @@ mod tests {
         .unwrap();
         reader.join().unwrap();
         assert_eq!(responsive.ok(), Some(true));
+    }
+
+    #[test]
+    fn captured_mac_redraws_are_framed_at_their_original_grid_boundaries() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-mixed-grid.json"
+        ))
+        .unwrap();
+        let expected = fixture["expectedSplitFrames"].as_array().unwrap();
+        let first: Vec<u8> = serde_json::from_value(expected[0]["data"].clone()).unwrap();
+        let second: Vec<u8> = serde_json::from_value(expected[1]["data"].clone()).unwrap();
+        let mut output = Output::new(28, 28, None);
+        output.sequence = 32;
+        output.record(Event::Output {
+            sequence: 0,
+            data: first.clone(),
+        });
+        assert!(output.resize(30, 51));
+        output.record(Event::Output {
+            sequence: 0,
+            data: second.clone(),
+        });
+        let before = output.frame(Some(32));
+        assert_eq!((before.rows, before.cols), (28, 28));
+        assert_eq!(before.sequence.to_string(), expected[0]["sequence"]);
+        assert_eq!(before.data, first);
+        let after = output.frame(Some(before.sequence));
+        assert_eq!((after.rows, after.cols), (30, 51));
+        assert_eq!(after.sequence.to_string(), expected[1]["sequence"]);
+        assert_eq!(after.data, second);
+    }
+
+    #[test]
+    fn grid_batches_stop_at_each_boundary_when_a_previous_size_returns() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first".to_vec(),
+        });
+        assert!(output.resize(24, 40));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"middle".to_vec(),
+        });
+        assert!(output.resize(24, 80));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"last".to_vec(),
+        });
+        let mut cursor = 0;
+        for (cols, sequence, data) in [
+            (80, 1, b"first".as_slice()),
+            (40, 3, b"middle".as_slice()),
+            (80, 5, b"last".as_slice()),
+        ] {
+            let frame = output.frame(Some(cursor));
+            assert!(!frame.reset);
+            assert_eq!(
+                (frame.cols, frame.sequence, frame.data.as_slice()),
+                (cols, sequence, data)
+            );
+            cursor = frame.sequence;
+        }
+        let snapshot = output.frame(None);
+        assert!(snapshot.reset);
+        assert_eq!(
+            (snapshot.rows, snapshot.cols, snapshot.sequence),
+            (24, 80, 5)
+        );
+    }
+
+    #[test]
+    fn grid_batches_deliver_older_output_before_exit_and_activity() {
+        let mut output = Output::new(24, 80, Some("codex"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"before".to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"after".to_vec(),
+        });
+        output.activity("done", "hook");
+        output.record(Event::Exit { code: Some(0) });
+        let first = output.frame(Some(0));
+        assert_eq!(first.data, b"before");
+        assert!(!first.exited);
+        assert_eq!(first.code, None);
+        assert!(first.agent_events.as_ref().unwrap().is_empty());
+        let last = output.frame(Some(first.sequence));
+        assert_eq!(last.data, b"after");
+        assert!(last.exited);
+        assert_eq!(last.code, Some(0));
+        let events = last.agent_events.as_ref().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].sequence > first.sequence && events[0].sequence <= last.sequence);
+        assert!(output
+            .frame(Some(last.sequence))
+            .agent_events
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn grid_batches_preserve_empty_resize_updates_after_older_bytes() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"old grid".to_vec(),
+        });
+        assert!(output.resize(30, 40));
+        let first = output.frame(Some(0));
+        assert_eq!((first.cols, first.sequence), (80, 1));
+        let resized = output.frame(Some(first.sequence));
+        assert_eq!((resized.rows, resized.cols, resized.sequence), (30, 40, 2));
+        assert!(resized.data.is_empty());
+        assert!(!output.resize(30, 40));
+        assert_eq!(output.sequence, 2);
+    }
+
+    #[test]
+    fn grid_batch_cursors_keep_every_unsigned_digit_at_the_sequence_limit() {
+        let mut output = Output::new(24, 80, None);
+        output.sequence = u64::MAX - 3;
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first".to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"last".to_vec(),
+        });
+        let first = output.frame(Some(u64::MAX - 3));
+        assert_eq!(first.sequence, u64::MAX - 2);
+        assert!(serde_json::to_string(&first)
+            .unwrap()
+            .contains("\"sequence\":18446744073709551613"));
+        let last = output.frame(Some(first.sequence));
+        assert_eq!(last.sequence, u64::MAX);
+        assert_eq!(last.data, b"last");
+        let consumed = output.frame(Some(last.sequence));
+        assert!(!consumed.reset);
+        assert!(consumed.data.is_empty());
+        assert_eq!(consumed.sequence, u64::MAX);
+    }
+
+    #[test]
+    fn grid_batches_keep_split_utf8_bytes_in_their_original_order() {
+        let mut output = Output::new(24, 80, None);
+        let bytes = "中文".as_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[..2].to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[2..].to_vec(),
+        });
+        let first = output.frame(Some(0));
+        let last = output.frame(Some(first.sequence));
+        assert_eq!(first.data, bytes[..2]);
+        assert_eq!(last.data, bytes[2..]);
+        assert_eq!([first.data, last.data].concat(), bytes);
     }
 
     #[test]

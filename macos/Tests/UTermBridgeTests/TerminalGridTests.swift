@@ -7,6 +7,16 @@ private final class GridDelegate: TerminalDelegate {
     func send(source: Terminal, data: ArraySlice<UInt8>) {}
 }
 final class TerminalGridTests: XCTestCase {
+    private struct CapturedFrame: Decodable {
+        let sequence: String
+        let rows: Int, cols: Int
+        let data: [UInt8]
+    }
+    private struct MixedFixture: Decodable {
+        let initialColumns: Int, initialRows: Int, originalEventCount: Int, failureSourceEventIndex: Int
+        let originalBatchSequence: String
+        let events: [Event], expectedSplitFrames: [CapturedFrame]
+    }
     private struct Fixture: Decodable {
         let initialColumns: Int, initialRows: Int, originalEventCount: Int
         let events: [Event]
@@ -87,5 +97,64 @@ final class TerminalGridTests: XCTestCase {
         XCTAssertEqual(terminal.cols, 28); XCTAssertEqual(terminal.rows, 24)
         XCTAssertEqual(frame.header.sequence, UInt64.max); XCTAssertEqual(frame.bytes, bytes)
         XCTAssertTrue(text(terminal).contains("VIEWER 中文"))
+    }
+
+    private func replayMixedGrids(split: Bool) throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = try JSONDecoder().decode(MixedFixture.self, from: Data(contentsOf: root.appendingPathComponent("shared/fixtures/terminal-macos-mixed-grid.json")))
+        XCTAssertEqual(fixture.originalEventCount, 128)
+        let delegate = GridDelegate()
+        let terminal = Terminal(delegate: delegate)
+        terminal.changeScrollback(3000)
+        terminal.resize(cols: fixture.initialColumns, rows: fixture.initialRows)
+        var seen = false, losses: [Int] = []
+        for event in fixture.events {
+            if event.event == "view-resize" {
+                terminal.resize(cols: event.columns, rows: event.rows); terminal.softReset()
+            } else {
+                let viewport = (terminal.cols, terminal.rows)
+                let payload = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(event.bytesBase64)))
+                let sequence = try XCTUnwrap(UInt64(XCTUnwrap(event.sequence)))
+                let original = try packet(cols: XCTUnwrap(event.packetColumns), rows: XCTUnwrap(event.packetRows), sequence: sequence, reset: XCTUnwrap(event.reset), payload: payload)
+                var frames = [original]
+                if split && event.sequence == fixture.originalBatchSequence {
+                    XCTAssertEqual(Data(fixture.expectedSplitFrames.flatMap(\.data)), payload)
+                    frames = try fixture.expectedSplitFrames.map { row in
+                        try packet(cols: row.cols, rows: row.rows, sequence: XCTUnwrap(UInt64(row.sequence)), reset: false, payload: Data(row.data))
+                    }
+                }
+                for frame in frames {
+                    if frame.header.reset { terminal.resetToInitialState() }
+                    frame.renderAtHostSize(restoring: viewport, resize: { terminal.resize(cols: $0, rows: $1) }, feed: { terminal.feed(buffer: Array($0)[...]) })
+                    XCTAssertEqual(terminal.cols, viewport.0); XCTAssertEqual(terminal.rows, viewport.1)
+                }
+            }
+            let marker = text(terminal).contains("PERSONAL_READY 中文")
+            if split {
+                if seen { XCTAssertTrue(marker, "Lost mixed-grid output at actual event \(event.sourceEventIndex)") }
+            } else {
+                XCTAssertEqual(terminal.getCursorLocation().x, event.observedCursorX)
+                XCTAssertEqual(terminal.getCursorLocation().y, event.observedCursorY)
+                XCTAssertEqual(marker, event.markerObserved)
+                if seen && !marker { losses.append(event.sourceEventIndex + 1) }
+            }
+            seen = seen || marker
+        }
+        XCTAssertTrue(seen)
+        if split { XCTAssertTrue(text(terminal, visible: true).contains("PERSONAL_READY 中文")) }
+        else { XCTAssertEqual(losses, [fixture.failureSourceEventIndex]); XCTAssertFalse(text(terminal).contains("PERSONAL_READY 中文")) }
+    }
+    func testCapturedMixedGridBatchReproducesOutputLoss() throws { try replayMixedGrids(split: false) }
+    func testSeparatedHostGridBatchesRetainOutputAndViewport() throws { try replayMixedGrids(split: true) }
+    func testUTF8ScalarCanSpanDifferentGridBatches() throws {
+        let delegate = GridDelegate()
+        let terminal = Terminal(delegate: delegate)
+        terminal.resize(cols: 51, rows: 30)
+        let bytes = Data("中文 e\u{301} 🧪".utf8)
+        for (index, payload) in [Data(bytes.prefix(2)), Data(bytes.dropFirst(2))].enumerated() {
+            let frame = try packet(cols: index == 0 ? 28 : 51, rows: index == 0 ? 24 : 30, sequence: UInt64(index + 1), reset: false, payload: payload)
+            frame.renderAtHostSize(restoring: (51, 30), resize: { terminal.resize(cols: $0, rows: $1) }, feed: { terminal.feed(buffer: Array($0)[...]) })
+        }
+        XCTAssertTrue(text(terminal).contains("中文 e\u{301} 🧪"))
     }
 }
