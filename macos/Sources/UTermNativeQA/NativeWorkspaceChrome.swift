@@ -82,6 +82,8 @@ struct NativeSidebarNavigation: View {
     var body: some View {
         GeometryReader { geometry in
             let trafficPadding: CGFloat = model.fullScreen ? 0 : 36
+            let menuWidth = max(0, geometry.size.width - trafficPadding - 5 - 6 - 36 + 7)
+            let workspaceName = model.groupItems.first { $0.id == model.groupID }?.name ?? localized("Workspace", "工作区")
             HStack(spacing: 6) {
                 Menu {
                     ForEach(model.groupItems) { group in
@@ -92,19 +94,23 @@ struct NativeSidebarNavigation: View {
                     Button(localized("Rename workspace…", "重命名工作区…")) { model.renameWorkspace() }
                     Button(localized("Delete workspace…", "删除工作区…")) { model.removeWorkspace() }.disabled(!model.canRemoveWorkspace)
                 } label: {
-                    Text(model.groupItems.first { $0.id == model.groupID }?.name ?? localized("Workspace", "工作区"))
-                        .font(.custom(NativePreferences.semiboldFont(model.settings["interfaceFont"].string ?? "", size: 13).fontName, size: 13)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    // Bound the caption before Cocoa clips its menu, matching the shared 12px title and insets.
+                    // 在 Cocoa 裁剪菜单前约束标题宽度，匹配共用的 12px 字号及内边距。
+                    Text(workspaceName)
+                        .font(.custom(NativePreferences.semiboldFont(model.settings["interfaceFont"].string ?? "", size: 12).fontName, size: 12))
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(width: max(0, menuWidth - 10), alignment: .leading).padding(.horizontal, 2)
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .frame(width: max(0, geometry.size.width - trafficPadding - 24), alignment: .leading)
+                    .frame(width: menuWidth, alignment: .leading)
                     .clipped()
-                    .help(localized("Switch workspace", "切换工作区"))
+                    .help(workspaceName)
                     .accessibilityIdentifier("native-workspace-switcher")
-                Button { model.sidebarVisible = false } label: { NativeChromeIcon(sidebar: .sidebar).frame(width: 18, height: 24) }
+                Button { model.sidebarVisible = false } label: { NativeChromeIcon(sidebar: .sidebar).frame(width: 18, height: 18).frame(width: 36, height: 36).contentShape(Circle()) }
                     .help(localized("Hide sidebar", "隐藏侧栏")).accessibilityLabel(localized("Hide sidebar", "隐藏侧栏"))
-                    .frame(width: 18, height: 24)
+                    .frame(width: 36, height: 36).padding(.trailing, -7)
             }
             .buttonStyle(.borderless)
-            .padding(.leading, trafficPadding)
+            .padding(.leading, trafficPadding).padding(.trailing, 5)
             .frame(width: geometry.size.width, height: CGFloat(CoreChrome.titlebarHeight), alignment: .leading)
         }
         .frame(height: CGFloat(CoreChrome.titlebarHeight))

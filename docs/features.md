@@ -454,6 +454,15 @@ regressions without claiming improvement. The
 contains 54 mechanical pairs and 110 verified original PNGs. These results establish their specific
 checks; full visual and functional acceptance remains open.
 
+Workspace names truncate at the sidebar's available width and expose their full name on hover. The
+native menu retains its workspace switch/create/rename/delete actions and busy guards. Its caption
+uses the ordinary client's 12px text, a finite caption width and the same 36px sidebar-toggle target
+with matching header spacing. The source `3594fb4` same-architecture ARM
+[original pair](https://github.com/YondFane/uTerm/actions/runs/43804454285/artifacts/14200172907)
+shows the earlier larger, directly clipped native title. The adjusted caption and hit area pass
+Linux Swift syntax, format and documentation checks; their actual Mac painting, truncation and
+keyboard behavior still require new source-bound window validation.
+
 Native Java/Python status receives the active language as a view input, so retained panels update
 without a task-state change. The
 [ARM native originals](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)
