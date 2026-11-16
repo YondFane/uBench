@@ -459,13 +459,19 @@ without a task-state change. The
 [ARM native originals](https://github.com/YondFane/uTerm/actions/runs/43804454353/artifacts/14199153927)
 expose the earlier failure: `native-workspace-panel-java-zh-Hans-light-640.png` and its Python
 counterpart still show “Not running” among Chinese controls. All 20 workspace originals were viewed;
-that visible failure keeps scope acceptance open despite passed CI. New QA reads the mounted
-accessibility label for each panel in English and Chinese and rejects retained English, missing
-controls, duplicate scenes and stale source evidence. Linux passes 73 evidence-policy checks,
-changed Swift syntax and shell syntax; the new view input and accessibility checks still require
-their own Mac execution. The input/grid fix also passes 50 focused and 507 full Node checks with 11
-existing platform skips. Failed isolated QA retains bounded parser, input, cursor, host/grid and
-accessibility diagnostics.
+that visible failure keeps scope acceptance open despite passed CI. Status text is rendered by a
+read-only native text field with the active palette. QA reads that displayed field in English and
+Chinese and requires it to be mounted in the actual window and visible, rejecting model-only
+observations, retained English, missing controls, duplicate scenes and stale source evidence. Source
+`9d026f6` / tested merge `f2fa2c8` has an
+[actual ARM observation failure](https://github.com/YondFane/uTerm/actions/runs/43812285837/artifacts/14202350645):
+`workspace-panels-native.json` records an empty label at the first English scene, before reaching
+Chinese, when traversing SwiftUI accessibility proxies. That failure remains retained; the native
+field observer replaces the indirect traversal while preserving the language assertions. Linux
+passes 73 evidence-policy checks, changed Swift syntax and shell syntax; the revised native label
+and observer still require their own Mac execution. The input/grid fix also passes 50 focused and
+507 full Node checks with 11 existing platform skips. Failed isolated QA retains bounded parser,
+input, cursor, host/grid and accessibility diagnostics.
 
 Native workspace capture requires the Unicode marker in the actual viewport, equal received,
 rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each installation phase

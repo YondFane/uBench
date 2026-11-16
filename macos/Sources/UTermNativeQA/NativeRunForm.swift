@@ -317,6 +317,7 @@ struct NativeRunTaskState: View {
     // 保留的 SwiftUI 子视图必须通过显式输入接收语言变化。
     let preference: String
     let id: String
+    let palette: JSONValue
     var successLabel = false
     private func text(_ english: String, _ chinese: String) -> String {
         localized(english, chinese, preference: preference)
@@ -331,9 +332,37 @@ struct NativeRunTaskState: View {
         return text("Not running", "未运行")
     }
     var body: some View {
-        HStack(spacing: 6) { Circle().fill(running ? Color.green : Color.secondary).frame(width: 6, height: 6); Text(title) }
+        HStack(spacing: 6) {
+            Circle().fill(running ? Color.green : Color.secondary).frame(width: 6, height: 6)
+            NativeRunStatusText(title: title, id: id, palette: palette)
+        }
             .font(.system(size: 11)).accessibilityElement(children: .ignore)
             .accessibilityIdentifier(id).accessibilityLabel(title)
+    }
+}
+
+@MainActor
+private struct NativeRunStatusText: NSViewRepresentable {
+    let title: String
+    let id: String
+    let palette: JSONValue
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(labelWithString: title)
+        field.font = .systemFont(ofSize: 11)
+        field.lineBreakMode = .byTruncatingTail
+        field.maximumNumberOfLines = 1
+        field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        return field
+    }
+    func updateNSView(_ field: NSTextField, context: Context) {
+        if field.stringValue != title { field.stringValue = title }
+        field.identifier = .init(id)
+        field.setAccessibilityLabel(title)
+        field.textColor = NativePreferences.color(palette["text"], fallback: .labelColor)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+        let size = nsView.intrinsicContentSize
+        return CGSize(width: max(0, min(proposal.width ?? size.width, size.width)), height: size.height)
     }
 }
 

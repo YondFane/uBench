@@ -10,6 +10,7 @@ def validate_task_state_language(report, head, tested):
     for row in proof:
         label = 'Not running' if row['language'] == 'en' else '未运行'
         assert row.get('id') == 'native-' + row['kind'] + '-task-state', 'Wrong actual task-state control'
+        assert row.get('observation') == 'mounted NSTextField.stringValue' and row.get('mounted') is True and row.get('visible') is True, 'Task-state proof must read the mounted visible label'
         assert row.get('passed') is True and row.get('expected') == row.get('actual') == label, 'Retained task-state label uses the wrong language'
     return proof
 

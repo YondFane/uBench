@@ -7,7 +7,7 @@ from scripts.ui_parity_workbench import validate_workbench_layout, validate_task
 class TaskStateLanguagePolicyTests(unittest.TestCase):
     def setUp(self):
         self.report = dict(sourceHeadSHA='a'*40, sourceSHA='b'*40, taskStateLanguageProof=[
-            dict(kind=kind, language=language, width=width, id='native-' + kind + '-task-state', expected=label, actual=label, passed=True)
+            dict(kind=kind, language=language, width=width, id='native-' + kind + '-task-state', expected=label, actual=label, passed=True, observation='mounted NSTextField.stringValue', mounted=True, visible=True)
             for kind in ['java', 'python'] for language, width, label in [('en', 1100, 'Not running'), ('zh-Hans', 640, '未运行')]
         ])
     def check(self, report):
@@ -24,7 +24,7 @@ class TaskStateLanguagePolicyTests(unittest.TestCase):
         report=copy.deepcopy(self.report); report['taskStateLanguageProof'].pop(); variants.append(report)
         report=copy.deepcopy(self.report); report['taskStateLanguageProof'][1]=copy.deepcopy(report['taskStateLanguageProof'][0]); variants.append(report)
         report=copy.deepcopy(self.report); report['sourceSHA']='c'*40; variants.append(report)
-        for key, value in [('id', 'model-status'), ('passed', False), ('actual', '')]:
+        for key, value in [('id', 'model-status'), ('passed', False), ('actual', ''), ('observation', 'model status'), ('mounted', False), ('visible', False)]:
             report=copy.deepcopy(self.report); report['taskStateLanguageProof'][0][key]=value; variants.append(report)
         for index, report in enumerate(variants):
             with self.subTest(index=index), self.assertRaises(AssertionError): self.check(report)

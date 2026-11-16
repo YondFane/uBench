@@ -489,7 +489,7 @@ struct JavaRunView: View {
     }
     private var taskToolbar: some View {
         NativeRunToolbarLayout() {
-            NativeRunTaskState(running: model.running, busy: model.busy, selected: model.selectedTask, preference: NativeLocale.preference, id: "native-java-task-state", successLabel: true)
+            NativeRunTaskState(running: model.running, busy: model.busy, selected: model.selectedTask, preference: NativeLocale.preference, id: "native-java-task-state", palette: palette, successLabel: true)
             Spacer(minLength: 0).layoutValue(key: NativeRunToolbarSpace.self, value: true)
             Menu {
                 Button(localized("Reload saved configuration", "重新读取已保存的配置"), action: reload)
