@@ -2617,6 +2617,7 @@ async function runSSH(context: Context) {
     await scene("ssh-reopened", {
       ...previous,
       authenticatedRemoteReplay: true,
+      terminalTrace: terminalPerformanceSnapshot(previous.sessionID, false, true)?.layoutTrace,
       sameHostAndGeneration: true,
       rendererRecovery: await sshRenderedOutput(terminal),
     });
@@ -2751,6 +2752,7 @@ async function runSSH(context: Context) {
     connectionID: session.spec.ssh.connection_id,
     actualRemoteShell: true,
     renderedOutput: "UTERM_SSH_TAURI_QA",
+    terminalTrace: terminalPerformanceSnapshot(session.spec.id, false, true)?.layoutTrace,
     input: "DOM paste/key events through real xterm",
     manualPickerAndIMEAcceptance: false,
     rendererRecovery: await sshRenderedOutput(terminal),

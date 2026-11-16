@@ -1,4 +1,37 @@
 import { displayLocalPath } from "./file-target.ts";
+
+export interface TerminalLayoutTraceSnapshot {
+  events: Record<string, unknown>[];
+  encodedBytes: number;
+  truncated: boolean;
+}
+
+export function createTerminalLayoutTrace(maximumEvents = 512, maximumBytes = 512 * 1024) {
+  const events: Record<string, unknown>[] = [];
+  let encodedBytes = 0;
+  let truncated = false;
+  return {
+    record(produce: () => Record<string, unknown>) {
+      if (truncated) return;
+      if (events.length >= maximumEvents) {
+        truncated = true;
+        return;
+      }
+      const serialized = JSON.stringify(produce());
+      const length = new TextEncoder().encode(serialized).byteLength;
+      if (encodedBytes + length > maximumBytes) {
+        truncated = true;
+        return;
+      }
+      events.push(JSON.parse(serialized));
+      encodedBytes += length;
+    },
+    snapshot(): TerminalLayoutTraceSnapshot {
+      return { events: JSON.parse(JSON.stringify(events)), encodedBytes, truncated };
+    },
+  };
+}
+
 export interface TerminalViewportSnapshot {
   proposedColumns: number;
   proposedRows: number;
@@ -26,6 +59,7 @@ export interface TerminalPerformanceSnapshot {
   waitingToRender: boolean;
   largestFrameBytes: number;
   alternateScreen: boolean;
+  layoutTrace?: TerminalLayoutTraceSnapshot;
   viewport?: TerminalViewportSnapshot;
   cursorLine: string;
   parserState?: {

@@ -432,7 +432,7 @@ struct NativeSidebar: NSViewRepresentable {
                 let paragraph = title.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
                 // Match CSS line boxes instead of adding Cocoa font leading again after wrapping.
                 // 使用与 CSS 相同的行框，避免换行后再次叠加 Cocoa 字体行间距。
-                return max(28, CGFloat(max(1, lines)) * (paragraph?.minimumLineHeight ?? 18)) + 4
+                return ceil(max(28, CGFloat(max(1, lines)) * (paragraph?.minimumLineHeight ?? 18))) + 4
             }
             guard rows[row].sectionID != nil else { return tableView.rowHeight }
             return CGFloat(CoreChrome.sidebarSectionHeight + (row == 0 ? 0 : CoreChrome.sidebarSectionGap))

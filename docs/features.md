@@ -494,12 +494,38 @@ reports. The actual ordinary English/wide Java and Chinese/narrow Python origina
 heading and body. Both architectures' narrow Personal originals still clip the second line of “Quick
 SSH connection”; their passing package checks did not detect text clipping.
 
-Quick SSH now draws its regular-weight attributed title within the full button bounds and counts
-wrapped lines at the shared line height. The button retains native targeting, focus and disabled
-behavior. Real-window QA records the painted title and bounds, requires both English lines in narrow
-windows, and rejects missing painting, clipping and invalid dimensions. These changes pass 84
-evidence-policy tests on Linux; the painting fix still requires fresh Mac execution and original
-image review. The
+Quick SSH draws its regular-weight attributed title within the full button bounds and rounds the
+wrapped row height upward. The button retains native targeting, focus and disabled behavior.
+Real-window QA records the painted title and bounds, requires both English lines in narrow windows,
+and rejects missing painting, clipping and invalid dimensions.
+
+At source `13cb6b4` / tested merge `76b6f49`, the
+[ARM Personal original](https://github.com/YondFane/uTerm/actions/runs/43868916475/artifacts/14227502940)
+shows both English lines. Its strict bounds check fails: the drawn title is 37px high but the button
+is 36px. Upward row-height rounding addresses that fractional-size mismatch; fresh Mac acceptance is
+still required.
+
+The same source's
+[ordinary Mac report and originals](https://github.com/YondFane/uTerm/actions/runs/43868916420/artifacts/14227319388)
+show authenticated SSH output before quit, but lose `UTERM_SSH_TAURI_QA` after reopening the same
+host/session generation. `ssh-ssh-terminal.png` and `ssh-reopen-failure.png` retain the actual
+before/after windows. Later database/Redis application phases were not reached; their unfinished
+reports are not independent service failures. SSH replay acceptance remains open.
+
+Isolated SSH QA now records frame bytes as Base64, full-range sequence strings, local/host grids,
+cursor/text state and actual resize requests before quit and after reopening. Recording stops at 512
+events or 512KiB of encoded event data and labels truncation; per-event text is limited to 8192
+characters with its own truncation flag. Only the SSH QA build records these traces; normal builds
+and ordinary performance polling do not collect raw traces.
+
+A constructed Linux diagnostic reproduces recent-line loss when the host's `vt100` cache shrinks
+from 24 rows/36 columns to 14 rows/35 columns; xterm retains the same marker. This identifies a
+candidate failure mode, not an exact replay of the Mac bytes. The new actual trace is needed before
+assigning the replay root cause. Local checks pass 510 Node tests with 11 conditional skips, 84
+evidence-policy tests, type checking, production build and Swift syntax. These results do not accept
+the remaining Mac failure.
+
+The
 [paired originals](https://github.com/YondFane/uTerm/actions/runs/43861215102/artifacts/14226810840)
 and [remaining checks](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621) do not
 yet establish complete visual or functional parity. Resource/Agent/Worktree sidebar behavior,

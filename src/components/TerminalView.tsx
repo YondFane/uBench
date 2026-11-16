@@ -28,6 +28,7 @@ import { attachTerminalFit, createTerminalResizeQueue } from "../lib/terminal-re
 import { terminalPixelSpacing, terminalRendererPool } from "../lib/terminal-renderer";
 import { attachTerminalAccessibilityLimit } from "../lib/terminal-accessibility";
 import {
+  createTerminalLayoutTrace,
   registerTerminalPerformanceProbe,
   type TerminalViewportSnapshot,
 } from "../lib/terminal-performance-qa";
@@ -195,6 +196,63 @@ export function TerminalView({
   const frameWriter = useRef<ReturnType<typeof createTerminalFrameWriter> | null>(null);
   const fitAddon = useRef<FitAddon | null>(null);
   const connection = useRef<Connection | null>(null);
+  const layoutTrace = useRef<ReturnType<typeof createTerminalLayoutTrace> | null>(null);
+  function traceLayout(
+    event: string,
+    packet?: { sequence: bigint; rows: number; cols: number; reset: boolean; data?: Uint8Array },
+    requested?: { rows: number; cols: number },
+  ) {
+    if (import.meta.env.VITE_UTERM_STATE_QA !== "1" || !session.ssh) return;
+    const term = terminal.current;
+    if (!term) return;
+    layoutTrace.current ??= createTerminalLayoutTrace();
+    layoutTrace.current.record(() => {
+      const buffer = term.buffer.active;
+      const lines: string[] = [];
+      let first = buffer.length;
+      let characters = 0;
+      while (first > 0 && characters <= 8192) {
+        const line = buffer.getLine(--first)?.translateToString(true) ?? "";
+        lines.unshift(line);
+        characters += line.length + 1;
+      }
+      const text = lines.join("\n");
+      let bytesBase64: string | undefined;
+      if (packet?.data) {
+        let binary = "";
+        for (const byte of packet.data) binary += String.fromCharCode(byte);
+        bytesBase64 = btoa(binary);
+      }
+      // Capture isolated SSH QA only; keep ordinary builds and performance polling free of raw traces.
+      // 仅记录隔离 SSH QA，普通构建和性能轮询不采集原始追踪。
+      return {
+        event,
+        elapsedMilliseconds: performance.now(),
+        connectionID: connection.current?.id ?? "",
+        columns: term.cols,
+        rows: term.rows,
+        cursorX: buffer.cursorX,
+        cursorY: buffer.cursorY,
+        baseY: buffer.baseY,
+        viewportY: buffer.viewportY,
+        alternateScreen: buffer.type === "alternate",
+        renderingFrame: connection.current?.renderingFrame ?? false,
+        replaying: connection.current?.replaying ?? false,
+        text: text.slice(-8192),
+        textTruncated: first > 0 || text.length > 8192,
+        ...(packet
+          ? {
+              sequence: packet.sequence.toString(),
+              packetRows: packet.rows,
+              packetColumns: packet.cols,
+              reset: packet.reset,
+              ...(bytesBase64 !== undefined ? { bytesBase64 } : {}),
+            }
+          : {}),
+        ...(requested ? { requestedRows: requested.rows, requestedColumns: requested.cols } : {}),
+      };
+    });
+  }
   const closeRef = useRef(close);
   closeRef.current = close;
   const search = useRef<SearchAddon | null>(null);
@@ -388,6 +446,9 @@ export function TerminalView({
                 writable: !term.options.disableStdin,
                 alternateScreen: term.buffer.active.type === "alternate",
                 ...(viewport ? { viewport } : {}),
+                ...(measureViewport && layoutTrace.current
+                  ? { layoutTrace: layoutTrace.current.snapshot() }
+                  : {}),
                 cursorLine,
                 parserState: {
                   replaying: connection.current?.replaying ?? false,
@@ -471,6 +532,7 @@ export function TerminalView({
     });
     const disposeScrollInput = attachTerminalScrollInput(term, send);
     const resize = term.onResize(({ rows, cols }) => {
+      traceLayout("view-resize");
       const current = connection.current;
       if (
         !current ||
@@ -639,8 +701,11 @@ export function TerminalView({
             connection.current === current &&
             term.rows === rows &&
             term.cols === cols
-          )
+          ) {
+            traceLayout("host-resize-before", undefined, { rows, cols });
             await action(current.id, "resize", { rows, cols });
+            traceLayout("host-resize-after", undefined, { rows, cols });
+          }
         },
         (reason) => {
           if (!current.closed) setError(session.ssh ? sshError(reason) : String(reason));
@@ -716,6 +781,7 @@ export function TerminalView({
                 logView && !followOutput.current ? term.buffer.active.viewportY : null;
               current.renderingFrame = true;
               current.replaying = event.reset;
+              traceLayout("frame-before", { ...event, data });
               if (event.reset) {
                 current.replayViewport = null;
                 fitLayout.current?.cancel();
@@ -750,6 +816,7 @@ export function TerminalView({
               }
               if (gainedControl) fitLayout.current?.schedule();
               if (retainedViewport !== null) term.scrollToLine(retainedViewport);
+              traceLayout("frame-after", event);
               if (event.exited) {
                 current.exited = true;
                 term.options.disableStdin = true;

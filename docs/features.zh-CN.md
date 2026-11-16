@@ -280,7 +280,22 @@ QA 使用 Space／Escape 操作已挂载菜单，调用重命名项，取消后�
 27 份报告通过。已查看的普通版英文宽窗 Java 和中文窄窗 Python 原图显示 Markdown 标题及正文。双架构 Personal 的窄窗原图仍裁剪 “Quick
 SSH connection” 第二行，已通过的安装包检查未检测出文字裁剪。
 
-快速 SSH 现在在完整按钮区域内绘制常规字重的属性标题，按共用行高计算换行，保留原生动作目标、焦点及禁用行为。真实窗口 QA 记录已绘制标题和边界，要求窄窗显示两行英文，并拒绝未绘制、裁剪及非法尺寸证据。这些改动在 Linux 通过 84 项证据策略测试；绘制修正仍须新的 Mac 执行和原图审阅。
+快速 SSH 在完整按钮区域内绘制常规字重的属性标题，并将换行后的行高向上取整，保留原生动作目标、焦点及禁用行为。真实窗口 QA 记录已绘制标题和边界，要求窄窗显示两行英文，并拒绝未绘制、裁剪及非法尺寸证据。
+
+源码 `13cb6b4`／实际测试 merge `76b6f49` 的
+[ARM Personal 原图](https://github.com/YondFane/uTerm/actions/runs/43868916475/artifacts/14227502940)显示两行英文，但严格边界检查失败：标题实际绘制高度为 37px，按钮仅 36px。行高向上取整针对该小数尺寸差异；仍须新的 Mac 验收。
+
+同一源码的[普通 Mac 报告及原图](https://github.com/YondFane/uTerm/actions/runs/43868916420/artifacts/14227319388)在退出前显示已认证 SSH 输出，但重开同一宿主／会话 generation 后丢失
+`UTERM_SSH_TAURI_QA`。`ssh-ssh-terminal.png` 与 `ssh-reopen-failure.png`
+保留真实前后窗口。后续数据库／Redis 应用阶段未执行，未完成报告不代表独立服务失败。SSH 回放验收继续开放。
+
+隔离 SSH
+QA 现在记录帧字节的 Base64、完整范围 sequence 字符串、本地／宿主网格、光标／文字状态及退出前与重开后的真实尺寸请求。达到 512 个事件或 512KiB 编码事件数据时停止记录并标注截断；单事件文字最多 8192 个字符，单独标注文字截断。只有 SSH
+QA 构建记录这些追踪；普通构建和常规性能轮询不采集原始追踪。
+
+Linux 构造诊断复现宿主 `vt100`
+缓存从 24 行／36 列缩至 14 行／35 列后丢失近期行，xterm 保留相同标记。这仅定位候选失败模式，并非 Mac 字节的精确回放；确认回放根因仍须新的真实追踪。本地通过 510 项 Node 测试，11 项条件跳过，另有 84 项证据策略、类型检查、生产构建及 Swift 语法检查通过；这些结果不能验收仍存在的 Mac 失败。
+
 [配对原图](https://github.com/YondFane/uTerm/actions/runs/43861215102/artifacts/14226810840)及
 [剩余检查](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621)尚不能验收完整视觉或功能一致性。资源／Agent／Worktree 侧栏行为、设置与本地 CLI 入口、运行／标签控件布局，以及用量／更新／Python 测试前提对齐仍开放。
 
