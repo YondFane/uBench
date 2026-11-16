@@ -28,6 +28,14 @@ export interface TerminalPerformanceSnapshot {
   alternateScreen: boolean;
   viewport?: TerminalViewportSnapshot;
   cursorLine: string;
+  parserState?: {
+    replaying: boolean;
+    renderingFrame: boolean;
+    closed: boolean;
+    inputOwned: boolean | null;
+    hostColumns: number | null;
+    hostRows: number | null;
+  };
 }
 
 export function windowsPerformancePromptReady(

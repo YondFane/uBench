@@ -65,7 +65,7 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
           if (id === "\0notice-layout")
             return `
           export function attachTerminalFit() { return { schedule() {}, cancel() {}, dispose() {} }; }
-          export function createTerminalResizeQueue() { return { request() {}, dispose() {} }; }
+          export function createTerminalResizeQueue(send) { return { request(size) { void send(size); }, dispose() {} }; }
         `;
         },
       },
@@ -73,9 +73,17 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
   });
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
-  const writes = [];
+  const writes = [],
+    resizes = [];
   let failWrite = false;
+  let stream, attachment;
   mockIPC((command, args) => {
+    if (command === "session_action" && args.action === "resize")
+      resizes.push({ cols: args.cols, rows: args.rows });
+    if (command === "start_session") {
+      stream = args.events;
+      attachment = args.request.attachment;
+    }
     if (command === "session_action" && args.action === "write") {
       if (failWrite) throw new Error("Session write failed");
       writes.push(args.data);
@@ -114,6 +122,51 @@ test("oversized terminal paste notices expire, restart their timer and preserve 
     await act(async () => setUiLanguage("zh-Hans"));
     const term = globalThis.noticeTerminal;
     term.options.disableStdin = false;
+    for (const reset of [false, true]) {
+      if (reset)
+        await act(async () => {
+          term.resize(40, 24);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
+      resizes.length = 0;
+      let complete;
+      const write = term.write.bind(term);
+      term.write = (data, callback) => {
+        term.write = write;
+        write(data, () => {
+          complete = callback;
+        });
+      };
+      const header = Buffer.from(
+        JSON.stringify({
+          attachment,
+          generation: "notice-output",
+          sequence: reset ? 2 : 1,
+          rows: 24,
+          cols: 80,
+          reset,
+          exited: false,
+          code: null,
+          error: null,
+          input_control: { owned: true },
+        }),
+      );
+      const frame = Buffer.alloc(4 + header.length + 5);
+      frame.writeUInt32LE(header.length);
+      header.copy(frame, 4);
+      frame.write("hello", 4 + header.length);
+      await act(async () => {
+        stream.onmessage(frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength));
+        for (let i = 0; i < 100 && !complete; i++)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      assert.equal(typeof complete, "function");
+      await act(async () => term.paste("during-output"));
+      assert.deepEqual(writes, reset ? [] : [Array.from(Buffer.from("during-output"))]);
+      await act(async () => complete());
+      if (reset) assert.deepEqual(resizes, [{ cols: 40, rows: 24 }]);
+      writes.length = 0;
+    }
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const alert = () => document.querySelector('[role="alert"]')?.textContent;
     const paste = (text = "a".repeat(1024 * 1024 + 1)) => act(async () => term.paste(text));

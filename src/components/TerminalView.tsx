@@ -60,6 +60,8 @@ type Connection = {
   closed: boolean;
   exited: boolean;
   replaying: boolean;
+  renderingFrame: boolean;
+  hostSize?: { cols: number; rows: number };
   replayViewport: number | null;
   queue: Promise<void>;
   bytes: number;
@@ -387,6 +389,14 @@ export function TerminalView({
                 alternateScreen: term.buffer.active.type === "alternate",
                 ...(viewport ? { viewport } : {}),
                 cursorLine,
+                parserState: {
+                  replaying: connection.current?.replaying ?? false,
+                  renderingFrame: connection.current?.renderingFrame ?? false,
+                  closed: connection.current?.closed ?? true,
+                  inputOwned: connection.current?.inputControl?.owned ?? null,
+                  hostColumns: connection.current?.hostSize?.cols ?? null,
+                  hostRows: connection.current?.hostSize?.rows ?? null,
+                },
               };
             },
             reconnect,
@@ -466,6 +476,7 @@ export function TerminalView({
         !current ||
         !current.receivedInitialFrame ||
         current.replaying ||
+        current.renderingFrame ||
         current.inputControl?.owned === false
       )
         return;
@@ -478,7 +489,10 @@ export function TerminalView({
         synchronizeTerminalPixelGrid(term, rendererAccelerated.current);
         fit.fit();
       },
-      () => !connection.current?.replaying && connection.current?.inputControl?.owned !== false,
+      () =>
+        !connection.current?.replaying &&
+        !connection.current?.renderingFrame &&
+        connection.current?.inputControl?.owned !== false,
       (reason) => setError(String(reason)),
       () => {
         const current = connection.current;
@@ -606,6 +620,7 @@ export function TerminalView({
       closed: false,
       exited: false,
       replaying: false,
+      renderingFrame: false,
       replayViewport: null,
       ready: Promise.resolve(),
       queue: Promise.resolve(),
@@ -647,6 +662,7 @@ export function TerminalView({
         return;
       }
       const { data, ...event } = decoded;
+      current.hostSize = { cols: event.cols, rows: event.rows };
       current.receivedInitialFrame = true;
       if (current.inputControl?.owned !== event.input_control?.owned) current.controlRevision++;
       const gainedControl =
@@ -698,7 +714,8 @@ export function TerminalView({
                 performanceStats.current.waitingToRender = false;
               retainedViewport =
                 logView && !followOutput.current ? term.buffer.active.viewportY : null;
-              current.replaying = true;
+              current.renderingFrame = true;
+              current.replaying = event.reset;
               if (event.reset) {
                 current.replayViewport = null;
                 fitLayout.current?.cancel();
@@ -707,12 +724,22 @@ export function TerminalView({
             () => {
               if (current.closed) return;
               current.replaying = false;
+              current.renderingFrame = false;
+              term.options.disableStdin =
+                logView || current.exited || current.inputControl?.owned === false;
               if (import.meta.env.VITE_UTERM_STATE_QA === "1") {
                 performanceStats.current.frames++;
                 performanceStats.current.bytes += data.length;
                 if (event.reset) performanceStats.current.resets++;
               }
               if (event.reset) {
+                // Restoring the local grid can make the later fit a no-op; explicitly synchronize the host.
+                // 恢复本地网格后，后续适配可能不再触发尺寸事件，必须显式同步宿主。
+                if (
+                  current.inputControl?.owned !== false &&
+                  (term.cols !== event.cols || term.rows !== event.rows)
+                )
+                  current.resize.request({ cols: term.cols, rows: term.rows });
                 // A resized host buffer can replay logs into scrollback and leave the screen blank.
                 // 宿主缓冲区调整尺寸后，回放可能把日志放入滚动历史并留下空白屏幕。
                 if (existingOnly && (!logView || followOutput.current))
@@ -762,6 +789,7 @@ export function TerminalView({
           )
           .catch((reason) => {
             current.replaying = false;
+            current.renderingFrame = false;
             if (!current.closed) {
               current.closed = true;
               current.resize.dispose();

@@ -428,42 +428,48 @@ missing measurements and nonfinite values. Linux passes 84 evidence policies, 16
 including scroll-axis/border/transform/window clipping, and four existing sidebar regressions. The
 ordinary capture correction still needs fresh Mac execution.
 
-Source `b8cee0a690eef025df2a2a055117829c90ef753a` / tested merge
-`4c808d19340648ac31be44f2c726640c7083e2a5` passes actual ARM activity rings, project menus and
-settings scenes, then fails its first workspace capture: the formerly rendered Unicode marker is
-absent from the full buffer. The
-[actual failure14069114979](https://github.com/YondFane/uTerm/actions/runs/43491526926/artifacts/14069114979)
-records 25 equal received/rendered/ACK frames, one replay reset, a 51×30 host/local grid and no
-connection error; the original shows the activity ring and missing output. The later
-[source-bound trace](https://github.com/YondFane/uTerm/actions/runs/43794544626/artifacts/14194173758)
-at `7667201` / tested merge `3dcd55a` identifies the cause: a 28-column in-flight frame is parsed
-into a locally expanded 51-column grid; the following shell redraw overwrites retained output. Linux
-Swift6.1.2 reproduces all 121 original text/cursor states exactly, including loss at event 113. Both
-renderers now parse every frame at its recorded host dimensions, restoring only the input owner's
-viewport afterward; read-only viewers retain the host grid. Tauri queues writes and fits together,
-acknowledges only after parsing, and drops pending writes after close or stale attachment. The
-shared regression fixture retains the actual ordered bytes, resize events and original source,
-artifact and trace digest. CI retains that fixture beside its actual Swift test log in both native
-and Personal artifacts. Ten exact-copy packet/SwiftTerm tests, including three new trace
-regressions, and 49 actual xterm/terminal Node checks pass, covering old-code reproduction, output
-preservation, read-only size, u64 maximum, paused output, ordering, cancellation and failures. The
-complete Node suite passes 507 checks with 11 existing platform skips after selecting a real Linux
-JDK21; type/production build, format and bilingual documentation checks pass. Real Mac validation of
-this fix remains pending. Native workspace capture requires the marker inside the current renderer
-viewport and equal received/rendered/ACK counts, with the actual grid and frame state stable for
-250ms. Reports include visible text, host grid and failure diagnostics; no output is cleared or
-viewport forced to manufacture a match. Three exact-copy SwiftTerm parser tests pass on Linux
-Swift6.1.2 at the locked dependency revision, including Unicode preservation across repeated resizes
-and host-sized reset replay. These model tests do not replace new Mac window validation. Isolated
-Personal fixtures retain at most 512 frame/layout events with a 1MiB serialized-event budget.
-Successful captures and renderer failures both persist the phase-specific raw-byte, string-sequence,
-grid and text trace; normal applications do not collect it. Before the first workspace capture, each
-phase checks visible output and received/rendered/ACK equality after eight narrow/wide resize
-cycles, recording all 16 results. The package collector validates source, phase and bounds and
-refuses symlinks and paths outside the fixture before copying exact bytes. Source `4185b70` / tested
-merge `4f99079` passes both Personal CI jobs, but that intermittent success does not resolve the
-earlier loss. Its Intel report passes 92 Swift tests and both installation phases. New resize stress
-and success-trace evidence still require their own Mac execution.
+Both clients parse terminal frames at their recorded host dimensions and then restore the input
+owner's local viewport. Read-only viewers keep the host grid. The ordinary client queues frames,
+resets and fitting together and acknowledges only after parsing; closing or replacing an attachment
+drops its pending writes. Ordinary output parsing protects dimensions without blocking keyboard
+input; only a reset replay blocks input. After restoring a reset's local grid, the client explicitly
+synchronizes the host if its recorded dimensions differ, even when a later fit is a no-op.
+
+The
+[real Mac trace](https://github.com/YondFane/uTerm/actions/runs/43794544626/artifacts/14194173758)
+at source `7667201` / tested merge `3dcd55a` identifies the output-loss cause: a 28-column frame was
+parsed after the local view had expanded to 51 columns, and the next shell redraw overwrote retained
+output. Linux Swift6.1.2 reproduces all 121 original text/cursor states exactly. The committed
+regression fixture retains 41 ordered byte/resize steps, original source, artifact and trace digest;
+native and Personal CI artifacts copy it beside their real Swift logs. Ten exact-copy packet/parser
+checks cover old-code reproduction, retained Unicode, read-only dimensions, u64 precision and
+backpressure. At source `410736b` / tested merge `55ad151`, both native CI jobs pass. The Intel
+Personal
+[artifact14196558715](https://github.com/YondFane/uTerm/actions/runs/43799290483/artifacts/14196558715)
+passes both installation phases, each with 16 real narrow/wide resizes, retained output and eight
+workspace captures. These source-bound results do not accept later source or complete paired visual
+parity.
+
+The same source's ordinary
+[Windows artifact14196860003](https://github.com/YondFane/uTerm/actions/runs/43799290364/artifacts/14196860003)
+and
+[Mac artifact14197565239](https://github.com/YondFane/uTerm/actions/runs/43799290364/artifacts/14197565239)
+time out at initial prompt/input readiness. Its ARM
+[performance artifact14196615683](https://github.com/YondFane/uTerm/actions/runs/43799290420/artifacts/14196615683)
+times out waiting for common output and ACK. The follow-up separates normal frame parsing from reset
+input protection and explicitly sends a restored grid to the host. Real DOM tests reject both the
+old input block and omitted host synchronization; 50 focused Node checks and the full suite's 507
+checks pass, with 11 existing platform skips. Failed isolated QA now records bounded parser, input,
+cursor, host/grid and accessibility diagnostics. The new source still requires real Mac and Windows
+execution; earlier passes do not waive these failures.
+
+Native workspace capture requires the Unicode marker in the actual viewport, equal received,
+rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each installation phase
+checks eight narrow/wide resize cycles before its first workspace capture. Isolated Personal
+fixtures retain at most 512 frame/layout events with a 1MiB serialized-event budget on success and
+failure. The collector validates source, phase, bounds and owned paths before copying exact bytes;
+normal applications do not capture these traces. No output clearing, forced viewport or relaxed
+assertion is used to hide a failure.
 
 Actual same-source originals also expose a terminal-cell mismatch: the native 17px cell is 10px wide
 while ordinary WebGL uses 9px, despite equal measured font advances. SwiftTerm rounds to the nearest

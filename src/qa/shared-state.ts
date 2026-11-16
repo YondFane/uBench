@@ -3004,6 +3004,26 @@ export async function run(recovery: boolean) {
       error: String(reason),
       body: document.body.innerText.slice(0, 4000),
       viewport: { innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio },
+      terminals: [
+        ...document.querySelectorAll<HTMLElement>(".local-session.visible[data-session-id]"),
+      ]
+        .slice(0, 8)
+        .map((element) => {
+          const sessionID = element.dataset.sessionId ?? "";
+          const snapshot = terminalPerformanceSnapshot(sessionID, true, true);
+          const field = element.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+          return {
+            sessionID,
+            ...snapshot,
+            text: snapshot?.text.slice(-8192),
+            cursorLine: snapshot?.cursorLine.slice(-1024),
+            input: { disabled: field?.disabled, readOnly: field?.readOnly },
+            accessibleText: [...element.querySelectorAll(".xterm-accessibility-tree > div")]
+              .map((row) => row.textContent)
+              .join("")
+              .slice(-2048),
+          };
+        }),
     });
   }
 }
