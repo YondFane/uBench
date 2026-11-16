@@ -195,8 +195,10 @@ impl Grid {
         {
             let mut prev_last_empty = false;
             for g in 0..all_len {
-                if g == 0 {
-                    line_starts.push(0);
+                // A viewport redraw reflows the live screen independently of older history.
+                // 视口重绘会独立重排当前屏幕，不能把较早历史的列偏移带入首行。
+                if g == 0 || g == old_sb_len {
+                    line_starts.push(g);
                 } else {
                     let continuation = {
                         let prev = grid_row_at(&sb_rows, &vis_rows, g - 1);
@@ -219,6 +221,7 @@ impl Grid {
         }
 
         let mut all_new: Vec<crate::row::Row> = Vec::new();
+        let mut history_end = 0;
         let mut cursor_res: Option<(usize, u16)> = None;
         let mut saved_res: Option<(usize, u16)> = None;
         let mut viewport_res: Option<(usize, u16)> = None;
@@ -226,6 +229,9 @@ impl Grid {
 
         for (li, &start) in line_starts.iter().enumerate() {
             let end = line_starts.get(li + 1).copied().unwrap_or(all_len);
+            if start == old_sb_len {
+                history_end = all_new.len();
+            }
             let line_start_in_all = all_new.len();
 
             // The shell redraws its active wrapped line using the old physical row count.
@@ -369,12 +375,20 @@ impl Grid {
         }
 
         // Evict the oldest lines when the reflowed content exceeds capacity.
-        let evict = all_new.len().saturating_sub(cap_total);
+        let evict = all_new
+            .len()
+            .saturating_sub(cap_total)
+            .max(history_end.saturating_sub(sb_cap));
         if evict > 0 {
             all_new.drain(..evict);
         }
 
-        let hold = all_new.len().saturating_sub(new_rows);
+        // Rewrapping history must not pull an older prefix into a screen the PTY will repaint.
+        // 重排历史不能把较早前缀拉入 PTY 随后要重绘的屏幕。
+        let hold = all_new
+            .len()
+            .saturating_sub(new_rows)
+            .max(history_end.saturating_sub(evict));
 
         // Resolve an anchor's post-eviction global row, or None if it was
         // evicted from the buffer entirely.

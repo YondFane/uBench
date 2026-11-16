@@ -660,8 +660,28 @@ Reset gaps, missing or future cursors, nonadvancing reads, reader failures and e
 remain explicit incomplete diagnostics. They do not replace the scene failure or claim complete
 replay. Eight targeted Rust tests and three Node export checks pass on Linux, including mixed grids,
 maximum u64, binary/Unicode bytes and bounded failure paths. The complete attachment remains limited
-to 1MiB. Actual trailing-frame collection and the output-loss fix still require fresh platform
-validation.
+to 1MiB. At `8011d22` / tested merge `97e9b08`, the
+[actual Windows archive](https://github.com/YondFane/uTerm/actions/runs/43944857994/artifacts/14266531130)
+contains complete trailing reads from sequence 65 to 68 and 76 to 79. Its 116 client-state
+checkpoints match, yet history still loses characters. `terminal-windows-ssh-tail-replay.json`
+retains 52 initial packets, including the missing tail, and 6 reopen packets. With the old cache,
+replaying those bytes matches the actual damaged host snapshot exactly: shrinking 35 to 34 columns
+retains the `+`, then the remote full-screen redraw overwrites it at the viewport boundary.
+
+The host now reflows older history and the live viewport independently, preventing rewritten history
+from being pulled into the screen the PTY is about to repaint. History remains bounded by its
+configured capacity.
+
+The captured regression fails before the fix and passes afterward through both initial and reopened
+redraws; a separate capacity regression covers repeated width changes. The retained reopen client
+reset is evidence of the old damaged cache, and is not fed back as PTY output during host replay.
+
+Linux validation passes 81 host checks / 2 existing ignores plus integration, Core/FFI, 17
+production backend checks / 1 existing ignore, 29 QA backend checks / 1 existing ignore, 514 Node
+checks / 11 conditional skips, 117 Python tooling checks, type checking and production/desktop
+builds. The capacity test also clears the live viewport before resizing, keeping its unused rows
+from expanding the history allowance. Fresh actual Windows/Mac execution must still verify the
+production fix.
 
 The same `0a68f2e` Intel Native job also stops during compilation: its
 [retained build log](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)
@@ -670,7 +690,11 @@ records Apple Swift 6.1.2 terminating with signal 11 in LLVM `CoroSplitPass` whi
 compilation and execution remain required; the earlier successful source is not substituted. At
 `0ce30e4`, Intel Native compilation and the source-bound Java/Python live reports pass
 ([run-panel artifact](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14264660507));
-complete native per-session replay and both architectures still require acceptance.
+the complete historical Intel archive has 20 checked reports. Both sessions retain the main
+Unicode/bulk tail and `SECOND_READY` in raw resets and actual SwiftTerm states, and
+`native-reconnect-restored-layout.png` plus `native-session-ungrouped.png` were inspected
+([actual archive](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14265442928)).
+This older Intel evidence does not validate the new production fix or ARM.
 
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,

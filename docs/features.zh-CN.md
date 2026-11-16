@@ -357,14 +357,27 @@ retained Unicode output”失败。已查看
 `+`；重开后的后续客户端与缓存状态又丢失更多前缀。已查看的两张原图仍显示完整长标记，这不能证明历史保留。41 个真实初次包加最后一次模拟缩放的模型通过，尚未复现缺失的尾部宿主事件。
 
 隔离探针现使用既有已认证增量读取，补采最后一个客户端检查点之后的区间，逐帧保留网格、十进制 u64
-sequence、Base64 原字节及原错误。采集到已观察快照的 sequence 为止，额外最多八帧、64KiB 原字节；宿主已合并的帧也可能包含更晚输出。重置缺口、缺失或超前游标、不推进的读取、读取失败及预算耗尽都明确标为诊断不完整，不替换场景失败或宣称完整回放。Linux 的八项 Rust 专项和三项 Node 导出检查通过，覆盖不同网格、u64 最大值、二进制／Unicode 字节及有界失败路径。完整附件仍限 1MiB；实际尾部采集及丢字修复仍须新的平台验证。
+sequence、Base64 原字节及原错误。采集到已观察快照的 sequence 为止，额外最多八帧、64KiB 原字节；宿主已合并的帧也可能包含更晚输出。重置缺口、缺失或超前游标、不推进的读取、读取失败及预算耗尽都明确标为诊断不完整，不替换场景失败或宣称完整回放。Linux 的八项 Rust 专项和三项 Node 导出检查通过，覆盖不同网格、u64 最大值、二进制／Unicode 字节及有界失败路径。完整附件仍限 1MiB。源码
+`8011d22`／实际测试 merge `97e9b08`
+的[Windows 真实归档](https://github.com/YondFane/uTerm/actions/runs/43944857994/artifacts/14266531130)已完整采集 sequence65 至68、76 至79的尾部输出；116个客户端状态检查点匹配，但历史仍丢字。`terminal-windows-ssh-tail-replay.json`
+保留52个初次包（含缺失尾部）及6个重开包。旧缓存重放这些原字节后与实际受损宿主快照完全一致：35列缩为34列时仍保留
+`+`，随后远端整屏重绘在视口边界覆盖该字符。
+
+宿主现分别重排较早历史和当前视口，避免将重排后的历史拉入PTY即将重绘的屏幕；历史仍遵守配置容量上限。
+
+真实帧回归先失败、修复后通过，覆盖初次及重开后的重绘；另有容量回归覆盖反复改列宽。保留的重开客户端重置包用于证明旧缓存已损坏，宿主重放时不会将它重新当作PTY输出。
+
+Linux完整检查通过：宿主81项／2项既有跳过及集成、Core／FFI、生产后端17项／1项既有跳过、QA后端29项／1项既有跳过、Node514项／11项条件跳过、Python工具117项，以及类型／生产／桌面构建。容量测试也先清空当前视口再调整尺寸，避免空屏幕行扩大历史额度。生产修复仍须新的Windows／Mac真实运行验证。
 
 同一 `0a68f2e` 的 Intel
 Native 任务还在编译阶段中断：[保留构建日志](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)记录 Apple
 Swift6.1.2 在编译 `GitHubSmoke.swift.o` 的 LLVM `CoroSplitPass`
 中以 signal11 终止，因此没有执行后续应用检查。仍须新的 Intel 真实编译及运行结果，不能替换为前序源码的成功记录。源码
 `0ce30e4` 的 Intel
-Native 编译及绑定源码的 Java／Python 真实流程已通过（[运行面板产物](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14264660507)）；完整原生逐会话回放和两个架构仍须验收。
+Native 编译及绑定源码的 Java／Python 真实流程已通过（[运行面板产物](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14264660507)）；该旧源码Intel完整归档的20份报告已核对，两会话的主Unicode／批量尾部及
+`SECOND_READY` 同时保留在原始reset和实际SwiftTerm状态中，并已查看
+`native-reconnect-restored-layout.png` 与
+`native-session-ungrouped.png`（[真实归档](https://github.com/YondFane/uTerm/actions/runs/43938540766/artifacts/14265442928)）。这些旧Intel证据不能验收新的生产修复或ARM。
 
 真实 `ad68a49`
 Mac 追踪的 24 个解析检查点均由生产 xterm 帧写入器复现，文字没有差异；重开的原始重置帧已含裁剪字符，将采集到的丢失定位到客户端渲染之前。初次追踪在渲染回退前结束，因此缺少中间完整的尺寸／输出序列。

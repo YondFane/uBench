@@ -2254,6 +2254,78 @@ mod tests {
     }
 
     #[test]
+    fn viewport_reflow_keeps_the_configured_history_capacity() {
+        let mut output = Output::new(3, 8, None);
+        output.parser = vt100::Parser::new_with_callbacks(3, 8, 4, TerminalReplies::default());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"line-00\r\nline-01\r\nline-02\r\nline-03\r\nline-04\r\nTAIL_OK".to_vec(),
+        });
+        // Empty live rows must not let rewrapped history exceed its own capacity.
+        // 空视口不能使重排后的历史借用屏幕容量并突破历史上限。
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[H\x1b[2J".to_vec(),
+        });
+        for (rows, cols) in [(3, 4), (4, 12), (3, 6), (3, 8)] {
+            output.resize(rows, cols);
+            let mut history = output.parser.screen().clone();
+            history.set_scrollback(usize::MAX);
+            assert!(history.scrollback() <= 4);
+            assert_eq!(history.size(), (rows, cols));
+            assert!(output.error.is_none());
+        }
+    }
+
+    #[test]
+    fn recorded_windows_tail_redraws_preserve_history_across_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-tail-replay.json"
+        ))
+        .unwrap();
+        let normalize = |text: &str| {
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .collect::<String>()
+        };
+        let expected = normalize(fixture["expectedPrefixText"].as_str().unwrap());
+        let mut output = Output::new(24, 80, None);
+        for phase in ["frames", "reopenFrames"] {
+            for frame in fixture[phase].as_array().unwrap() {
+                // Reattachment reads a cache reset; it never writes that reset back to the PTY.
+                // 重连只读取缓存重置帧，不会把该帧重新写入 PTY。
+                if phase == "reopenFrames" && frame["reset"] == true {
+                    continue;
+                }
+                output.resize(
+                    frame["rows"].as_u64().unwrap() as u16,
+                    frame["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(frame["data"].clone()).unwrap(),
+                });
+            }
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            let mut history = replay.screen().clone();
+            history.set_scrollback(3000);
+            let count = history.scrollback();
+            let mut actual = String::new();
+            for offset in (1..=count).rev() {
+                history.set_scrollback(offset);
+                actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+            }
+            actual.push_str(&replay.screen().contents());
+            assert!(
+                normalize(&actual).contains(&expected),
+                "Captured {phase} redraw loses the original banner, command or output prefix"
+            );
+        }
+    }
+
+    #[test]
     fn recorded_native_peer_output_survives_cached_reopen() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../../shared/fixtures/terminal-macos-peer-replay.json"

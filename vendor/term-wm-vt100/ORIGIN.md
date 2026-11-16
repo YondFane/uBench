@@ -13,16 +13,18 @@ Local patches / 本地补丁：
 - `src/grid.rs`: retain written or styled rows below the cursor during normal-screen width reflow;
   trim only trailing default padding. Height-only shrinking also retains the tail in history. When
   widening, keep the active wrapped line's physical rows so a shell's old-row-count redraw cannot
-  overwrite preceding output. Cursor movement alone must not erase retained output.
+  overwrite preceding output. Reflow history and the live viewport separately, keeping historical
+  prefixes outside a later full-screen repaint and enforcing the configured history capacity. Cursor
+  movement alone must not erase retained output.
 - `src/screen.rs`: check whether a wide glyph fits before both wrapping policies, avoiding
   one-column margin underflow. Raw PTY bytes remain unchanged.
 
-- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充；仅缩小高度时也将末尾保留在历史中。变宽时保留当前软换行行的物理行，避免 shell 按旧行数重绘时覆盖先前输出。仅移动光标不能删除保留输出。
+- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充；仅缩小高度时也将末尾保留在历史中。变宽时保留当前软换行行的物理行，避免 shell 按旧行数重绘时覆盖先前输出。历史与当前视口分别重排，避免后续整屏重绘覆盖历史前缀，并遵守配置的历史容量上限。仅移动光标不能删除保留输出。
 - `src/screen.rs`：两种换行策略均先检查宽字符能否放入，避免单列边距下溢；原始 PTY 字节不变。
 
 Host regressions live in `crates/utermd-local/src/daemon.rs`; the fixture retains the identity and
-scope of the actual captured Mac startup packets. Model regressions do not replace native
-acceptance.
+scope of captured Mac and Windows packets, including authenticated Windows trailing host reads.
+Model regressions do not replace native acceptance.
 
 宿主回归位于
-`crates/utermd-local/src/daemon.rs`；样例保留真实 Mac 启动包的来源身份及范围。模型回归不能代替原生验收。
+`crates/utermd-local/src/daemon.rs`；样例保留真实 Mac／Windows 包及已认证 Windows 宿主尾部读取的来源身份和范围。模型回归不能代替原生验收。
