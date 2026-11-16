@@ -63,13 +63,18 @@ impl Grid {
         self.size
     }
 
-    /// Resizes the grid. When `reflow` is true and the number of columns
-    /// changes, soft-wrapped lines in the scrollback and visible area are
-    /// re-chunked to the new width so no content is truncated. The legacy
-    /// truncate/pad behavior is used for the alternate screen grid (which is
-    /// laid out by absolute cursor addressing and repainted on SIGWINCH).
+    /// Rebuilds normal-screen history when columns change or height shrinks.
+    /// 列宽变化或高度缩小时重建正常屏幕历史。
+    /// Soft-wrapped lines retain their cells instead of truncating content.
+    /// 软换行保留已有单元格，避免裁掉内容。
+    /// Alternate-screen applications retain truncate/pad matrix resizing.
+    /// 备用屏幕应用仍使用截断／填充的矩阵缩放。
     pub fn set_size(&mut self, size: Size, reflow: bool) {
-        if reflow && size.cols != self.size.cols {
+        // Height-only shrink must move retained rows into history instead of truncating the tail.
+        // 仅缩小高度时也须将保留行移入历史，不能裁掉末尾输出。
+        if reflow
+            && (size.cols != self.size.cols || size.rows < self.size.rows)
+        {
             self.reflow(size);
             return;
         }

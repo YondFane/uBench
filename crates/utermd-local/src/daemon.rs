@@ -2323,6 +2323,58 @@ mod tests {
     }
 
     #[test]
+    fn height_only_cache_resize_keeps_recent_unicode_and_raw_output() {
+        let mut output = Output::new(35, 48, None);
+        let mut data = Vec::new();
+        for index in 0..32 {
+            data.extend_from_slice(format!("retained line {index:02}\r\n").as_bytes());
+        }
+        data.extend_from_slice("NATIVE_END_READY\r\nUTERM_中文 é\r\nprompt> ".as_bytes());
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        for rows in [18, 35, 12, 35] {
+            output.resize(rows, 48);
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+            assert!(replay.screen().contents().contains("UTERM_中文 é"));
+            assert!(replay.screen().contents().contains("prompt> "));
+            assert_eq!(replay.screen().cursor_position(), (rows - 1, 8));
+        }
+        let raw = output.frame(Some(0));
+        assert_eq!(raw.data, data);
+        assert_eq!((raw.rows, raw.cols), (35, 48));
+    }
+
+    #[test]
+    fn height_only_resize_in_alternate_screen_keeps_hidden_normal_tail() {
+        let mut output = Output::new(6, 48, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data:
+                "one\r\ntwo\r\nthree\r\nNATIVE_END_READY\r\nUTERM_中文 é\r\nprompt> \x1b[?1049hALT"
+                    .as_bytes()
+                    .to_vec(),
+        });
+        output.resize(3, 48);
+        assert!(output.parser.screen().alternate_screen());
+        assert!(output.parser.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(!replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
     fn one_column_wide_output_does_not_reset_the_cache_or_change_raw_bytes() {
         let mut output = Output::new(2, 1, None);
         let data = "中文A".as_bytes().to_vec();

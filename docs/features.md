@@ -546,10 +546,59 @@ small report. The driver checks the file, source, digest and budgets; each compl
 bounded to 1MiB including its envelope. The scene limit stays 32KiB. Three Rust regressions cover
 large traces, original failure retention, u64 strings, quotas and redirected paths. The Mac/Windows
 workflow runs these attachment checks and uploads `qa-trace-tests.log`; Personal package checks also
-trigger for changes to the local parser source. New platform results remain pending. The Windows
-phase deadline is still an unresolved actual failure until fresh runtime evidence confirms the fix.
-Only the SSH QA build records these traces; normal builds and ordinary performance polling do not
-collect raw traces.
+trigger for changes to the local parser source. Only the SSH QA build records these traces; normal
+builds and ordinary performance polling do not collect raw traces.
+
+At source `3543333` / tested merge `16c73a1`, the
+[Windows report and actual originals](https://github.com/YondFane/uTerm/actions/runs/43903670346/artifacts/14246058720)
+pass the real SSH quit/reopen checks with the same host and generation, complete long output and
+renderer recovery. Both `ssh-ssh-terminal.png` and `ssh-reopen-ssh-reopened.png` were inspected.
+However, the uploaded archive lacks `terminal-traces/` despite referencing a 57,452-byte initial
+attachment and a 15,428-byte reopen attachment. This does not complete raw-frame acceptance.
+
+The collector now copies the exact verified trace bytes into the uploaded tree before acknowledging
+the scene, including failure-scene attachments. It rejects changed content, stale sources, excess
+budgets and redirected paths, and preserves an existing copy unless its bytes match. Three Node
+regressions cover byte-for-byte export above 32KiB, u64 strings, malformed/stale/oversized input and
+symlink/junction or conflicting-destination refusal. Fresh uploaded traces and runtime remain
+required; local export tests cannot replace those artifacts.
+
+The same source's
+[ARM Native artifact](https://github.com/YondFane/uTerm/actions/runs/43903670070/artifacts/14248151599)
+stops before reopen because `native-session-ungrouped.png.visibility.json` reports a
+`UserNotificationCenter` window above the QA app. Its original image and failed visibility report
+remain retained; this is not evidence of another Unicode replay failure. The captured initial trace
+still contains the bulk tail and Unicode marker.
+
+Capture now inspects the actual overlapping pixels of a notification container only after verifying
+its system executable and bundle identity, alongside the existing transparent Dock check. The
+occluder PNG and pixel count are retained. A visible pixel, failed inspection or unshareable
+notification surface still rejects acceptance; the old bounds-only failure is not rewritten. Fresh
+Mac capture must establish whether the surface is actually transparent.
+
+The ARM artifact also retains an earlier Inspector crash in `inspector-native-stderr.log`:
+`NSInvalidArgumentException` occurs while the terminal header measures a virtual AppKit font through
+`NSString.size(withAttributes:)`. Header widths now resolve a concrete CoreText font and use
+`CTLineGetTypographicBounds`. Mac-only regressions compare Latin, CJK, combining text and emoji
+against concrete AppKit fonts and repeatedly measure system-font names. Linux checks syntax only;
+the new Mac tests and actual Inspector window remain unverified. Whether that crash caused the later
+notification window is unknown.
+
+The same source's
+[Intel Native artifact](https://github.com/YondFane/uTerm/actions/runs/43903670070/artifacts/14248197076)
+passes the initial real-window flow but fails “Replay retained Unicode output” after quit/reopen.
+`native-terminal-failure.png` was inspected: bulk output remains, but the recent end/Unicode markers
+are absent from both the original reset packet and the reopened window. The initial trace reaches
+its 1MiB budget before the final resizes, so it cannot establish the complete failing transition.
+Native smoke traces now retain a 1024-character tail per event to reserve the same bounded budget
+for later raw packets; Personal fixture diagnostics keep their 8192-character prefix.
+
+Two targeted host regressions fail before the height-only shrink fix: the unchanged-width path
+truncates recent output in both the visible normal screen and the normal screen retained behind an
+alternate screen. Normal-screen height shrinking now uses the existing history-preserving rebuild;
+alternate-screen matrix resizing stays unchanged. Both regressions pass afterward, including
+repeated shrink/grow cycles, cursor position and byte-identical raw output. This identifies a real
+cache defect; fresh Mac evidence must still prove whether it resolves the recorded runtime failure.
 
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,
@@ -578,7 +627,7 @@ regression rejects one missing character even when the earlier short marker surv
 same-source Mac and Windows runtime, complete CI and original-window review are still required;
 local results do not accept the remaining runtime failure.
 
-Linux Node 26.13.0 / Temurin 21 checks pass 511 Node cases with 11 conditional skips, 94
+Linux Node 26.13.0 / Temurin 21 checks pass 514 Node cases with 11 conditional skips, 117
 evidence-policy cases, all host/Core/FFI/backend suites, type checking and the production/desktop
 builds. Formatting and bilingual documentation checks pass. Normal application assets exclude raw
 SSH trace labels. These local results establish regression and build coverage, not Mac or Windows
@@ -624,8 +673,8 @@ rendered and acknowledged frame counts, and a stable fitted grid for 250ms. Each
 checks eight narrow/wide resize cycles before its first workspace capture. Isolated Personal
 fixtures and explicitly requested Native PTY smoke tests in a private QA data root retain at most
 512 frame/layout events per terminal with a 1MiB serialized-event budget on success and failure.
-Native bulk-output diagnostics retain a bounded text tail and label text/event truncation. The
-collector validates source, phase, bounds and owned paths before copying exact bytes; normal
+Native bulk-output diagnostics retain a 1024-character text tail and label text/event truncation.
+The collector validates source, phase, bounds and owned paths before copying exact bytes; normal
 applications do not capture these traces. No output clearing, forced viewport or relaxed assertion
 is used to hide a failure.
 

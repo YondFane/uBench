@@ -90,8 +90,11 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         record["hostColumns"] = hostSize?.0 ?? -1; record["hostRows"] = hostSize?.1 ?? -1
         record["inputControl"] = inputControl.map { $0.owned ? "owner" : "viewer" } ?? "unknown"
         let rendered = text
-        record["text"] = terminalSmoke ? String(rendered.suffix(8192)) : String(rendered.prefix(8192))
-        record["textTruncated"] = rendered.count > 8192; record["textSlice"] = terminalSmoke ? "tail" : "prefix"
+        // Reserve the bounded native trace for later resize packets instead of repeating bulk history.
+        // 为后续尺寸变化数据包保留原生追踪预算，避免重复的大段历史耗尽配额。
+        let textLimit = terminalSmoke ? 1024 : 8192
+        record["text"] = terminalSmoke ? String(rendered.suffix(textLimit)) : String(rendered.prefix(textLimit))
+        record["textTruncated"] = rendered.count > textLimit; record["textSlice"] = terminalSmoke ? "tail" : "prefix"
         if let packet {
             guard packet.bytes.count <= 262_144 else { qaLayoutTraceTruncated = true; return }
             record["sequence"] = String(packet.header.sequence); record["reset"] = packet.header.reset

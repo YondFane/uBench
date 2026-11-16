@@ -429,11 +429,19 @@ enum TerminalSmoke {
                 record["hiddenByQA"] = pointerHidden; pointers.append(record)
                 continue
             }
-            if record["layer"] as? Int == 20, rectangle == CGDisplayBounds(CGMainDisplayID()),
-               let processID = Int32(exactly: pid), NSRunningApplication(processIdentifier: processID)?.bundleIdentifier == "com.apple.dock",
+            let processID = Int32(exactly: pid)
+            let bundle = processID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+            let executable = processID.flatMap { WindowCaptureSystemPointer.executable(pid: $0) }
+            let sharing = entry[kCGWindowSharingState as String] as? Int ?? 0
+            let desktopSurface = record["layer"] as? Int == 20 && rectangle == CGDisplayBounds(CGMainDisplayID()) && bundle == "com.apple.dock"
+            let notificationSurface = bundle == "com.apple.UserNotificationCenter"
+                && executable == "/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter"
+            if desktopSurface || notificationSurface,
                let number = record["windowNumber"] as? Int {
-                // WindowServer can give a transparent Dock surface full-screen bounds; inspect its pixels.
-                // WindowServer 可能为透明 Dock 图层报告全屏边界，因此检查其实际像素。
+                // A verified system container can retain bounds without pixels; inspect actual overlap.
+                // 已验证的系统容器可能保留边界但没有像素，须检查实际重叠区域。
+                record["surfaceKind"] = notificationSurface ? "notification-container" : "desktop"
+                record["sharingState"] = sharing; record["executable"] = executable ?? ""
                 let imagePath = path.deletingPathExtension().appendingPathExtension("desktop-\(phase)-\(number).png")
                 do {
                     try await Task.detached {
@@ -447,7 +455,7 @@ enum TerminalSmoke {
                     let pixels = try WindowCaptureAlpha.nontransparentPixels(image: image, windowFrame: rectangle, targetFrame: frame)
                     record["capture"] = imagePath.lastPathComponent; record["nontransparentPixelsInTarget"] = pixels
                     desktop.append(record)
-                    if pixels == 0 { continue }
+                    if pixels == 0 && (desktopSurface || sharing != 0) { continue }
                 } catch { record["alphaInspectionFailure"] = error.localizedDescription; desktop.append(record) }
             }
             obstructions.append(record)

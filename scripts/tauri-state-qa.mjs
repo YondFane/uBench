@@ -20,6 +20,7 @@ import { resolve, join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { createServer } from "node:http";
+import { retainTerminalTraceEvidence } from "./qa-trace-evidence.mjs";
 import assert from "node:assert/strict";
 import { startResourceSampler } from "./client-resource-sampler.mjs";
 import { assertParityOperations, assertParityScenes } from "./ui-parity-scenes.mjs";
@@ -585,6 +586,14 @@ print(number.uint32Value)
           const value = JSON.parse(readFileSync(join(evidence, file), "utf8"));
           assert.equal(value.context.head, head);
           assert.equal(value.context.tested, tested);
+          const traceReferences = [
+            value.checks?.terminalTraceEvidence,
+            ...(Array.isArray(value.checks?.terminals) ? value.checks.terminals : []).map(
+              (terminal) => terminal.layoutTraceEvidence,
+            ),
+          ].filter(Boolean);
+          for (const reference of traceReferences)
+            retainTerminalTraceEvidence(evidence, output, reference, { head, tested });
           if (phase === "agents" && value.scene !== "failure") {
             const checks = {
               "agent-live-command": [
@@ -687,22 +696,7 @@ print(number.uint32Value)
             }
           }
           if (["ssh-terminal", "ssh-reopened"].includes(value.scene)) {
-            const reference = value.checks.terminalTraceEvidence;
-            assert.match(reference.file, /^terminal-traces\/[A-Za-z0-9-]+\.json$/);
-            assert.match(reference.sha256, /^[a-f0-9]{64}$/);
-            const tracePath = join(evidence, reference.file);
-            assert(!lstatSync(dirname(tracePath)).isSymbolicLink());
-            const traceStat = lstatSync(tracePath);
-            assert(traceStat.isFile() && !traceStat.isSymbolicLink());
-            assert(traceStat.size <= 1024 * 1024);
-            const traceBytes = readFileSync(tracePath);
-            assert.equal(traceBytes.length, reference.bytes);
-            assert.equal(createHash("sha256").update(traceBytes).digest("hex"), reference.sha256);
-            const attachment = JSON.parse(traceBytes.toString("utf8"));
-            assert.equal(attachment.context.head, head);
-            assert.equal(attachment.context.tested, tested);
-            assert(attachment.trace.events.length <= 512);
-            assert(attachment.trace.encodedBytes <= 512 * 1024);
+            assert(value.checks.terminalTraceEvidence);
             assert.equal(
               value.checks.replayTextMarker,
               `UTERM_SSH_REPLAY_${sshQA.replayToken}_END`,

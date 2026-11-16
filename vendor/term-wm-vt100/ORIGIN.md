@@ -11,11 +11,12 @@ crate SHA-256: `762b2c3aad638a9227dc22442dbf0670d7eb88a932fb55d5fbd35c9eb639793e
 Local patches / 本地补丁：
 
 - `src/grid.rs`: retain written or styled rows below the cursor during normal-screen width reflow;
-  trim only trailing default padding. Cursor movement alone must not erase retained output.
+  trim only trailing default padding. Height-only shrinking also retains the tail in history. Cursor
+  movement alone must not erase retained output.
 - `src/screen.rs`: check whether a wide glyph fits before both wrapping policies, avoiding
   one-column margin underflow. Raw PTY bytes remain unchanged.
 
-- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充。仅移动光标不能删除保留输出。
+- `src/grid.rs`：正常屏幕改变列宽并重排时，保留光标下方已写入或带样式的行，仅裁掉末尾默认填充；仅缩小高度时也将末尾保留在历史中。仅移动光标不能删除保留输出。
 - `src/screen.rs`：两种换行策略均先检查宽字符能否放入，避免单列边距下溢；原始 PTY 字节不变。
 
 Host regressions live in `crates/utermd-local/src/daemon.rs`; the fixture retains the identity and

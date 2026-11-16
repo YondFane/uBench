@@ -105,7 +105,7 @@ struct NativeTerminalHeader: View {
     }
     private var textFont: NSFont { NativePreferences.font(model.settings["interfaceFont"].string ?? "", size: 11) }
     private var flowItems: [CoreChromeLayout.HeaderItem] {
-        func measured(_ text: String, font: NSFont) -> Double { Double((text as NSString).size(withAttributes: [.font: font]).width) }
+        func measured(_ text: String, font: NSFont) -> Double { CoreChromeTextMetrics.width(text, fontName: font.fontName, pointSize: Double(font.pointSize)) }
         let line = Double(ceil(textFont.ascender - textFont.descender + textFont.leading))
         let nameFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         var items: [CoreChromeLayout.HeaderItem] = [.init("name", width: measured(session.name, font: nameFont), height: Double(ceil(nameFont.ascender - nameFont.descender + nameFont.leading))), .init("directory", width: 100, height: line)]
