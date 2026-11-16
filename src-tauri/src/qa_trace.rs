@@ -2,6 +2,31 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+pub fn attach_host_cache_snapshot(
+    trace: &mut Value,
+    id: &str,
+    generation: &str,
+    frame: &utermd_local::daemon::Frame,
+) -> Result<(), String> {
+    use base64::Engine;
+    if !frame.reset || frame.rows == 0 || frame.cols == 0 || frame.data.len() > 256 * 1024 {
+        return Err("Invalid or oversized QA host cache snapshot".into());
+    }
+    let object = trace.as_object_mut().ok_or("Invalid QA trace container")?;
+    // Observe the current cache without claiming input or changing the PTY size.
+    // 只读观察当前缓存，不认领输入或改变 PTY 尺寸。
+    object.insert(
+        "hostCacheSnapshot".into(),
+        json!({
+            "sessionID": id, "generation": generation,
+            "sequence": frame.sequence.to_string(), "rows": frame.rows, "columns": frame.cols,
+            "bytesBase64": base64::engine::general_purpose::STANDARD.encode(&frame.data),
+            "error": frame.error, "exited": frame.exited,
+        }),
+    );
+    Ok(())
+}
+
 const MAX_EVENTS: usize = 512;
 const MAX_EVENT_BYTES: usize = 512 * 1024;
 const MAX_ATTACHMENT_BYTES: usize = 1024 * 1024;
@@ -117,6 +142,89 @@ mod tests {
         let event = json!({"text": "中".repeat(1024), "sequence": "18446744073709551615"});
         let length = serde_json::to_vec(&event).unwrap().len();
         json!({"events": vec![event; 24], "encodedBytes": length * 24, "truncated": false})
+    }
+
+    fn cache_frame() -> utermd_local::daemon::Frame {
+        utermd_local::daemon::Frame {
+            input_control: None,
+            agent_activity_error: None,
+            agent_events: None,
+            agent_state: None,
+            foreground_agent: None,
+            sequence: u64::MAX,
+            reset: true,
+            rows: 24,
+            cols: 80,
+            data: "\0中文 é".as_bytes().to_vec(),
+            exited: false,
+            code: None,
+            error: Some("Original cache error".into()),
+        }
+    }
+
+    #[test]
+    fn observed_cache_preserves_binary_bytes_u64_and_original_failure_in_attachment() {
+        use base64::Engine;
+        let frame = cache_frame();
+        let original = trace();
+        let mut checks = json!({"error": "Original scene failure", "terminalTrace": original});
+        attach_host_cache_snapshot(
+            &mut checks["terminalTrace"],
+            "session",
+            "generation",
+            &frame,
+        )
+        .unwrap();
+        assert_eq!(checks["error"], "Original scene failure");
+        assert_eq!(checks["terminalTrace"]["events"], original["events"]);
+        let root = tempfile::tempdir().unwrap();
+        retain_terminal_traces(
+            root.path(),
+            &json!({"head":"source","tested":"merge"}),
+            &mut checks,
+            "ssh-cache",
+        )
+        .unwrap();
+        let path = root
+            .path()
+            .join(checks["terminalTraceEvidence"]["file"].as_str().unwrap());
+        let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let snapshot = &saved["trace"]["hostCacheSnapshot"];
+        assert_eq!(snapshot["sequence"], "18446744073709551615");
+        assert_eq!(snapshot["error"], "Original cache error");
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(snapshot["bytesBase64"].as_str().unwrap())
+                .unwrap(),
+            frame.data
+        );
+    }
+
+    #[test]
+    fn invalid_or_oversized_observed_cache_never_replaces_retained_evidence() {
+        let mut original = trace();
+        attach_host_cache_snapshot(&mut original, "session", "generation", &cache_frame()).unwrap();
+        for mode in 0..4 {
+            let mut frame = cache_frame();
+            match mode {
+                0 => frame.reset = false,
+                1 => frame.rows = 0,
+                2 => frame.cols = 0,
+                _ => frame.data.resize(256 * 1024 + 1, 0),
+            }
+            let mut retained = original.clone();
+            assert!(
+                attach_host_cache_snapshot(&mut retained, "session", "generation", &frame).is_err()
+            );
+            assert_eq!(retained, original);
+        }
+        assert!(attach_host_cache_snapshot(
+            &mut Value::Null,
+            "session",
+            "generation",
+            &cache_frame()
+        )
+        .is_err());
     }
 
     #[test]

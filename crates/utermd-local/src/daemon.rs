@@ -2209,45 +2209,90 @@ mod tests {
 
     #[test]
     fn recorded_windows_ssh_scrollback_survives_cached_reopen() {
+        for source in [
+            include_str!("../../../shared/fixtures/terminal-windows-ssh-replay.json"),
+            include_str!("../../../shared/fixtures/terminal-windows-ssh-margin-replay.json"),
+        ] {
+            let fixture: serde_json::Value = serde_json::from_str(source).unwrap();
+            let mut output = Output::new(24, 80, None);
+            for frame in fixture["frames"].as_array().unwrap() {
+                output.resize(
+                    frame["rows"].as_u64().unwrap() as u16,
+                    frame["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(frame["data"].clone()).unwrap(),
+                });
+            }
+            output.resize(
+                fixture["reopenRows"].as_u64().unwrap() as u16,
+                fixture["reopenColumns"].as_u64().unwrap() as u16,
+            );
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            let mut history = replay.screen().clone();
+            history.set_scrollback(3000);
+            let count = history.scrollback();
+            let mut actual = String::new();
+            for offset in (1..=count).rev() {
+                history.set_scrollback(offset);
+                actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+            }
+            actual.push_str(&replay.screen().contents());
+            let normalized = |text: &str| {
+                text.chars()
+                    .filter(|character| !character.is_whitespace())
+                    .collect::<String>()
+            };
+            assert_eq!(
+                normalized(&actual),
+                normalized(fixture["expectedPrefixText"].as_str().unwrap())
+            );
+        }
+    }
+
+    #[test]
+    fn recorded_native_peer_output_survives_cached_reopen() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../shared/fixtures/terminal-windows-ssh-replay.json"
+            "../../../shared/fixtures/terminal-macos-peer-replay.json"
         ))
         .unwrap();
-        let mut output = Output::new(24, 80, None);
+        let mut output = Output::new(
+            fixture["initialRows"].as_u64().unwrap() as u16,
+            fixture["initialColumns"].as_u64().unwrap() as u16,
+            None,
+        );
         for frame in fixture["frames"].as_array().unwrap() {
+            let previous_cursor = output.parser.screen().cursor_position();
             output.resize(
                 frame["rows"].as_u64().unwrap() as u16,
                 frame["columns"].as_u64().unwrap() as u16,
             );
+            let resized_cursor = output.parser.screen().cursor_position();
+            let resize_retained =
+                String::from_utf8_lossy(&output.frame(None).data).contains("SECOND_READY");
             output.record(Event::Output {
                 sequence: 0,
                 data: serde_json::from_value(frame["data"].clone()).unwrap(),
             });
+            let retained =
+                String::from_utf8_lossy(&output.frame(None).data).contains("SECOND_READY");
+            assert_eq!(retained, frame["clientRetainedMarker"].as_bool().unwrap(), "Cache differs from captured peer at sequence {} grid {}x{}; cursor {:?} -> {:?} -> {:?}, retained after resize={resize_retained}", frame["sourceSequence"], frame["columns"], frame["rows"], previous_cursor, resized_cursor, output.parser.screen().cursor_position());
         }
+        let marker = fixture["expectedMarker"].as_str().unwrap();
+        assert!(
+            String::from_utf8_lossy(&output.frame(None).data).contains(marker),
+            "Captured initial peer packets lose the marker before any modeled reconnect operation"
+        );
         output.resize(
             fixture["reopenRows"].as_u64().unwrap() as u16,
             fixture["reopenColumns"].as_u64().unwrap() as u16,
         );
-        let frame = output.frame(None);
-        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
-        replay.process(&frame.data);
-        let mut history = replay.screen().clone();
-        history.set_scrollback(3000);
-        let count = history.scrollback();
-        let mut actual = String::new();
-        for offset in (1..=count).rev() {
-            history.set_scrollback(offset);
-            actual.push_str(&history.rows(0, frame.cols).next().unwrap());
-        }
-        actual.push_str(&replay.screen().contents());
-        let normalized = |text: &str| {
-            text.chars()
-                .filter(|character| !character.is_whitespace())
-                .collect::<String>()
-        };
-        assert_eq!(
-            normalized(&actual),
-            normalized(fixture["expectedPrefixText"].as_str().unwrap())
+        assert!(
+            String::from_utf8_lossy(&output.frame(None).data).contains(marker),
+            "A modeled reopen resize loses the peer marker"
         );
     }
 
@@ -2290,11 +2335,21 @@ mod tests {
             sequence: 0,
             data: b"\x1b8!".to_vec(),
         });
+        assert_eq!(output.parser.screen().cursor_position(), (2, 3));
         output.resize(6, 16);
         let frame = output.frame(None);
         let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
         replay.process(&frame.data);
-        assert!(replay.screen().contents().contains("0123456789AB!D"));
+        assert_eq!(replay.screen().cursor_position(), (2, 3));
+        // The active physical rows stay wrapped; compare all retained characters across padding.
+        // 当前物理行仍保持软换行，跨填充核对全部保留字符。
+        assert!(replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("0123456789AB!D"));
     }
 
     #[test]
@@ -2448,7 +2503,24 @@ mod tests {
             history.set_scrollback(usize::MAX);
             assert!(history.scrollback() <= 3000);
         }
-        assert!(output.parser.screen().contents().contains("中文 é"));
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let mut history = replay.screen().clone();
+        history.set_scrollback(3000);
+        let mut text = String::new();
+        for offset in (1..=history.scrollback()).rev() {
+            history.set_scrollback(offset);
+            text.push_str(&history.rows(0, frame.cols).next().unwrap());
+        }
+        text.push_str(&replay.screen().contents());
+        // Retained history can stay above the active prompt instead of being pulled into view.
+        // 保留历史可以仍在当前提示符上方，不必被拉回可见区域。
+        assert!(text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("中文é"));
     }
 
     #[test]

@@ -339,6 +339,25 @@ retained Unicode output”失败。已查看
 `terminal-windows-ssh-replay.json`
 保留全部 49 个初次原始包及其宿主网格。离线缓存回放保留完整前缀，因此没有复现未采集的断开／重连区间。另一项真实 PTY、双客户端回归发现共享桥接在交付保留快照前先改尺寸：原有 35×14 会话的首帧变为 80×24。桥接现认领输入后先交付保留快照，渲染后由客户端明确请求实际适配尺寸。该回归先失败、修复后通过，generation、输出及后续明确调整尺寸均保留；Windows 真实前缀保留仍待验证。
 
+源码 `2d672b8` 的
+[Intel Native 报告](https://github.com/YondFane/uTerm/actions/runs/43920915378/artifacts/14257532031)通过既有主标记检查，但已查看的
+`native-reconnect-restored-layout.png` 和第二会话原始重置包缺少
+`SECOND_READY`，完整初次 SwiftTerm 追踪仍保留该标记。`terminal-macos-peer-replay.json`
+记录 26 个真实包、宿主网格及实际客户端标记状态。修复前缓存在 sequence31 开始分离：变宽先重排当前提示符，shell 随后按旧物理行数上移重绘，覆盖了先前输出。缓存现变宽时保留当前行的物理行，与采集终端行为一致，其他正常屏幕行仍重排。真实帧回归先失败、修复后通过；保存光标检查保留精确坐标及跨软换行的全部字符，历史检查也包含视口上方的行。
+
+原生冒烟测试现同时要求退出前和重开后保留第二会话输出及主 Unicode 标记；主标记通过或任务绿色不能验收其他会话丢字。源码
+`0a68f2e`／实际测试 merge `5b66df1` 的
+[Windows 真实归档](https://github.com/YondFane/uTerm/actions/runs/43928854115/artifacts/14258981864)通过 88 个生产 xterm 状态核对，但原始重置包在历史边界仍缺一个
+`+`。`terminal-windows-ssh-margin-replay.json`
+保留其 37 个初次包，离线模型通过，并未复现这个残余失败。仍须新的 Mac／Windows 原始快照与真实窗口核对两项修复，不能放宽完整前缀或逐会话检查。
+
+隔离 SSH 场景采集也通过已认证的本地宿主只读获取缓存，不认领输入或请求改尺寸；追踪附件将该重置快照与客户端事件一同保存，sequence 使用十进制字符串，原字节使用 Base64。缓存原字节单独限 256KiB，事件仍限 512KiB，完整附件仍不得超过 1MiB。探针失败单独保留，不替换原场景失败。两项 Rust 回归覆盖二进制／Unicode 字节、u64 最大值、原失败保留及无效／超额快照；Node 导出回归也逐字节保留该附加快照。实际探针结果仍待下一轮平台运行。
+
+同一 `0a68f2e` 的 Intel
+Native 任务还在编译阶段中断：[保留构建日志](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)记录 Apple
+Swift6.1.2 在编译 `GitHubSmoke.swift.o` 的 LLVM `CoroSplitPass`
+中以 signal11 终止，因此没有执行后续应用检查。仍须新的 Intel 真实编译及运行结果，不能替换为前序源码的成功记录。
+
 真实 `ad68a49`
 Mac 追踪的 24 个解析检查点均由生产 xterm 帧写入器复现，文字没有差异；重开的原始重置帧已含裁剪字符，将采集到的丢失定位到客户端渲染之前。初次追踪在渲染回退前结束，因此缺少中间完整的尺寸／输出序列。
 

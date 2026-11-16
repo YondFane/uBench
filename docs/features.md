@@ -616,6 +616,42 @@ claims input without that early resize; after the retained snapshot is rendered,
 request their fitted viewport. The regression fails before and passes afterward, retaining the
 generation, output and later explicit resizing. Actual Windows prefix retention remains unverified.
 
+The
+[Intel Native report at `2d672b8`](https://github.com/YondFane/uTerm/actions/runs/43920915378/artifacts/14257532031)
+passes its existing main-marker check, but the inspected `native-reconnect-restored-layout.png` and
+second-session raw reset lack `SECOND_READY`, which the complete initial SwiftTerm trace retains.
+`terminal-macos-peer-replay.json` preserves 26 actual packets, host grids and captured client marker
+oracles. Before the fix, cached marker state diverges at sequence 31: widening reflows the active
+prompt, then the shell moves upward by its previous physical row count and overwrites earlier
+output. The cache now preserves the active line's physical rows during widening, matching the
+captured terminal behavior. Other normal-screen lines still reflow. The captured peer regression
+fails before and passes after this change; saved-cursor checks retain exact coordinates and all
+characters across wrapped rows, while history checks include rows above the viewport.
+
+Native smoke tests now require the peer output before quit and after reopen, alongside the main
+Unicode marker. A passing main marker or green job alone cannot accept missing peer output. At
+`0a68f2e` / tested merge `5b66df1`, the
+[actual Windows archive](https://github.com/YondFane/uTerm/actions/runs/43928854115/artifacts/14258981864)
+has 88 matched production-xterm checkpoints, but its raw reset still lacks one `+` at the history
+boundary. `terminal-windows-ssh-margin-replay.json` retains its 37 initial packets; their offline
+model passes and does not reproduce that residual failure. Fresh Mac/Windows raw snapshots and
+actual windows must verify both fixes without relaxing complete-prefix or per-session checks.
+
+Isolated SSH scene collection also reads the authenticated local host cache without claiming input
+or requesting a resize. The trace attachment stores that reset alongside the client events, using a
+decimal sequence string and Base64 raw bytes. Raw cache data is capped at 256KiB, independently of
+the existing 512KiB event budget; the complete attachment still cannot exceed 1MiB. Probe failures
+are retained separately and do not replace the original scene failure. Two Rust regressions cover
+binary/Unicode bytes, maximum u64, failure preservation and invalid/oversized snapshots; the Node
+export regression preserves this extra snapshot byte for byte. Actual probe results remain pending
+the next platform run.
+
+The same `0a68f2e` Intel Native job also stops during compilation: its
+[retained build log](https://github.com/YondFane/uTerm/actions/runs/43928854626/artifacts/14259089641)
+records Apple Swift 6.1.2 terminating with signal 11 in LLVM `CoroSplitPass` while compiling
+`GitHubSmoke.swift.o`. This job did not execute its later application checks. Fresh actual Intel
+compilation and execution remain required; the earlier successful source is not substituted.
+
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,
 locating the captured loss before client rendering. The initial trace ends before renderer recovery,

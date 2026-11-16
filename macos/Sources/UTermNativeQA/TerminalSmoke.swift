@@ -21,11 +21,13 @@ enum TerminalSmoke {
             guard model.state?.sessions.count == 2 else { throw BridgeFailure(code: "SMOKE_REPLAY", message: "Persisted split sessions were not restored") }
             try await wait("Reattach both retained processes") { model.terminals.count == 2 && model.terminals.values.allSatisfy { $0.generation != nil && $0.error.isEmpty } }
             try await wait("Replay retained Unicode output") { model.terminals.values.contains { $0.text.contains("UTERM_中文 é") } }
+            try await wait("Replay retained split peer output") { model.terminals.values.contains { $0.text.contains("SECOND_READY") } }
             try await wait("Display both restored native terminal views") {
                 model.terminals.values.allSatisfy { $0.view.window === window && $0.view.visibleRect.width > 0 && $0.view.visibleRect.height > 0 && $0.qaRenderedFrames > 0 }
             }
             report["restoredTerminalViewsVisible"] = true
             report["replayed"] = true
+            report["replayedPeerOutput"] = true
             report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
             report["sessions"] = model.terminals.values.map { ["id": $0.id, "generation": $0.generation ?? ""] }
             guard let layout = model.state?.layout, layout["kind"].string == "split",
@@ -152,6 +154,7 @@ enum TerminalSmoke {
         resumed.enqueue(Data("printf 'WAKE_%s\\n' OK\r".utf8))
         try await wait("Continue real output after simulated sleep/display notifications") { resumed.text.contains("WAKE_OK") }
         guard lifecycleIdentities == model.terminals.values.map({ $0.id + ":" + ($0.generation ?? "") }).sorted(), ObjectIdentifier(first.view) == firstView else { throw BridgeFailure(code: "SMOKE_WAKE_IDENTITY", message: "Lifecycle notifications replaced a session or view") }
+        guard second.text.contains("SECOND_READY") else { throw BridgeFailure(code: "SMOKE_PEER_OUTPUT", message: "Split peer output disappeared before application quit") }
         report["lifecycleSimulation"] = ["passed": true, "driver": "Posted NSWorkspace sleep/wake and display-parameter notifications; programmatic window movement", "physicalSleep": false, "physicalMultipleDisplays": false, "availableDisplays": NSScreen.screens.count, "sameGenerationAndView": true, "realPTYOutputAfterWake": true] as [String: Any]
         report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
         report["sidebarHiddenAndRestored"] = model.sidebarVisible

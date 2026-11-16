@@ -228,6 +228,31 @@ impl Grid {
             let end = line_starts.get(li + 1).copied().unwrap_or(all_len);
             let line_start_in_all = all_new.len();
 
+            // The shell redraws its active wrapped line using the old physical row count.
+            // shell 会按旧物理行数重绘当前软换行行，不能提前把它合并。
+            if new_cols > old_cols && cursor_g >= start && cursor_g < end {
+                for g in start..end {
+                    let mut row = grid_row_at(&sb_rows, &vis_rows, g).clone();
+                    row.resize(new_cols, crate::Cell::new());
+                    all_new.push(row);
+                }
+                cursor_res = Some((
+                    line_start_in_all + cursor_g - start,
+                    cursor_col.min(new_cols.saturating_sub(1)),
+                ));
+                cursor_line_end = Some(all_new.len());
+                if saved_g >= start && saved_g < end {
+                    saved_res = Some((
+                        line_start_in_all + saved_g - start,
+                        saved_col.min(new_cols.saturating_sub(1)),
+                    ));
+                }
+                if let Some(vg) = viewport_anchor.filter(|vg| *vg >= start && *vg < end) {
+                    viewport_res = Some((line_start_in_all + vg - start, 0));
+                }
+                continue;
+            }
+
             // Flatten the logical line into a stream of written cells. Wide
             // continuation cells are skipped and trailing unwritten default
             // padding is dropped, except for the cursor row which keeps blank

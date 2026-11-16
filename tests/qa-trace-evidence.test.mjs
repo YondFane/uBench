@@ -29,6 +29,12 @@ function fixture() {
       events: Array(12).fill(event),
       encodedBytes: Buffer.byteLength(JSON.stringify(event)) * 12,
       truncated: false,
+      hostCacheSnapshot: {
+        sequence: "18446744073709551615",
+        rows: 24,
+        columns: 80,
+        bytesBase64: Buffer.from("\u0000中文 é").toString("base64"),
+      },
     },
   };
   mkdirSync(dirname(join(source, file)), { recursive: true });

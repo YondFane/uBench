@@ -503,6 +503,45 @@ pub async fn qa_scene(app: tauri::AppHandle, name: String, mut value: Value) -> 
     }
     let context = qa_context(app)?;
     if phase == "ssh" || phase == "ssh-reopen" {
+        if value["terminalTrace"].is_object() {
+            if let (Some(id), Some(generation)) =
+                (value["sessionID"].as_str(), value["generation"].as_str())
+            {
+                let id = id.to_owned();
+                let generation = generation.to_owned();
+                let directory = root.join("data/local-daemon-v1");
+                let captured = tauri::async_runtime::spawn_blocking(move || {
+                    use utermd_local::daemon::{Client, Operation, Reply};
+                    let client = Client::connect(&directory).map_err(|error| error.to_string())?;
+                    let reply = client
+                        .request(Operation::Read {
+                            id: id.clone(),
+                            generation: generation.clone(),
+                            after: None,
+                        })
+                        .map_err(|error| error.to_string())?;
+                    match reply {
+                        Reply::Frame(frame) => Ok((id, generation, frame)),
+                        _ => Err("Unexpected QA cache response".to_owned()),
+                    }
+                })
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|result| result);
+                let result = captured.and_then(|(id, generation, frame)| {
+                    crate::qa_trace::attach_host_cache_snapshot(
+                        &mut value["terminalTrace"],
+                        &id,
+                        &generation,
+                        &frame,
+                    )
+                });
+                if let Err(error) = result {
+                    value["terminalTrace"]["hostCacheSnapshotFailure"] =
+                        json!(error.chars().take(1024).collect::<String>());
+                }
+            }
+        }
         crate::qa_trace::retain_terminal_traces(
             &root.join("evidence"),
             &context,
