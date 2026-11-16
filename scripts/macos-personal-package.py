@@ -111,6 +111,13 @@ def validate_workspace_scenes(report, head, tested, phase):
         assert scene["scenario"] == "toolbar-sidebar-two-sessions-files"
         assert scene["filesReadable"] is True
         assert scene.get("fileGitStates") == {path: "untracked" for path in fixture["files"]}, "Missing actual file Git states"
+        title = scene.get("quickSSHTitle", {})
+        assert title.get("title") == ("Quick SSH connection" if scene["language"] == "en" else "快速 SSH 连接")
+        assert title.get("actualAppKitDraw") is True and title.get("fullyVisible") is True, "Clipped or unpainted Quick SSH title"
+        assert type(title.get("lineCount")) is int and title["lineCount"] == (2 if scene["language"] == "en" and scene["width"] == 640 else 1)
+        for key in ["width", "height", "drawnWidth", "drawnHeight"]:
+            assert type(title.get(key)) in [int, float] and math.isfinite(title[key]) and title[key] > 0, key
+        assert title["drawnHeight"] <= title["height"] and title["drawnWidth"] <= title["width"], "Quick SSH title exceeds actual button bounds"
     assert observed == expected
 
 

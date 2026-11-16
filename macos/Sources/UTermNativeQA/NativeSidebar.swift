@@ -3,6 +3,26 @@ import SwiftUI
 import UTermBridge
 
 @MainActor
+private final class SidebarQuickSSHButtonCell: NSButtonCell {
+    private(set) var drawnTitle = ""
+    private(set) var drawnBounds = NSRect.zero
+    private(set) var drawnTitleRect = NSRect.zero
+    override func titleRect(forBounds rect: NSRect) -> NSRect { rect }
+    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+        // AppKit's standard button title rectangle clips the second line despite cell wrapping.
+        // AppKit 默认按钮标题区域即使开启换行仍会裁剪第二行。
+        let bounds = controlView.bounds
+        let height = ceil(title.boundingRect(with: NSSize(width: bounds.width, height: 10_000), options: [.usesLineFragmentOrigin]).height)
+        let rect = NSRect(x: bounds.minX, y: bounds.midY - height / 2, width: bounds.width, height: height)
+        let painted = NSMutableAttributedString(attributedString: title)
+        if !isEnabled { painted.addAttribute(.foregroundColor, value: NSColor.disabledControlTextColor, range: NSRange(location: 0, length: painted.length)) }
+        painted.draw(with: rect, options: [.usesLineFragmentOrigin])
+        drawnTitle = title.string; drawnBounds = bounds; drawnTitleRect = rect
+        return rect
+    }
+}
+
+@MainActor
 private final class ResponsiveSidebarTable: NSTableView {
     override func setFrameSize(_ size: NSSize) {
         let changed = bounds.width != size.width
@@ -383,6 +403,21 @@ struct NativeSidebar: NSViewRepresentable {
             let regularHeight = table.rect(ofRow: regular).height - CGFloat(model?.settings["rowPadding"].number ?? 1) * 2
             return ["sidebarRowHeight": Double(regularHeight), "sidebarSectionHeight": Double(section), "sidebarSectionGap": Double(table.rect(ofRow: later).height - section), "sidebarListTop": Double(top) - CoreChrome.titlebarHeight]
         }
+        func quickSSHTitleGeometry() -> [String: Any]? {
+            guard let table, let index = rows.firstIndex(where: { $0.key == "ssh-quick" }),
+                  let row = table.view(atColumn: 0, row: index, makeIfNecessary: true),
+                  let button = row.subviews.first(where: { $0.identifier?.rawValue == "native-ssh-quick" }) as? NSButton,
+                  let cell = button.cell as? SidebarQuickSSHButtonCell,
+                  cell.drawnBounds == button.bounds, cell.drawnTitle == rows[index].name,
+                  button.window?.isVisible == true, !button.visibleRect.isEmpty else { return nil }
+            let rect = cell.drawnTitleRect
+            let paragraph = button.attributedTitle.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            return ["title": cell.drawnTitle, "actualAppKitDraw": true,
+                "width": button.bounds.width, "height": button.bounds.height,
+                "drawnWidth": rect.width, "drawnHeight": rect.height,
+                "lineCount": Int((rect.height / (paragraph?.minimumLineHeight ?? 18)).rounded()),
+                "fullyVisible": button.bounds.contains(rect) && button.visibleRect.contains(rect)]
+        }
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
             guard rows.indices.contains(row) else { return tableView.rowHeight }
             if rows[row].key == "ssh-filter" { return 50 }
@@ -638,7 +673,9 @@ struct NativeSidebar: NSViewRepresentable {
             if item.key == "ssh-quick" || item.key == "ssh-filter" {
                 let control: NSView
                 if item.key == "ssh-quick" {
-                    let button = NSButton(title: item.name, target: self, action: #selector(quickSSH(_:)))
+                    let button = NSButton(frame: .zero)
+                    button.cell = SidebarQuickSSHButtonCell(textCell: item.name)
+                    button.setButtonType(.momentaryPushIn); button.target = self; button.action = #selector(quickSSH(_:))
                     button.isBordered = false; button.alignment = .center
                     button.cell?.wraps = true; button.cell?.usesSingleLineMode = false; button.cell?.lineBreakMode = .byWordWrapping
                     button.contentTintColor = NativePreferences.color(palette["text"], fallback: .labelColor)

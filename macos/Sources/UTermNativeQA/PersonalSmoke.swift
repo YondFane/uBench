@@ -384,6 +384,13 @@ enum PersonalSmoke {
                             guard let actual = measured[key], abs(actual - expected) < 1 else { throw BridgeFailure(code: "PERSONAL_SIDEBAR_GEOMETRY", message: "Actual " + key + " differs from shared geometry: " + String(describing: measured[key])) }
                             captured[key] = actual
                         }
+                        guard let quickTitle = coordinator.quickSSHTitleGeometry(), quickTitle["fullyVisible"] as? Bool == true,
+                              let lines = quickTitle["lineCount"] as? Int,
+                              lines == (language == "en" && width == 640 ? 2 : 1) else {
+                            report["quickSSHTitleDiagnostics"] = coordinator.quickSSHTitleGeometry() ?? [:]
+                            throw BridgeFailure(code: "PERSONAL_QUICK_SSH_TITLE", message: "The actual Quick SSH title is clipped or incorrectly wrapped")
+                        }
+                        captured["quickSSHTitle"] = quickTitle
                         workspaceScenes.append(captured)
                         report["workspaceScenes"] = workspaceScenes
                         try checkpoint("workspace-captured-" + language + "-" + appearance + "-" + String(width))

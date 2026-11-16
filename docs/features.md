@@ -450,6 +450,10 @@ grid boundary and acknowledges only the bytes it contains, including when sizes 
 to an earlier value. Pending older grids are delivered before exit status or later activity events.
 Reset replay still uses the current host snapshot, and task logs retain their original bytes.
 
+The batching fix takes effect when a new local host starts. An already running host keeps its
+existing executable and sessions. Finish tasks, close all sessions and quit every client; let the
+empty host exit before reopening the updated app. Updating the client does not terminate sessions.
+
 A second
 [actual ARM trace](https://github.com/YondFane/uTerm/actions/runs/43852564343/artifacts/14220446418)
 at source `956b9bd` / tested merge `91e91ab` records 128 events and still loses the Unicode marker.
@@ -465,8 +469,13 @@ host regression fails before the fix and passes after it.
 
 Thirteen exact-copy Swift checks retain both actual failures, UTF-8 across grids, viewport
 restoration, read-only dimensions, u64 precision and backpressure. Host, Core and FFI tests pass on
-Linux; the new batching fix still requires fresh Mac execution and original-window review. Complete
-visual and functional acceptance remains open.
+Linux. At source `09af445` / tested merge `abdad38`, both
+[ARM](https://github.com/YondFane/uTerm/actions/runs/43861215231/artifacts/14226585921) and
+[Intel](https://github.com/YondFane/uTerm/actions/runs/43861215231/artifacts/14226421229) Personal
+reports pass initial installation and replacement. Each phase completes 16 real 640/1100px resizes:
+the Unicode marker remains visible, host/local grids agree, and received/rendered/ACK counts match.
+This accepts that regression on those captures; complete Native, performance and visual acceptance
+remain open.
 
 Workspace names expose their full name on hover. The native AppKit popup uses single-line tail
 truncation, 12px text and a finite caption width, beside a 36px sidebar-toggle target. Captured
@@ -475,29 +484,27 @@ changed-context actions are refused. Personal QA operates the mounted popup with
 invokes its rename item, cancels without changing canonical data or terminal generation, and checks
 refusal of an old menu item after a real revision advance.
 
-At source `fb4bce5` / actual tested merge `e98ba468`, both
-[ARM](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14214076696) and
-[Intel](https://github.com/YondFane/uTerm/actions/runs/43840088826/artifacts/14215051642) complete
-initial/replacement and real signed-update checks. Native reports pass on both architectures;
-ordinary Windows/Mac and six Maven reports were also reviewed. All 54 real paired originals and 20
-additional native workspace originals were viewed. The
-[paired originals](https://github.com/YondFane/uTerm/actions/runs/43840088829/artifacts/14215516354)
-still show a four-pixel narrow caption offset, different English Quick SSH spacing, settings/control
-layout and entry differences. Usage, updater-enabled state, Python interpreter and some scroll
-positions also differ between fixtures. Some ordinary file/run pictures have no visible Markdown
-body. These pictures do not establish full visual or functional parity; the
-[remaining checks](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621) stay open.
+The caption adjustment affects only narrow windows. Run-panel capture in both clients requires the
+actual README heading and paragraph, with the heading visible in its clipped viewport; report
+policies reject blank, hidden or substituted previews. The ordinary form returns to its top after
+Save so corresponding fields can be compared.
 
-The caption adjustment now affects only narrow windows. Quick SSH uses regular interface text and
-counts wrapped lines at the shared line height instead of adding Cocoa font leading. Before
-run-panel capture, both clients require the actual README heading and paragraph, with the heading
-visible in its clipped viewport; report policies reject blank, hidden or substituted previews. The
-ordinary form returns to its top after Save so corresponding fields can be compared.
+Source `09af445` / tested merge `abdad38` has 21 passing ordinary Windows reports and 27 Mac
+reports. The actual ordinary English/wide Java and Chinese/narrow Python originals show the Markdown
+heading and body. Both architectures' narrow Personal originals still clip the second line of “Quick
+SSH connection”; their passing package checks did not detect text clipping.
 
-These changes pass 507 Node tests and 83 evidence-policy tests on Linux; 11 platform/service checks
-are skipped. Type checking, production build, formatting, both-guide checks and syntax parsing of
-the three changed Swift files pass. Fresh source-bound Mac execution and original-image review
-remain required; Linux checks do not accept AppKit painting or document readiness.
+Quick SSH now draws its regular-weight attributed title within the full button bounds and counts
+wrapped lines at the shared line height. The button retains native targeting, focus and disabled
+behavior. Real-window QA records the painted title and bounds, requires both English lines in narrow
+windows, and rejects missing painting, clipping and invalid dimensions. These changes pass 84
+evidence-policy tests on Linux; the painting fix still requires fresh Mac execution and original
+image review. The
+[paired originals](https://github.com/YondFane/uTerm/actions/runs/43861215102/artifacts/14226810840)
+and [remaining checks](https://github.com/YondFane/uTerm/issues/53#issuecomment-6817260621) do not
+yet establish complete visual or functional parity. Resource/Agent/Worktree sidebar behavior,
+settings and local CLI entry, run/tab control layout and matching usage/update/Python fixtures
+remain open.
 
 Native Java/Python status receives the active language as a view input and renders in a read-only
 native text field using the active palette. QA reads the displayed English/Chinese field from the

@@ -263,6 +263,8 @@ class PersonalPackageTests(unittest.TestCase):
     def workspace_evidence(self, phase):
         fixture = json.loads((Path(__file__).parents[1] / "shared/fixtures/client-ui-parity.json").read_text())
         scenes = [dict(language=language, appearance=appearance, width=width, height=720,
+                       quickSSHTitle=dict(title="Quick SSH connection" if language == "en" else "快速 SSH 连接", actualAppKitDraw=True, fullyVisible=True,
+                                          width=110, height=38, drawnWidth=110, drawnHeight=36 if language == "en" and width == 640 else 18, lineCount=2 if language == "en" and width == 640 else 1),
                        screenshot=f"personal-{phase}-workspace-{language}-{appearance}-{width}.png",
                        sourceHeadSHA="a" * 40, testedMergeSHA="b" * 40, platform="macOS", architecture="arm64",
                        system="macOS fixture", filesReadable=True, fileGitStates={path: "untracked" for path in fixture["files"]}, scenario="toolbar-sidebar-two-sessions-files", branchPicker=dict(name="qa-feature", fontSize=11, captionGap=5, width=115, height=24, actualAppKitControl=True, fontName="policy fixture"), windowControls=[dict(x=16+20*i, y=18, width=14, height=16) for i in range(3)])
@@ -457,6 +459,25 @@ class PersonalPackageTests(unittest.TestCase):
             else: scene["windowControls"][0]["x"] = 8
             with self.subTest(mutation=mutation), self.assertRaises(AssertionError):
                 package.validate_workspace_scenes(report, "a" * 40, "b" * 40, "initial")
+
+    def test_workspace_rejects_clipped_or_unpainted_quick_ssh_title(self):
+        for phase in ["initial", "replacement"]:
+            for language in ["en", "zh-Hans"]:
+                valid = self.workspace_evidence(phase)
+                index = next(i for i, scene in enumerate(valid["workspaceScenes"]) if scene["language"] == language and scene["width"] == 640)
+                package.validate_workspace_scenes(valid, "a" * 40, "b" * 40, phase)
+                mutations = [("title", "Quick SSH"), ("actualAppKitDraw", False), ("fullyVisible", False),
+                             ("lineCount", 1 if language == "en" else 2), ("lineCount", True),
+                             ("height", 17), ("drawnHeight", 100), ("drawnWidth", 111),
+                             ("drawnHeight", float("nan")), ("width", float("inf")), ("drawnWidth", True)]
+                for key, value in mutations:
+                    wrong = copy.deepcopy(valid)
+                    wrong["workspaceScenes"][index]["quickSSHTitle"][key] = value
+                    with self.subTest(phase=phase, language=language, key=key, value=value), self.assertRaises(AssertionError):
+                        package.validate_workspace_scenes(wrong, "a" * 40, "b" * 40, phase)
+                del valid["workspaceScenes"][index]["quickSSHTitle"]
+                with self.assertRaises(AssertionError):
+                    package.validate_workspace_scenes(valid, "a" * 40, "b" * 40, phase)
 
     def test_workspace_requires_actual_active_project_ring_after_collapse(self):
         for phase in ["initial", "replacement"]:
