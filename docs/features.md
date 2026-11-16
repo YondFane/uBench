@@ -468,9 +468,18 @@ action/revision guards. Linux Swift 6.1.2 syntax checks on the two changed files
 tests, full formatting and both-guide checks passed. These checks do not establish actual Mac
 painting, truncation or keyboard acceptance; new source-bound windows remain required. The
 [actual Intel build log](https://github.com/YondFane/uTerm/actions/runs/43831333890/artifacts/14209576099)
-records source `f4cde69` failing to compile because the keyboard check used an obsolete AppKit
-method signature. The check now calls `keyDown(with:)`; fresh Mac compilation and execution remain
-pending.
+records source `f4cde69` failing on an obsolete QA method signature; the check now uses
+`keyDown(with:)`. Source `af394d4` / tested merge `f2e87f2` passes actual initial-window menu,
+Space/Escape, rename/cancel and stale-item checks on both
+[ARM](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210413143) and
+[Intel](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210039787). Its
+package validator incorrectly required decimal snapshot revisions and stopped before replacement.
+Revisions are opaque nonempty string tokens; the corrected policy compares them exactly, retaining
+the advanced-token and unchanged-data guards. Both saved initial reports pass this corrected policy.
+The viewed 640px originals now show ellipses; a measured four-pixel caption inset is adjusted. New
+insets and complete install/replacement still require fresh source-bound Mac checks. The
+[ARM reconnect visibility report](https://github.com/YondFane/uTerm/actions/runs/43833335310/artifacts/14211280323)
+rejected an overlapping `UserNotificationCenter` window; the invalid capture remains rejected.
 
 Native Java/Python status receives the active language as a view input and renders in a read-only
 native text field using the active palette. QA reads the displayed English/Chinese field from the

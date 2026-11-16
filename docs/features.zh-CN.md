@@ -264,8 +264,12 @@ QA 现检查真实挂载的 AppKit 单元格，聚焦后用 Space／Escape 打�
 Swift
 6.1.2 对两个改动文件的语法检查、92 项证据策略测试、完整格式及双语指南检查通过。这些检查不能验收实际 Mac 绘制、省略号或键盘行为，仍需新的来源绑定窗口验证。
 [实际 Intel 构建日志](https://github.com/YondFane/uTerm/actions/runs/43831333890/artifacts/14209576099)记录源码
-`f4cde69` 因键盘检查使用旧 AppKit 方法签名而编译失败；当前改为
-`keyDown(with:)`，新的 Mac 编译及执行仍待完成。
+`f4cde69` 因 QA 使用旧方法签名而编译失败；当前改为 `keyDown(with:)`。源码 `af394d4`／实际测试 merge
+`f2e87f2` 的 [ARM](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210413143)
+与 [Intel](https://github.com/YondFane/uTerm/actions/runs/43833335314/artifacts/14210039787)
+初次窗口报告中，实际菜单、Space／Escape、重命名／取消及旧菜单拒绝检查均通过。其打包校验错误地要求快照修订号为十进制，在替换安装前停止。修订号是不透明的非空字符串；修正后的策略只精确比较令牌，保留推进后的不同令牌及数据不变断言，两个已保存的初次报告均通过修正策略。已查看的 640px 原图现有省略号，测得的四像素标题内边距也已调整；新的内边距及完整安装／替换仍需当前源码的 Mac 验证。
+[ARM 重连可见性报告](https://github.com/YondFane/uTerm/actions/runs/43833335310/artifacts/14211280323)因重叠的
+`UserNotificationCenter` 窗口拒绝截图，无效图仍不验收。
 
 原生 Java／Python 状态控件将当前语言作为视图输入，使用当前调色板的原生只读文本控件显示。QA 从真实窗口读取英中可见文字，要求实际挂载且可见；拒绝只读模型、保留英文、缺失控件、重复场景及过期来源证据。
 

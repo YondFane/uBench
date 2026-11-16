@@ -69,9 +69,11 @@ def validate_workspace_scenes(report, head, tested, phase):
         assert workspace_menu.get(key) is True, key
     assert workspace_menu.get("fontSize") == 12 and workspace_menu.get("lineBreakMode") == "byTruncatingTail"
     assert workspace_menu.get("fullCaption") == fixture["workspaceName"]
-    assert isinstance(workspace_menu.get("originalRevision"), str) and workspace_menu["originalRevision"].isdigit()
-    assert isinstance(workspace_menu.get("observedAdvancedRevision"), str) and workspace_menu["observedAdvancedRevision"].isdigit()
-    assert workspace_menu["observedAdvancedRevision"] != workspace_menu["originalRevision"]
+    # Do not parse opaque snapshot revisions as the PTY's decimal sequence counters.
+    # 不将不透明的快照修订号按 PTY 的十进制序列计数器解析。
+    assert isinstance(workspace_menu.get("originalRevision"), str) and workspace_menu["originalRevision"], "Missing opaque snapshot revision token"
+    assert isinstance(workspace_menu.get("observedAdvancedRevision"), str) and workspace_menu["observedAdvancedRevision"], "Missing advanced opaque snapshot revision token"
+    assert workspace_menu["observedAdvancedRevision"] != workspace_menu["originalRevision"], "Snapshot revision did not advance"
     project = report.get("nativeProjectMenuRevisionAndWorkspaceMove", {})
     for key in ["passed", "actualMenuActions", "stalePinRejected", "staleMoveRejected", "peerSettingRetained", "terminalGenerationsAndViewsRetained", "splitLayoutRetainedInReopenedSnapshot", "movedAndReturned"]:
         assert project.get(key) is True, key

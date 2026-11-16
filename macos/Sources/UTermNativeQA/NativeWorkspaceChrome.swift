@@ -84,9 +84,11 @@ struct NativeSidebarNavigation: View {
             let trafficPadding: CGFloat = model.fullScreen ? 0 : 36
             let menuWidth = max(0, geometry.size.width - trafficPadding - 5 - 6 - 36 + 7)
             HStack(spacing: 6) {
+                // Align Cocoa's borderless caption with the shared inset measured in real paired windows.
+                // 按真实配对窗口测得的偏移，将 Cocoa 无边框标题对齐共用文字内边距。
                 NativeWorkspaceMenu(model: model)
-                    .frame(width: max(0, menuWidth - 4), height: CGFloat(CoreChrome.titlebarHeight))
-                    .padding(.horizontal, 2)
+                    .frame(width: max(0, menuWidth - 8), height: CGFloat(CoreChrome.titlebarHeight))
+                    .padding(.leading, 6).padding(.trailing, 2)
                 Button { model.sidebarVisible = false } label: { NativeChromeIcon(sidebar: .sidebar).frame(width: 18, height: 18).frame(width: 36, height: 36).contentShape(Circle()) }
                     .help(localized("Hide sidebar", "隐藏侧栏")).accessibilityLabel(localized("Hide sidebar", "隐藏侧栏"))
                     .frame(width: 36, height: 36).padding(.trailing, -7)
