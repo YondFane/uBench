@@ -1756,6 +1756,12 @@ Core 客户端跨终端传输重建继续保留，临时凭据不丢失；退出
 
 #### 原生 SSH 验证与限制
 
+当前 QA 驱动仅在末尾的只读凭据证据查询遇到 `WRITER_BUSY` 时重读，最多三次，间隔 100ms。
+`credentialEvidenceReadAttempts` 记录每次查询阶段及错误码；其他错误或次数耗尽仍失败。Intel 源码
+`4185b70`／实际测试 merge `4f99079`
+完成认证、SFTP、隧道、重连及主机信任两种操作后，在凭据导出核对前失败，
+[原始服务报告](https://github.com/YondFane/uTerm/actions/runs/43789347653/artifacts/14191749534)保留。新的读取处理仍须自己的 Mac 执行；不重放 SSH 操作或凭据写入，秘密排除断言仍为必要条件。
+
 Linux 客户端契约覆盖配置 CAS、已有会话／依赖保留、秘密排除、明确恢复及一次性信任。共同的
 `shared/contracts/ssh-progress-v1.json` 在 Rust／Swift／TypeScript 实际 JSON 边界检查 `2^53` 以上及
 `u64::MAX` 的十进制字符串，避免只验证类型名称。

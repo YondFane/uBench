@@ -11,6 +11,31 @@ enum SSHSmoke {
         }
         throw BridgeFailure(code: "SSH_QA_READ", message: "Could not read isolated SSH session state")
     }
+    private static func readCredentialEvidence(_ bridge: CoreBridge, report: inout [String: Any]) async throws -> (Data, Data) {
+        var attempts: [[String: Any]] = []
+        for attempt in 1...3 {
+            var phase = "snapshot.read"
+            do {
+                let snapshot = try await bridge.call("snapshot.read")
+                phase = "ssh.operations"
+                let operations = try await bridge.call("ssh.operations")
+                phase = "encode"
+                let result = try (JSONEncoder().encode(snapshot), JSONEncoder().encode(operations))
+                attempts.append(["attempt": attempt, "passed": true])
+                report["credentialEvidenceReadAttempts"] = attempts
+                return result
+            } catch {
+                let code = (error as? BridgeFailure)?.code ?? "SSH_QA_READ"
+                attempts.append(["attempt": attempt, "passed": false, "phase": phase, "errorCode": code])
+                report["credentialEvidenceReadAttempts"] = attempts
+                guard code == "WRITER_BUSY", attempt < 3 else { throw error }
+                // Retry only these read-only evidence queries; never replay SSH actions or credential writes.
+                // 仅重读此处的只读证据查询，不重放 SSH 操作或凭据写入。
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        throw BridgeFailure(code: "SSH_QA_READ", message: "Could not read isolated credential evidence")
+    }
     private static func createTerminal(_ ssh: SSHModel, workspace: WorkspaceModel, phase: String, report: inout [String: Any]) async throws -> String? {
         await workspace.flushWorkspaceOperations()
         let before = try await readSessionState(ssh), draft = ssh.fingerprint
@@ -309,8 +334,7 @@ enum SSHSmoke {
             await reopened.model.disconnectFiles()
             report["nativeAskpassHostTrustApprovedAndAuthenticated"] = true
         }
-        let exported = try JSONEncoder().encode(try await bridge.call("snapshot.read"))
-        let operations = try JSONEncoder().encode(try await bridge.call("ssh.operations"))
+        let (exported, operations) = try await readCredentialEvidence(bridge, report: &report)
         guard !String(decoding: exported, as: UTF8.self).contains("isolated-qa-password"), !String(decoding: operations, as: UTF8.self).contains("isolated-qa-password") else { throw BridgeFailure(code: "SSH_QA", message: "Credential escaped into state or operation history") }
         report["passwordNotExportedOrReported"] = true
         if let actualPassword = fixture["password"].string {

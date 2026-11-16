@@ -3408,6 +3408,15 @@ hosted SSH terminals remain running.
 
 #### Native SSH validation and limits
 
+The current QA driver retries only its final read-only credential evidence queries on `WRITER_BUSY`,
+at most three attempts spaced 100ms apart. Every attempt records the query stage and error code in
+`credentialEvidenceReadAttempts`; other errors and exhausted attempts still fail. Source `4185b70` /
+tested merge `4f99079` on Intel completes authentication, SFTP, forwarding, reconnect and both host
+trust actions, then fails before credential-export verification in the
+[original service report](https://github.com/YondFane/uTerm/actions/runs/43789347653/artifacts/14191749534).
+The new read handling still requires its own Mac execution. It does not repeat SSH actions or
+credential writes, and secret-exclusion assertions remain mandatory.
+
 Linux client contracts cover profile CAS, preserved sessions/dependencies, secret exclusion,
 explicit resume and one-use trust. The common `shared/contracts/ssh-progress-v1.json` exercises
 actual Rust/Swift/TypeScript JSON boundary values above `2^53` and at `u64::MAX` as decimal strings,
