@@ -1,7 +1,26 @@
 import XCTest
 @testable import UTermBridge
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 final class ProjectRunRootsTests: XCTestCase {
+    func testPosixTaskRootsAndCocoaProjectAliasesUseOneDisplayNamespace() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = root.appendingPathComponent("project 中文")
+        let alias = root.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: project)
+        let pointer = try XCTUnwrap(project.path.withCString { realpath($0, nil) })
+        defer { free(pointer) }
+        let canonical = String(cString: pointer)
+        let snapshot = [task(canonical)]
+        XCTAssertEqual(ProjectRunRoots.languages(snapshot)[ProjectRunRoots.localKey(alias.path)], "java")
+        XCTAssertEqual(snapshot[0]["task"]["root"].string, canonical)
+    }
     func testLocalAliasesMatchCanonicalTasksWithoutChangingTheSavedSpelling() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

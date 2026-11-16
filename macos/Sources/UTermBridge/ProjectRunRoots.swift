@@ -30,7 +30,7 @@ public enum ProjectRunRoots {
             for task in tasks where task["running"].bool == true {
                 let action = task["task"]["action"].string ?? ""
                 let matches = language == "java" ? action == "run" : action == "python:run" || action.hasPrefix("python:run|")
-                if matches, let root = task["task"]["root"].string, !root.isEmpty { roots[key(root)] = language }
+                if matches, let root = task["task"]["root"].string, !root.isEmpty { roots[localKey(root)] = language }
             }
         }
         return roots

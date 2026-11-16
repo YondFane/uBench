@@ -192,32 +192,28 @@ Code semibold uses its bundled exact face.
 
 Running Java/Python projects and Worktrees use their language icon in the sidebar, matched to the
 exact task root. Task refreshes update these rows even when the workspace snapshot is unchanged.
-Local filesystem aliases are resolved only for this display match, so a project selected through
-`/var` or a symbolic link matches its canonical running-task root. Saved paths and task identities
-retain their original values. Build/history tasks do not light the icon, stopping restores the
-folder/branch, and Python takes precedence when both languages share a root. Toolbar and sidebar use
-the same running colors. Projects, Worktrees and saved SSH rows with open sessions retain the
-ordinary green activity ring, including while collapsed; a run task alone does not create a session
-ring.
+Project and task roots resolve local filesystem aliases in the same display namespace, so a project
+selected through `/var` or a symbolic link matches its POSIX canonical running-task root. Saved
+paths and task identities retain their original values. Build/history tasks do not light the icon,
+stopping restores the folder/branch, and Python takes precedence when both languages share a root.
+Toolbar and sidebar use the same running colors. Projects, Worktrees and saved SSH rows with open
+sessions retain the ordinary green activity ring, including while collapsed; a run task alone does
+not create a session ring.
 
 **Activity-indicator validation**
 
-At source `6de2397be9a85862a95684149d387b282238b33f`, tested merge
-`a012a3e6f3762ca679ed018e807980cd484b22fe`, the
-[ARM native matrix](https://github.com/YondFane/uTerm/actions/runs/43484429586/artifacts/14068028024)
-passes, but the reviewed `native-java-launch-list-workspace.png` still shows a folder during a real
-run. The
-[Intel Personal artifact](https://github.com/YondFane/uTerm/actions/runs/43484429722/artifacts/14068232932)
-shows the corrected narrow Quick SSH wrapping and visible terminal marker, but lacks the active
-project ring. Its initial smoke passes; replacement stops at `WRITER_BUSY` during sidebar checks.
-The report did not identify the exact call. New QA records project-menu stages and permits at most
-three explicit rejected peer-fixture writes only while the original revision and full data are
-unchanged. Application writes retain their existing behavior. New actual-image/run-stop and
-collapsed-ring assertions require fresh Mac evidence; these earlier passes do not accept the fix.
-Linux Swift6.1.2 passes four exact-copy root-matching regressions, including Windows/UNC forms, task
-filtering and language precedence. Eighty-five evidence-policy checks, both existing run
-summary/navigation tests, type/production build, formatting and bilingual documentation checks pass.
-Linux parses the changed AppKit sources but does not execute them.
+At source `4185b70c6bb1ae2243560b358f8d089267116f5b`, tested merge
+`4f990794a4f5d19155b7be01a5bf9506e0f438bc`, both native run-list checks fail. The
+[ARM diagnostics](https://github.com/YondFane/uTerm/actions/runs/43789347653/artifacts/14191524481)
+and
+[Intel diagnostics](https://github.com/YondFane/uTerm/actions/runs/43789347653/artifacts/14191549541)
+retain the actual mounted row, requested root, resolved root, language and image comparison. They
+show Cocoa resolving `/private/var` to `/var` while the task map retained its POSIX spelling.
+Matching now resolves both sides; stored paths and task identities remain unchanged. Six exact-copy
+root regressions pass on Linux Swift6.1.2, including a real POSIX `realpath`/Cocoa symlink boundary,
+Windows/UNC paths, filtering and language precedence. Eighty-seven evidence-policy checks pass. New
+actual-image/run-stop and collapsed-ring acceptance still requires this fix's Mac CI; earlier passes
+do not accept the current source. Linux parses AppKit sources but does not execute them.
 
 The main window retains AppKit's actual close/minimize/zoom buttons and aligns their container to
 the ordinary client's 16/24 inset, including after resize or leaving fullscreen. Workspace capture
