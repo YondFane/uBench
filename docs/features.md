@@ -441,18 +441,25 @@ with the actual grid and frame state stable for 250ms. Reports include visible t
 failure diagnostics; no output is cleared or viewport forced to manufacture a match. Three
 exact-copy SwiftTerm parser tests pass on Linux Swift6.1.2 at the locked dependency revision,
 including Unicode preservation across repeated resizes and host-sized reset replay. These model
-tests do not replace new Mac window validation. Isolated Personal fixtures now retain at most 512
-frame/layout events with a 1MiB serialized-event budget. The package collector preserves the
-declared phase-specific trace before acceptance checks, including failed runs, and verifies its
-source head/merge, phase, platform and bounded file/event sizes. Symlinks and paths outside the
-owned fixture are refused. The trace includes raw output bytes, string sequence, dimensions,
-settings and parsed text; regular applications do not collect it. Source `876b1be` reports named the
-trace but its artifacts omitted the file; fresh Mac artifacts are still required to diagnose the
-loss. No output/viewport rewrite or relaxed assertion masks the loss. Linux Swift6.1.2 passes five
-exact-copy run-root regressions, including a real symbolic-link project and Worktree. Eighty-seven
-evidence policies pass, including exact failed-trace preservation and rejection of foreign sources,
-symlinks and oversized records. Changed Swift syntax, full formatting and bilingual documentation
-checks pass; native rendering and new trace artifacts await Mac CI.
+tests do not replace new Mac window validation. Isolated Personal fixtures retain at most 512
+frame/layout events with a 1MiB serialized-event budget. Successful captures and renderer failures
+both persist the phase-specific raw-byte, string-sequence, grid and text trace; normal applications
+do not collect it. Before the first workspace capture, each phase checks visible output and
+received/rendered/ACK equality after eight narrow/wide resize cycles, recording all 16 results. The
+package collector validates source, phase and bounds and refuses symlinks and paths outside the
+fixture before copying exact bytes. Source `4185b70` / tested merge `4f99079` passes both Personal
+CI jobs, but that intermittent success does not resolve the earlier loss. Its Intel report passes 92
+Swift tests and both installation phases. New resize stress and success-trace evidence still require
+their own Mac execution.
+
+Actual same-source originals also expose a terminal-cell mismatch: the native 17px cell is 10px wide
+while ordinary WebGL uses 9px, despite equal measured font advances. SwiftTerm rounds to the nearest
+device pixel; xterm WebGL floors. The paired collector now checks actual cell geometry within half a
+device pixel, in addition to font identity and each fitted grid; equal font labels cannot accept
+this difference. No output/viewport rewrite or relaxed assertion masks the loss. Six exact-copy
+Linux Swift6.1.2 root regressions and 88 evidence-policy tests pass, including exact success/failure
+trace preservation and rejected mismatched cells. Changed Swift syntax, formatting and bilingual
+documentation checks pass; corrected Mac rendering remains pending.
 
 The
 [ARM performance build artifact](https://github.com/YondFane/uTerm/actions/runs/43358947620/artifacts/14007752932)

@@ -276,6 +276,14 @@ class ParityEvidenceTests(unittest.TestCase):
         self.assertEqual(pair["terminalRenderer"]["tauri"]["columns"], 40)
         self.assertFalse(result["functionalParityAccepted"])
 
+    def test_equal_font_measurement_cannot_hide_different_renderer_cells(self):
+        original = copy.deepcopy(self.n)
+        for key, value in [("cellWidth", 9), ("cellHeight", 24), ("backingScale", 1)]:
+            self.n = copy.deepcopy(original)
+            scene = self.n["workspaceScenes"][0]
+            scene["terminalRenderer"] = {**scene["terminalRenderer"], key: value}
+            with self.subTest(key=key), self.assertRaises(AssertionError): self.run_compare()
+
     def test_unfitted_renderer_cannot_pass_as_a_settled_capture(self):
         original_n, original_t = copy.deepcopy(self.n), copy.deepcopy(self.t)
         for side in ["native", "ordinary"]:

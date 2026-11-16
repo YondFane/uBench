@@ -185,14 +185,15 @@ class PersonalPackageTests(unittest.TestCase):
             self.assertEqual((evidence / "failure.png").read_bytes(), image)
             self.assertEqual(captures, ["failure.png"])
 
-    def test_failed_renderer_keeps_exact_source_bound_trace_before_acceptance(self):
-        for phase in ["initial", "replacement"]:
-            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+    def test_renderer_keeps_exact_source_bound_trace_before_acceptance(self):
+        for phase, passed in [("initial", False), ("replacement", False), ("initial", True), ("replacement", True)]:
+            with self.subTest(phase=phase, passed=passed), tempfile.TemporaryDirectory() as temporary:
                 root, evidence = Path(temporary) / "source", Path(temporary) / "evidence"
                 root.mkdir(); evidence.mkdir()
                 name = f"personal-{phase}-terminal-layout-trace.json"
-                report = dict(passed=False, failure="Renderer output lost", captures=[], sourceHeadSHA="a"*40,
+                report = dict(passed=passed, captures=[], sourceHeadSHA="a"*40,
                               testedMergeSHA="b"*40, workspaceTerminalLayoutTrace=name)
+                if not passed: report["failure"] = "Renderer output lost"
                 raw = json.dumps(report)
                 trace = json.dumps(dict(sourceHeadSHA="a"*40, testedMergeSHA="b"*40, phase=phase,
                                         platform="macOS", truncated=False,
@@ -204,8 +205,9 @@ class PersonalPackageTests(unittest.TestCase):
                 self.assertEqual(captures, [])
                 self.assertEqual((evidence / name).read_bytes(), (root / name).read_bytes())
                 self.assertEqual((evidence / f"personal-{phase}.json").read_text(), raw)
-                with self.assertRaises(AssertionError):
-                    package.validate_smoke_report(copied, "a"*40, "b"*40, phase)
+                if not passed:
+                    with self.assertRaises(AssertionError):
+                        package.validate_smoke_report(copied, "a"*40, "b"*40, phase)
 
     def test_trace_rejects_foreign_sources_paths_symlinks_and_unbounded_files(self):
         for mutation in ["escape", "symlink", "head", "merge", "phase", "size", "events"]:

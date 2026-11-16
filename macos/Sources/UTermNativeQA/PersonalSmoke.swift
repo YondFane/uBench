@@ -45,6 +45,15 @@ enum PersonalSmoke {
         }
         return result
     }
+    private static func preserveLayoutTrace(_ terminal: TerminalSession, root: URL, phase: String, architecture: String, report: inout [String: Any]) throws {
+        var trace: [String: Any] = ["events": terminal.qaLayoutEvents, "truncated": terminal.qaLayoutTraceTruncated]
+        trace["sourceHeadSHA"] = report["sourceHeadSHA"]; trace["testedMergeSHA"] = report["testedMergeSHA"]
+        trace["sessionID"] = terminal.id; trace["generation"] = terminal.generation ?? ""
+        trace["platform"] = "macOS"; trace["architecture"] = architecture; trace["phase"] = phase
+        let name = "personal-" + phase + "-terminal-layout-trace.json"
+        try JSONSerialization.data(withJSONObject: trace, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent(name), options: .atomic)
+        report["workspaceTerminalLayoutTrace"] = name
+    }
     static func run(model: WorkspaceModel, window: NSWindow, openSettings: () -> NativeSettingsWindow, openFile: (URL, String) async throws -> ContentWindow) async {
         guard WorkspaceModel.applicationProfile.personalFixture, let store = try? WorkspaceModel.dataRoot() else { return }
         let root = store.deletingLastPathComponent()
@@ -302,24 +311,36 @@ enum PersonalSmoke {
                         guard controls.count == 3, let closeX = controls.first?["x"], abs(closeX - 16) < 1 else { throw BridgeFailure(code: "PERSONAL_WINDOW_CONTROLS", message: "Actual window controls differ from the shared inset") }
                         let name = "personal-\(phase)-workspace-\(language)-\(appearance)-\(width).png"
                         let rendered: [String: Any]
-                        do { rendered = try await settledRenderer(terminal, window: window, marker: marker) }
+                        do {
+                            if workspaceScenes.isEmpty {
+                                var samples: [[String: Any]] = []
+                                for cycle in 1...8 {
+                                    for resizeWidth in [640, 1100] {
+                                        report["workspaceTerminalResizeStress"] = ["completedResizes": samples.count, "requestedWidth": resizeWidth, "samples": samples]
+                                        _ = try await TerminalSmoke.sizeCaptureWindow(window, width: resizeWidth, height: 720)
+                                        let sample = try await settledRenderer(terminal, window: window, marker: marker)
+                                        samples.append(["cycle": cycle, "width": window.contentView?.bounds.width ?? 0,
+                                                        "columns": sample["columns"] ?? 0, "rows": sample["rows"] ?? 0,
+                                                        "hostColumns": sample["hostColumns"] ?? 0, "hostRows": sample["hostRows"] ?? 0,
+                                                        "receivedFrames": sample["receivedFrames"] ?? 0, "renderedFrames": sample["renderedFrames"] ?? 0,
+                                                        "acknowledgedFrames": sample["acknowledgedFrames"] ?? 0, "markerVisible": true])
+                                    }
+                                }
+                                report["workspaceTerminalResizeStress"] = ["completedResizes": samples.count, "cycles": 8, "markerRetained": true, "samples": samples]
+                            }
+                            rendered = try await settledRenderer(terminal, window: window, marker: marker)
+                        }
                         catch {
                             var diagnostic = rendererMetrics(terminal, window: window) ?? [:]
                             diagnostic["fullBufferContainsMarker"] = terminal.text.contains(marker)
                             diagnostic["tailText"] = terminal.qaTailText; diagnostic["error"] = terminal.error; diagnostic["replayResets"] = terminal.qaReplayResets
                             diagnostic["sourceHeadSHA"] = report["sourceHeadSHA"]; diagnostic["testedMergeSHA"] = report["testedMergeSHA"]
                             report["workspaceTerminalRendererDiagnostics"] = diagnostic
-                            var trace: [String: Any] = ["events": terminal.qaLayoutEvents, "truncated": terminal.qaLayoutTraceTruncated]
-                            trace["sourceHeadSHA"] = report["sourceHeadSHA"]; trace["testedMergeSHA"] = report["testedMergeSHA"]
-                            trace["sessionID"] = terminal.id; trace["generation"] = terminal.generation ?? ""
-                            trace["platform"] = "macOS"; trace["architecture"] = architecture; trace["phase"] = phase
-                            let name = "personal-" + phase + "-terminal-layout-trace.json"
-                            do {
-                                try JSONSerialization.data(withJSONObject: trace, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent(name), options: .atomic)
-                                report["workspaceTerminalLayoutTrace"] = name
-                            } catch { report["workspaceTerminalLayoutTraceWriteError"] = error.localizedDescription }
+                            do { try preserveLayoutTrace(terminal, root: root, phase: phase, architecture: architecture, report: &report) }
+                            catch { report["workspaceTerminalLayoutTraceWriteError"] = error.localizedDescription }
                             throw error
                         }
+                        try preserveLayoutTrace(terminal, root: root, phase: phase, architecture: architecture, report: &report)
                         try await TerminalSmoke.capture(window: window, path: root.appendingPathComponent(name))
                         guard let after = rendererMetrics(terminal, window: window), rendererSignature(after) == rendererSignature(rendered) else { throw BridgeFailure(code: "PERSONAL_TERMINAL_RENDERER", message: "The terminal grid changed during capture") }
                         captures.append(name)

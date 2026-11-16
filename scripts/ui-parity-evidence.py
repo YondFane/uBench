@@ -127,6 +127,11 @@ def compare(native_path, tauri_path, output, head, tested, fixture_path):
             assert all(type(renderer.get(key)) is int and 0 < renderer[key] <= 10000 for key in ["columns", "rows"]), "Missing actual terminal renderer grid"
             assert all(type(renderer.get(key)) is int and renderer[key] == renderer[actual] for key, actual in [("proposedColumns", "columns"), ("proposedRows", "rows")]), "Terminal grid has not fitted its current viewport"
             assert all(type(renderer.get(key)) in [int, float] and math.isfinite(renderer[key]) and 0 < renderer[key] <= 10000 for key in ["viewportWidth", "viewportHeight", "backingScale", "cellWidth", "cellHeight"]), "Missing actual terminal renderer viewport, scale or cell size"
+        native_renderer, ordinary_renderer = n["terminalRenderer"], t["checks"]["terminalRenderer"]
+        assert abs(native_renderer["backingScale"] - ordinary_renderer["backingScale"]) < 0.01, "Different terminal backing scales"
+        for metric in ["cellWidth", "cellHeight"]:
+            tolerance = 0.5 / native_renderer["backingScale"] + 0.01
+            assert abs(native_renderer[metric] - ordinary_renderer[metric]) <= tolerance, "Different actual terminal cell geometry: " + metric
         for metric in ["terminalInsetLeft", "terminalInsetRight", "terminalInsetBottom", "terminalHeaderTop", "terminalHeaderHeight", "terminalViewportGap"]:
             values = [scene.get(metric) for scene in [n, t["checks"]]]
             assert all(type(value) in [int, float] and 0 <= value < 1000 for value in values), "Missing actual terminal geometry: " + metric
