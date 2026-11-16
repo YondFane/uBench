@@ -408,6 +408,101 @@ fn two_core_clients_handoff_input_without_stopping_replay_or_detached_processes(
 }
 
 #[test]
+fn reconnect_delivers_retained_grid_before_applying_a_new_viewport() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap();
+    let state = root.join("shared-state-v1");
+    let _cleanup = HostCleanup(root.join("local-daemon-v1"));
+    let first = Core::open(state.clone()).unwrap();
+    call(&first, "host.configure", json!({"helper":helper()}));
+    let (send, receive) = mpsc::channel();
+    first
+        .set_terminal_sink(Arc::new(move |_, _, frame| {
+            send.send(frame).map_err(|e| e.to_string())
+        }))
+        .unwrap();
+    let request = json!({"id":"retained-grid","attachment":"first","directory":root,"shell":if cfg!(windows) { "cmd" } else { "default" },"rows":14,"cols":35});
+    let generation = call(&first, "terminal.open", request.clone())["generation"].clone();
+    let command = if cfg!(windows) {
+        b"set UTERM_REPLAY_TOKEN=OLD_GRID\recho CORE_REPLAY_%UTERM_REPLAY_TOKEN%\r".as_slice()
+    } else {
+        b"printf 'CORE_REPLAY_%s\\n' OLD_GRID\r".as_slice()
+    };
+    first.terminal_write("first", command).unwrap();
+    let mut output = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !output
+        .windows(b"CORE_REPLAY_OLD_GRID".len())
+        .any(|bytes| bytes == b"CORE_REPLAY_OLD_GRID")
+    {
+        let frame = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap();
+        output.extend_from_slice(&frame.data);
+        call(
+            &first,
+            "terminal.action",
+            json!({"attachment":"first","action":"ack","sequence":frame.sequence.to_string()}),
+        );
+    }
+    first.close();
+    drop(first);
+    let reopened = Core::open(state).unwrap();
+    call(&reopened, "host.configure", json!({"helper":helper()}));
+    let (send, receive) = mpsc::channel();
+    reopened
+        .set_terminal_sink(Arc::new(move |_, generation, frame| {
+            send.send((generation.to_owned(), frame))
+                .map_err(|e| e.to_string())
+        }))
+        .unwrap();
+    let mut next = request;
+    next["attachment"] = json!("reopened");
+    next["reconnectOnly"] = json!(true);
+    next["rows"] = json!(24);
+    next["cols"] = json!(80);
+    assert_eq!(
+        call(&reopened, "terminal.open", next)["generation"],
+        generation
+    );
+    let (actual, frame) = receive.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(actual, generation.as_str().unwrap());
+    assert!(frame.reset && frame.input_control.as_ref().unwrap().owned);
+    assert_eq!(
+        (frame.rows, frame.cols),
+        (14, 35),
+        "Reattachment resized the PTY before delivering its retained snapshot"
+    );
+    assert!(String::from_utf8_lossy(&frame.data).contains("CORE_REPLAY_OLD_GRID"));
+    call(
+        &reopened,
+        "terminal.action",
+        json!({"attachment":"reopened","action":"ack","sequence":frame.sequence.to_string()}),
+    );
+    call(
+        &reopened,
+        "terminal.action",
+        json!({"attachment":"reopened","action":"resize","rows":24,"cols":80}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (actual, frame) = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap();
+        assert_eq!(actual, generation.as_str().unwrap());
+        call(
+            &reopened,
+            "terminal.action",
+            json!({"attachment":"reopened","action":"ack","sequence":frame.sequence.to_string()}),
+        );
+        if (frame.rows, frame.cols) == (24, 80) {
+            break;
+        }
+    }
+    reopened.close();
+}
+
+#[test]
 fn original_core_reacquires_after_repeated_viewer_exit_without_recreating_the_pty() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path().canonicalize().unwrap();

@@ -601,6 +601,21 @@ alternate-screen matrix resizing stays unchanged. Both regressions pass afterwar
 repeated shrink/grow cycles, cursor position and byte-identical raw output. This identifies a real
 cache defect; fresh Mac evidence must still prove whether it resolves the recorded runtime failure.
 
+At source `2d672b8` / tested merge `3e388c4`, the
+[Windows archive](https://github.com/YondFane/uTerm/actions/runs/43920915743/artifacts/14255566485)
+contains both original trace attachments, with matching source, SHA-256 and byte counts. Replaying
+112 captured client states through the production xterm writer gives no mismatch. Nevertheless, the
+reopened host reset lacks 180 non-whitespace prefix characters, including the Windows banner and
+beginning of the command; retaining the long marker alone does not accept the replay fix.
+
+`terminal-windows-ssh-replay.json` retains all 49 captured initial packets and their host grids. Its
+offline cache replay preserves the prefix, so it does not reproduce the uncaptured detach/reattach
+interval. A separate real-PTY, two-client regression exposes the shared bridge changing dimensions
+before delivering the retained reset: an old 35×14 session first arrives as 80×24. The bridge now
+claims input without that early resize; after the retained snapshot is rendered, clients explicitly
+request their fitted viewport. The regression fails before and passes afterward, retaining the
+generation, output and later explicit resizing. Actual Windows prefix retention remains unverified.
+
 The actual `ad68a49` Mac trace has 24 checked parsing checkpoints: the production xterm frame writer
 reproduces them without a text mismatch. Its raw reopen reset already contains clipped characters,
 locating the captured loss before client rendering. The initial trace ends before renderer recovery,

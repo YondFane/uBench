@@ -2208,6 +2208,50 @@ mod tests {
     }
 
     #[test]
+    fn recorded_windows_ssh_scrollback_survives_cached_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(24, 80, None);
+        for frame in fixture["frames"].as_array().unwrap() {
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            output.record(Event::Output {
+                sequence: 0,
+                data: serde_json::from_value(frame["data"].clone()).unwrap(),
+            });
+        }
+        output.resize(
+            fixture["reopenRows"].as_u64().unwrap() as u16,
+            fixture["reopenColumns"].as_u64().unwrap() as u16,
+        );
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let mut history = replay.screen().clone();
+        history.set_scrollback(3000);
+        let count = history.scrollback();
+        let mut actual = String::new();
+        for offset in (1..=count).rev() {
+            history.set_scrollback(offset);
+            actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+        }
+        actual.push_str(&replay.screen().contents());
+        let normalized = |text: &str| {
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .collect::<String>()
+        };
+        assert_eq!(
+            normalized(&actual),
+            normalized(fixture["expectedPrefixText"].as_str().unwrap())
+        );
+    }
+
+    #[test]
     fn shrinking_cached_screen_retains_recent_unicode_output() {
         let mut output = Output::new(24, 36, None);
         for index in 0..18 {

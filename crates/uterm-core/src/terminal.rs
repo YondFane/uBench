@@ -248,21 +248,11 @@ impl Links {
             pending: Mutex::new(None),
             acknowledged: Condvar::new(),
         });
-        if link
-            .client
+        // Deliver the retained grid before a renderer requests its fitted viewport.
+        // 在渲染器请求实际适配尺寸前，先交付保留网格，避免提前触发 PTY 重绘。
+        link.client
             .claim_control(&link.session, &link.generation, false)
-            .map_err(|error| format!("{error:#}"))?
-            .is_some_and(|status| status.owned)
-        {
-            link.client
-                .request(Operation::Resize {
-                    id: link.session.clone(),
-                    generation: link.generation.clone(),
-                    rows,
-                    cols,
-                })
-                .map_err(|error| format!("{error:#}"))?;
-        }
+            .map_err(|error| format!("{error:#}"))?;
         {
             let mut state = self.registry.lock().map_err(|e| e.to_string())?;
             if state.closed {
