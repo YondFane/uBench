@@ -676,6 +676,7 @@ struct Output {
     parser: vt100::Parser<TerminalReplies>,
     history_capacity: usize,
     canonical_resizes: bool,
+    preserve_cursor_line: bool,
     boundary: crate::terminal_boundary::TerminalBoundary,
     pending_resize_reset: bool,
     evicted_through: u64,
@@ -703,6 +704,7 @@ impl Output {
             parser: vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default()),
             history_capacity: 3000,
             canonical_resizes: true,
+            preserve_cursor_line: false,
             boundary: Default::default(),
             pending_resize_reset: false,
             evicted_through: 0,
@@ -739,6 +741,7 @@ impl Output {
         output.task_log = task_log;
         output.history_capacity = scrollback.unwrap_or(3000);
         output.canonical_resizes = scrollback.is_some();
+        output.preserve_cursor_line = cfg!(unix) && scrollback.is_some();
         output.reset_parser(rows, cols);
         output
     }
@@ -754,12 +757,19 @@ impl Output {
             self.parser.screen_mut().set_scrollback_capacity(capacity);
             self.history_capacity = capacity;
             self.canonical_resizes = true;
+            self.preserve_cursor_line = cfg!(unix);
             changed
         });
         if self.parser.screen().size() == (rows, cols) && !capacity_changed {
             return false;
         }
-        self.parser.screen_mut().set_size(rows, cols);
+        // POSIX readline redraws relative to its old rows; ConPTY repaints its viewport.
+        // POSIX readline 按旧物理行数重绘，ConPTY 则重绘视口。
+        self.parser.screen_mut().set_size_with_cursor_line_reflow(
+            rows,
+            cols,
+            !self.preserve_cursor_line,
+        );
         self.sequence += 1;
         self.pending_resize_reset = self.canonical_resizes && !self.task_log;
         self.record_resize_snapshot(false);
@@ -2579,6 +2589,136 @@ mod tests {
             assert!(
                 normalize(&actual).contains(&expected),
                 "Captured {phase} redraw loses the original banner, command or output prefix"
+            );
+        }
+    }
+
+    #[test]
+    fn posix_resize_retains_completed_text_and_its_saved_cursor() {
+        let mut output = Output::configured(6, 12, None, Some(3000), false);
+        output.preserve_cursor_line = true;
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"0123456789AB\x1b7CD\r\n".to_vec(),
+        });
+        output.resize(6, 5);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b8!".to_vec(),
+        });
+        assert_eq!(output.parser.screen().cursor_position(), (2, 3));
+        output.resize(6, 16);
+        let snapshot = output.frame(None);
+        let mut replay = vt100::Parser::new(snapshot.rows, snapshot.cols, 3000);
+        replay.process(&snapshot.data);
+        assert_eq!(replay.screen().cursor_position(), (2, 3));
+        assert!(replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("0123456789AB!D"));
+    }
+
+    #[test]
+    fn posix_prompt_resize_redraw_handles_a_wide_glyph_at_the_new_margin() {
+        let mut output = Output::configured(6, 6, None, Some(3000), false);
+        output.preserve_cursor_line = true;
+        output.record(Event::Output {
+            sequence: 0,
+            data: "prior中文\r\nabcd中".as_bytes().to_vec(),
+        });
+        output.resize(6, 5);
+        let row = output.parser.screen().cursor_position().0;
+        assert!(!output.parser.screen().cell(row, 4).unwrap().is_wide());
+        output.record(Event::Output {
+            sequence: 0,
+            data: "\r\x1b[2Kabcd中\r\n".as_bytes().to_vec(),
+        });
+        let frame = output.frame(None);
+        assert!(frame.error.is_none());
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let text = replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>();
+        assert!(text.contains("prior中文"));
+        assert!(text.contains("abcd中"));
+    }
+
+    #[test]
+    fn captured_macos_prompt_resizes_do_not_duplicate_the_active_line() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-prompt-resize.json"
+        ))
+        .unwrap();
+        let frames = fixture["frames"].as_array().unwrap();
+        let mut output = Output::configured(
+            frames[0]["rows"].as_u64().unwrap() as u16,
+            frames[0]["columns"].as_u64().unwrap() as u16,
+            None,
+            Some(3000),
+            false,
+        );
+        // The fixture contains POSIX PTY bytes even when this test runs on Windows.
+        // 即使在 Windows 运行，样例仍是 POSIX PTY 字节。
+        output.preserve_cursor_line = true;
+        for frame in frames {
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            // Only the first reset seeds captured state; resize snapshots are host output.
+            // 仅首次重置用于建立采集状态，尺寸快照属于宿主输出。
+            if frame["resizeReset"].as_bool() == Some(true) {
+                continue;
+            }
+            output.record(Event::Output {
+                sequence: 0,
+                data: frame["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|value| value.as_u64().unwrap() as u8)
+                    .collect(),
+            });
+            if frame["sourceSequence"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                < 12
+            {
+                continue;
+            }
+            let snapshot = output.frame(None);
+            let mut replay = vt100::Parser::new(snapshot.rows, snapshot.cols, 3000);
+            replay.process(&snapshot.data);
+            replay.screen_mut().set_scrollback(usize::MAX);
+            let mut text = String::new();
+            for offset in (1..=replay.screen().scrollback()).rev() {
+                replay.screen_mut().set_scrollback(offset);
+                text.extend(replay.screen().rows(0, snapshot.cols).next());
+            }
+            replay.screen_mut().set_scrollback(0);
+            text.push_str(&replay.screen().contents());
+            let flat = text
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>();
+            assert!(flat.contains(fixture["expectedMarker"].as_str().unwrap()));
+            assert_eq!(
+                flat.matches(fixture["hostPrefix"].as_str().unwrap())
+                    .count(),
+                fixture["expectedPromptPrefixCount"].as_u64().unwrap() as usize,
+                "Phantom prompt after captured sequence {} at {}x{}",
+                frame["sourceSequence"],
+                snapshot.cols,
+                snapshot.rows
             );
         }
     }

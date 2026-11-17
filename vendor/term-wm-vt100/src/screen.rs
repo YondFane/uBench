@@ -103,6 +103,21 @@ impl Screen {
             .set_size(crate::grid::Size { rows, cols }, false);
     }
 
+    /// Select active-line reflow for the PTY's redraw behavior; alternate screens stay a matrix.
+    /// 按 PTY 重绘行为选择活动行重排策略，备用屏幕仍按矩阵缩放。
+    pub fn set_size_with_cursor_line_reflow(
+        &mut self,
+        rows: u16,
+        cols: u16,
+        reflow_cursor_line_on_shrink: bool,
+    ) {
+        self.grid.set_size_with_cursor_line_reflow(
+            crate::grid::Size { rows, cols }, true, reflow_cursor_line_on_shrink,
+        );
+        self.alternate_grid
+            .set_size(crate::grid::Size { rows, cols }, false);
+    }
+
     /// Returns the current size of the terminal.
     ///
     /// The return value will be (rows, cols).

@@ -70,12 +70,21 @@ impl Grid {
     /// Alternate-screen applications retain truncate/pad matrix resizing.
     /// 备用屏幕应用仍使用截断／填充的矩阵缩放。
     pub fn set_size(&mut self, size: Size, reflow: bool) {
+        self.set_size_with_cursor_line_reflow(size, reflow, true);
+    }
+
+    pub fn set_size_with_cursor_line_reflow(
+        &mut self,
+        size: Size,
+        reflow: bool,
+        reflow_cursor_line_on_shrink: bool,
+    ) {
         // Height-only shrink must move retained rows into history instead of truncating the tail.
         // 仅缩小高度时也须将保留行移入历史，不能裁掉末尾输出。
         if reflow
             && (size.cols != self.size.cols || size.rows < self.size.rows)
         {
-            self.reflow(size);
+            self.reflow(size, reflow_cursor_line_on_shrink);
             return;
         }
 
@@ -144,7 +153,7 @@ impl Grid {
     /// Reflows all content (scrollback + visible rows) to a new size when the
     /// width changes, then remaps the cursor, saved cursor position, and the
     /// scrollback viewport anchor.
-    fn reflow(&mut self, new_size: Size) {
+    fn reflow(&mut self, new_size: Size, reflow_cursor_line_on_shrink: bool) {
         let old_cols = self.size.cols;
         let old_rows = self.size.rows;
         let new_cols = new_size.cols;
@@ -234,12 +243,23 @@ impl Grid {
             }
             let line_start_in_all = all_new.len();
 
-            // The shell redraws its active wrapped line using the old physical row count.
-            // shell 会按旧物理行数重绘当前软换行行，不能提前把它合并。
-            if new_cols > old_cols && cursor_g >= start && cursor_g < end {
+            // Keep the cursor line's physical rows for the application's resize redraw.
+            // 保留光标行的物理行数，供应用在尺寸变化后重绘。
+            if (new_cols > old_cols
+                || (!reflow_cursor_line_on_shrink && new_cols < old_cols))
+                && cursor_g >= start && cursor_g < end
+            {
                 for g in start..end {
                     let mut row = grid_row_at(&sb_rows, &vis_rows, g).clone();
-                    row.resize(new_cols, crate::Cell::new());
+                    let wrapped = row.wrapped();
+                    if new_cols < old_cols {
+                        row.truncate(new_cols);
+                    } else {
+                        row.resize(new_cols, crate::Cell::new());
+                    }
+                    if !reflow_cursor_line_on_shrink {
+                        row.wrap(wrapped);
+                    }
                     all_new.push(row);
                 }
                 cursor_res = Some((

@@ -7,6 +7,15 @@ import UTermBridge
 @MainActor
 enum TerminalSmoke {
     static let captureMethod = "WindowServer -l; visible child overlays use their owned onscreen -R bounds"
+    private static let resizePrompt = "UTERM_QA_PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_END>"
+    private static let promptCommand = "PS1='UTERM_QA_''PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_END> '; export PS1\r"
+
+    private static func promptCopies(_ terminal: TerminalSession, after marker: String) -> Int? {
+        let text = terminal.text
+        guard let range = text.range(of: marker, options: .backwards) else { return nil }
+        let tail = text[range.upperBound...].filter { !$0.isWhitespace }
+        return tail.components(separatedBy: resizePrompt).count - 1
+    }
     static func wait(_ label: String, until condition: @escaping @MainActor () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(12)
         while !condition() {
@@ -25,6 +34,12 @@ enum TerminalSmoke {
             try await wait("Display both restored native terminal views") {
                 model.terminals.values.allSatisfy { $0.view.window === window && $0.view.visibleRect.width > 0 && $0.view.visibleRect.height > 0 && $0.qaRenderedFrames > 0 }
             }
+            try await wait("Replay one long prompt per terminal") {
+                guard let primary = model.terminals.values.first(where: { $0.text.contains("WAKE_OK") }),
+                      let peer = model.terminals.values.first(where: { $0.text.contains("SECOND_READY") }) else { return false }
+                return promptCopies(primary, after: "WAKE_OK") == 1 && promptCopies(peer, after: "SECOND_READY") == 1
+            }
+            report["nativePromptResizeReplayPassed"] = true
             report["restoredTerminalViewsVisible"] = true
             report["replayed"] = true
             report["replayedPeerOutput"] = true
@@ -55,6 +70,8 @@ enum TerminalSmoke {
         guard let first = model.selectedTerminal else { throw BridgeFailure(code: "SMOKE_SESSION", message: "No first terminal") }
         let firstID = first.id
         let firstView = ObjectIdentifier(first.view)
+        first.enqueue(Data(promptCommand.utf8))
+        try await wait("Render the controlled long prompt") { first.text.filter { !$0.isWhitespace }.contains(resizePrompt) }
         first.enqueue(Data("printf '\\033[31mUTERM_%s é\\033[0m\\n' '中文'\r".utf8))
         try await wait("Parse ANSI and Unicode from the PTY") { first.text.contains("UTERM_中文 é") }
         first.enqueue(Data("printf '\\033[?1049hALT_SCREEN\\033[?1049l\\033[?2004h\\033[?1000h\\nTUI_%s\\n' READY\r".utf8))
@@ -69,6 +86,8 @@ enum TerminalSmoke {
         guard let second = model.selectedTerminal, second.id != firstID else { throw BridgeFailure(code: "SMOKE_SPLIT", message: "A split peer was not created") }
         let secondView = ObjectIdentifier(second.view)
         try await wait("Display both native terminal views") { first.view.window === window && second.view.window === window && first.view.bounds.width > 0 && second.view.bounds.width > 0 }
+        second.enqueue(Data(promptCommand.utf8))
+        try await wait("Render the peer controlled long prompt") { second.text.filter { !$0.isWhitespace }.contains(resizePrompt) }
         second.enqueue(Data("printf 'SECOND_%s\\n' READY\r".utf8))
         try await wait("Read split peer output") { second.text.contains("SECOND_READY") }
         await model.selectSession(firstID)
@@ -108,12 +127,30 @@ enum TerminalSmoke {
         try postKey(window: sheet, code: 13, characters: "w", modifiers: .command)
         try await wait("Dismiss full Settings with Command-W") { !model.settingsPresented && !sheet.isVisible }
         report["settingsDismissedWithCommandW"] = true
+        var promptResizeChecks: [[String: Any]] = []
         for language in ["en", "zh-Hans"] {
             for appearance in ["dark", "light"] {
                 await model.patchSettings(["language": .string(language), "appearance": .string(appearance)])
                 for width in [1100, 640] {
                     window.setContentSize(NSSize(width: width, height: 720))
                     try await Task.sleep(for: .milliseconds(150))
+                    do {
+                        try await wait("Resize without phantom long prompts") {
+                            first.qaAcknowledgedFrames == first.qaRenderedFrames && first.qaRenderedFrames == first.qaReceivedFrames &&
+                            second.qaAcknowledgedFrames == second.qaRenderedFrames && second.qaRenderedFrames == second.qaReceivedFrames &&
+                            promptCopies(first, after: "HIDDEN_READY") == 1 && promptCopies(second, after: "SECOND_READY") == 1
+                        }
+                    } catch {
+                        report["nativePromptResizeFailure"] = ["language": language, "appearance": appearance, "windowWidth": width,
+                                                              "primaryPromptCopies": promptCopies(first, after: "HIDDEN_READY") ?? -1,
+                                                              "peerPromptCopies": promptCopies(second, after: "SECOND_READY") ?? -1]
+                        report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
+                        throw error
+                    }
+                    promptResizeChecks.append(["language": language, "appearance": appearance, "windowWidth": width,
+                                               "primaryPromptCopies": promptCopies(first, after: "HIDDEN_READY") ?? -1,
+                                               "peerPromptCopies": promptCopies(second, after: "SECOND_READY") ?? -1])
+                    report["nativePromptResizeChecks"] = promptResizeChecks
                     guard ObjectIdentifier(first.view) == firstView, ObjectIdentifier(second.view) == secondView else { throw BridgeFailure(code: "SMOKE_VIEW", message: "Layout changes replaced a terminal view") }
                     let name = "native-\(language)-\(appearance)-\(width).png"
                     if let reportPath = WorkspaceModel.argument("--terminal-smoke-report") {
@@ -153,6 +190,10 @@ enum TerminalSmoke {
         guard let resumed = model.selectedTerminal else { throw BridgeFailure(code: "SMOKE_WAKE", message: "Selected terminal disappeared after lifecycle notifications") }
         resumed.enqueue(Data("printf 'WAKE_%s\\n' OK\r".utf8))
         try await wait("Continue real output after simulated sleep/display notifications") { resumed.text.contains("WAKE_OK") }
+        try await wait("Retain one prompt after the final resize") {
+            promptCopies(first, after: "WAKE_OK") == 1 && promptCopies(second, after: "SECOND_READY") == 1
+        }
+        report["nativePromptResizePassed"] = true
         guard lifecycleIdentities == model.terminals.values.map({ $0.id + ":" + ($0.generation ?? "") }).sorted(), ObjectIdentifier(first.view) == firstView else { throw BridgeFailure(code: "SMOKE_WAKE_IDENTITY", message: "Lifecycle notifications replaced a session or view") }
         guard second.text.contains("SECOND_READY") else { throw BridgeFailure(code: "SMOKE_PEER_OUTPUT", message: "Split peer output disappeared before application quit") }
         report["lifecycleSimulation"] = ["passed": true, "driver": "Posted NSWorkspace sleep/wake and display-parameter notifications; programmatic window movement", "physicalSleep": false, "physicalMultipleDisplays": false, "availableDisplays": NSScreen.screens.count, "sameGenerationAndView": true, "realPTYOutputAfterWake": true] as [String: Any]

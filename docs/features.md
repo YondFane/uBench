@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-16
+updated: 2026-11-17
 ---
 
 # uTerm feature guide
@@ -673,8 +673,13 @@ from being pulled into the screen the PTY is about to repaint. History remains b
 configured capacity. During resizing, the host delivers a normal-screen snapshot in sequence before
 new-grid output. The WebView requests its proposed dimensions without first resizing its parser;
 both clients render at the confirmed host grid without restoring a different grid after each packet.
-Snapshots wait for complete UTF-8 and control sequences, preserve original fragments, and defer
-through alternate-screen use. Task logs retain their pipe bytes without inserting display snapshots.
+
+On macOS, confirmed-size sessions keep the active prompt's physical rows during both narrower and
+wider resizes so the shell can redraw using its previous row count. Completed history still reflows.
+Windows ConPTY retains its existing viewport-repaint behavior, and older clients retain their
+existing resize policy. Original PTY bytes and task-pipe replay remain unchanged. Snapshots wait for
+complete UTF-8 and control sequences, preserve original fragments, and defer through
+alternate-screen use. Task logs retain their pipe bytes without inserting display snapshots.
 
 PTY startup queries still receive terminal replies before a task connects its log pipe; captured
 stdout/stderr never produce PTY replies.
@@ -697,7 +702,7 @@ The captured regression fails before the fix and passes afterward through both i
 redraws; a separate capacity regression covers repeated width changes. The retained reopen client
 reset is evidence of the old damaged cache, and is not fed back as PTY output during host replay.
 
-Linux validation passes 93 host checks / 2 existing ignores plus integration. A split startup cursor
+Linux validation passes 96 host checks / 2 existing ignores plus integration. A split startup cursor
 query regression fails before the reply fix and passes afterward; captured log queries never send
 PTY replies, and tasks never insert display snapshots. Actual JDK 21 encoding diagnostics and Maven
 3.9.9 build, test, install, run, reconnect and stop workflows also pass on Linux. Coverage includes
@@ -710,6 +715,13 @@ damaged client reset is replaced only by the new host snapshot. Both phases requ
 non-whitespace prefix characters. Boundary tests cover split Unicode/control sequences, alternate
 screens, task logs, activity events, complete queue eviction and maximum-u64 ordering. The capacity
 test clears the live viewport before resizing.
+
+The prompt regression uses 27 packets and grid changes from an actual Mac peer capture. It seeds
+only the initial reset and never feeds later host snapshots back as PTY output; each completed
+redraw must retain the two genuine prompt prefixes and peer output. Separate POSIX checks cover
+completed text, saved cursors and wide glyphs at the new margin. Native QA uses a controlled long
+prompt and checks both actual terminal buffers after every language/theme/window-size change,
+fullscreen and reconnection. Fresh native runs and original-window review remain required.
 
 Targeted Core framing and 25 Node checks cover the optional marker, maximum-u64 decoding and
 acknowledgement, live input during a resize snapshot, blocked initial replay, and the outgoing
