@@ -18,6 +18,7 @@ final class RedisHost: WorkbenchHost {
     }
     private var pending = 0
     private var preparing = false
+    var canBeginQuit: Bool { !preparing && pending == 0 }
     private var lastSettings: JSONValue?
     private(set) var prepared = false
     var emit: ((String, JSONValue) -> Void)?
@@ -79,7 +80,7 @@ final class RedisHost: WorkbenchHost {
     }
     func prepareForQuit() async throws -> Bool {
         if prepared { return true }
-        guard !preparing, pending == 0 else { return false }
+        guard canBeginQuit else { return false }
         preparing = true; emit?("redis-frozen", .bool(true)); defer { preparing = false }
         do {
             let status = try await bridge.call("redis.status")

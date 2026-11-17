@@ -4275,6 +4275,13 @@ portable community redis-windows 8.10.3 Cygwin archive, verified against SHA256
 `8000848c48668c8cd32f21386ce951d0e02c1aefae39443ab9d3de11ff8ebf9e`; macOS records its actual
 Homebrew version and binary digest. Neither harness installs a Redis system service.
 
+The native quit-cancellation scene waits for idle native requests and a connected dirty Core state
+without active operations before its single Quit action. DOM updates alone are not readiness. The
+report records readiness, whether the expected actual alert appeared, Cancel activation, capture and
+the application error separately. The previous `6c79d14` ARM failure remains retained; this
+diagnostic and readiness correction still requires fresh Mac execution. Linux syntax and the
+existing simulated Redis draft/quit transport check do not establish native alert acceptance.
+
 Redis acceptance uses source and actual tested commit `940f8d130114c366077015d82bb33114e2734fb1`;
 the workflows directly test the branch with `workflow_dispatch`, rather than a synthetic PR merge.
 Native Redis checks pass on macOS 15.8.2 ARM64 / Redis 8.10.3 and macOS 15.7.9 Intel / Redis 8.10.1.

@@ -12,6 +12,7 @@ enum RedisSmoke {
         private var observedAt: Date?
         private(set) var clicked = false
         private(set) var captured = false
+        var expectedAlertObserved: Bool { observedWindow != nil }
         init(path: URL) { self.path = path }
         func start() {
             let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
@@ -204,6 +205,20 @@ enum RedisSmoke {
         try await modalClick(content, "Cancel")
         try await wait(content, "!document.querySelector('dialog[open]') && document.querySelector('.redis-detail .cm-content')?.textContent==='NATIVE_REDIS_SAVED_9223372036854775807 中文🚀' && document.querySelector('.redis-toolbar input[aria-label=\"Allow editing\"]')?.checked===true")
         report["nativeRedisCancelledDisconnectKeepsDraft"] = true
+        guard let nativeHost = content.workbenchHost as? RedisHost else { throw BridgeFailure(code: "REDIS_QUIT_READY", message: "Missing native Redis quit guard") }
+        report["redisFixtureStep"] = "quit-readiness"
+        let quitDeadline = Date().addingTimeInterval(12)
+        var beforeQuit: JSONValue = .null, quitReady = false
+        // DOM updates can precede completion of their native guard request; observe idle before quitting once.
+        // 页面更新可能先于原生保护请求完成；观察空闲后只发起一次退出。
+        while Date() < quitDeadline {
+            beforeQuit = try await bridge.call("redis.status")
+            if nativeHost.canBeginQuit && !nativeHost.prepared && beforeQuit["dirty"] == .bool(true) && beforeQuit["connected"] == .bool(true) && beforeQuit["operations"] == .bool(false) && beforeQuit["busy"] == .bool(false) { quitReady = true; break }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        report["nativeRedisQuitReadiness"] = ["hostIdle": nativeHost.canBeginQuit, "prepared": nativeHost.prepared, "dirty": beforeQuit["dirty"] == .bool(true), "connected": beforeQuit["connected"] == .bool(true), "operations": beforeQuit["operations"] == .bool(true), "busy": beforeQuit["busy"] == .bool(true)]
+        guard quitReady else { throw BridgeFailure(code: "REDIS_QUIT_READY", message: "Redis draft and native requests did not become ready for one quit attempt") }
+        report["redisFixtureStep"] = "quit-cancel"
         let quitImage = "native-redis-quit-cancel.png"
         let quitDriver = QuitCancellation(path: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(quitImage))
         quitDriver.start()
@@ -213,6 +228,7 @@ enum RedisSmoke {
             if quitDriver.clicked && model.error.contains("QUIT_REFUSED") { break }
             try await Task.sleep(for: .milliseconds(50))
         }
+        report["nativeRedisQuitAttempt"] = ["expectedAlertObserved": quitDriver.expectedAlertObserved, "clickedCancel": quitDriver.clicked, "captured": quitDriver.captured, "hostIdleAfter": nativeHost.canBeginQuit, "modelError": model.error] as [String: Any]
         guard quitDriver.clicked, quitDriver.captured, model.error.contains("QUIT_REFUSED") else { throw BridgeFailure(code: "REDIS_QUIT", message: "Actual native quit cancellation was not observed") }
         captures.append(quitImage)
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
