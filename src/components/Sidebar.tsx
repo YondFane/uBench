@@ -1,3 +1,6 @@
+import { taskLanguage, runLabel as languageLabel, type RunLanguage } from "../lib/run-tabs";
+import { RunTaskRow } from "./RunTaskRow";
+import type { JavaTask } from "../lib/java-build";
 import type { DatabaseConfig, DatabaseStatus } from "../lib/database";
 import type { RedisConfig, RedisStatus } from "../lib/redis";
 import { availableAgents } from "../lib/settings";
@@ -94,8 +97,20 @@ export function Sidebar({
   manageDatabase,
   databaseStatuses = {},
   selectedDatabaseId,
+  runTasks = [],
+  activeRunTask,
+  onOpenRun,
+  onStopRun,
+  onRestartRun,
+  onRemoveRun,
   projectRuns,
 }: {
+  runTasks?: JavaTask[];
+  activeRunTask?: string;
+  onOpenRun?: (task: JavaTask) => void;
+  onStopRun?: (task: JavaTask) => void;
+  onRestartRun?: (task: JavaTask) => void;
+  onRemoveRun?: (task: JavaTask) => void;
   projectRuns?: ProjectRunStatus;
   addDatabase?: () => void;
   editDatabase?: (connection: DatabaseConfig) => void;
@@ -142,7 +157,13 @@ export function Sidebar({
 }) {
   const [sshQuery, setSshQuery] = useState("");
   useUiLanguage();
-  const runRoots = useMemo(() => runningProjectRoots(projectRuns?.summary), [projectRuns?.summary]);
+  const runRoots = useMemo(() => {
+    const roots = new Map<string, RunLanguage>(runningProjectRoots(projectRuns?.summary));
+    for (const task of runTasks)
+      if (task.running && taskLanguage(task) === "frontend")
+        roots.set(projectRunRootKey(task.task.root), "frontend");
+    return roots;
+  }, [projectRuns?.summary, runTasks]);
 
   const { settings, save } = useSettings();
   const [sidebarView, setSidebarView] = useState<SidebarView>("all");
@@ -695,7 +716,7 @@ export function Sidebar({
     const item = worktree ?? project;
     const runLanguage = runRoots.get(projectRunRootKey(worktree?.path ?? project.directory));
     const runLabel = runLanguage
-      ? `${runLanguage === "java" ? "Java" : "Python"} · ${tx("运行中")}${projectRuns?.stale ? ` · ${tx("运行状态暂不可用")}` : ""}`
+      ? `${languageLabel(runLanguage)} · ${tx("运行中")}${projectRuns?.stale ? ` · ${tx("运行状态暂不可用")}` : ""}`
       : undefined;
     const active = project.sessions.length > 0;
     const hasOpenSessions = worktree
@@ -880,12 +901,29 @@ export function Sidebar({
       </div>
     );
   }
+  function runRows(directory: string, depth: number) {
+    return runTasks
+      .filter((task) => projectRunRootKey(task.task.root) === projectRunRootKey(directory))
+      .map((task) => (
+        <RunTaskRow
+          key={task.spec.id}
+          task={task}
+          depth={depth}
+          active={activeRunTask === task.spec.id}
+          onOpen={() => onOpenRun?.(task)}
+          onStop={() => onStopRun?.(task)}
+          onRestart={() => onRestartRun?.(task)}
+          onRemove={() => onRemoveRun?.(task)}
+        />
+      ));
+  }
   function worktreeBlock(project: Project, worktree: Worktree, pinnedParent = false, depth = 0) {
     const roster = rosterById.get(project.id);
     if (!roster) return null;
     return (
       <div key={worktree.id}>
         {folderRow(project, depth, worktree)}
+        {!folderCollapsed(project, worktree) && runRows(worktree.path, depth + 1)}
         {!folderCollapsed(project, worktree) &&
           ordered(
             project.sessions.filter(
@@ -913,6 +951,7 @@ export function Sidebar({
         {folderRow(project, 0)}
         {!folderCollapsed(project) && (
           <>
+            {runRows(project.directory, 1)}
             {ordered(project.sessions.filter((session) => !session.worktreeId)).map((session) =>
               sessionRow(session, roster, 1, project.name, project.sessions.length > 0),
             )}

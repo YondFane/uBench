@@ -14,6 +14,7 @@ export function ProjectMenuActions({
   onError,
   javaBuild,
   pythonRun,
+  frontendRun,
 }: {
   directory: string;
   workspaces: { id: string; name: string }[];
@@ -24,6 +25,7 @@ export function ProjectMenuActions({
   onError: (error: string) => void;
   javaBuild?: () => void;
   pythonRun?: () => void;
+  frontendRun?: () => void;
 }) {
   useUiLanguage();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -63,6 +65,17 @@ export function ProjectMenuActions({
           }}
         >
           {tx("Java 构建与运行")}
+        </button>
+      )}
+      {frontendRun && (
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            frontendRun();
+          }}
+        >
+          {tx("前端运行")}
         </button>
       )}
       {pythonRun && (

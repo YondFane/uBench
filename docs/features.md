@@ -20,6 +20,7 @@ updated: 2026-11-17
 - [SSH and remote files](#ssh-and-remote-files)
 - [Redis connections and workbench](#redis-connections-and-workbench)
 - [Files and source control](#files-and-source-control)
+- [Frontend scripts and run tabs](#frontend-scripts-and-run-tabs)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
 - [Agents and settings](#agents-and-settings)
@@ -2037,14 +2038,65 @@ visible.
 
 - Authenticated GitLab access and Windows runtime acceptance remain unverified.
 
+## Frontend scripts and run tabs
+
+Java, Python and Frontend share one toolbar row. Open a local project or Worktree and select an
+entry to create a tab in the main tab bar. Each panel fills the main content area while retaining
+the project sidebar. Reopening the same language/root focuses its existing tab; switching projects
+does not replace another tab's draft. Configurations can be collapsed to give logs more space.
+
+Toolbar run buttons are enabled by the selected project/Worktree: a root `pom.xml` enables Java, a
+root `package.json` enables Frontend, and Python manifests or `.py` sources enable Python. Mixed
+projects can enable several buttons. Python scanning skips dependencies, virtual environments and
+build output, visits at most 2,000 entries and descends four directory levels. If a Python source is
+outside that range, select its package directory. Detection only reads files; it does not install or
+run tools. Buttons stay disabled while initially reading or after a read failure, with a reason in
+the tooltip. Detection refreshes on window focus and every five seconds without overlapping reads;
+switching projects never applies a previous directory's pending result. Existing task rows and tabs
+remain available independently of the toolbar's detection result.
+
+Started tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
+Click a task to open its panel and log. The context menu offers Open, Restart, Stop and Remove;
+Remove is disabled while running. Stopped and failed tasks retain output. Closing a tab saves its
+Java/Python configuration and hides the view without terminating the background task. Tab views and
+unsaved drafts remain mounted during this app session; reopening the app discovers host tasks but
+does not automatically start scripts. Removed history rows are hidden for the current app session.
+
+Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
+`packageManager`, then a recognized lockfile, then npm; users can choose npm, pnpm, Yarn or Bun. The
+manager must already be installed on PATH. Windows supports native executables and the standard
+npm/pnpm/Yarn JavaScript entry points beside PATH directories. Corepack shims and custom
+installations may require an ordinary project terminal. Monorepos use the selected package
+directory.
+
+Select a script, optionally add literal arguments and per-run environment variables, then Start.
+Install dependencies only runs when explicitly clicked and may execute the package manager's usual
+lifecycle scripts. Manager, script and argument choices are remembered locally; environment values
+are not persisted. Restart stops the existing frontend task and waits for exit before starting it
+again. Complete HTTP/HTTPS addresses found in logs have an Open in browser action; an address is not
+proof of service readiness. Logs support search, copying, clearing the displayed buffer and
+auto-follow.
+
+Java and Python each allow one task per root. Different languages may run together. Frontend scripts
+with different names may run together; duplicate scripts and concurrent dependency installation are
+rejected by the host. A running install blocks other frontend launches for that root.
+
+### Validation and limits
+
+Linux component checks cover tab identity, draft-safe closing, sidebar task navigation across
+workspaces/Worktrees, frontend launch arguments, pending-operation guards, URL extraction and
+restart. Host tests cover package metadata, package-manager precedence, escaped package paths and
+task concurrency. Browser checks use the real React application with simulated desktop commands;
+they do not establish native Windows/macOS process, package-manager or service acceptance. Full
+Linux desktop compilation requires GTK/WebKit development libraries unavailable in this environment.
+
 ## Java and Maven builds
 
 ### Build and run a project
 
 Open a local project and choose **Java build and run** from its project menu or the toolbar (Spring
-Boot hexagon/power icon). The bottom panel keeps the current file or terminal above its
-configuration and task output. Expand the panel when more room is needed; hiding it saves its
-configuration and leaves running tasks attached to the background host.
+Boot hexagon/power icon). The configuration and task output open in a full main-area tab. Closing
+the tab saves its configuration and leaves tasks running on the background host.
 
 The toolbar summarizes running projects across all local projects and Worktrees managed by this
 app's background host. The Java icon turns Spring green while any Development run or JAR run task is
@@ -2064,10 +2116,7 @@ highlight, and clicking an icon opens the current project's panel. Status refres
 seconds after the previous request finishes, and immediately on returning to the window. A stop
 request leaves the icon colored until the host confirms exit; other running projects keep it lit.
 
-An open Java or Python panel follows the selected local project or Worktree, keeping the same
-language's panel open with that root's configuration, tasks and logs. The previous configuration is
-saved before replacing its panel. An unfinished operation or failed save restores the previous
-project selection and keeps its draft and error available; background tasks continue running.
+Each language/project has its own run tab; switching projects retains existing drafts and tasks.
 
 Right-click either toolbar icon to open its running-project list. Each entry shows the task name and
 project root; choose one to switch to its project or Worktree, including in another workspace, and
@@ -2082,12 +2131,7 @@ ordinary terminal are excluded. Reopening the app reads the host's current state
 run panel. A failed status query keeps the last confirmed colors and marks the tooltip unavailable,
 with the last confirmed count; a later successful query updates both.
 
-Drag the panel's top divider up or down to adjust its height within the available workspace, leaving
-room for the content above. Double-click the divider to restore the default height. With the divider
-focused, Up/Down changes height and Home/End selects its minimum/maximum. Expand and Restore keep
-the adjusted height while the panel stays open; reopening a closed panel starts at the default
-height. Drag previews run once per animation frame without reconnecting the task terminal, and
-terminal fitting waits for the drag to settle.
+Collapse the configuration section to give task logs more space.
 
 1. Select a module declared by the root `pom.xml`. Project discovery reads at most 200 modules
    inside the selected root; aggregator POMs can build but cannot run.
@@ -2117,15 +2161,15 @@ Selecting an existing JAR runs it with the selected JDK without rebuilding, reso
 downloading a Wrapper distribution. Sources, Javadoc and test JARs are excluded from automatic
 selection.
 
-Run configuration saves before starting a task and when hiding or switching the run panel. Failed
-saves remain visible and keep the draft. Environment variables apply to this run only and never
-enter the saved configuration. Arguments are split with literal quote handling, without shell
-expansion; Windows paths, spaces and shell metacharacters remain argument data.
+Run configuration saves before starting a task and when closing its tab. Switching tabs retains the
+draft. Failed saves remain visible and keep the draft. Environment variables apply to this run only
+and never enter the saved configuration. Arguments are split with literal quote handling, without
+shell expansion; Windows paths, spaces and shell metacharacters remain argument data.
 
-Saving or preparing a task locks configuration edits and prevents closing or switching the run
-panel. Switching to SSH, Redis or database views retains the local Java draft until returning. Check
-again refreshes project/tool detection without discarding an existing draft. To adopt saved values
-after a conflict, explicitly choose Reload saved configuration.
+Saving or preparing a task locks configuration edits and prevents closing its tab. Switching to SSH,
+Redis or database views retains the local Java draft until returning. Check again refreshes
+project/tool detection without discarding an existing draft. To adopt saved values after a conflict,
+explicitly choose Reload saved configuration.
 
 ### System-wide and project Maven configuration
 
@@ -2201,9 +2245,9 @@ Apache's SHA-512 before recording SHA-256.
 
 ### Task lifetime and validation
 
-Each project root runs one task at a time. Stop requests interruption; Force stop terminates its
-process tree. Rerun first stops the previous task and waits for exit. Process state and exit code
-are shown independently of whether a web service is ready.
+Each project root runs one Java task at a time. Stop requests interruption; Force stop terminates
+its process tree. Rerun first stops the previous task and waits for exit. Process state and exit
+code are shown independently of whether a web service is ready.
 
 Stop lets the process finish its interruption cleanup and preserves its final logs. Later steps in
 the same task do not start after interruption. Force stop remains available while cleanup is
@@ -2351,18 +2395,16 @@ support is reported without stopping existing sessions.
 ### Configure and run a project
 
 Open a local project or Worktree, then choose **Python run** from its project menu or the workspace
-toolbar. The bottom panel keeps the editor available above the configuration and live logs. Drag its
-top separator to resize it, or expand it. Switching between the Java and Python panels saves the
-current configuration; hiding a panel leaves its task running.
+toolbar. A full main-area tab holds its configuration and live logs. Switching tabs preserves the
+draft; closing the tab saves its configuration and leaves the task running.
 
 The toolbar's Python icon is blue/yellow while any managed Python project or Worktree has a live
 script, module, FastAPI, Flask or Django task. It stays colored across project and panel changes,
 and returns to gray after the last Python task exits. Its tooltip gives the global running project
 count; this indicates process lifetime rather than web-service readiness.
 
-The open Python panel follows project and Worktree selection, with the same save protection as the
-Java panel. Right-click the Python icon and choose a live entry to open that project's configuration
-and logs; see [Build and run a project](#build-and-run-a-project) for the shared list behavior.
+Python uses a separate tab for each project/Worktree. Right-click the Python icon to select a live
+task and open its configuration and logs; see [Build and run a project](#build-and-run-a-project).
 
 1. Select an existing Python 3 executable. Detection lists project `.venv` and `venv` environments
    before executables on PATH; a saved selection is retained. Enter a path or use the file picker
@@ -2409,9 +2451,10 @@ host's lifetime; it is not a permanent log archive or a file-log viewer.
 Use an ordinary terminal for programs requiring interactive input or a Python REPL; the log panel
 does not accept process input.
 
-Each root allows one task at a time, shared with Java; different roots run independently. **Stop**
-requests interruption, and **Force stop** terminates the process tree, including reload workers.
-Some Windows processes remain alive after interruption; use Force stop before running again.
+Each root allows one Python task at a time; Java and frontend tasks have separate limits. Different
+roots run independently. **Stop** requests interruption, and **Force stop** terminates the process
+tree, including reload workers. Some Windows processes remain alive after interruption; use Force
+stop before running again.
 
 Ordinary Stop allows interruption cleanup to finish and retains the process's final logs. The task
 stays running during cleanup, and Force stop remains available.
@@ -4248,9 +4291,9 @@ use separate Cargo manifests and lockfiles.
 
 ## Validation and limits
 
-Linux checks cover version metadata, bilingual 1.0.0 notes, release helpers, TypeScript and the
-production frontend build. The publisher resolves its draft by release ID before publication; native
-platform acceptance remains as recorded below.
+Linux checks cover version metadata, versioned bilingual release notes, release helpers, TypeScript
+and the production frontend build. The publisher resolves its draft by release ID before
+publication; native platform acceptance remains as recorded below.
 
 ### Windows automated checks
 

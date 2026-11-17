@@ -43,16 +43,27 @@ function projectDraftFrom(
 
 export function JavaBuildPanel({
   directory,
+  embedded = false,
+  requestedTask,
+  onTaskSelected,
+  restartRequest,
   close,
   registerClose,
   visible = true,
 }: {
   directory: string;
+  embedded?: boolean;
+  requestedTask?: string;
+  onTaskSelected?: (id: string | null) => void;
+  restartRequest?: number;
   close: () => void;
   registerClose?: (prepare: (() => Promise<boolean>) | null) => void;
   visible?: boolean;
 }) {
   useUiLanguage();
+  useEffect(() => {
+    if (requestedTask) setSelectedTaskId(requestedTask);
+  }, [requestedTask]);
   const [savedConfiguration, setSavedConfiguration] = useState<JavaConfiguration | null>(null),
     [projectDraft, setProjectDraft] = useState<JavaProjectConfig | null>(null),
     [modules, setModules] = useState<JavaModule[]>([]);
@@ -424,10 +435,26 @@ export function JavaBuildPanel({
       (jdk) => jdk.available !== false && jdk.version === projectDraft?.java_version,
     )?.home ||
     "";
+  useEffect(() => {
+    if (selectedTaskId) onTaskSelected?.(selectedTaskId);
+  }, [selectedTaskId, onTaskSelected]);
+  const restarted = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !restartRequest ||
+      restarted.current === restartRequest ||
+      busy ||
+      !projectDraft ||
+      (requestedTask && !selectedTask)
+    )
+      return;
+    restarted.current = restartRequest;
+    void startTask(selectedTask?.task.action ?? "run");
+  }, [restartRequest, busy, projectDraft, selectedTask]);
   return (
     <section
       ref={panel}
-      className={`java-build-panel${expanded ? " java-panel-expanded" : ""}`}
+      className={`java-build-panel${embedded ? " run-panel-embedded" : expanded ? " java-panel-expanded" : ""}`}
       aria-label={tx("Java 构建与运行")}
       hidden={!visible}
       inert={!visible}
@@ -438,7 +465,7 @@ export function JavaBuildPanel({
         } as CSSProperties
       }
     >
-      {!expanded && (
+      {!embedded && !expanded && (
         <div
           className="java-panel-resizer"
           role="separator"
@@ -495,23 +522,27 @@ export function JavaBuildPanel({
         <button type="button" disabled={busy} onClick={() => setComponentsOpen(true)}>
           {tx("管理环境")}
         </button>
-        <button
-          type="button"
-          className="toolbar-icon-button"
-          aria-label={expanded ? tx("还原运行面板") : tx("展开运行面板")}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ToolbarIcon name={expanded ? "restore" : "maximize"} />
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="toolbar-icon-button"
-          aria-label={tx("隐藏运行面板")}
-          onClick={() => void hidePanel()}
-        >
-          <ToolbarIcon name="close" />
-        </button>
+        {!embedded && (
+          <>
+            <button
+              type="button"
+              className="toolbar-icon-button"
+              aria-label={expanded ? tx("还原运行面板") : tx("展开运行面板")}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <ToolbarIcon name={expanded ? "restore" : "maximize"} />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="toolbar-icon-button"
+              aria-label={tx("隐藏运行面板")}
+              onClick={() => void hidePanel()}
+            >
+              <ToolbarIcon name="close" />
+            </button>
+          </>
+        )}
       </header>
       {projectDraft && savedConfiguration && (
         <details className="java-run-configuration" open>

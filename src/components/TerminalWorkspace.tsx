@@ -26,6 +26,7 @@ const frameStyle = (frame: PaneFrame): CSSProperties => ({
 });
 
 type WorkspaceProps = {
+  contentVisible?: boolean;
   sshLaunches?: ReadonlySet<string>;
   onSshRestart?: (id: string) => void;
   onTerminalStatus?: (id: string, status: TerminalStatus | null) => void;
@@ -104,6 +105,7 @@ const SessionPane = memo(function SessionPane({ actions, ...props }: SessionPane
 });
 
 export function TerminalWorkspace({
+  contentVisible = true,
   workspace,
   sshLaunches,
   onSshRestart,
@@ -291,13 +293,13 @@ export function TerminalWorkspace({
           allowSshCreate={sshLaunches?.has(session.id)}
           agentState={agentStates[session.id]}
           closeRequest={closeRequest?.id === session.id ? closeRequest.sequence : 0}
-          active={session.id === workspace.selectedSession}
+          active={contentVisible && session.id === workspace.selectedSession}
           focusRequest={
             session.id === workspace.selectedSession
               ? `${focusRequest}/${root?.kind === "split" ? root.id : "single"}/${zoomed}`
               : ""
           }
-          visible={!!layout.panes[session.id]}
+          visible={contentVisible && !!layout.panes[session.id]}
           frame={layout.panes[session.id]}
           dropEdge={drop?.id === session.id ? drop.edge : undefined}
         />

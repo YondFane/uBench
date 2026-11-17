@@ -1,3 +1,7 @@
+import { useRunCapabilities } from "./lib/useRunCapabilities";
+import { RunPanel } from "./components/RunPanel";
+import { runTabKey, taskLanguage, type RunLanguage, type RunTab } from "./lib/run-tabs";
+import { useRunTasks } from "./lib/useRunTasks";
 import { DatabaseConnectionDialog } from "./components/DatabaseConnectionDialog";
 import { DatabaseWorkspace } from "./components/DatabaseWorkspace";
 import { DatabaseComponents } from "./components/DatabaseComponents";
@@ -28,8 +32,6 @@ import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
 import { activeLanguage, getUiLanguage, localizeMessage, translate, tx } from "./lib/i18n";
 import { useUiLanguage } from "./lib/useUiLanguage";
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -128,12 +130,6 @@ import type {
 } from "./lib/workspace";
 
 import { sidebarLayout, sidebarRailWidth } from "./lib/sidebar-layout";
-const JavaBuildPanel = lazy(() =>
-  import("./components/JavaBuildPanel").then((module) => ({ default: module.JavaBuildPanel })),
-);
-const PythonRunPanel = lazy(() =>
-  import("./components/PythonRunPanel").then((module) => ({ default: module.PythonRunPanel })),
-);
 const javaPanelNavigationCommands = new Set<CommandId>([
   "splitRight",
   "splitDown",
@@ -159,20 +155,36 @@ export function App() {
   const inspectorOnLeft = settings.inspectorPosition === "left";
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [javaDirectory, setJavaDirectory] = useState<string | null>(null);
-  const [pythonDirectory, setPythonDirectory] = useState<string | null>(null);
-  const runPanelSelection = useRef<Pick<
-    Workspace,
-    "selectedWorkspace" | "selectedProject" | "selectedWorktree" | "selectedSession"
-  > | null>(null);
-  const preparePythonClose = useRef<(() => Promise<boolean>) | null>(null);
-  const registerPythonClose = useCallback((prepare: (() => Promise<boolean>) | null) => {
-    preparePythonClose.current = prepare;
+  const [runTabs, setRunTabs] = useState<RunTab[]>([]);
+  const [activeRun, setActiveRun] = useState<string | null>(null);
+  const activeRunTab = runTabs.find((tab) => tab.key === activeRun);
+  const javaDirectory = activeRunTab?.language === "java" ? activeRunTab.directory : null;
+  const pythonDirectory = activeRunTab?.language === "python" ? activeRunTab.directory : null;
+  const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
+  const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
+    if (prepare) runPreparers.current.set(key, prepare);
+    else runPreparers.current.delete(key);
   }, []);
-  const prepareJavaClose = useRef<(() => Promise<boolean>) | null>(null);
-  const registerJavaClose = useCallback((prepare: (() => Promise<boolean>) | null) => {
-    prepareJavaClose.current = prepare;
+  const selectRunTask = useCallback((key: string, taskId: string | null) => {
+    setRunTabs((previous) =>
+      previous.map((tab) =>
+        tab.key === key && tab.taskId !== (taskId ?? undefined)
+          ? { ...tab, taskId: taskId ?? undefined }
+          : tab,
+      ),
+    );
   }, []);
+  async function closeRun(key: string) {
+    const prepare = runPreparers.current.get(key);
+    if (prepare && !(await prepare())) {
+      setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
+      return;
+    }
+    setRunTabs((previous) =>
+      previous.map((tab) => (tab.key === key ? { ...tab, open: false } : tab)),
+    );
+    setActiveRun((previous) => (previous === key ? null : previous));
+  }
   const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(248);
   const sidebarDrag = useRef<{
     x: number;
@@ -548,6 +560,9 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const projectRuns = useProjectRunSummary(!!runtime);
+  const runTasks = useRunTasks(!!runtime);
+  const [removedRunIds, setRemovedRunIds] = useState<string[]>([]);
+  const sidebarRunTasks = runTasks.tasks.filter((task) => !removedRunIds.includes(task.spec.id));
   const javaRunTitle = projectRunTitle("java", projectRuns);
   const pythonRunTitle = projectRunTitle("python", projectRuns);
   const enabledAgents = availableAgents(settings, runtime?.agents ?? []);
@@ -807,6 +822,7 @@ export function App() {
 
   function revealTaskbarSession(id: string) {
     const reveal = () => {
+      setActiveRun(null);
       setGitDiffActive(false);
       const state = currentWorkspace.current;
       const target = state
@@ -1179,67 +1195,15 @@ export function App() {
     (item) => item.id === workspace?.selectedWorktree,
   );
   const selectedRunDirectory = selectedWorktree?.path ?? selected?.directory ?? null;
+  const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
   useEffect(() => {
-    const directory = javaDirectory ?? pythonDirectory;
-    if (!directory) {
-      runPanelSelection.current = null;
-      return;
-    }
-    if (!selectedRunDirectory) return;
-    if (directory === selectedRunDirectory) {
-      runPanelSelection.current = {
-        selectedWorkspace: workspace?.selectedWorkspace,
-        selectedProject: workspace?.selectedProject ?? null,
-        selectedWorktree: workspace?.selectedWorktree,
-        selectedSession: workspace?.selectedSession ?? null,
-      };
-      return;
-    }
-    const previousSelection = runPanelSelection.current;
-    let cancelled = false;
-    // Keep the old draft mounted until saving succeeds; failed transitions restore its project.
-    // 保存成功前保留原草稿组件，切换失败时恢复其所属项目。
-    void (async () => {
-      let ready = false;
-      try {
-        const prepare = javaDirectory ? prepareJavaClose.current : preparePythonClose.current;
-        ready = prepare ? await prepare() : true;
-      } catch {
-        ready = false;
-      }
-      if (cancelled) return;
-      if (ready) {
-        if (javaDirectory) setJavaDirectory(selectedRunDirectory);
-        else setPythonDirectory(selectedRunDirectory);
-      } else {
-        if (
-          previousSelection &&
-          currentWorkspace.current?.projects.some(
-            (project) => project.id === previousSelection.selectedProject,
-          )
-        )
-          if (
-            !update((previous) => ({
-              ...switchWorkspace(previous, previousSelection.selectedWorkspace ?? "local"),
-              ...previousSelection,
-            }))
-          )
-            return;
-        setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    selectedRunDirectory,
-    javaDirectory,
-    pythonDirectory,
-    workspace?.selectedWorkspace,
-    workspace?.selectedProject,
-    workspace?.selectedWorktree,
-    workspace?.selectedSession,
-  ]);
+    if (
+      activeRunTab &&
+      selectedRunDirectory &&
+      runTabKey(activeRunTab.language, selectedRunDirectory) !== activeRunTab.key
+    )
+      setActiveRun(null);
+  }, [selectedRunDirectory, activeRunTab]);
   const selectedSession = roster?.sessions.find(
     (session) => session.id === workspace?.selectedSession,
   );
@@ -1967,6 +1931,7 @@ export function App() {
     setMenu(null);
   }
   const inspectorVisible =
+    !activeRun &&
     !activeRedis &&
     !activeDatabase &&
     ((!!activeSsh && filesOpen) ||
@@ -2110,7 +2075,68 @@ export function App() {
   function revealWithEditorGuard(reveal: () => void) {
     // Resolve the editor's save/discard/cancel choice before changing the visible workbench.
     // 先处理编辑器的保存／放弃／取消选择，再切换可见工作台。
-    if (editor.document) void editor.hide(reveal);
+    const change = () => {
+      setActiveRun(null);
+      reveal();
+    };
+    if (editor.document) void editor.hide(change);
+    else change();
+  }
+  async function openRun(
+    language: RunLanguage,
+    directory: string,
+    project?: Project,
+    worktree?: string,
+    taskId?: string,
+    restart = false,
+  ) {
+    const target = project
+      ? { project, worktree: project.worktrees?.find((w) => w.id === worktree) }
+      : currentWorkspace.current && findRunProject(currentWorkspace.current, directory);
+    const reveal = () => {
+      if (
+        target &&
+        !update((previous) =>
+          selectProject(
+            switchWorkspace(previous, target.project.workspaceId ?? "local"),
+            target.project.id,
+            target.worktree?.id,
+          ),
+        )
+      )
+        return;
+      setSelectedRedisId(null);
+      setSelectedDatabaseId(null);
+      setSelectedSshId(null);
+      setGitDiffActive(false);
+      const key = runTabKey(language, directory);
+      setRunTabs((previous) =>
+        previous.some((tab) => tab.key === key)
+          ? previous.map((tab) =>
+              tab.key === key
+                ? {
+                    ...tab,
+                    open: true,
+                    taskId: taskId ?? tab.taskId,
+                    restartRequest: restart ? Date.now() : tab.restartRequest,
+                  }
+                : tab,
+            )
+          : [
+              ...previous,
+              {
+                key,
+                language,
+                directory,
+                open: true,
+                taskId,
+                restartRequest: restart ? Date.now() : undefined,
+              },
+            ],
+      );
+      setActiveRun(key);
+    };
+    if (editor.document) await editor.hide(reveal);
     else reveal();
   }
   async function changeJavaDirectory(
@@ -2118,78 +2144,35 @@ export function App() {
     project?: Project,
     worktree?: string,
   ) {
-    // Finish the Java draft save before the editor guard can switch the selected project.
-    // 先保存 Java 草稿，再通过编辑器保护切换所选项目。
-    if (javaDirectory && prepareJavaClose.current && !(await prepareJavaClose.current())) return;
-    if (pythonDirectory && preparePythonClose.current && !(await preparePythonClose.current()))
-      return;
-    const reveal = () => {
-      if (project) {
-        if (
-          !update((previous) =>
-            selectProject(
-              switchWorkspace(previous, project.workspaceId ?? "local"),
-              project.id,
-              worktree,
-            ),
-          )
-        )
-          return;
-        setSelectedRedisId(null);
-        setSelectedDatabaseId(null);
-        setSelectedSshId(null);
-      }
-      setJavaDirectory(directory);
-      setPythonDirectory(null);
-    };
-    if (project && editor.document && editor.document.directory !== directory)
-      await editor.hide(reveal);
-    else reveal();
+    if (directory) await openRun("java", directory, project, worktree);
+    else if (activeRun) await closeRun(activeRun);
   }
   async function changePythonDirectory(
     directory: string | null,
     project?: Project,
     worktree?: string,
   ) {
-    if (pythonDirectory && preparePythonClose.current && !(await preparePythonClose.current()))
-      return;
-    if (javaDirectory && prepareJavaClose.current && !(await prepareJavaClose.current())) return;
-    const reveal = () => {
-      if (project) {
-        if (
-          !update((previous) =>
-            selectProject(
-              switchWorkspace(previous, project.workspaceId ?? "local"),
-              project.id,
-              worktree,
-            ),
-          )
-        )
-          return;
-        setSelectedRedisId(null);
-        setSelectedDatabaseId(null);
-        setSelectedSshId(null);
-      }
-      setJavaDirectory(null);
-      setPythonDirectory(directory);
-    };
-    if (project && editor.document && editor.document.directory !== directory)
-      await editor.hide(reveal);
-    else reveal();
+    if (directory) await openRun("python", directory, project, worktree);
+    else if (activeRun) await closeRun(activeRun);
   }
-  function revealProjectRun(language: "java" | "python", task: JavaTask) {
+  function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
     const target = state && findRunProject(state, task.task.root);
     if (!target) {
       setError(tx("此运行项目已从工作区移除，请先重新添加项目。"));
       return;
     }
-    const directory = target.worktree?.path ?? target.project.directory;
-    if (language === "java")
-      void changeJavaDirectory(directory, target.project, target.worktree?.id);
-    else void changePythonDirectory(directory, target.project, target.worktree?.id);
+    void openRun(
+      language,
+      target.worktree?.path ?? target.project.directory,
+      target.project,
+      target.worktree?.id,
+      task.spec.id,
+      restart,
+    );
   }
   function focusWorkspaceContent() {
+    setActiveRun(null);
     setSelectedRedisId(null);
     setSelectedDatabaseId(null);
     if (editor.document) void editor.hide();
@@ -2377,6 +2360,20 @@ export function App() {
         workspace={workspace}
         runtime={runtime}
         projectRuns={projectRuns}
+        runTasks={sidebarRunTasks}
+        activeRunTask={activeRunTab?.taskId}
+        onOpenRun={(task) => revealProjectRun(taskLanguage(task), task)}
+        onRestartRun={(task) => revealProjectRun(taskLanguage(task), task, true)}
+        onStopRun={(task) => {
+          void invoke("python_stop", {
+            id: task.spec.id,
+            generation: task.generation,
+            force: true,
+          }).catch((reason) => setError(String(reason)));
+        }}
+        onRemoveRun={(task) => {
+          if (!task.running) setRemovedRunIds((previous) => [...previous, task.spec.id]);
+        }}
         update={update}
         focus={focusWorkspaceContent}
         menu={setMenu}
@@ -2838,27 +2835,35 @@ export function App() {
                 <>
                   <ProjectRunButton
                     language="java"
+                    disabled={!runCapabilities.available("java")}
+                    disabledReason={runCapabilities.reason("java")}
                     title={javaRunTitle}
                     running={!!projectRuns.summary?.java}
                     pressed={javaDirectory === fileDirectory}
-                    onClick={() =>
-                      void changeJavaDirectory(
-                        javaDirectory === fileDirectory ? null : fileDirectory,
-                      )
-                    }
+                    onClick={() => void changeJavaDirectory(fileDirectory)}
                     onSelect={(task) => revealProjectRun("java", task)}
                   />
                   <ProjectRunButton
                     language="python"
+                    disabled={!runCapabilities.available("python")}
+                    disabledReason={runCapabilities.reason("python")}
                     title={pythonRunTitle}
                     running={!!projectRuns.summary?.python}
                     pressed={pythonDirectory === fileDirectory}
-                    onClick={() =>
-                      void changePythonDirectory(
-                        pythonDirectory === fileDirectory ? null : fileDirectory,
-                      )
-                    }
+                    onClick={() => void changePythonDirectory(fileDirectory)}
                     onSelect={(task) => revealProjectRun("python", task)}
+                  />
+                  <ProjectRunButton
+                    language="frontend"
+                    disabled={!runCapabilities.available("frontend")}
+                    disabledReason={runCapabilities.reason("frontend")}
+                    title={tx("前端运行")}
+                    running={runTasks.tasks.some(
+                      (task) => task.running && taskLanguage(task) === "frontend",
+                    )}
+                    pressed={activeRunTab?.language === "frontend"}
+                    onClick={() => void openRun("frontend", fileDirectory)}
+                    onSelect={(task) => revealProjectRun("frontend", task)}
                   />
                 </>
               )}
@@ -3066,6 +3071,13 @@ export function App() {
           />
         )}
         <WorkspaceTabs
+          runTabs={runTabs.filter((tab) => tab.open)}
+          activeRun={activeRun}
+          runTasks={runTasks.tasks}
+          selectRun={(tab) =>
+            void openRun(tab.language, tab.directory, undefined, undefined, tab.taskId)
+          }
+          closeRun={(key) => void closeRun(key)}
           sessions={roster?.sessions ?? []}
           documents={editor.documents.filter((item) => item.directory === fileDirectory)}
           activeFile={editor.document?.id ?? null}
@@ -3073,13 +3085,21 @@ export function App() {
           detectedAgents={detectedAgents}
           disabled={editor.transitioning || editor.pending}
           selectSession={revealTaskbarSession}
-          selectFile={(file) => void editor.open(file.directory, file.path)}
+          selectFile={(file) => {
+            setActiveRun(null);
+            void editor.open(file.directory, file.path);
+          }}
           diff={
             gitOpen && gitExpanded && gitDiffPath
               ? { path: gitDiffPath, active: gitDiffActive }
               : undefined
           }
-          selectDiff={() => void editor.hide(() => setGitDiffActive(true))}
+          selectDiff={() =>
+            void editor.hide(() => {
+              setActiveRun(null);
+              setGitDiffActive(true);
+            })
+          }
           closeDiff={() => changeGitExpanded(false)}
           closeFile={(id) => void editor.close(undefined, id)}
         />
@@ -3106,7 +3126,7 @@ export function App() {
           />
         ))}
         <div
-          hidden={!!activeRedis || activeDatabase}
+          hidden={!!activeRedis || activeDatabase || !!activeRun}
           className="terminal-container"
           id="workspace-content"
           role="tabpanel"
@@ -3284,6 +3304,7 @@ export function App() {
             )}
             {runtime && workspace && (
               <TerminalWorkspace
+                contentVisible={!activeRun}
                 onTerminalStatus={onTerminalStatus}
                 sshLaunches={sshLaunches}
                 onSshRestart={(id) => {
@@ -3422,78 +3443,20 @@ export function App() {
             </p>
           )}
         </div>
-        {(javaDirectory || pythonDirectory) &&
-          selectedRunDirectory &&
-          (javaDirectory ?? pythonDirectory) !== selectedRunDirectory &&
-          !activeRedis &&
-          !activeDatabase &&
-          !activeSsh && (
-            <p className="java-help" role="status">
-              {tx("正在切换运行项目…")}
-            </p>
-          )}
-        {javaDirectory && (
-          <Suspense
-            fallback={
-              <p
-                className="java-help"
-                role="status"
-                hidden={
-                  !!activeRedis ||
-                  !!activeDatabase ||
-                  !!activeSsh ||
-                  javaDirectory !== selectedRunDirectory
-                }
-              >
-                {tx("正在读取…")}
-              </p>
-            }
-          >
-            <JavaBuildPanel
-              key={javaDirectory}
-              directory={javaDirectory}
-              visible={
-                !activeRedis &&
-                !activeDatabase &&
-                !activeSsh &&
-                javaDirectory === selectedRunDirectory
-              }
-              close={() => setJavaDirectory(null)}
-              registerClose={registerJavaClose}
-            />
-          </Suspense>
+        {runTasks.error && (
+          <p className="java-help" role="status">
+            {tx("运行状态暂不可用")}
+          </p>
         )}
-        {pythonDirectory && (
-          <Suspense
-            fallback={
-              <p
-                className="java-help"
-                role="status"
-                hidden={
-                  !!activeRedis ||
-                  !!activeDatabase ||
-                  !!activeSsh ||
-                  pythonDirectory !== selectedRunDirectory
-                }
-              >
-                {tx("正在读取…")}
-              </p>
-            }
-          >
-            <PythonRunPanel
-              key={pythonDirectory}
-              directory={pythonDirectory}
-              visible={
-                !activeRedis &&
-                !activeDatabase &&
-                !activeSsh &&
-                pythonDirectory === selectedRunDirectory
-              }
-              close={() => setPythonDirectory(null)}
-              registerClose={registerPythonClose}
-            />
-          </Suspense>
-        )}
+        {runTabs.map((tab) => (
+          <RunPanel
+            key={tab.key}
+            tab={tab}
+            visible={activeRun === tab.key && !activeRedis && !activeDatabase && !activeSsh}
+            register={registerRunClose}
+            onSelectTask={selectRunTask}
+          />
+        ))}
       </main>
       {inspectorVisible && directoryOpen && fileDirectory && !activeSsh && (
         <DirectoryPanel
@@ -3878,6 +3841,7 @@ export function App() {
               onError={setError}
               javaBuild={() => void changeJavaDirectory(menuProject.directory, menuProject)}
               pythonRun={() => void changePythonDirectory(menuProject.directory, menuProject)}
+              frontendRun={() => void openRun("frontend", menuProject.directory, menuProject)}
             />
           )}
         </div>

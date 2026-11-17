@@ -104,6 +104,8 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
   localStorage.setItem(settingsKey, JSON.stringify({ ...defaults, language: "en" }));
   const calls = [];
   mockIPC((command, args) => {
+    if (command === "project_run_capabilities")
+      return { java: true, python: true, frontend: true, truncated: false };
     if (command === "project_run_summary") return { java: 0, python: 0 };
     calls.push({ command, args });
     if (command === "runtime_info")
@@ -196,6 +198,11 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     assert.equal(globalThis.redisAppJavaProps.visible, false);
     assert.equal(globalThis.redisAppJavaMounts, 1);
     await act(async () => project.click());
+    assert.equal(globalThis.redisAppJavaProps.visible, false);
+    const javaTab = [...document.querySelectorAll('[role="tab"]')].find((tab) =>
+      tab.textContent.includes("Java ·"),
+    );
+    await act(async () => javaTab.click());
     assert.equal(globalThis.redisAppJavaProps.visible, true);
     assert.equal(globalThis.redisAppJavaMounts, 1);
   } finally {

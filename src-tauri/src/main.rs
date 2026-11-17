@@ -9,6 +9,7 @@ mod database;
 mod database_components;
 mod downloads;
 mod files;
+mod frontend;
 mod git;
 mod github;
 mod java;
@@ -393,6 +394,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sessions::project_run_summary,
             sessions::project_run_list,
+            frontend::frontend_project,
+            frontend::project_run_capabilities,
+            frontend::frontend_start,
+            frontend::project_task_list,
             python::python_configuration,
             python::python_save_configuration,
             python::python_detect_interpreters,

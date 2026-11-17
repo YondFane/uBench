@@ -6319,3 +6319,64 @@ button:hover:not(:disabled) > .close-icon > circle {
     justify-content: center;
   }
 }
+
+.run-workspace {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.run-workspace[hidden] {
+  display: none;
+}
+.run-workspace .java-build-panel.run-panel-embedded {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  width: 100%;
+}
+.run-panel-embedded > details {
+  max-height: 48%;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.frontend-url {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.frontend-url span {
+  color: var(--ui-accent);
+}
+.run-status {
+  color: #68a063;
+  font-size: 10px;
+}
+.frontend-run-panel > .java-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-block: 1px solid var(--ui-border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.frontend-run-panel > .java-form-actions > [role="status"] {
+  margin-right: auto;
+}
+.frontend-log-history {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+.run-status[data-running="false"] {
+  color: var(--ui-muted);
+}

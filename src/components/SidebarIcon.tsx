@@ -147,6 +147,7 @@ export function SessionIcon({ agent }: { agent?: SessionConfig["agent"] }) {
 }
 
 const toolbarPaths = {
+  frontend: "M12 2 3.34 7v10L12 22l8.66-5V7ZM9 10v5q0 2-2 1m6-2q4 3 4 0c0-2-4-1-4-3q0-3 4-1",
   folder: "M3 6h6l2 2h10v12H3ZM3 6V4h6l2 2h10v2",
   copy: "M8 8h13v13H8ZM16 8V3H3v13h5",
   python:
@@ -208,7 +209,7 @@ export function ToolbarIcon({
       className={`toolbar-icon toolbar-icon-${name}${running ? " toolbar-icon-running" : ""}`}
       viewBox="0 0 24 24"
       fill="none"
-      stroke="currentColor"
+      stroke={name === "frontend" ? "#68a063" : "currentColor"}
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"

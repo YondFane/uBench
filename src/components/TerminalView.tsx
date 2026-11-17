@@ -53,6 +53,7 @@ const action = (id: string, action: string, values = {}) =>
 export function TerminalView({
   existingOnly = false,
   logView = false,
+  onLogData,
   directory,
   allowSshCreate = false,
   onSshRestart,
@@ -77,6 +78,7 @@ export function TerminalView({
 }: {
   existingOnly?: boolean;
   logView?: boolean;
+  onLogData?: (text: string) => void;
   allowSshCreate?: boolean;
   onSshRestart?: () => void;
   onStatus?: (status: TerminalStatus | null) => void;
@@ -99,6 +101,8 @@ export function TerminalView({
   onFocus: () => void;
   onClosed: () => void;
 }) {
+  const logData = useRef(onLogData);
+  logData.current = onLogData;
   const uiLanguage = useUiLanguage();
   const [autoFollow, setAutoFollow] = useState(true);
   const followOutput = useRef(true);
@@ -510,6 +514,7 @@ export function TerminalView({
       }
       const retainedViewport =
         logView && !followOutput.current ? term.buffer.active.viewportY : null;
+      logData.current?.(new TextDecoder().decode(data));
       term.write(data, () => {
         if (current.closed) return;
         if (event.reset) {
@@ -707,6 +712,14 @@ export function TerminalView({
               />
               {tx("自动跟随")}
             </label>
+            <button
+              type="button"
+              aria-label={tx("清空日志")}
+              title={tx("清空日志")}
+              onClick={() => terminal.current?.clear()}
+            >
+              {tx("清空日志")}
+            </button>
             <button
               type="button"
               className="toolbar-icon-button"

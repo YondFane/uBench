@@ -33,16 +33,27 @@ const modeLabel = (mode: PythonMode) =>
 
 export function PythonRunPanel({
   directory,
+  embedded = false,
+  requestedTask,
+  onTaskSelected,
+  restartRequest,
   visible = true,
   close,
   registerClose,
 }: {
   directory: string;
+  embedded?: boolean;
+  requestedTask?: string;
+  onTaskSelected?: (id: string | null) => void;
+  restartRequest?: number;
   visible?: boolean;
   close: () => void;
   registerClose: (prepare: (() => Promise<boolean>) | null) => void;
 }) {
   useUiLanguage();
+  useEffect(() => {
+    if (requestedTask) setSelectedId(requestedTask);
+  }, [requestedTask]);
   const [configuration, setConfiguration] = useState<PythonConfiguration | null>(null);
   const [draft, setDraft] = useState<PythonRunConfig | null>(null);
   const [info, setInfo] = useState<PythonProject>({ candidates: [], truncated: false });
@@ -309,10 +320,19 @@ export function PythonRunPanel({
   const web = draft && ["fastapi", "flask", "django"].includes(draft.mode);
   const fileTarget = draft && ["script", "django"].includes(draft.mode);
   const url = running ? pythonTaskUrl(running) : null;
+  useEffect(() => {
+    if (selectedId) onTaskSelected?.(selectedId);
+  }, [selectedId, onTaskSelected]);
+  const restarted = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!restartRequest || restarted.current === restartRequest || busy || !draft) return;
+    restarted.current = restartRequest;
+    void start();
+  }, [restartRequest, busy, draft]);
   return (
     <section
       ref={panel}
-      className={`java-build-panel python-run-panel${expanded ? " java-panel-expanded" : ""}`}
+      className={`java-build-panel python-run-panel${embedded ? " run-panel-embedded" : expanded ? " java-panel-expanded" : ""}`}
       aria-label={tx("Python 运行")}
       hidden={!visible}
       inert={!visible}
@@ -323,7 +343,7 @@ export function PythonRunPanel({
         } as CSSProperties
       }
     >
-      {!expanded && (
+      {!embedded && !expanded && (
         <div
           className="java-panel-resizer"
           role="separator"
@@ -379,27 +399,31 @@ export function PythonRunPanel({
         <button type="button" disabled={busy} onClick={() => void operation(() => load(false))}>
           {tx("重新检测")}
         </button>
-        <button
-          type="button"
-          className="toolbar-icon-button"
-          aria-label={expanded ? tx("还原运行面板") : tx("展开运行面板")}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ToolbarIcon name={expanded ? "restore" : "maximize"} />
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="toolbar-icon-button"
-          aria-label={tx("隐藏运行面板")}
-          onClick={() =>
-            void prepare.current().then((ready) => {
-              if (ready) close();
-            })
-          }
-        >
-          <ToolbarIcon name="close" />
-        </button>
+        {!embedded && (
+          <>
+            <button
+              type="button"
+              className="toolbar-icon-button"
+              aria-label={expanded ? tx("还原运行面板") : tx("展开运行面板")}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <ToolbarIcon name={expanded ? "restore" : "maximize"} />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="toolbar-icon-button"
+              aria-label={tx("隐藏运行面板")}
+              onClick={() =>
+                void prepare.current().then((ready) => {
+                  if (ready) close();
+                })
+              }
+            >
+              <ToolbarIcon name="close" />
+            </button>
+          </>
+        )}
       </header>
       {draft && (
         <details className="java-run-configuration python-configuration" open>

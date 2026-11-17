@@ -43,8 +43,8 @@ Privacy & Security**. On Windows, follow the installation wizard.
 2. **Open a session.** Start a terminal, or enable an installed Agent CLI in **Settings → Agent**.
    Right-click a session and choose **Group with …** to work in split panes. Each Agent CLI uses its
    own authentication.
-3. **Run and review.** Open **Java build and run** or **Python run** from the project menu or
-   toolbar. Review output in the bottom panel and inspect your changes in **Git**.
+3. **Run and review.** Open **Java build and run**, **Python run** or **Frontend run** from the
+   project menu or toolbar. Review output in the run tab and inspect your changes in **Git**.
 
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
@@ -55,16 +55,16 @@ Agent installation, configuration, Hooks and notifications are in **Settings →
 
 ## What you can do
 
-| Keep the work together | In uTerm                                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.   |
-| **Build & run**        | Build Java with Maven; run Java and Python projects with searchable logs and stop/restart controls.     |
-| **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview Markdown and PDF. |
-| **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.            |
+| Keep the work together | In uTerm                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.         |
+| **Build & run**        | Build Java with Maven; run Java, Python and frontend projects with searchable logs and stop/restart controls. |
+| **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview Markdown and PDF.       |
+| **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                  |
 
-**Java and Python keep their project context.** Switching projects brings the matching configuration
-and logs. Right-click either toolbar icon to select a started task. Colored Java/Python icons in the
-sidebar identify running projects.
+**Run tasks stay with their projects.** Java, Python and frontend panels open as full main-area
+tabs. Started tasks appear under their project beside terminal and Agent sessions; closing a tab
+leaves the process running. [Frontend and run tabs](docs/features.md#frontend-scripts-and-run-tabs).
 
 - **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and
   Maven tools install on demand. [Java and Maven guide](docs/features.md#java-and-maven-builds).

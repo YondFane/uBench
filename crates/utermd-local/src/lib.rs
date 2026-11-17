@@ -509,3 +509,7 @@ fn read_output(mut reader: Box<dyn Read + Send>, control: Arc<Control>, sink: Si
         eprintln!("utermd-local: could not report exit: {error}");
     }
 }
+
+pub mod frontend;
+
+pub mod project_kind;

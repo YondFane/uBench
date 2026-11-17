@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("run panels follow project selection, preserve failed drafts and navigate live tasks across workspaces and Worktrees", async () => {
+test("run tabs retain project drafts, guard closing and navigate sidebar tasks across workspaces and Worktrees", async () => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -140,11 +140,13 @@ test("run panels follow project selection, preserve failed drafts and navigate l
   let listPending;
   let listValues = tasks;
   mockIPC((command, args) => {
+    if (command === "project_run_capabilities")
+      return { java: true, python: true, frontend: true, truncated: false };
     if (command === "project_run_summary") {
       if (summaryFailure) throw new Error("Host unavailable");
       return runSummary;
     }
-    if (command === "project_run_list") {
+    if (command === "project_task_list") {
       if (listFailure) throw new Error("Host unavailable");
       return listPending ?? listValues;
     }
@@ -214,46 +216,44 @@ test("run panels follow project selection, preserve failed drafts and navigate l
     await act(async () => button("java").click());
     await settlePanel();
     assert.equal(panel().dataset.directory, "/one");
-    let finishSave;
-    prepare = () =>
-      new Promise((resolve) => {
-        finishSave = resolve;
-      });
     await clickProject("Two");
     assert.equal(panel(), null);
-    assert.equal(document.querySelector("[data-run-panel]").dataset.directory, "/one");
-    assert.match(document.body.textContent, /Switching run projects/);
-    await act(async () => finishSave(true));
+    assert.equal(document.querySelector('[data-run-panel="java"]').dataset.directory, "/one");
+    await act(async () => button("java").click());
     assert.equal(panel().dataset.directory, "/two");
-    assert.deepEqual(saves.at(-1), { language: "java", directory: "/one" });
+    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
+    const runTab = (name) =>
+      [...document.querySelectorAll('.workspace-tabs [role="tab"]')].find((tab) =>
+        tab.textContent.includes(name),
+      );
+    await act(async () => runTab("Java · one").click());
+    assert.equal(stored().selectedProject, "one");
+    assert.equal(panel().dataset.directory, "/one");
     prepare = async () => false;
-    await clickProject("One");
-    assert.equal(stored().selectedProject, "two");
-    assert.equal(panel().dataset.directory, "/two");
-    assert.match(document.body.textContent, /Cannot switch run projects/);
+    await act(async () =>
+      runTab("Java · one").parentElement.querySelector(".workspace-tab-close").click(),
+    );
+    assert.ok(runTab("Java · one"), "failed draft save retains tab");
     prepare = async () => true;
-    await clickProject("One");
+    await act(async () =>
+      runTab("Java · one").parentElement.querySelector(".workspace-tab-close").click(),
+    );
+    assert.equal(runTab("Java · one"), undefined);
+    assert.equal(
+      document.querySelectorAll('[data-run-panel="java"]').length,
+      2,
+      "closed views retain mounted state",
+    );
     await act(async () => button("python").click());
     await settlePanel();
     assert.equal(panel().dataset.runPanel, "python");
     await clickProject("Two");
-    assert.equal(panel().dataset.directory, "/two");
-    assert.deepEqual(saves.at(-1), { language: "python", directory: "/one" });
-
-    prepare = () =>
-      new Promise((resolve) => {
-        finishSave = resolve;
-      });
-    await clickProject("One");
     assert.equal(panel(), null);
-    await clickProject("Two");
-    await act(async () => finishSave(true));
-    assert.equal(panel().dataset.directory, "/two");
-    prepare = async () => false;
-    await clickProject("One");
-    assert.equal(stored().selectedProject, "two");
-    assert.equal(panel().dataset.directory, "/two");
-    prepare = async () => true;
+    assert.equal(document.querySelector('[data-run-panel="python"]').dataset.directory, "/one");
+    assert.ok(
+      document.querySelectorAll(".sidebar .session-row").length >= 2,
+      "background tasks appear as project children",
+    );
 
     await openList("java");
     assert.deepEqual(

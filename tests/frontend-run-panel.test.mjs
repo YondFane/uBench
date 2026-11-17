@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createServer } from "vite";
+import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+
+test("frontend panel preserves literal arguments, protects pending launches, extracts URLs and restarts after stop", async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    plugins: [
+      {
+        name: "frontend-terminal",
+        enforce: "pre",
+        resolveId(id) {
+          if (id.endsWith("/TerminalView")) return "\0frontend-terminal";
+        },
+        load(id) {
+          if (id === "\0frontend-terminal")
+            return 'import React from "react";export function TerminalView(props){globalThis.frontendLog=props;return React.createElement("div",{"data-output":props.session.id});}';
+        },
+      },
+    ],
+  });
+  const { FrontendRunPanel } = await server.ssrLoadModule("/src/components/FrontendRunPanel.tsx");
+  const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+  setUiLanguage("en");
+  const tasks = [],
+    calls = [];
+  let finish,
+    prepare,
+    fail = false;
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "frontend_project")
+      return {
+        scripts: { dev: "vite", build: "vite build" },
+        manager: "pnpm",
+        managers: ["pnpm", "npm"],
+        node_version: "Node.js",
+      };
+    if (cmd === "project_task_list") return [...tasks];
+    if (cmd === "frontend_start") {
+      if (fail) throw new Error("FRONTEND_MANAGER_MISSING");
+      return new Promise((resolve) => {
+        finish = () => {
+          const task = {
+            spec: { id: `task${tasks.length}`, directory: "/web" },
+            generation: "g",
+            task: {
+              root: "/web",
+              action: `frontend:${args.script ?? "install"}`,
+              name: args.script ?? "install",
+              created: Date.now(),
+            },
+            running: true,
+            code: null,
+          };
+          tasks.push(task);
+          resolve(task);
+        };
+      });
+    }
+    if (cmd === "python_stop") {
+      tasks.forEach((task) => {
+        if (task.spec.id === args.id) task.running = false;
+      });
+      return;
+    }
+    return null;
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  const registerClose = (value) => {
+    prepare = value;
+  };
+  const render = (props) =>
+    act(async () =>
+      root.render(
+        React.createElement(FrontendRunPanel, {
+          directory: "/web",
+          visible: true,
+          close: () => {},
+          registerClose,
+          ...props,
+        }),
+      ),
+    );
+  const button = (text) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+  const input = (label, value) =>
+    act(async () => {
+      const el = [...document.querySelectorAll("label")]
+        .find((l) => l.textContent.startsWith(label))
+        .querySelector("input,textarea");
+      const setter = Object.getOwnPropertyDescriptor(
+        el.tagName === "TEXTAREA"
+          ? dom.window.HTMLTextAreaElement.prototype
+          : dom.window.HTMLInputElement.prototype,
+        "value",
+      ).set;
+      setter.call(el, value);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+  try {
+    await render();
+    assert.equal(document.querySelector("select").value, "pnpm");
+    await input("Extra arguments", '--port 5173 "literal & 中文"');
+    await act(async () => button("Start").click());
+    assert.equal(await prepare(), false);
+    assert.equal(button("Start").disabled, true);
+    const launch = calls.find(([cmd]) => cmd === "frontend_start")[1];
+    assert.deepEqual(launch.arguments, ["--port", "5173", "literal & 中文"]);
+    assert.equal(launch.script, "dev");
+    await act(async () => finish());
+    assert.equal(await prepare(), true);
+    await act(async () =>
+      globalThis.frontendLog.onLogData("\x1b[32mLocal: http://localhost:5173/\n"),
+    );
+    assert.match(document.body.textContent, /http:\/\/localhost:5173\//);
+    await act(async () => button("Open in browser").click());
+    assert.equal(calls.find(([cmd]) => cmd === "open_external")[1].url, "http://localhost:5173/");
+    await act(async () => button("Restart").click());
+    await act(async () => new Promise((r) => setTimeout(r, 300)));
+    assert.ok(calls.some(([cmd]) => cmd === "python_stop"));
+    assert.equal(calls.filter(([cmd]) => cmd === "frontend_start").length, 2);
+    await act(async () => finish());
+    await act(async () => {
+      const select = document.querySelectorAll("select")[1];
+      Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(
+        select,
+        "build",
+      );
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(button("Start").disabled, false, "another script may start while dev is running");
+    await act(async () => button("Start").click());
+    assert.equal(calls.filter(([cmd]) => cmd === "frontend_start").at(-1)[1].script, "build");
+    await act(async () => finish());
+    assert.equal(tasks.filter((task) => task.running).length, 2);
+    assert.equal(button("Install dependencies").disabled, true);
+    await render({ visible: false });
+    assert.ok(document.querySelector("[data-output]"), "switching tabs retains output");
+    await act(async () => button("Stop").click());
+    fail = true;
+    await act(async () => new Promise((r) => setTimeout(r, 1100)));
+    await act(async () => button("Start").click());
+    assert.match(document.querySelector('[role="alert"]').textContent, /Package manager not found/);
+    assert.equal(JSON.parse(localStorage.getItem("frontend:/web")).environment, undefined);
+  } finally {
+    await act(async () => root.unmount());
+    clearMocks();
+    delete globalThis.frontendLog;
+    await server.close();
+    dom.window.close();
+  }
+});

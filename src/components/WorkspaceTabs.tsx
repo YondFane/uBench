@@ -1,3 +1,6 @@
+import { runLabel, taskLanguage, type RunTab } from "../lib/run-tabs";
+import { projectRunRootKey } from "../lib/useProjectRunSummary";
+import type { JavaTask } from "../lib/java-build";
 import { displayDirectory, isRemoteDirectory } from "../lib/file-target";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -14,6 +17,11 @@ const filePath = (file: OpenFile) =>
   clipboardPath(`${displayDirectory(file.directory).replace(/[\\/]+$/, "")}/${file.path}`);
 
 export function WorkspaceTabs({
+  runTabs = [],
+  activeRun = null,
+  runTasks = [],
+  selectRun,
+  closeRun,
   sessions,
   documents,
   activeFile,
@@ -27,6 +35,11 @@ export function WorkspaceTabs({
   selectDiff,
   closeDiff,
 }: {
+  runTabs?: RunTab[];
+  activeRun?: string | null;
+  runTasks?: JavaTask[];
+  selectRun?: (tab: RunTab) => void;
+  closeRun?: (key: string) => void;
   diff?: { path: string; active: boolean };
   selectDiff?: () => void;
   closeDiff?: () => void;
@@ -131,10 +144,20 @@ export function WorkspaceTabs({
       observer?.disconnect();
       if (!observer) window.removeEventListener("resize", reveal);
     };
-  }, [activeFile, activeSession, diff?.active, diff?.path, documents.length, language]);
+  }, [
+    activeFile,
+    activeSession,
+    diff?.active,
+    diff?.path,
+    documents.length,
+    language,
+    activeRun,
+    runTabs.length,
+  ]);
   const visibleSessions = sessions.filter((session) => session.id === activeSession);
-  if (!documents.length && !diff) return null;
+  if (!documents.length && !diff && !runTabs.length) return null;
   const hasActiveTab =
+    !!activeRun ||
     !!diff?.active ||
     documents.some((file) => file.id === activeFile) ||
     (activeFile === null && visibleSessions.some((session) => session.id === activeSession));
@@ -167,8 +190,63 @@ export function WorkspaceTabs({
           tabs[next]?.click();
         }}
       >
+        {runTabs.map((tab) => {
+          const active = tab.key === activeRun;
+          const running = runTasks.some(
+            (task) =>
+              task.running &&
+              taskLanguage(task) === tab.language &&
+              projectRunRootKey(task.task.root) === projectRunRootKey(tab.directory),
+          );
+          return (
+            <div
+              className="workspace-tab"
+              key={tab.key}
+              data-active={active || undefined}
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault();
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1) {
+                  event.preventDefault();
+                  closeRun?.(tab.key);
+                }
+              }}
+            >
+              <button
+                role="tab"
+                id={`run-tab-${tab.key}`}
+                aria-controls={`run-content-${tab.key}`}
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                disabled={disabled}
+                title={tab.directory}
+                onClick={() => selectRun?.(tab)}
+              >
+                <ToolbarIcon name={tab.language} running={running} />
+                <span>
+                  {runLabel(tab.language)} ·{" "}
+                  {tab.directory
+                    .replace(/[\\/]+$/, "")
+                    .split(/[\\/]/)
+                    .at(-1)}
+                </span>
+                {running && <span aria-label={tx("运行中")}>●</span>}
+              </button>
+              <button
+                className="workspace-tab-close"
+                aria-label={tx("隐藏运行面板")}
+                disabled={disabled}
+                onClick={() => closeRun?.(tab.key)}
+              >
+                <ToolbarIcon name="close" />
+              </button>
+            </div>
+          );
+        })}
         {visibleSessions.map((session, index) => {
-          const active = !diff?.active && activeFile === null && activeSession === session.id;
+          const active =
+            !activeRun && !diff?.active && activeFile === null && activeSession === session.id;
           return (
             <div className="workspace-tab" data-active={active || undefined} key={session.id}>
               <button
@@ -190,7 +268,7 @@ export function WorkspaceTabs({
         {diff && (
           <div
             className="workspace-tab"
-            data-active={diff.active || undefined}
+            data-active={(!activeRun && diff.active) || undefined}
             onMouseDown={(event) => {
               if (event.button === 1) event.preventDefault();
             }}
@@ -204,7 +282,7 @@ export function WorkspaceTabs({
               role="tab"
               id="workspace-git-diff"
               aria-controls="workspace-content"
-              aria-selected={diff.active}
+              aria-selected={!activeRun && diff.active}
               tabIndex={diff.active ? 0 : -1}
               title={diff.path}
               disabled={disabled}
@@ -226,7 +304,7 @@ export function WorkspaceTabs({
           </div>
         )}
         {documents.map((file, index) => {
-          const active = !diff?.active && activeFile === file.id;
+          const active = !activeRun && !diff?.active && activeFile === file.id;
           return (
             <div
               className="workspace-tab"

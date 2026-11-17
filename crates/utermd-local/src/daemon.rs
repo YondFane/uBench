@@ -24,6 +24,26 @@ const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 #[cfg(windows)]
 const BACKGROUND_PROCESS_FLAGS: u32 = DETACHED_BACKGROUND_PROCESS_FLAGS | CREATE_BREAKAWAY_FROM_JOB;
 
+fn conflicting_task_actions(left: &str, right: &str) -> bool {
+    let family = |action: &str| {
+        if action.starts_with("frontend:") {
+            2
+        } else if action.starts_with("python:") {
+            1
+        } else {
+            0
+        }
+    };
+    if family(left) != family(right) {
+        return false;
+    }
+    if family(left) == 2 {
+        left == right || left == "frontend:install" || right == "frontend:install"
+    } else {
+        true
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSpec {
     pub id: String,
@@ -880,11 +900,9 @@ impl Host {
                 bail!("JAVA_TASK_INVALID");
             }
             if sessions.values().any(|entry| {
-                entry
-                    .task
-                    .as_ref()
-                    .is_some_and(|value| value.root == info.root)
-                    && !lock(&entry.output.0).exited
+                entry.task.as_ref().is_some_and(|value| {
+                    value.root == info.root && conflicting_task_actions(&value.action, &info.action)
+                }) && !lock(&entry.output.0).exited
             }) {
                 bail!("JAVA_TASK_RUNNING");
             }
@@ -1487,6 +1505,20 @@ pub fn report_from_environment(state: String) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_tasks_allow_other_languages_but_prevent_duplicate_scripts_and_install_races() {
+        assert!(!conflicting_task_actions("run", "python:run"));
+        assert!(!conflicting_task_actions("run", "frontend:dev"));
+        assert!(!conflicting_task_actions("frontend:dev", "frontend:test"));
+        assert!(conflicting_task_actions("frontend:dev", "frontend:dev"));
+        assert!(conflicting_task_actions("frontend:install", "frontend:dev"));
+        assert!(conflicting_task_actions("frontend:dev", "frontend:install"));
+        assert!(conflicting_task_actions("run", "build"));
+        assert!(conflicting_task_actions(
+            "python:run",
+            "python:run|http://127.0.0.1:8000"
+        ));
+    }
 
     #[test]
     fn slow_agent_startup_keeps_host_requests_responsive() {

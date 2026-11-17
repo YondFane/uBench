@@ -239,6 +239,9 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     const terminal = document.querySelector(".terminal-test");
     await click(document.querySelector('.file-row[title="src"]'));
     await click(document.querySelector('.file-row[title="src/a.txt"]'));
+    // Keep autosave independent of wall-clock delays while checking pane swaps.
+    // 验证窗格交换时冻结自动保存，避免机器负载触发与交换无关的定时保存。
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await act(async () => globalThis.paneEditor.change("unsaved draft"));
     const editor = document.querySelector(".editor-test");
     const filePanel = document.querySelector(".file-panel");
@@ -276,6 +279,7 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
         .filter((name) => ["file_save", "file_read", "files_list", "editor_guard"].includes(name)),
       [],
     );
+    t.mock.timers.reset();
     assert.equal(JSON.parse(localStorage.getItem(settingsKey)).inspectorPosition, "left");
     await shortcut();
     assert.equal(shell().dataset.inspectorPosition, "right");

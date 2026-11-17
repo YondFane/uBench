@@ -12,13 +12,17 @@ export function ProjectRunButton({
   title,
   running,
   pressed,
+  disabled = false,
+  disabledReason,
   onClick,
   onSelect,
 }: {
-  language: "java" | "python";
+  language: "java" | "python" | "frontend";
   title: string;
   running: boolean;
   pressed: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   onClick: () => void;
   onSelect: (task: JavaTask) => void;
 }) {
@@ -37,7 +41,7 @@ export function ProjectRunButton({
     setError("");
     const refresh = async () => {
       try {
-        const values = await invoke<JavaTask[]>("project_run_list");
+        const values = await invoke<JavaTask[]>("project_task_list");
         if (disposed) return;
         setTasks(
           values
@@ -46,8 +50,10 @@ export function ProjectRunButton({
                 task.running &&
                 (language === "java"
                   ? task.task.action === "run"
-                  : task.task.action === "python:run" ||
-                    task.task.action.startsWith("python:run|")),
+                  : language === "frontend"
+                    ? task.task.action.startsWith("frontend:")
+                    : task.task.action === "python:run" ||
+                      task.task.action.startsWith("python:run|")),
             )
             .sort((a, b) => b.task.created - a.task.created),
         );
@@ -90,8 +96,9 @@ export function ProjectRunButton({
         ref={button}
         type="button"
         className="toolbar-icon-button"
-        aria-label={title}
-        title={title}
+        aria-label={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
+        title={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
+        disabled={disabled}
         aria-pressed={pressed}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -101,11 +108,13 @@ export function ProjectRunButton({
         }}
         onContextMenu={(event) => {
           event.preventDefault();
+          if (disabled) return;
           setPosition({ x: event.clientX, y: event.clientY });
         }}
         onKeyDown={(event) => {
           if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
             event.preventDefault();
+            if (disabled) return;
             const rect = event.currentTarget.getBoundingClientRect();
             setPosition({ x: rect.left, y: rect.bottom });
           }
@@ -119,7 +128,13 @@ export function ProjectRunButton({
             ref={menu}
             role="menu"
             tabIndex={-1}
-            aria-label={language === "java" ? tx("Java 启动列表") : tx("Python 启动列表")}
+            aria-label={
+              language === "java"
+                ? tx("Java 启动列表")
+                : language === "frontend"
+                  ? tx("前端启动列表")
+                  : tx("Python 启动列表")
+            }
             className="context-menu project-run-menu"
             style={{
               left: Math.max(8, Math.min(position.x, window.innerWidth - 368)),
@@ -151,7 +166,11 @@ export function ProjectRunButton({
             }}
           >
             <p className="project-run-menu-heading">
-              {language === "java" ? tx("Java 启动列表") : tx("Python 启动列表")}
+              {language === "java"
+                ? tx("Java 启动列表")
+                : language === "frontend"
+                  ? tx("前端启动列表")
+                  : tx("Python 启动列表")}
             </p>
             {error ? (
               <p role="alert">{error}</p>

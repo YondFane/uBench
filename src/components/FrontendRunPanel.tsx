@@ -1,0 +1,373 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { tx } from "../lib/i18n";
+import { useUiLanguage } from "../lib/useUiLanguage";
+import {
+  parseJavaArguments,
+  parseJavaEnvironment,
+  javaError,
+  type JavaTask,
+} from "../lib/java-build";
+import { projectRunRootKey } from "../lib/useProjectRunSummary";
+import { TerminalView } from "./TerminalView";
+import { ToolbarIcon } from "./SidebarIcon";
+interface Info {
+  scripts: Record<string, string>;
+  manager: string;
+  managers: string[];
+  node_version: string;
+}
+export function FrontendRunPanel({
+  directory,
+  visible,
+  requestedTask,
+  onTaskSelected,
+  restartRequest,
+  registerClose,
+}: {
+  directory: string;
+  visible: boolean;
+  requestedTask?: string;
+  onTaskSelected?: (id: string | null) => void;
+  restartRequest?: number;
+  registerClose: (prepare: (() => Promise<boolean>) | null) => void;
+  embedded?: boolean;
+  close: () => void;
+}) {
+  useUiLanguage();
+  const [info, setInfo] = useState<Info | null>(null),
+    [manager, setManager] = useState("npm"),
+    [script, setScript] = useState(""),
+    [args, setArgs] = useState(""),
+    [environment, setEnvironment] = useState("");
+  const [tasks, setTasks] = useState<JavaTask[]>([]),
+    [selectedId, setSelectedId] = useState<string | null>(requestedTask ?? null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [urls, setUrls] = useState<string[]>([]);
+  const pending = useRef(false),
+    mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    registerClose(async () => !pending.current);
+    return () => registerClose(null);
+  }, [registerClose]);
+  useEffect(() => {
+    if (requestedTask) setSelectedId(requestedTask);
+  }, [requestedTask]);
+  useEffect(() => {
+    let disposed = false;
+    void invoke<Info>("frontend_project", { directory })
+      .then((value) => {
+        if (disposed) return;
+        setInfo(value);
+        let saved: { manager?: string; script?: string; args?: string } = {};
+        try {
+          saved = JSON.parse(localStorage.getItem(`frontend:${directory}`) ?? "{}");
+        } catch {}
+        setManager(saved.manager ?? value.manager);
+        setScript(
+          saved.script && value.scripts[saved.script]
+            ? saved.script
+            : value.scripts.dev
+              ? "dev"
+              : value.scripts.start
+                ? "start"
+                : (Object.keys(value.scripts)[0] ?? ""),
+        );
+        setArgs(saved.args ?? "");
+      })
+      .catch((reason) => {
+        if (!disposed) setError(frontendError(reason));
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [directory]);
+  useEffect(() => {
+    if (!info) return;
+    try {
+      localStorage.setItem(`frontend:${directory}`, JSON.stringify({ manager, script, args }));
+    } catch {}
+  }, [info, directory, manager, script, args]);
+  useEffect(() => {
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const snapshot = await invoke<JavaTask[]>("project_task_list");
+        if (!disposed) {
+          const list = snapshot
+            .filter(
+              (t) =>
+                projectRunRootKey(t.task.root) === projectRunRootKey(directory) &&
+                t.task.action.startsWith("frontend:"),
+            )
+            .sort((a, b) => b.task.created - a.task.created);
+          setTasks(list);
+          setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
+        }
+      } catch (reason) {
+        if (!disposed) setError(frontendError(reason));
+      } finally {
+        if (!disposed) timer = setTimeout(refresh, 1000);
+      }
+    };
+    void refresh();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [directory]);
+  const selected = tasks.find((t) => t.spec.id === selectedId),
+    installing = tasks.find((t) => t.running && t.task.action === "frontend:install"),
+    anyRunning = tasks.some((t) => t.running),
+    running = tasks.find(
+      (t) => t.running && t.task.name === script && t.task.action !== "frontend:install",
+    ),
+    controlled = running ?? installing;
+  useEffect(() => {
+    setUrls([]);
+    logBuffer.current = "";
+  }, [selectedId]);
+  async function operation(action: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (reason) {
+      if (mounted.current) setError(frontendError(reason));
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function stop(task: JavaTask) {
+    await invoke("python_stop", { id: task.spec.id, generation: task.generation, force: true });
+  }
+  async function start(install = false, restart = false, scriptOverride?: string) {
+    await operation(async () => {
+      const target = tasks.find(
+        (t) =>
+          t.running &&
+          (install
+            ? t.task.action === "frontend:install"
+            : t.task.name === (scriptOverride ?? script)),
+      );
+      if (restart && target) {
+        await stop(target);
+        let exited = false;
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 250));
+          const list = await invoke<JavaTask[]>("project_task_list");
+          if (!list.some((t) => t.spec.id === target.spec.id && t.running)) {
+            exited = true;
+            break;
+          }
+        }
+        if (!exited) throw new Error(tx("任务尚未退出，请先强制停止后再运行。"));
+      }
+      const task = await invoke<JavaTask>("frontend_start", {
+        directory,
+        manager,
+        script: install ? null : (scriptOverride ?? script),
+        arguments: install ? [] : parseJavaArguments(args),
+        environment: install ? {} : parseJavaEnvironment(environment),
+      });
+      if (!mounted.current) return;
+      setTasks((previous) => [task, ...previous]);
+      setSelectedId(task.spec.id);
+    });
+  }
+  const logBuffer = useRef("");
+  function output(text: string) {
+    logBuffer.current = (logBuffer.current + text).slice(-8192);
+    const clean = logBuffer.current
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+      .split(/\r?\n/)
+      .slice(0, -1)
+      .join("\n");
+    const found = [
+      ...clean.matchAll(/https?:\/\/(?:\[[\da-fA-F:]+\]|[\w.-]+)(?::\d+)?(?:\/[^\s<>"'\x1b]*)?/g),
+    ].map((m) => m[0].replace(/[),.;]+$/, ""));
+    if (found.length) setUrls((previous) => [...new Set([...previous, ...found])].slice(0, 8));
+  }
+  useEffect(() => {
+    if (selectedId) onTaskSelected?.(selectedId);
+  }, [selectedId, onTaskSelected]);
+  const restarted = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !restartRequest ||
+      restarted.current === restartRequest ||
+      busy ||
+      !info ||
+      (!script && selected?.task.action !== "frontend:install") ||
+      (requestedTask && !selected)
+    )
+      return;
+    restarted.current = restartRequest;
+    void start(selected?.task.action === "frontend:install", true, selected?.task.name);
+  }, [restartRequest, busy, info, script, selected]);
+  return (
+    <section
+      className="java-build-panel run-panel-embedded frontend-run-panel"
+      aria-label={tx("前端运行")}
+    >
+      <header className="java-panel-header">
+        <ToolbarIcon name="frontend" />
+        <strong>{tx("前端运行")}</strong>
+        <span className="java-project-path" title={directory}>
+          {directory}
+        </span>
+      </header>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <details className="java-run-configuration" open>
+        <summary>{tx("运行配置")}</summary>
+        <div className="java-fields">
+          <label>
+            {tx("包管理器")}
+            <select
+              value={manager}
+              disabled={busy || anyRunning}
+              onChange={(e) => setManager(e.target.value)}
+            >
+              {["npm", "pnpm", "yarn", "bun"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                  {info && !info.managers.includes(m) ? ` · ${tx("未检测到")}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {tx("运行脚本")}
+            <select
+              value={script}
+              disabled={busy || !!installing}
+              onChange={(e) => setScript(e.target.value)}
+            >
+              {Object.keys(info?.scripts ?? {}).map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {tx("脚本命令")}
+            <input readOnly value={info?.scripts[script] ?? ""} />
+          </label>
+          <label>
+            {tx("更多参数")}
+            <input value={args} disabled={busy} onChange={(e) => setArgs(e.target.value)} />
+          </label>
+        </div>
+        <details>
+          <summary>{tx("高级设置")}</summary>
+          <label>
+            {tx("环境变量")}
+            <textarea
+              value={environment}
+              onChange={(e) => setEnvironment(e.target.value)}
+              placeholder={tx("环境变量")}
+            />
+          </label>
+        </details>
+      </details>
+      <div className="java-form-actions">
+        <span role="status">
+          {controlled
+            ? tx("运行中")
+            : selected
+              ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
+              : tx("未运行")}
+        </span>
+        <button disabled={busy || anyRunning || !info} onClick={() => void start(true)}>
+          {tx("安装依赖")}
+        </button>
+        <button
+          disabled={busy || !!running || !!installing || !script}
+          onClick={() => void start()}
+        >
+          {tx("启动")}
+        </button>
+        <button disabled={busy || !running || !script} onClick={() => void start(false, true)}>
+          {tx("重启")}
+        </button>
+        <button
+          disabled={busy || !controlled}
+          onClick={() => void operation(() => stop(controlled!))}
+        >
+          {tx("停止")}
+        </button>
+      </div>
+      {urls.map((url) => (
+        <div className="frontend-url" key={url}>
+          <span>{url}</span>
+          <button onClick={() => void operation(() => invoke("open_external", { url }))}>
+            {tx("浏览器打开")}
+          </button>
+        </div>
+      ))}
+      {!!tasks.length && (
+        <label className="frontend-log-history">
+          {tx("输出日志")}
+          <select value={selectedId ?? ""} onChange={(e) => setSelectedId(e.target.value)}>
+            {tasks.map((t) => (
+              <option value={t.spec.id} key={t.spec.id}>
+                {t.task.name} · {new Date(t.task.created).toLocaleTimeString()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="java-task-output">
+        {selected ? (
+          <TerminalView
+            key={selected.spec.id}
+            existingOnly
+            logView
+            directory={selected.spec.directory}
+            session={{ id: selected.spec.id, name: selected.task.name, shell: "default" }}
+            active={visible}
+            visible={visible}
+            frame={{ x: 0, y: 0, width: 1, height: 1 }}
+            focusRequest=""
+            closeRequest={0}
+            onLogData={output}
+            onFocus={() => {}}
+            onClosed={() => {}}
+            onAgentState={() => {}}
+            onDetectedAgent={() => {}}
+            onPaneDragStart={() => {}}
+            onDragOver={() => {}}
+            onDragLeave={() => {}}
+            onDrop={() => {}}
+          />
+        ) : (
+          <p className="java-help">{tx("选择运行脚本后启动，日志显示在这里。")}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+function frontendError(reason: unknown) {
+  const text = String(reason);
+  if (text.includes("FRONTEND_PACKAGE_MISSING"))
+    return tx("当前目录未找到 package.json，请选择前端项目目录。");
+  if (text.includes("FRONTEND_MANAGER_MISSING")) return tx("未找到包管理器，请安装后重启 uTerm。");
+  if (text.includes("FRONTEND_PROJECT_INVALID")) return tx("前端项目路径无效，请检查项目目录。");
+  if (text.includes("FRONTEND_START_FAILED")) return tx("前端任务启动失败，请检查运行环境后重试。");
+  if (text.includes("FRONTEND_SCRIPT_INVALID")) return tx("运行脚本无效，请重新打开项目。");
+  return javaError(reason);
+}

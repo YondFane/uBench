@@ -1317,7 +1317,11 @@ pub async fn java_tasks(
         };
         Ok(tasks
             .into_iter()
-            .filter(|task| task.task.root == root && !task.task.action.starts_with("python:"))
+            .filter(|task| {
+                task.task.root == root
+                    && !task.task.action.starts_with("python:")
+                    && !task.task.action.starts_with("frontend:")
+            })
             .collect())
     })
     .await

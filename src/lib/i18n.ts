@@ -41,6 +41,45 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     ...backendMessages,
     ...javaMessages,
     ...pythonMessages,
+    "无法识别项目类型，返回窗口后重试。":
+      "Could not identify the project. Return to the window to retry.",
+    "正在识别项目类型…": "Identifying project type…",
+    "当前目录未找到 pom.xml，Java 入口不可用。":
+      "No pom.xml in this directory. Java is unavailable.",
+    "当前目录未找到 package.json，前端入口不可用。":
+      "No package.json in this directory. Frontend is unavailable.",
+    "项目扫描达到上限，请选择 Python 子项目目录。":
+      "Project scan limit reached. Select the Python package directory.",
+    "未识别到 Python 源码或项目配置。": "No Python source or project configuration found.",
+    前端启动列表: "Frontend running projects",
+
+    "前端项目路径无效，请检查项目目录。":
+      "Invalid frontend project path. Check the project directory.",
+    "前端任务启动失败，请检查运行环境后重试。":
+      "Frontend task could not start. Check the runtime and retry.",
+    清空日志: "Clear logs",
+    前端: "Frontend",
+    运行任务: "Run task",
+    打开: "Open",
+    未检测到: "Not detected",
+    启动: "Start",
+    重启: "Restart",
+    输出日志: "Output",
+    移除: "Remove",
+    前端运行: "Frontend run",
+    包管理器: "Package manager",
+    运行脚本: "Run script",
+    脚本命令: "Script command",
+    更多参数: "Extra arguments",
+    安装依赖: "Install dependencies",
+    浏览器打开: "Open in browser",
+    "选择运行脚本后启动，日志显示在这里。": "Select a script and start it. Output appears here.",
+    "当前目录未找到 package.json，请选择前端项目目录。":
+      "No package.json found. Select a frontend project directory.",
+    "未找到包管理器，请安装后重启 uTerm。":
+      "Package manager not found. Install it and restart uTerm.",
+    "运行脚本无效，请重新打开项目。": "Invalid script. Reopen the project.",
+
     打开文件: "Open file",
     回滚文件: "Roll back file",
     确认回滚: "Confirm rollback",
