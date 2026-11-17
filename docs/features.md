@@ -2847,9 +2847,17 @@ and cannot submit arbitrary old WebView sources. Its file windows cannot read or
 The store retains up to eight prior snapshots and 16 original source contents, with at most 1,000
 repositories and 1,000 references per repository. Invalid/corrupt/missing data and occupied recovery
 paths block replacement; recovery files stay intact. **Reload Git favorites** explicitly resumes
-after a failure. Read-only lock waits are bounded and cancelled on close; writes do not retry
-automatically. Legacy export overlays current shared favorites under canonical and original client
-path keys while retaining archived bytes; it does not perform an installed client downgrade.
+after a failure. Without an old WebView source, opening or reloading an existing shared entry uses
+only a read; absent entries still use the frozen legacy-source discovery. Read-only lock waits are
+bounded and cancelled on close; writes do not retry automatically. Legacy export overlays current
+shared favorites under canonical and original client path keys while retaining archived bytes; it
+does not perform an installed client downgrade.
+
+A Linux real-Rust-lock regression first fails with the previous import-based reopening. After the
+change it waits for an observed writer rejection and release, loads the same references using only
+reads and verifies identical stored bytes. Five related handoff, stale-reply, close-cancellation and
+recovery checks pass. The earlier `6c79d14` ARM native explicit-reload failure remains retained;
+current-source native recovery and screenshots still require CI.
 
 The branch toolbar's **Recover Git favorites…** action opens verified snapshot and original-source
 previews. The native client also provides **File → Recover Git favorites…**. Cancel is the default;
