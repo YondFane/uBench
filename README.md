@@ -313,7 +313,8 @@ Native terminal QA: `bash scripts/macos-terminal-smoke.sh` runs two real app pro
 temporary data, a bundled standalone helper and language/theme/width screenshot artifacts. It also
 launches system Vim, enters and pastes Unicode through native terminal actions, verifies the saved
 UTF-8 file and records the actual TUI window. This does not replace manual IME acceptance. SwiftPM
-resolves the pinned SwiftTerm 1.20.0 dependency; it does not change the legacy terminal renderer.
+resolves pinned SwiftTerm 1.20.0. Both Mac build/test helpers apply the digest-checked wrapped
+Unicode search fix documented in [its origin note](vendor/swiftterm-search-wrap/ORIGIN.md).
 
 Concurrent native ownership QA: `bash scripts/macos-input-control-smoke.sh` runs two isolated native
 app processes against the same session, exercises the take-control button and passive input/resize

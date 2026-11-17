@@ -5,7 +5,64 @@ import {
   registerTerminalPerformanceProbe,
   terminalPerformanceSnapshot,
   windowsPerformancePromptReady,
+  terminalPerformanceGridAdjustment,
+  terminalPerformanceGridReady,
 } from "../src/lib/terminal-performance-qa.ts";
+
+test("common-grid fitting uses the viewport proposal while the host confirms an older grid", () => {
+  const viewport = {
+    proposedColumns: 124,
+    proposedRows: 26,
+    viewportWidth: 1064.53125,
+    viewportHeight: 423,
+    screenWidth: 995,
+    screenHeight: 528,
+    cellWidth: 995 / 118,
+    cellHeight: 16,
+    backingScale: 1,
+  };
+  const target = { columns: 120, rows: 30 };
+  const adjustment = terminalPerformanceGridAdjustment(
+    viewport,
+    { width: viewport.viewportWidth, height: viewport.viewportHeight },
+    target,
+  );
+  assert.ok(adjustment.width < viewport.viewportWidth);
+  assert.ok(adjustment.height > viewport.viewportHeight);
+  const fitted = { ...viewport, proposedColumns: 120, proposedRows: 30 };
+  assert.deepEqual(terminalPerformanceGridAdjustment(fitted, adjustment, target), {
+    width: undefined,
+    height: undefined,
+  });
+  const ready = {
+    ...target,
+    viewport: fitted,
+    parserState: {
+      hostColumns: 120,
+      hostRows: 30,
+      replaying: false,
+      renderingFrame: false,
+      closed: false,
+    },
+    writable: true,
+    receivedFrames: 14,
+    frames: 14,
+    acknowledgedFrames: 14,
+  };
+  assert.equal(terminalPerformanceGridReady(ready, target), true);
+  for (const change of [
+    { columns: 118, rows: 33 },
+    { viewport },
+    { parserState: { ...ready.parserState, hostColumns: 118, hostRows: 33 } },
+    { parserState: { ...ready.parserState, replaying: true } },
+    { parserState: { ...ready.parserState, renderingFrame: true } },
+    { parserState: { ...ready.parserState, closed: true } },
+    { receivedFrames: 15 },
+    { acknowledgedFrames: 13 },
+    { writable: false },
+  ])
+    assert.equal(terminalPerformanceGridReady({ ...ready, ...change }, target), false);
+});
 
 test("SSH trace preserves raw bytes and full-range sequence without aliasing", () => {
   const trace = createTerminalLayoutTrace();

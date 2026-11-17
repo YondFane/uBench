@@ -1113,6 +1113,18 @@ selections recover within 1,000 matches; changing the query or closing search ca
 long scans yield execution time. An exited local shell can restart from its header, retaining its
 descriptor and view with a new process generation.
 
+Native terminal search preserves wide characters across soft-wrapped rows, including a complete wide
+character in the last two cells followed by another wide character. The Mac build/test helpers apply
+a digest-checked, one-line fix to locked SwiftTerm 1.20.0; unknown checkout edits or a changed pin
+stop the build. The upstream file and MIT license are in `vendor/swiftterm-search-wrap/`.
+
+Linux Swift 6.1.2 reproduces the unpatched missed match at four right-margin positions and passes
+all 138 column/offset combinations after the fix, including case toggles. Four patch-helper tests
+cover idempotence, unknown edits, changed pins and redirected sources. These are parser/search
+checks; the actual Personal search buttons and both Mac architectures still require fresh CI. The
+failed Intel Personal capture at source `e90e738` is retained in
+[artifact14288463291](https://github.com/YondFane/uTerm/actions/runs/43990994258/artifacts/14288463291).
+
 Both clients use the same explicit restart operation. It requires the current generation, input
 control and an exited process; a failed launch retains the old replay for retry. Closing a session
 still prevents reopening that ID. Older hosts show an upgrade message before any restart is sent.
@@ -2063,6 +2075,14 @@ output marker from earlier buffer text. It compares the existing `displayLocalPa
 the directory, so extended Windows prefixes do not change the expected prompt. Readiness waits occur
 outside latency samples and before pausing the slow consumer; the workload, grid, deadlines and
 acceptance thresholds stay fixed.
+
+Common-grid setup adjusts the actual view from its current fit proposal, then waits for matching
+client/host dimensions, parsed/acknowledged frames and 250ms of stability. Delayed host resizes do
+not trigger repeated compensation from an older grid. A local regression covers the Intel failure's
+124×26 viewport proposal versus the confirmed 118×33 grid, while preserving the required 120×30
+grid. The failed original report and actual window remain in
+[artifact14288642834](https://github.com/YondFane/uTerm/actions/runs/43990994208/artifacts/14288642834);
+current-source Mac/Windows performance runs remain required.
 
 After the native build, run `python3 -B scripts/client-performance-database.py` (`python` on
 Windows). The wrapper owns one loopback PostgreSQL cluster across all sequential measurements,

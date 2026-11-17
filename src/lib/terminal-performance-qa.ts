@@ -73,6 +73,44 @@ export interface TerminalPerformanceSnapshot {
   };
 }
 
+export function terminalPerformanceGridAdjustment(
+  viewport: TerminalViewportSnapshot,
+  bounds: { width: number; height: number },
+  target: { columns: number; rows: number },
+) {
+  return {
+    width:
+      viewport.proposedColumns !== target.columns
+        ? bounds.width + (target.columns - viewport.proposedColumns + 0.25) * viewport.cellWidth
+        : undefined,
+    height:
+      viewport.proposedRows !== target.rows
+        ? bounds.height + (target.rows - viewport.proposedRows + 0.25) * viewport.cellHeight
+        : undefined,
+  };
+}
+
+export function terminalPerformanceGridReady(
+  sample: TerminalPerformanceSnapshot,
+  target: { columns: number; rows: number },
+) {
+  const state = sample.parserState;
+  return (
+    sample.columns === target.columns &&
+    sample.rows === target.rows &&
+    sample.viewport?.proposedColumns === target.columns &&
+    sample.viewport.proposedRows === target.rows &&
+    state?.hostColumns === target.columns &&
+    state.hostRows === target.rows &&
+    !state.replaying &&
+    !state.renderingFrame &&
+    !state.closed &&
+    sample.writable &&
+    sample.receivedFrames === sample.frames &&
+    sample.frames === sample.acknowledgedFrames
+  );
+}
+
 export function windowsPerformancePromptReady(
   snapshot:
     | Pick<TerminalPerformanceSnapshot, "cursorLine" | "writable" | "frames" | "acknowledgedFrames">

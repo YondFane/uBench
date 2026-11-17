@@ -240,7 +240,7 @@ merge 不一致均使门禁失败。它不修改 Issue，不执行合并或发�
 
 原生终端 QA：`bash scripts/macos-terminal-smoke.sh`
 使用临时数据及包内独立 helper，运行两个真实应用进程并保存双语／主题／宽度截图产物。还会启动系统 Vim，通过原生终端动作输入及粘贴 Unicode，核对保存文件的 UTF-8 字节并记录真实 TUI 窗口，不替代人工输入法验收。SwiftPM 解析固定的 SwiftTerm
-1.20.0 依赖，不改变旧终端渲染器。
+1.20.0 依赖；两个 Mac 构建／测试脚本均应用带摘要校验的跨行中文搜索修补，详见[来源说明](vendor/swiftterm-search-wrap/ORIGIN.md)。
 
 共享核心检查会明确执行文件系统失败案例。Unix 需以普通用户运行以便目录权限生效；Windows 使用文件占用租约验证替换失败。
 
