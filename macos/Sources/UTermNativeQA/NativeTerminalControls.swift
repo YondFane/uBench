@@ -65,7 +65,12 @@ final class NativeTerminalSearch: ObservableObject {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
             self.refresh = nil
-            if self.visible { self.count() }
+            if self.visible {
+                self.count()
+                // New output invalidates SwiftTerm's search selection as well as its cache.
+                // 新输出会同时使 SwiftTerm 的搜索选择与缓存失效。
+                if self.total > 0 && self.index == 0 { self.find(reset: true) }
+            }
         }
     }
 }

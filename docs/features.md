@@ -1122,7 +1122,8 @@ minutes to include the observed Intel build, complete interaction matrix and cac
 
 Each native split pane has its own session/directory header, 10–32 point font controls, output
 search, match-case toggle, match counter and previous/next controls. Escape closes search and
-returns input to that terminal; search-field input does not enter the PTY. Missing reverse
+returns input to that terminal; search-field input does not enter the PTY. New output refreshes the
+match count and restores a selected result when the terminal invalidates it. Missing reverse
 selections recover within 1,000 matches; changing the query or closing search cancels recovery, and
 long scans yield execution time. An exited local shell can restart from its header, retaining its
 descriptor and view with a new process generation.
@@ -1135,7 +1136,10 @@ stop the build. The upstream file and MIT license are in `vendor/swiftterm-searc
 Linux Swift 6.1.2 reproduces the unpatched missed match at four right-margin positions and passes
 all 138 column/offset combinations after the fix, including case toggles. Four patch-helper tests
 cover idempotence, unknown edits, changed pins and redirected sources. These are parser/search
-checks; the actual Personal search buttons and both Mac architectures still require fresh CI. The
+checks; the actual Personal search buttons and both Mac architectures still require fresh CI. A
+Linux coordinator simulation reproduces a lost selection after output and checks refresh, valid
+selection, case sensitivity, close cancellation and empty queries. Actual window smoke additionally
+prints new output while search is open and requires a selected result in the captured window. The
 failed Intel Personal capture at source `e90e738` is retained in
 [artifact14288463291](https://github.com/YondFane/uTerm/actions/runs/43990994258/artifacts/14288463291).
 
