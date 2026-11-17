@@ -1133,6 +1133,16 @@ character in the last two cells followed by another wide character. The Mac buil
 a digest-checked, one-line fix to locked SwiftTerm 1.20.0; unknown checkout edits or a changed pin
 stop the build. The upstream file and MIT license are in `vendor/swiftterm-search-wrap/`.
 
+Native terminal growth preserves blank rows below the cursor and retains the bottom-cursor
+scrollback behavior. Both Mac build/test helpers apply the pinned, digest-checked
+[SwiftTerm resize correction](../vendor/swiftterm-resize-cursor/ORIGIN.md). Linux Swift 6.1.2 passes
+five parser regressions, including the complete packet bytes from the
+[failed Intel trace](https://github.com/YondFane/uTerm/actions/runs/44025024771/artifacts/14307154226).
+Expected states are independently checked with the production xterm writer. All 128 Python checks
+pass, including five patch-safety regressions. These are parser and helper checks; fresh macOS
+runtime and window validation of this correction remain pending. Shared Bash prompt fragments remain
+unresolved under #53.
+
 Linux Swift 6.1.2 reproduces the unpatched missed match at four right-margin positions and passes
 all 138 column/offset combinations after the fix, including case toggles. Four patch-helper tests
 cover idempotence, unknown edits, changed pins and redirected sources. These are parser/search

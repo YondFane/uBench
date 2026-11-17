@@ -1,0 +1,70 @@
+{
+  "description": "Reduced actual Mac packet/resize transition; expected states are produced by xterm, not a post-fix native capture.",
+  "sourceHeadSHA": "403bd8419176616820ed83983195f63523204f2b",
+  "testedMergeSHA": "e2ec42d0b0fbc91e0198abcb75373068da4f5ec9",
+  "artifactURL": "https://github.com/YondFane/uTerm/actions/runs/44025024771/artifacts/14307154226",
+  "sourceReport": "terminal-live.json",
+  "sourceReportSHA256": "7e66ea4e2027b97c1f3adbee3087931ceee0a2e2e77dd90cc29b5260a4df9797",
+  "traceID": "325F80DC-7288-467D-BB4F-6C04A70C1136",
+  "initialColumns": 32,
+  "initialRows": 33,
+  "events": [
+    {
+      "event": "packet-before",
+      "sourceEventIndex": 112,
+      "columns": 32,
+      "rows": 33,
+      "sequence": "128",
+      "reset": true,
+      "bytesBase64": "G2MNClRoZSBkZWZhdWx0IGludGVyYWN0aXZlIHNoZWxsIGlzDQogbm93IHpzaC4NClRvIHVwZGF0ZSB5b3VyIGFjY291bnQgDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KDQoNCg0KG1s/MjVoG1ttG1tIG1tKdG8gdXNlIHpzaCwgcGxlYXNlIHJ1biBgYw0KaHNoIC1zIC9iaW4venNoYC4NCkZvciBtb3JlIGRldGFpbHMsIHBsZWFzZSB2aXNpdCBodHRwczovL3N1cHBvcnQuYQ0KcHBsZS5jb20va2IvSFQyMDgwNTAuDQpzamMyMC1iYjY1NS1kYTI4MDE3ZS0yYjNiLTQ0NGUtODU3OC04ZGRjMmZmZGIwNGYNCi04RTgyNjk0ODg3NjM6dXRlcm0tbmF0aXZlLXFhLWR4amlkeGdrIHJ1bm5lciQgUA0KUzE9J1VURVJNX1FBXycnUFJPTVBUX0FCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaDQpfMDEyMzQ1Njc4OV9BQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWl8wMTIzNDU2NzgNCjlfRU5EPiAnOyBleHBvcnQgUFMxDQpVVEVSTV9RQV9QUk9NUFRfQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpfMDEyMzQNCjU2Nzg5X0FCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaXzAxMjM0NTY3ODlfRU5EPg0KIHByaW50ZiAnU0VDT05EXyVzXG4nIFJFQURZDQpTRUNPTkRfUkVBRFkNClVURVJNX1FBX1BST01QVF9BQkNERUZHDQpISUpLTE1OT1BRUlNUVVZXWFlaXzAxMg0KMzQ1Njc4OV9BQkNERUZHSElKS0xNTk8NClBRUlNUVVZXWFlaXzAxMjM0NTY3ODlfDQpFTkQ+IBs+G1s/MWwbWz8yMDA0bA==",
+      "expected": {
+        "cursorX": 5,
+        "cursorY": 24,
+        "displayRow": 55,
+        "text": "\nThe default interactive shell is\n now zsh.\nTo update your account \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nto use zsh, please run `c\nhsh -s /bin/zsh`.\nFor more details, please visit h\nttps://support.a\npple.com/kb/HT208050.\nsjc20-bb655-da28017e-2b3b-444e-8\n578-8ddc2ffdb04f\n-8E8269488763:uterm-native-qa-dx\njidxgk runner$ P\nS1='UTERM_QA_''PROMPT_ABCDEFGHIJ\nKLMNOPQRSTUVWXYZ\n_0123456789_ABCDEFGHIJKLMNOPQRST\nUVWXYZ_012345678\n9_END> '; export PS1\nUTERM_QA_PROMPT_ABCDEFGHIJKLMNOP\nQRSTUVWXYZ_01234\n56789_ABCDEFGHIJKLMNOPQRSTUVWXYZ\n_0123456789_END>\n printf 'SECOND_%s\\n' READY\nSECOND_READY\nUTERM_QA_PROMPT_ABCDEFG\nHIJKLMNOPQRSTUVWXYZ_012\n3456789_ABCDEFGHIJKLMNO\nPQRSTUVWXYZ_0123456789_\nEND> "
+      },
+      "originalObserved": {
+        "cursorX": 5,
+        "cursorY": 24,
+        "displayRow": 55
+      }
+    },
+    {
+      "event": "view-resize",
+      "sourceEventIndex": 116,
+      "columns": 99,
+      "rows": 56,
+      "expected": {
+        "cursorX": 5,
+        "cursorY": 24,
+        "displayRow": 48,
+        "text": "\nThe default interactive shell is\n now zsh.\nTo update your account \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nto use zsh, please run `c\nhsh -s /bin/zsh`.\nFor more details, please visit https://support.a\npple.com/kb/HT208050.\nsjc20-bb655-da28017e-2b3b-444e-8578-8ddc2ffdb04f\n-8E8269488763:uterm-native-qa-dxjidxgk runner$ P\nS1='UTERM_QA_''PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ\n_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_012345678\n9_END> '; export PS1\nUTERM_QA_PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_01234\n56789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_END>\n printf 'SECOND_%s\\n' READY\nSECOND_READY\nUTERM_QA_PROMPT_ABCDEFG\nHIJKLMNOPQRSTUVWXYZ_012\n3456789_ABCDEFGHIJKLMNO\nPQRSTUVWXYZ_0123456789_\nEND> "
+      },
+      "originalObserved": {
+        "cursorX": 5,
+        "cursorY": 47,
+        "displayRow": 25
+      }
+    },
+    {
+      "event": "packet-before",
+      "sourceEventIndex": 117,
+      "columns": 32,
+      "rows": 33,
+      "sequence": "129",
+      "reset": false,
+      "bytesBase64": "DRtbSxtbQRtbQRtbQRtbQVVURVJNX1FBX1BST01QVF9BQkNERUZHSElKS0xNTk9QUQ1RUlNUVVZXWFlaXzAxMjM0NTY3ODlfQUJDREVGR0hJSksNS0xNTk9QUVJTVFVWV1hZWl8wMTIzNDU2Nzg5X0VORD4gDSA=",
+      "expected": {
+        "cursorX": 1,
+        "cursorY": 23,
+        "displayRow": 55,
+        "text": "\nThe default interactive shell is\n now zsh.\nTo update your account \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nto use zsh, please run `c\nhsh -s /bin/zsh`.\nFor more details, please visit h\nttps://support.a\npple.com/kb/HT208050.\nsjc20-bb655-da28017e-2b3b-444e-8\n578-8ddc2ffdb04f\n-8E8269488763:uterm-native-qa-dx\njidxgk runner$ P\nS1='UTERM_QA_''PROMPT_ABCDEFGHIJ\nKLMNOPQRSTUVWXYZ\n_0123456789_ABCDEFGHIJKLMNOPQRST\nUVWXYZ_012345678\n9_END> '; export PS1\nUTERM_QA_PROMPT_ABCDEFGHIJKLMNOP\nQRSTUVWXYZ_01234\n56789_ABCDEFGHIJKLMNOPQRSTUVWXYZ\n_0123456789_END>\n printf 'SECOND_%s\\n' READY\nSECOND_READY\nUTERM_QA_PROMPT_ABCDEFGHIJKLMNOP\nQRSTUVWXYZ_0123456789_ABCDEFGHIJ\nKLMNOPQRSTUVWXYZ_0123456789_END>\n QRSTUVWXYZ_0123456789_"
+      },
+      "originalObserved": {
+        "cursorX": 1,
+        "cursorY": 31,
+        "displayRow": 47
+      }
+    }
+  ]
+}

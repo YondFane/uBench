@@ -28,6 +28,7 @@ cargo build --locked --manifest-path crates/utermd-local/Cargo.toml --bin utermd
 native_rust_target="${CARGO_TARGET_DIR:-$PWD/crates/uterm-ffi/target}"
 swift package --force-resolved-versions --package-path macos --scratch-path "$native_swift_root" resolve
 python3 scripts/swiftterm-search-patch.py "$native_swift_root"
+python3 scripts/swiftterm-resize-patch.py "$native_swift_root"
 swift build --force-resolved-versions --package-path macos --configuration "$native_configuration" "${native_swift_flags[@]}" -Xlinker "$native_rust_target/$native_configuration/libuterm_ffi.a" -Xlinker -framework -Xlinker Security -Xlinker -framework -Xlinker SystemConfiguration -Xlinker -rpath -Xlinker '@executable_path/../Frameworks'
 native_bin=$(swift build --package-path macos --configuration "$native_configuration" "${native_swift_flags[@]}" --show-bin-path)
 rm -rf "$native_app"

@@ -314,7 +314,9 @@ temporary data, a bundled standalone helper and language/theme/width screenshot 
 launches system Vim, enters and pastes Unicode through native terminal actions, verifies the saved
 UTF-8 file and records the actual TUI window. This does not replace manual IME acceptance. SwiftPM
 resolves pinned SwiftTerm 1.20.0. Both Mac build/test helpers apply the digest-checked wrapped
-Unicode search fix documented in [its origin note](vendor/swiftterm-search-wrap/ORIGIN.md).
+Unicode search fix documented in [its origin note](vendor/swiftterm-search-wrap/ORIGIN.md). They
+also apply the [pinned cursor-growth fix](vendor/swiftterm-resize-cursor/ORIGIN.md) before
+compilation.
 
 Concurrent native ownership QA: `bash scripts/macos-input-control-smoke.sh` runs two isolated native
 app processes against the same session, exercises the take-control button and passive input/resize
