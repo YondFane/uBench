@@ -3,7 +3,7 @@ title: uTerm 功能说明
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-05
+updated: 2026-11-17
 ---
 
 # uTerm 功能说明
@@ -2534,6 +2534,9 @@ React 组件位于 `src/components/`，状态和纯逻辑位于 `src/lib/`，Tau
   管理任务身份、快照及有界回放历史。
 
 ## 验证与限制
+
+Linux 检查覆盖版本元数据、1.0.0 双语说明、发布辅助脚本、TypeScript 和前端生产构建。发布流程通过 Release
+ID 定位并发布草稿；原生平台验收状态仍以下文记录为准。
 
 ### Windows 自动化检查
 

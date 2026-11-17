@@ -193,7 +193,15 @@ jobs:
           JS
           gh release create "$RELEASE_TAG" release/uTerm-* release/latest*.json \
             --verify-tag --draft --latest=false --title "uTerm $VERSION" --notes-file release-notes.md
-          gh release edit "$RELEASE_TAG" --draft=false --latest=false
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > draft-releases.json
+          RELEASE_ID=$(node --input-type=module - <<'JS'
+          import { readFileSync } from 'node:fs';
+          const matches = JSON.parse(readFileSync('draft-releases.json', 'utf8')).filter(value => value.tag_name === process.env.RELEASE_TAG && value.draft);
+          if (matches.length !== 1 || !Number.isSafeInteger(matches[0].id)) throw new Error('Expected exactly one matching draft release');
+          console.log(matches[0].id);
+          JS
+          )
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=false
       - name: Verify public downloads
         run: |
           for TARGET in windows-x86_64 darwin-aarch64 darwin-x86_64; do

@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-05
+updated: 2026-11-17
 ---
 
 # uTerm feature guide
@@ -4247,6 +4247,10 @@ use separate Cargo manifests and lockfiles.
   execution. `daemon.rs` owns task identity, snapshots and bounded replay history.
 
 ## Validation and limits
+
+Linux checks cover version metadata, bilingual 1.0.0 notes, release helpers, TypeScript and the
+production frontend build. The publisher resolves its draft by release ID before publication; native
+platform acceptance remains as recorded below.
 
 ### Windows automated checks
 
