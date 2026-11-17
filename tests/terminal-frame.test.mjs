@@ -42,6 +42,8 @@ test("terminal frames reject truncation, invalid UTF-8/JSON and invalid replay m
     { ...metadata, sequence: -1 },
     { ...metadata, rows: 0 },
     { ...metadata, reset: "true" },
+    { ...metadata, resize_reset: "true" },
+    { ...metadata, reset: false, resize_reset: true },
     { ...metadata, agent_activity_error: 5 },
   ])
     assert.throws(() => decodeTerminalFrame(encode(header)));
@@ -50,6 +52,17 @@ test("terminal frames reject truncation, invalid UTF-8/JSON and invalid replay m
   assert.throws(() => decodeTerminalFrame(invalid));
   new Uint8Array(invalid)[4] = 33;
   assert.throws(() => decodeTerminalFrame(invalid));
+});
+
+test("ordered resize resets retain their marker and every sequence digit while older headers remain valid", () => {
+  for (const resize_reset of [undefined, false, true]) {
+    const header = { ...metadata, sequence: "18446744073709551615", resize_reset };
+    const decoded = decodeTerminalFrame(encode(header));
+    assert.equal(decoded.resize_reset, resize_reset);
+    assert.equal(decoded.reset, true);
+    assert.equal(decoded.sequence, 18446744073709551615n);
+    assert.equal(terminalAcknowledgement(decoded.sequence), "18446744073709551615");
+  }
 });
 
 test("terminal frames validate independent activity events while accepting older hosts", () => {

@@ -60,9 +60,17 @@ enum TerminalControlsSmoke {
         try await click(window, id: control("match-case"))
         try await TerminalSmoke.wait("Apply actual case-sensitive toggle") { session.search.matchCase && session.search.total == 0 }
         try await click(window, id: control("match-case"))
-        try await TerminalSmoke.wait("Restore case-insensitive matches") { !session.search.matchCase && session.search.total == 2 }
+        try await TerminalSmoke.wait("Restore case-insensitive matches and selection") { !session.search.matchCase && session.search.total == 2 && session.search.index > 0 }
+        session.enqueue(Data("printf 'SEARCH_UPDATE_%s\\n' READY\r".utf8))
+        try await TerminalSmoke.wait("Parse and acknowledge output while native search remains open") {
+            session.text.contains("SEARCH_UPDATE_READY") && session.qaRenderedFrames == session.qaReceivedFrames && session.qaAcknowledgedFrames == session.qaRenderedFrames
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        try await TerminalSmoke.wait("Restore the selected match after output invalidates the search cache") { session.search.total == 2 && session.search.index > 0 }
         let screenshot = "personal-\(phase)-terminal-search.png"
         try await TerminalSmoke.capture(window: window, path: root.appendingPathComponent(screenshot))
+        guard session.search.index > 0 && session.search.total == 2 else { throw BridgeFailure(code: "TERMINAL_SEARCH_SELECTION", message: "Actual search capture lost its current match") }
+        let capturedSearchIndex = session.search.index, capturedSearchTotal = session.search.total
         captures.append(screenshot)
         report["captures"] = captures
         try await click(window, id: control("close-search"))
@@ -92,12 +100,13 @@ enum TerminalControlsSmoke {
         await model.patchSettings(["fontSize": .number(size)])
         guard model.settings["fontSize"].number == size, session.view.font.pointSize == CGFloat(size), model.error.isEmpty else { throw BridgeFailure(code: "TERMINAL_FONT_RESTORE", message: "Font controls did not restore the saved size") }
         var proof: [String: Any] = [:]
-        for key in ["passed", "actualFontButtonsAppliedAndRestored", "fontWritesRemainAvailableDuringFileRefresh", "fontBoundsDisabled", "unicodeCaseCountsAndNavigation", "keyboardOpenAndEscape", "keyboardShiftFindRoutesProjectSearch", "searchInputDidNotReachPTY", "terminalIdentityAndGenerationRetained", "explicitRestartRetainedDescriptorAndView"] { proof[key] = true }
+        for key in ["passed", "actualFontButtonsAppliedAndRestored", "fontWritesRemainAvailableDuringFileRefresh", "fontBoundsDisabled", "unicodeCaseCountsAndNavigation", "outputRefreshRetainedSearchSelection", "keyboardOpenAndEscape", "keyboardShiftFindRoutesProjectSearch", "searchInputDidNotReachPTY", "terminalIdentityAndGenerationRetained", "explicitRestartRetainedDescriptorAndView"] { proof[key] = true }
         proof["generationBeforeRestart"] = generation ?? ""
         proof["restartedGeneration"] = session.generation ?? ""
         proof["sessionID"] = id
         proof["searchInputBytesBefore"] = inputBefore
         proof["searchInputBytesAfter"] = session.qaUserInputBytes
+        proof["capturedSearchIndex"] = capturedSearchIndex; proof["capturedSearchTotal"] = capturedSearchTotal
         proof["screenshot"] = screenshot; proof["sourceHeadSHA"] = report["sourceHeadSHA"] ?? ""; proof["testedMergeSHA"] = report["testedMergeSHA"] ?? ""
         proof["platform"] = "macOS"; proof["architecture"] = report["architecture"] ?? ""; proof["system"] = ProcessInfo.processInfo.operatingSystemVersionString
         proof["width"] = Int(window.contentView?.bounds.width ?? 0); proof["height"] = Int(window.contentView?.bounds.height ?? 0)

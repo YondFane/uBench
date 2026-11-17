@@ -138,6 +138,9 @@ ARM64／X64 DMG和ZIP附件，不设置自动过期、下载无需登录。 **ma
 `python3 -B scripts/macos-updates-smoke.py --personal`
 验证真实 SDK 更新。详见[个人安装与更新步骤](docs/features.zh-CN.md#macos-个人应用)。已有 Tauri／QA 配置和稳定发布工作流保持独立。
 
+Windows CI另运行 `pwsh -File scripts/windows-window-capture.ps1 -SelfTest`
+检查空白客户区截图；这些合成像素判断测试与真实应用截图分开执行。
+
 共享核心检查使用 `pnpm test:core` 和 `pnpm contracts:check`。共享 Java 任务检查需要 JDK 21（设置
 `JAVA_HOME` 并将其 `bin` 加入 `PATH`）；应用构建仍不要求或捆绑 JDK。`uterm-core::{java,python}`
 管理共用运行配置及任务规则，Tauri 提供平台适配，生成的 DTO 保持 Swift／TypeScript 边界一致。执行
@@ -237,7 +240,7 @@ merge 不一致均使门禁失败。它不修改 Issue，不执行合并或发�
 
 原生终端 QA：`bash scripts/macos-terminal-smoke.sh`
 使用临时数据及包内独立 helper，运行两个真实应用进程并保存双语／主题／宽度截图产物。还会启动系统 Vim，通过原生终端动作输入及粘贴 Unicode，核对保存文件的 UTF-8 字节并记录真实 TUI 窗口，不替代人工输入法验收。SwiftPM 解析固定的 SwiftTerm
-1.20.0 依赖，不改变旧终端渲染器。
+1.20.0 依赖；两个 Mac 构建／测试脚本均应用带摘要校验的跨行中文搜索修补，详见[来源说明](vendor/swiftterm-search-wrap/ORIGIN.md)。
 
 共享核心检查会明确执行文件系统失败案例。Unix 需以普通用户运行以便目录权限生效；Windows 使用文件占用租约验证替换失败。
 
@@ -341,6 +344,9 @@ ARM／Intel 通过，持久标签／窗口顺序及完整编辑验收仍待完�
 
 原生文件面板通过 `src/native-files.tsx` 与限定范围的 `FilesHost.swift` 调用接入共用
 `src/components/FilePanel.tsx`，文件操作保留根目录检查与编辑器草稿保护。同一工作区内替换原生面板后保留已复制文件的来源，路径不写入磁盘。仍要求当前源码的原生交互及匹配截图；Git／GitHub 工作台嵌入及跨工作区文件复制对齐仍待完成。
+
+宿主回放缓存使用 `vendor/term-wm-vt100` 中 MIT 许可解析器的本地副本，`ORIGIN.md`
+记录来源、软件包摘要及局部修复。正常屏幕改变尺寸时保留光标下方已写入行，仅缩小高度时也保留末尾输出；备用屏幕应用保留矩阵布局。Cargo 在常规构建时读取本地源码并下载其注册表依赖。
 
 共享回环控制服务位于
 `crates/utermd-local/src/control/server.rs`，Tauri 与核心操作复用同一队列及生命周期；宿主为该服务直接声明 Tokio 和 tempfile。`pnpm test:host`

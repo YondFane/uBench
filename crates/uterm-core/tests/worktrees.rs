@@ -233,6 +233,7 @@ fn deletion_checks_live_host_sessions_without_restarting_or_closing_them() {
     let Reply::Opened { .. } = client
         .request(Operation::Open {
             spec: SessionSpec {
+                scrollback: None,
                 id: "orphan-qa".into(),
                 directory: nested,
                 shell: "default".into(),

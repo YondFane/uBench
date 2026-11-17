@@ -1,0 +1,591 @@
+{
+  "description": "Local host replay of the captured Windows tail fixture, including canonical resize snapshots. This is a cross-language regression fixture, not real-window acceptance.",
+  "inputFixture": "terminal-windows-ssh-tail-replay.json",
+  "frames": [
+    {
+      "columns": 80,
+      "phase": "frames",
+      "reset": true,
+      "resizeReset": false,
+      "rows": 24,
+      "sequence": "0",
+      "snapshotText": "\u001bc\u001b[?25h\u001b[m\u001b[H\u001b[J\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 80,
+      "inputIndex": 0,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 24,
+      "sequence": "1"
+    },
+    {
+      "columns": 35,
+      "phase": "frames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 15,
+      "sequence": "2",
+      "snapshotText": "\u001bc\u001b[?25h\u001b[m\u001b[H\u001b[J\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 1,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 15,
+      "sequence": "3"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 2,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 15,
+      "sequence": "4"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 3,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 15,
+      "sequence": "5"
+    },
+    {
+      "columns": 35,
+      "phase": "frames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 14,
+      "sequence": "6",
+      "snapshotText": "\u001bc\u001b[?25h\u001b[m\u001b[H\u001b[J\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 4,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "7"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 5,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "8"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 6,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "9"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 7,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "10"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 8,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "11"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 9,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "12"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 10,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "13"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 11,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "14"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 12,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "15"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 13,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "16"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 14,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "17"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 15,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "18"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 16,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "19"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 17,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "20"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 18,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "21"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 19,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "22"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 20,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "23"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 21,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "24"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 22,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "25"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 23,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "26"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 24,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "27"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 25,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "28"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 26,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "29"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 27,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "30"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 28,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "31"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 29,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "32"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 30,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "33"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 31,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "34"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 32,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "35"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 33,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "36"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 34,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "37"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 35,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "38"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 36,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "39"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 37,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "40"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 38,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "41"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 39,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "42"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 40,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "43"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 41,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "44"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 42,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "45"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 43,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "46"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 44,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "47"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 45,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "48"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 46,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "49"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 47,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "50"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 48,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "51"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 49,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "52"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 50,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "53"
+    },
+    {
+      "columns": 34,
+      "phase": "frames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 14,
+      "sequence": "54",
+      "snapshotText": "\u001bcMicrosoft Windows [Version 10.0.26\r\n100.33674]\r\n(c) Microsoft Corporation. All rig\r\nhts reserved.\r\n\r\nrunneradmin@runnervmm7ud1 C:\\Users\r\n\\runneradmin>powershell -NoProfile\r\n -\r\nCommand \"Write-Output ('UTERM_' + \r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[?25h\u001b[m\u001b[H\u001b[J'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + '_END')\"\r\nUTERM_SSH_TAURI_QA\r\nUTERM_SSH_REPLAY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_END\u001b[13;1Hrunneradmin@runnervmm7ud1 C:\\Users\\runneradmin>\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 34,
+      "inputIndex": 51,
+      "phase": "frames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "55"
+    },
+    {
+      "columns": 34,
+      "phase": "reopenFrames",
+      "reset": true,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "55",
+      "snapshotText": "\u001bcMicrosoft Windows [Version 10.0.26\r\n100.33674]\r\n(c) Microsoft Corporation. All rig\r\nhts reserved.\r\n\r\nrunneradmin@runnervmm7ud1 C:\\Users\r\n\\runneradmin>powershell -NoProfile\r\n -\r\nCommand \"Write-Output ('UTERM_' + \r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[?25h\u001b[m\u001b[H\u001b[J'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + '_END')\"\r\nUTERM_SSH_TAURI_QA\r\nUTERM_SSH_REPLAY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_END       \u001b[13;1Hrunneradmin@runnervmm7ud1 C:\\Users\\runneradmin>\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 35,
+      "phase": "reopenFrames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 15,
+      "sequence": "56",
+      "snapshotText": "\u001bcMicrosoft Windows [Version 10.0.261\r\n00.33674]\r\n(c) Microsoft Corporation. All righ\r\nts reserved.\r\n\r\nrunneradmin@runnervmm7ud1 C:\\Users\\\r\nrunneradmin>powershell -NoProfile -\r\nCommand \"Write-Output ('UTERM_' + \r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[?25h\u001b[m\u001b[H\u001b[J\u001b[3;1H'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + '_END')\"\r\nUTERM_SSH_TAURI_QA\r\nUTERM_SSH_REPLAY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_END       \u001b[14;1Hrunneradmin@runnervmm7ud1 C:\\Users\r\n\\runneradmin>\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 1,
+      "phase": "reopenFrames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 15,
+      "sequence": "57"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 2,
+      "phase": "reopenFrames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 15,
+      "sequence": "58"
+    },
+    {
+      "columns": 35,
+      "phase": "reopenFrames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 14,
+      "sequence": "59",
+      "snapshotText": "\u001bcMicrosoft Windows [Version 10.0.261\r\n00.33674]\r\n(c) Microsoft Corporation. All righ\r\nts reserved.\r\n\r\nrunneradmin@runnervmm7ud1 C:\\Users\\\r\nrunneradmin>powershell -NoProfile -\r\nCommand \"Write-Output ('UTERM_' + \r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[?25h\u001b[m\u001b[H\u001b[J'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + '_END')\" UTERM_SSH_TAURI_QA\r\nUTERM_SSH_REPLAY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_END\u001b[12;1Hrunneradmin@runnervmm7ud1 C:\\Users\\runneradmin>\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 3,
+      "phase": "reopenFrames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "60"
+    },
+    {
+      "columns": 35,
+      "inputIndex": 4,
+      "phase": "reopenFrames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "61"
+    },
+    {
+      "columns": 34,
+      "phase": "reopenFrames",
+      "reset": true,
+      "resizeReset": true,
+      "rows": 14,
+      "sequence": "62",
+      "snapshotText": "\u001bcMicrosoft Windows [Version 10.0.26\r\n100.33674]\r\n(c) Microsoft Corporation. All rig\r\nhts reserved.\r\n\r\nrunneradmin@runnervmm7ud1 C:\\Users\r\n\\runneradmin>powershell -NoProfile\r\n -\r\nCommand \"Write-Output ('UTERM_' + \r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[?25h\u001b[m\u001b[H\u001b[J'SSH_TAURI_QA'); Write-Output ('UTERM_SSH_REPLAY_' + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + '_END')\" UTERM_SSH_TAURI_QA\r\nUTERM_SSH_REPLAY_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_END\u001b[12;1Hrunneradmin@runnervmm7ud1 C:\\Users\\runneradmin>\u001b>\u001b[?1l\u001b[?2004l"
+    },
+    {
+      "columns": 34,
+      "inputIndex": 5,
+      "phase": "reopenFrames",
+      "reset": false,
+      "resizeReset": false,
+      "rows": 14,
+      "sequence": "63"
+    }
+  ]
+}

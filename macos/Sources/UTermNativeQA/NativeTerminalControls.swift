@@ -65,7 +65,12 @@ final class NativeTerminalSearch: ObservableObject {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
             self.refresh = nil
-            if self.visible { self.count() }
+            if self.visible {
+                self.count()
+                // New output invalidates SwiftTerm's search selection as well as its cache.
+                // 新输出会同时使 SwiftTerm 的搜索选择与缓存失效。
+                if self.total > 0 && self.index == 0 { self.find(reset: true) }
+            }
         }
     }
 }
@@ -105,7 +110,7 @@ struct NativeTerminalHeader: View {
     }
     private var textFont: NSFont { NativePreferences.font(model.settings["interfaceFont"].string ?? "", size: 11) }
     private var flowItems: [CoreChromeLayout.HeaderItem] {
-        func measured(_ text: String, font: NSFont) -> Double { Double((text as NSString).size(withAttributes: [.font: font]).width) }
+        func measured(_ text: String, font: NSFont) -> Double { CoreChromeTextMetrics.width(text, fontName: font.fontName, pointSize: Double(font.pointSize)) }
         let line = Double(ceil(textFont.ascender - textFont.descender + textFont.leading))
         let nameFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
         var items: [CoreChromeLayout.HeaderItem] = [.init("name", width: measured(session.name, font: nameFont), height: Double(ceil(nameFont.ascender - nameFont.descender + nameFont.leading))), .init("directory", width: 100, height: line)]

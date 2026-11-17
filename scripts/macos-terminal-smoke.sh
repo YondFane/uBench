@@ -83,3 +83,4 @@ with tempfile.TemporaryDirectory(prefix='uterm-native-qa-') as root:
         (evidence/(name+'.json')).write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     print(json.dumps({'sourceSHA':first['sourceSHA'],'sessionCount':2,'generationRetained':True,'normalExitCodes':[0,0],'captures':first['captures']},ensure_ascii=False))
 PY
+node --experimental-strip-types scripts/native-terminal-parity.mjs macos/.build/evidence "${PR_HEAD_SHA:-$(git rev-parse HEAD)}" "$(git rev-parse HEAD)"

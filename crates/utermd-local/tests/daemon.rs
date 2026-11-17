@@ -162,6 +162,7 @@ fn delayed_read_cannot_publish_readonly_state_after_the_same_client_takes_contro
     });
     client
         .request(Operation::Resize {
+            scrollback: None,
             id: "control-race".into(),
             generation: generation.clone(),
             rows: 31,
@@ -200,6 +201,7 @@ fn session_control_rejects_old_writers_and_sizes_while_both_real_clients_keep_re
     );
     let resize = |client: &Client, rows, cols| {
         client.request(Operation::Resize {
+            scrollback: None,
             id: "controlled".into(),
             generation: generation.clone(),
             rows,
@@ -275,6 +277,7 @@ fn session_control_rejects_old_writers_and_sizes_while_both_real_clients_keep_re
     assert!(host
         .client
         .request(Operation::Resize {
+            scrollback: None,
             id: "controlled".into(),
             generation: generation.clone(),
             rows: 66,
@@ -397,6 +400,7 @@ fn normal_stop_waits_for_child_cleanup_and_force_stop_remains_available() {
             .client
             .request(Operation::OpenTask {
                 spec: SessionSpec {
+                    scrollback: None,
                     id: id.into(),
                     directory: root.clone(),
                     shell: "default".into(),
@@ -602,6 +606,7 @@ fn python_tasks_stream_reconnect_and_terminate_web_reload_children() {
             ],
         });
         let spec = SessionSpec {
+            scrollback: None,
             id: format!("python-{mode}"),
             directory: root.clone(),
             shell: "default".into(),
@@ -752,6 +757,7 @@ fn completed_task_drains_both_streams_before_publishing_exit() {
     #[cfg(unix)]
     let (program, arguments) = (PathBuf::from("/bin/sh"), vec!["-c".into(), "i=0; while [ $i -lt 2000 ]; do printf 'output-%s\\n' \"$i\"; printf 'error-%s\\n' \"$i\" >&2; i=$((i+1)); done; printf 'FINAL_STDOUT_中文\\n'; printf 'FINAL_STDERR_中文\\n' >&2; exit 7".into()]);
     let spec = SessionSpec {
+        scrollback: None,
         id: "completed-log".into(),
         directory: root.clone(),
         shell: "default".into(),
@@ -838,6 +844,7 @@ fn structured_tasks_reconnect_keep_output_and_stay_out_of_shell_discovery() {
         )
     };
     let spec = SessionSpec {
+        scrollback: None,
         id: "java-task".into(),
         directory: root.clone(),
         shell: "default".into(),
@@ -892,6 +899,7 @@ fn structured_tasks_reconnect_keep_output_and_stay_out_of_shell_discovery() {
     for cols in [40, 220] {
         host.client
             .request(Operation::Resize {
+                scrollback: None,
                 id: spec.id.clone(),
                 generation: generation.clone(),
                 rows: 12,
@@ -921,6 +929,7 @@ fn structured_tasks_reconnect_keep_output_and_stay_out_of_shell_discovery() {
         .client
         .request(Operation::OpenTask {
             spec: SessionSpec {
+                scrollback: None,
                 id: "duplicate-java-task".into(),
                 ..spec.clone()
             },
@@ -1001,6 +1010,93 @@ fn structured_tasks_reconnect_keep_output_and_stay_out_of_shell_discovery() {
         })
         .is_err());
 }
+#[test]
+fn real_host_retains_configured_long_history_and_reopens_with_new_display_preferences() {
+    let mut host = RunningHost::new();
+    let spec = SessionSpec {
+        scrollback: Some(5000),
+        id: "configured-history".into(),
+        directory: host.directory.clone(),
+        shell: "default".into(),
+        agent: None,
+        ssh: None,
+    };
+    let Reply::Opened { generation } = host
+        .client
+        .request(Operation::Open {
+            spec: spec.clone(),
+            rows: 24,
+            cols: 80,
+        })
+        .unwrap()
+    else {
+        panic!("Expected hosted session")
+    };
+    host.sessions.push((spec.id.clone(), generation.clone()));
+    let command = if cfg!(windows) {
+        "0..3999 | ForEach-Object { 'CAPACITY_{0:D4}' -f $_ }; Write-Output ('CAPACITY_' + 'DONE')\r"
+    } else {
+        "i=0; while test $i -lt 4000; do printf 'CAPACITY_%04d\\n' $i; i=$((i+1)); done; printf 'CAPACITY_%s\\n' DONE\n"
+    };
+    host.write(&spec.id, &generation, command);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let frame = host.read(&spec.id, &generation, None);
+        if String::from_utf8_lossy(&frame.data).contains("CAPACITY_DONE") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Long history did not finish: {:?}",
+            frame.error
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    host.client
+        .request(Operation::Resize {
+            id: spec.id.clone(),
+            generation: generation.clone(),
+            rows: 24,
+            cols: 79,
+            scrollback: Some(5000),
+        })
+        .unwrap();
+    let mut changed = spec.clone();
+    changed.scrollback = Some(8000);
+    let Reply::Opened {
+        generation: reopened,
+    } = host
+        .client
+        .request(Operation::Open {
+            spec: changed,
+            rows: 30,
+            cols: 100,
+        })
+        .unwrap()
+    else {
+        panic!("Expected retained generation")
+    };
+    assert_eq!(reopened, generation);
+    let retained = host.read(&spec.id, &generation, None);
+    assert_eq!((retained.rows, retained.cols), (24, 79));
+    let text = String::from_utf8_lossy(&retained.data);
+    assert!(text.contains("CAPACITY_0000"));
+    assert!(text.contains("CAPACITY_3999"));
+    host.client
+        .request(Operation::Resize {
+            id: spec.id.clone(),
+            generation: generation.clone(),
+            rows: 24,
+            cols: 79,
+            scrollback: Some(100),
+        })
+        .unwrap();
+    let reduced = host.read(&spec.id, &generation, None);
+    let text = String::from_utf8_lossy(&reduced.data);
+    assert!(!text.contains("CAPACITY_0000"));
+    assert!(text.contains("CAPACITY_3999"));
+}
+
 impl RunningHost {
     fn new() -> Self {
         let directory =
@@ -1018,6 +1114,7 @@ impl RunningHost {
     }
     fn open(&mut self, id: &str) -> String {
         let spec = SessionSpec {
+            scrollback: None,
             ssh: None,
             id: id.into(),
             directory: self.directory.clone(),
@@ -1138,6 +1235,7 @@ fn session_requires_an_explicit_existing_directory() {
             .client
             .request(Operation::Open {
                 spec: SessionSpec {
+                    scrollback: None,
                     ssh: None,
                     id: "invalid-directory".into(),
                     directory,
@@ -1312,6 +1410,7 @@ fn client_process_exit_keeps_shell_and_background_work_alive() {
         )
         .expect("child starts host");
         let spec = SessionSpec {
+            scrollback: None,
             ssh: None,
             id: "parent-exit".into(),
             directory: directory.clone(),
@@ -1486,6 +1585,7 @@ fn custom_agent_arguments_and_reporter_environment_reach_the_daemon() {
     let Reply::Opened { generation } = client
         .request(Operation::Open {
             spec: SessionSpec {
+                scrollback: None,
                 ssh: None,
                 id: "custom-session".into(),
                 directory: root.clone(),
@@ -1543,6 +1643,7 @@ fn alternate_screen_and_resize_survive_renderer_reattachment() {
     assert!(frame.data.windows(8).any(|part| part == b"\x1b[?1049h"));
     host.client
         .request(Operation::Resize {
+            scrollback: None,
             id: "full-screen".into(),
             generation: generation.clone(),
             rows: 30,
@@ -1622,6 +1723,7 @@ fn ssh_protocol_helper() {
     host.client.require_ssh_support().unwrap();
     host.client.require_ssh_config_support().unwrap();
     let spec = SessionSpec {
+        scrollback: None,
         id: "ssh".into(),
         directory: PathBuf::from(root),
         shell: "default".into(),

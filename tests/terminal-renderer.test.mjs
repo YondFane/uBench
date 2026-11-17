@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   attachTerminalRenderer,
   createTerminalRendererPool,
+  terminalPixelSpacing,
 } from "../src/lib/terminal-renderer.ts";
 
 function fixture({ creationFails = false, activationFails = false } = {}) {
@@ -67,28 +68,32 @@ test("unsupported GPUs and activation failures leave the DOM fallback usable", (
   assert.equal(failed.events.length, 3);
 });
 
-function pooled(pool, fail = false) {
+function pooled(pool, fail = false, onRendererChanged) {
   const counts = { created: 0, disposed: 0 };
   let loss;
   const terminal = { loadAddon() {} };
-  const handle = pool.register(terminal, () => {
-    counts.created++;
-    if (fail) throw Error("GPU unavailable");
-    return {
-      activate() {},
-      onContextLoss(listener) {
-        loss = listener;
-        return {
-          dispose() {
-            loss = undefined;
-          },
-        };
-      },
-      dispose() {
-        counts.disposed++;
-      },
-    };
-  });
+  const handle = pool.register(
+    terminal,
+    () => {
+      counts.created++;
+      if (fail) throw Error("GPU unavailable");
+      return {
+        activate() {},
+        onContextLoss(listener) {
+          loss = listener;
+          return {
+            dispose() {
+              loss = undefined;
+            },
+          };
+        },
+        dispose() {
+          counts.disposed++;
+        },
+      };
+    },
+    onRendererChanged,
+  );
   return { ...handle, counts, loseContext: () => loss?.() };
 }
 
@@ -166,4 +171,38 @@ test("context loss and failed GPU activation leave no idle cache entries or doub
   a.dispose();
   t.mock.timers.tick(20000);
   assert.equal(a.counts.disposed, 2);
+});
+
+test("actual Cascadia advance keeps the native pixel width across device scales", () => {
+  const advance = 9.9609375;
+  for (const scale of [1, 1.25, 1.5, 2, 2.5, 3]) {
+    const webglWidth = Math.floor(advance * scale);
+    assert.equal(
+      webglWidth + terminalPixelSpacing(advance, scale, true),
+      Math.round(advance * scale),
+    );
+    assert.equal(terminalPixelSpacing(advance, scale, false), 0);
+  }
+  for (const width of [0, -1, NaN, Infinity]) assert.equal(terminalPixelSpacing(width, 1, true), 0);
+  for (const scale of [0, -1, NaN, Infinity])
+    assert.equal(terminalPixelSpacing(advance, scale, true), 0);
+});
+
+test("pixel policy follows real renderer activation, loss, reactivation and idle disposal", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const modes = [],
+    pool = createTerminalRendererPool(0);
+  const pane = pooled(pool, false, (accelerated) => modes.push(accelerated));
+  pane.setVisible(true);
+  pane.loseContext();
+  pane.setVisible(false);
+  pane.setVisible(true);
+  pane.setVisible(false);
+  pane.dispose();
+  assert.deepEqual(modes, [true, false, true, false]);
+  const failedModes = [],
+    failed = pooled(pool, true, (accelerated) => failedModes.push(accelerated));
+  failed.setVisible(true);
+  failed.dispose();
+  assert.deepEqual(failedModes, [false]);
 });

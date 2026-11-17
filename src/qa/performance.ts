@@ -7,6 +7,8 @@ import {
   delayTerminalPerformanceConsumer,
   pauseTerminalPerformanceConsumer,
   windowsPerformancePromptReady,
+  terminalPerformanceGridAdjustment,
+  terminalPerformanceGridReady,
 } from "../lib/terminal-performance-qa";
 
 const fixture = JSON.parse(fixtureJSON) as {
@@ -129,24 +131,24 @@ export async function runPerformance(
   container.style.width = `${initialBounds.width}px`;
   container.style.height = `${initialBounds.height}px`;
   container.style.flex = "0 0 auto";
-  // Fit the real view rather than changing only reported dimensions or the host's PTY size.
-  // 调整真实视图，不能只修改报告尺寸或宿主 PTY 大小。
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const current = read()!;
-    if (current.columns === fixture.columns && current.rows === fixture.rows) break;
-    const cellWidth = screen.getBoundingClientRect().width / current.columns;
-    const cellHeight = screen.getBoundingClientRect().height / current.rows;
+  // Fit from the current viewport proposal; a delayed host grid must not amplify adjustments.
+  // 按当前视口提出的尺寸调整，避免滞后的宿主网格放大尺寸补偿。
+  let gridStableSince = 0;
+  await until(async () => {
+    const current = terminalPerformanceSnapshot(id, true, true)!;
+    const viewport = current.viewport;
+    if (!viewport || viewport.proposedColumns < 1 || viewport.proposedRows < 1) return false;
     const bounds = container.getBoundingClientRect();
-    if (current.columns !== fixture.columns)
-      container.style.width = `${bounds.width + (fixture.columns - current.columns + 0.25) * cellWidth}px`;
-    if (current.rows !== fixture.rows)
-      container.style.height = `${bounds.height + (fixture.rows - current.rows + 0.25) * cellHeight}px`;
-    await pause(300);
-  }
-  assert(
-    read()!.columns === fixture.columns && read()!.rows === fixture.rows,
-    "Actual terminal did not reach the common grid",
-  );
+    const adjustment = terminalPerformanceGridAdjustment(viewport, bounds, fixture);
+    if (adjustment.width !== undefined) container.style.width = `${adjustment.width}px`;
+    if (adjustment.height !== undefined) container.style.height = `${adjustment.height}px`;
+    if (!terminalPerformanceGridReady(current, fixture)) {
+      gridStableSince = 0;
+      return false;
+    }
+    if (!gridStableSince) gridStableSince = performance.now();
+    return performance.now() - gridStableSince >= 250;
+  }, "actual viewport and acknowledged host reach the common grid");
   const bounds = container.getBoundingClientRect();
   if (bounds.right > innerWidth || bounds.bottom > innerHeight) {
     await invoke("qa_performance_window", {

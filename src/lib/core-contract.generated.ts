@@ -476,6 +476,7 @@ export interface CoreTerminalHeader {
   generation?: string | null;
   input_control?: CoreInputControl | null;
   reset: boolean;
+  resize_reset?: boolean;
   rows: number;
   sequence: bigint;
 }

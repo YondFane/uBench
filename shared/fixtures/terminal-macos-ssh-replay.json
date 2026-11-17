@@ -1,0 +1,108 @@
+{
+  "format": "uterm-macos-ssh-replay-fixture-v1",
+  "sourceHeadSHA": "ad68a4912d6e99b47e489d91beddf2ecfc5973f8",
+  "testedMergeSHA": "9d1d26f9123d1b8b391afd7808b2601c7def9743",
+  "artifactID": 14232516461,
+  "source": "https://github.com/YondFane/uTerm/actions/runs/43876797246/artifacts/14232516461",
+  "originalInitialReportSHA256": "8145142610812e223ba1013475218c75c1381f676568c7d3547973b5a3f7aaee",
+  "originalReopenReportSHA256": "a5653472e1791fa0dde02b8c7de02d2256ffa423c66ef347f025599bad38fab1",
+  "scope": "Actual recorded startup packet bytes and final captured prefix text; the renderer-recovery interval is missing. The reopen size is a model operation taken from the actual reset header. This is not an exact replay of the missing interval or a separately captured fixed snapshot.",
+  "initialRows": 24,
+  "initialColumns": 80,
+  "reopenRows": 24,
+  "reopenColumns": 80,
+  "frames": [
+    {
+      "sourceEventIndex": 1,
+      "sourceSequence": "1",
+      "rows": 24,
+      "columns": 80,
+      "reset": true,
+      "data": [
+        27, 99, 27, 91, 63, 50, 53, 104, 27, 91, 109, 27, 91, 72, 27, 91, 74, 27, 62, 27, 91, 63,
+        49, 108, 27, 91, 63, 50, 48, 48, 52, 108
+      ]
+    },
+    {
+      "sourceEventIndex": 6,
+      "sourceSequence": "2",
+      "rows": 24,
+      "columns": 80,
+      "reset": false,
+      "data": [
+        76, 97, 115, 116, 32, 108, 111, 103, 105, 110, 58, 32, 77, 111, 110, 32, 78, 111, 118, 32,
+        49, 54, 32, 49, 51, 58, 52, 50, 58, 48, 53, 32, 50, 48, 50, 54, 13, 13, 10
+      ]
+    },
+    {
+      "sourceEventIndex": 13,
+      "sourceSequence": "5",
+      "rows": 15,
+      "columns": 35,
+      "reset": false,
+      "data": [
+        13, 10, 84, 104, 101, 32, 100, 101, 102, 97, 117, 108, 116, 32, 105, 110, 116, 101, 114, 97,
+        99, 116, 105, 118, 101, 32, 115, 104, 101, 108, 108, 32, 105, 115, 32, 110, 111, 119, 32,
+        122, 115, 104, 46, 13, 10, 84, 111, 32, 117, 112, 100, 97, 116, 101, 32, 121, 111, 117, 114,
+        32, 97, 99, 99, 111, 117, 110, 116, 32, 116, 111, 32, 117, 115, 101, 32, 122, 115, 104, 44,
+        32, 112, 108, 101, 97, 115, 101, 32, 114, 117, 110, 32, 96, 99, 104, 115, 104, 32, 45, 115,
+        32, 47, 98, 105, 110, 47, 122, 115, 104, 96, 46, 13, 10, 70, 111, 114, 32, 109, 111, 114,
+        101, 32, 100, 101, 116, 97, 105, 108, 115, 44, 32, 112, 108, 101, 97, 115, 101, 32, 118,
+        105, 115, 105, 116, 32, 104, 116, 116, 112, 115, 58, 47, 47, 115, 117, 112, 112, 111, 114,
+        116, 46, 97, 112, 112, 108, 101, 46, 99, 111, 109, 47, 107, 98, 47, 72, 84, 50, 48, 56, 48,
+        53, 48, 46, 13, 10, 27, 91, 63, 49, 48, 51, 52, 104, 115, 106, 99, 50, 50, 45, 98, 101, 49,
+        49, 50, 45, 49, 54, 56, 100, 51, 54, 53, 99, 45, 55, 56, 55, 51, 45, 52, 48, 54, 52, 45, 98,
+        52, 101, 52, 45, 13, 45, 98, 100, 54, 101, 50, 101, 51, 51, 97, 56, 97, 102, 45, 55, 50, 54,
+        48, 48, 48, 53, 55, 51, 57, 50, 52, 58, 126, 32, 114, 117, 110, 110, 101, 114, 36, 13, 36,
+        32
+      ]
+    },
+    {
+      "sourceEventIndex": 17,
+      "sourceSequence": "6",
+      "rows": 14,
+      "columns": 35,
+      "reset": false,
+      "data": []
+    },
+    {
+      "sourceEventIndex": 20,
+      "sourceSequence": "7",
+      "rows": 14,
+      "columns": 35,
+      "reset": false,
+      "data": [
+        13, 27, 91, 75, 27, 91, 65, 27, 91, 65, 115, 106, 99, 50, 50, 45, 98, 101, 49, 49, 50, 45,
+        49, 54, 56, 100, 51, 54, 53, 99, 45, 55, 56, 55, 51, 45, 52, 48, 54, 52, 45, 98, 52, 101,
+        52, 45, 13, 45, 98, 100, 54, 101, 50, 101, 51, 51, 97, 56, 97, 102, 45, 55, 50, 54, 48, 48,
+        48, 53, 55, 51, 57, 50, 52, 58, 126, 32, 114, 117, 110, 110, 101, 114, 36, 13, 36, 32
+      ]
+    },
+    {
+      "sourceEventIndex": 22,
+      "sourceSequence": "9",
+      "rows": 14,
+      "columns": 35,
+      "reset": false,
+      "data": [
+        112, 114, 105, 110, 116, 102, 32, 39, 85, 84, 69, 82, 77, 95, 37, 115, 92, 110, 39, 32, 39,
+        83, 83, 72, 95, 84, 65, 85, 82, 73, 95, 81, 65, 32, 13, 39
+      ]
+    },
+    {
+      "sourceEventIndex": 24,
+      "sourceSequence": "11",
+      "rows": 14,
+      "columns": 35,
+      "reset": false,
+      "data": [
+        13, 10, 85, 84, 69, 82, 77, 95, 83, 83, 72, 95, 84, 65, 85, 82, 73, 95, 81, 65, 13, 10, 115,
+        106, 99, 50, 50, 45, 98, 101, 49, 49, 50, 45, 49, 54, 56, 100, 51, 54, 53, 99, 45, 55, 56,
+        55, 51, 45, 52, 48, 54, 52, 45, 98, 52, 101, 52, 45, 13, 45, 98, 100, 54, 101, 50, 101, 51,
+        51, 97, 56, 97, 102, 45, 55, 50, 54, 48, 48, 48, 53, 55, 51, 57, 50, 52, 58, 126, 32, 114,
+        117, 110, 110, 101, 114, 36, 13, 36, 32
+      ]
+    }
+  ],
+  "expectedPrefixText": "Last login: Mon Nov 16 13:42:05 202\n6\n\nThe default interactive shell is no\nw zsh.\nTo update your account to use zsh, \nplease run `chsh -s /bin/zsh`.\nFor more details, please visit http\ns://support.apple.com/kb/HT208050.\nsjc22-be112-168d365c-7873-4064-b4e4\n-bd6e2e33a8af-726000573924:~ runner\n$ printf 'UTERM_%s\\n' 'SSH_TAURI_QA\n'\nUTERM_SSH_TAURI_QA\nsjc22-be112-168d365c-7873-4064-b4e4\n-bd6e2e33a8af-726000573924:~ runner\n$ "
+}

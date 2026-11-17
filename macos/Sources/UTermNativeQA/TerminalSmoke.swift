@@ -1,10 +1,21 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import ImageIO
 import UTermBridge
 
 @MainActor
 enum TerminalSmoke {
+    static let captureMethod = "WindowServer -l; visible child overlays use their owned onscreen -R bounds"
+    private static let resizePrompt = "UTERM_QA_PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_END>"
+    private static let promptCommand = "PS1='UTERM_QA_''PROMPT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789_END> '; export PS1\r"
+
+    private static func promptCopies(_ terminal: TerminalSession, after marker: String) -> Int? {
+        let text = terminal.text
+        guard let range = text.range(of: marker, options: .backwards) else { return nil }
+        let tail = text[range.upperBound...].filter { !$0.isWhitespace }
+        return tail.components(separatedBy: resizePrompt).count - 1
+    }
     static func wait(_ label: String, until condition: @escaping @MainActor () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(12)
         while !condition() {
@@ -19,11 +30,20 @@ enum TerminalSmoke {
             guard model.state?.sessions.count == 2 else { throw BridgeFailure(code: "SMOKE_REPLAY", message: "Persisted split sessions were not restored") }
             try await wait("Reattach both retained processes") { model.terminals.count == 2 && model.terminals.values.allSatisfy { $0.generation != nil && $0.error.isEmpty } }
             try await wait("Replay retained Unicode output") { model.terminals.values.contains { $0.text.contains("UTERM_中文 é") } }
+            try await wait("Replay retained split peer output") { model.terminals.values.contains { $0.text.contains("SECOND_READY") } }
             try await wait("Display both restored native terminal views") {
                 model.terminals.values.allSatisfy { $0.view.window === window && $0.view.visibleRect.width > 0 && $0.view.visibleRect.height > 0 && $0.qaRenderedFrames > 0 }
             }
+            try await wait("Replay one long prompt per terminal") {
+                guard let primary = model.terminals.values.first(where: { $0.text.contains("WAKE_OK") }),
+                      let peer = model.terminals.values.first(where: { $0.text.contains("SECOND_READY") }) else { return false }
+                return promptCopies(primary, after: "WAKE_OK") == 1 && promptCopies(peer, after: "SECOND_READY") == 1
+            }
+            report["nativePromptResizeReplayPassed"] = true
             report["restoredTerminalViewsVisible"] = true
             report["replayed"] = true
+            report["replayedPeerOutput"] = true
+            report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
             report["sessions"] = model.terminals.values.map { ["id": $0.id, "generation": $0.generation ?? ""] }
             guard let layout = model.state?.layout, layout["kind"].string == "split",
                   let reportPath = WorkspaceModel.argument("--terminal-reconnect-report") else { throw BridgeFailure(code: "SMOKE_REPLAY", message: "The reopened split layout or report destination is missing") }
@@ -50,6 +70,8 @@ enum TerminalSmoke {
         guard let first = model.selectedTerminal else { throw BridgeFailure(code: "SMOKE_SESSION", message: "No first terminal") }
         let firstID = first.id
         let firstView = ObjectIdentifier(first.view)
+        first.enqueue(Data(promptCommand.utf8))
+        try await wait("Render the controlled long prompt") { first.text.filter { !$0.isWhitespace }.contains(resizePrompt) }
         first.enqueue(Data("printf '\\033[31mUTERM_%s é\\033[0m\\n' '中文'\r".utf8))
         try await wait("Parse ANSI and Unicode from the PTY") { first.text.contains("UTERM_中文 é") }
         first.enqueue(Data("printf '\\033[?1049hALT_SCREEN\\033[?1049l\\033[?2004h\\033[?1000h\\nTUI_%s\\n' READY\r".utf8))
@@ -64,6 +86,8 @@ enum TerminalSmoke {
         guard let second = model.selectedTerminal, second.id != firstID else { throw BridgeFailure(code: "SMOKE_SPLIT", message: "A split peer was not created") }
         let secondView = ObjectIdentifier(second.view)
         try await wait("Display both native terminal views") { first.view.window === window && second.view.window === window && first.view.bounds.width > 0 && second.view.bounds.width > 0 }
+        second.enqueue(Data(promptCommand.utf8))
+        try await wait("Render the peer controlled long prompt") { second.text.filter { !$0.isWhitespace }.contains(resizePrompt) }
         second.enqueue(Data("printf 'SECOND_%s\\n' READY\r".utf8))
         try await wait("Read split peer output") { second.text.contains("SECOND_READY") }
         await model.selectSession(firstID)
@@ -103,12 +127,30 @@ enum TerminalSmoke {
         try postKey(window: sheet, code: 13, characters: "w", modifiers: .command)
         try await wait("Dismiss full Settings with Command-W") { !model.settingsPresented && !sheet.isVisible }
         report["settingsDismissedWithCommandW"] = true
+        var promptResizeChecks: [[String: Any]] = []
         for language in ["en", "zh-Hans"] {
             for appearance in ["dark", "light"] {
                 await model.patchSettings(["language": .string(language), "appearance": .string(appearance)])
                 for width in [1100, 640] {
                     window.setContentSize(NSSize(width: width, height: 720))
                     try await Task.sleep(for: .milliseconds(150))
+                    do {
+                        try await wait("Resize without phantom long prompts") {
+                            first.qaAcknowledgedFrames == first.qaRenderedFrames && first.qaRenderedFrames == first.qaReceivedFrames &&
+                            second.qaAcknowledgedFrames == second.qaRenderedFrames && second.qaRenderedFrames == second.qaReceivedFrames &&
+                            promptCopies(first, after: "HIDDEN_READY") == 1 && promptCopies(second, after: "SECOND_READY") == 1
+                        }
+                    } catch {
+                        report["nativePromptResizeFailure"] = ["language": language, "appearance": appearance, "windowWidth": width,
+                                                              "primaryPromptCopies": promptCopies(first, after: "HIDDEN_READY") ?? -1,
+                                                              "peerPromptCopies": promptCopies(second, after: "SECOND_READY") ?? -1]
+                        report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
+                        throw error
+                    }
+                    promptResizeChecks.append(["language": language, "appearance": appearance, "windowWidth": width,
+                                               "primaryPromptCopies": promptCopies(first, after: "HIDDEN_READY") ?? -1,
+                                               "peerPromptCopies": promptCopies(second, after: "SECOND_READY") ?? -1])
+                    report["nativePromptResizeChecks"] = promptResizeChecks
                     guard ObjectIdentifier(first.view) == firstView, ObjectIdentifier(second.view) == secondView else { throw BridgeFailure(code: "SMOKE_VIEW", message: "Layout changes replaced a terminal view") }
                     let name = "native-\(language)-\(appearance)-\(width).png"
                     if let reportPath = WorkspaceModel.argument("--terminal-smoke-report") {
@@ -148,8 +190,14 @@ enum TerminalSmoke {
         guard let resumed = model.selectedTerminal else { throw BridgeFailure(code: "SMOKE_WAKE", message: "Selected terminal disappeared after lifecycle notifications") }
         resumed.enqueue(Data("printf 'WAKE_%s\\n' OK\r".utf8))
         try await wait("Continue real output after simulated sleep/display notifications") { resumed.text.contains("WAKE_OK") }
+        try await wait("Retain one prompt after the final resize") {
+            promptCopies(first, after: "WAKE_OK") == 1 && promptCopies(second, after: "SECOND_READY") == 1
+        }
+        report["nativePromptResizePassed"] = true
         guard lifecycleIdentities == model.terminals.values.map({ $0.id + ":" + ($0.generation ?? "") }).sorted(), ObjectIdentifier(first.view) == firstView else { throw BridgeFailure(code: "SMOKE_WAKE_IDENTITY", message: "Lifecycle notifications replaced a session or view") }
+        guard second.text.contains("SECOND_READY") else { throw BridgeFailure(code: "SMOKE_PEER_OUTPUT", message: "Split peer output disappeared before application quit") }
         report["lifecycleSimulation"] = ["passed": true, "driver": "Posted NSWorkspace sleep/wake and display-parameter notifications; programmatic window movement", "physicalSleep": false, "physicalMultipleDisplays": false, "availableDisplays": NSScreen.screens.count, "sameGenerationAndView": true, "realPTYOutputAfterWake": true] as [String: Any]
+        report["terminalLayoutTraces"] = model.terminals.values.map(\.qaLayoutTraceSnapshot)
         report["sidebarHiddenAndRestored"] = model.sidebarVisible
         report["captures"] = captures
         report["viewIdentityRetained"] = true
@@ -351,7 +399,22 @@ enum TerminalSmoke {
     }
 
     static func capture(window: NSWindow, path: URL) async throws {
+        var arguments = ["-x", "-o", "-l", String(window.windowNumber), path.path]
+        if window.parent != nil {
+            window.parent?.orderFront(nil); window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(100))
+            let entries = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+            guard window.isVisible, let entry = entries.first(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue == window.windowNumber }),
+                  (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == ProcessInfo.processInfo.processIdentifier,
+                  let bounds = entry[kCGWindowBounds as String] as? [String: NSNumber],
+                  let x = bounds["X"]?.doubleValue, let y = bounds["Y"]?.doubleValue,
+                  let width = bounds["Width"]?.doubleValue, let height = bounds["Height"]?.doubleValue,
+                  [x, y, width, height].allSatisfy(\.isFinite), width > 0, height > 0 else { throw BridgeFailure(code: "SMOKE_CAPTURE", message: "The owned overlay is not visible on screen") }
+            let region = [Int(floor(x)), Int(floor(y)), Int(ceil(width)), Int(ceil(height))].map(String.init).joined(separator: ",")
+            arguments = ["-x", "-o", "-R", region, path.path]
+        }
         window.displayIfNeeded()
+        let captureArguments = arguments
         let display = CGMainDisplayID()
         guard CGDisplayHideCursor(display) == .success else { throw BridgeFailure(code: "SMOKE_CAPTURE_CURSOR", message: "Could not hide the test pointer for the original window capture") }
         var cursorHidden = true
@@ -362,7 +425,7 @@ enum TerminalSmoke {
         try await Task.detached {
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-o", "-l", String(identifier), path.path]
+            capture.arguments = captureArguments
             let diagnostics = Pipe()
             capture.standardError = diagnostics
             try capture.run()
@@ -410,11 +473,19 @@ enum TerminalSmoke {
                 record["hiddenByQA"] = pointerHidden; pointers.append(record)
                 continue
             }
-            if record["layer"] as? Int == 20, rectangle == CGDisplayBounds(CGMainDisplayID()),
-               let processID = Int32(exactly: pid), NSRunningApplication(processIdentifier: processID)?.bundleIdentifier == "com.apple.dock",
+            let processID = Int32(exactly: pid)
+            let bundle = processID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+            let executable = processID.flatMap { WindowCaptureSystemPointer.executable(pid: $0) }
+            let sharing = entry[kCGWindowSharingState as String] as? Int ?? 0
+            let desktopSurface = record["layer"] as? Int == 20 && rectangle == CGDisplayBounds(CGMainDisplayID()) && bundle == "com.apple.dock"
+            let notificationSurface = bundle == "com.apple.UserNotificationCenter"
+                && executable == "/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter"
+            if desktopSurface || notificationSurface,
                let number = record["windowNumber"] as? Int {
-                // WindowServer can give a transparent Dock surface full-screen bounds; inspect its pixels.
-                // WindowServer 可能为透明 Dock 图层报告全屏边界，因此检查其实际像素。
+                // A verified system container can retain bounds without pixels; inspect actual overlap.
+                // 已验证的系统容器可能保留边界但没有像素，须检查实际重叠区域。
+                record["surfaceKind"] = notificationSurface ? "notification-container" : "desktop"
+                record["sharingState"] = sharing; record["executable"] = executable ?? ""
                 let imagePath = path.deletingPathExtension().appendingPathExtension("desktop-\(phase)-\(number).png")
                 do {
                     try await Task.detached {
@@ -428,7 +499,7 @@ enum TerminalSmoke {
                     let pixels = try WindowCaptureAlpha.nontransparentPixels(image: image, windowFrame: rectangle, targetFrame: frame)
                     record["capture"] = imagePath.lastPathComponent; record["nontransparentPixelsInTarget"] = pixels
                     desktop.append(record)
-                    if pixels == 0 { continue }
+                    if pixels == 0 && (desktopSurface || sharing != 0) { continue }
                 } catch { record["alphaInspectionFailure"] = error.localizedDescription; desktop.append(record) }
             }
             obstructions.append(record)

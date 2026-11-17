@@ -26,12 +26,21 @@ const BACKGROUND_PROCESS_FLAGS: u32 = DETACHED_BACKGROUND_PROCESS_FLAGS | CREATE
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scrollback: Option<usize>,
     pub id: String,
     pub directory: PathBuf,
     pub shell: String,
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh: Option<crate::ssh::SshTarget>,
+}
+
+pub fn validate_scrollback(value: Option<usize>) -> Result<()> {
+    if value.is_some_and(|value| !(100..=100_000).contains(&value)) {
+        bail!("Terminal scrollback must be between 100 and 100000 lines");
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,6 +57,8 @@ pub struct Frame {
     pub foreground_agent: Option<String>,
     pub sequence: u64,
     pub reset: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resize_reset: bool,
     pub rows: u16,
     pub cols: u16,
     pub data: Vec<u8>,
@@ -131,6 +142,8 @@ pub enum Operation {
         generation: String,
         rows: u16,
         cols: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scrollback: Option<usize>,
     },
     Close {
         id: String,
@@ -645,6 +658,14 @@ impl vt100::Callbacks for TerminalReplies {
     }
 }
 
+struct OutputChunk {
+    sequence: u64,
+    reset: bool,
+    rows: u16,
+    cols: u16,
+    data: Vec<u8>,
+}
+
 struct Output {
     notifications: crate::activity::TerminalNotifications,
     activity_events: VecDeque<crate::activity::ActivityEvent>,
@@ -653,8 +674,14 @@ struct Output {
     activity_error: Option<String>,
     structured_activity: bool,
     parser: vt100::Parser<TerminalReplies>,
+    history_capacity: usize,
+    canonical_resizes: bool,
+    preserve_cursor_line: bool,
+    boundary: crate::terminal_boundary::TerminalBoundary,
+    pending_resize_reset: bool,
+    evicted_through: u64,
     sequence: u64,
-    chunks: VecDeque<(u64, Vec<u8>)>,
+    chunks: VecDeque<OutputChunk>,
     task_log: bool,
     task_carriage_return: bool,
     bytes: usize,
@@ -675,6 +702,12 @@ impl Output {
             activity_error: None,
             structured_activity: false,
             parser: vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default()),
+            history_capacity: 3000,
+            canonical_resizes: true,
+            preserve_cursor_line: false,
+            boundary: Default::default(),
+            pending_resize_reset: false,
+            evicted_through: 0,
             sequence: 0,
             chunks: VecDeque::new(),
             task_log: false,
@@ -689,11 +722,102 @@ impl Output {
     }
 
     fn reset_parser(&mut self, rows: u16, cols: u16) {
-        self.parser =
-            vt100::Parser::new_with_callbacks(rows, cols, 3000, TerminalReplies::default());
+        self.parser = vt100::Parser::new_with_callbacks(
+            rows,
+            cols,
+            self.history_capacity,
+            TerminalReplies::default(),
+        );
+    }
+
+    fn configured(
+        rows: u16,
+        cols: u16,
+        agent: Option<&str>,
+        scrollback: Option<usize>,
+        task_log: bool,
+    ) -> Self {
+        let mut output = Self::new(rows, cols, agent);
+        output.task_log = task_log;
+        output.history_capacity = scrollback.unwrap_or(3000);
+        output.canonical_resizes = scrollback.is_some();
+        output.preserve_cursor_line = cfg!(unix) && scrollback.is_some();
+        output.reset_parser(rows, cols);
+        output
+    }
+
+    #[cfg(test)]
+    fn resize(&mut self, rows: u16, cols: u16) -> bool {
+        self.resize_with_scrollback(rows, cols, None)
+    }
+
+    fn resize_with_scrollback(&mut self, rows: u16, cols: u16, scrollback: Option<usize>) -> bool {
+        let capacity_changed = scrollback.is_some_and(|capacity| {
+            let changed = capacity != self.history_capacity || !self.canonical_resizes;
+            self.parser.screen_mut().set_scrollback_capacity(capacity);
+            self.history_capacity = capacity;
+            self.canonical_resizes = true;
+            self.preserve_cursor_line = cfg!(unix);
+            changed
+        });
+        if self.parser.screen().size() == (rows, cols) && !capacity_changed {
+            return false;
+        }
+        // POSIX readline redraws relative to its old rows; ConPTY repaints its viewport.
+        // POSIX readline 按旧物理行数重绘，ConPTY 则重绘视口。
+        self.parser.screen_mut().set_size_with_cursor_line_reflow(
+            rows,
+            cols,
+            !self.preserve_cursor_line,
+        );
+        self.sequence += 1;
+        self.pending_resize_reset = self.canonical_resizes && !self.task_log;
+        self.record_resize_snapshot(false);
+        true
+    }
+
+    fn retain_chunk(&mut self, data: Vec<u8>, reset: bool) {
+        let (rows, cols) = self.parser.screen().size();
+        self.bytes += data.len();
+        self.chunks.push_back(OutputChunk {
+            sequence: self.sequence,
+            reset,
+            rows,
+            cols,
+            data,
+        });
+        while self.bytes > HISTORY_BYTES {
+            if let Some(chunk) = self.chunks.pop_front() {
+                self.bytes -= chunk.data.len();
+                self.evicted_through = chunk.sequence;
+            }
+        }
+    }
+
+    fn record_resize_snapshot(&mut self, advance: bool) {
+        if !self.pending_resize_reset
+            || !self.boundary.ready()
+            || self.parser.screen().alternate_screen()
+        {
+            return;
+        }
+        // Deliver original fragments first; reset only at a complete normal-screen boundary.
+        // 先交付原始片段，仅在正常屏幕的完整边界插入重置快照。
+        if advance {
+            let Some(next) = self.sequence.checked_add(1) else {
+                return;
+            };
+            self.sequence = next;
+        }
+        self.pending_resize_reset = false;
+        self.retain_chunk(self.snapshot(), true);
     }
 
     fn record(&mut self, event: Event) {
+        self.record_with_terminal(event, true);
+    }
+
+    fn record_with_terminal(&mut self, event: Event, parse_terminal: bool) {
         self.sequence += 1;
         match event {
             Event::Output { mut data, .. } => {
@@ -712,8 +836,9 @@ impl Output {
                     self.pending_notice.get_or_insert_with(Instant::now);
                 }
                 let (rows, cols) = self.parser.screen().size();
+                self.boundary.feed(&data);
                 let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if !self.task_log {
+                    if parse_terminal {
                         self.parser.process(&data);
                     }
                 }));
@@ -726,13 +851,8 @@ impl Output {
                 } else {
                     self.error = None;
                 }
-                self.bytes += data.len();
-                self.chunks.push_back((self.sequence, data));
-                while self.bytes > HISTORY_BYTES {
-                    if let Some((_, data)) = self.chunks.pop_front() {
-                        self.bytes -= data.len();
-                    }
-                }
+                self.retain_chunk(data, false);
+                self.record_resize_snapshot(true);
             }
             Event::Exit { code } => {
                 self.exited = true;
@@ -814,51 +934,80 @@ impl Output {
     }
     fn frame(&self, after: Option<u64>) -> Frame {
         let screen = self.parser.screen();
-        let (rows, cols) = screen.size();
-        let reset = after.is_none_or(|cursor| {
-            cursor > self.sequence
-                || self
-                    .chunks
-                    .front()
-                    .is_some_and(|(first, _)| cursor + 1 < *first)
-        });
-        let data = if reset {
+        let current_grid = screen.size();
+        let (mut rows, mut cols) = current_grid;
+        let mut sequence = self.sequence;
+        let replay_reset =
+            after.is_none_or(|cursor| cursor > self.sequence || cursor < self.evicted_through);
+        let mut resize_reset = false;
+        let data = if replay_reset {
             self.snapshot()
         } else {
             let chunks = self
                 .chunks
                 .iter()
-                .filter(|(sequence, _)| after.is_some_and(|cursor| *sequence > cursor));
-            // Reserve once and copy whole chunks instead of growing the buffer byte by byte.
-            // 一次预分配并整块复制，避免逐字节扩充缓冲区。
-            let length = chunks.clone().map(|(_, data)| data.len()).sum();
+                .filter(|chunk| after.is_some_and(|cursor| chunk.sequence > cursor));
+            let first = chunks.clone().next();
+            if let Some(first) = first {
+                (rows, cols) = (first.rows, first.cols);
+                resize_reset = first.reset;
+            }
+            // A resize snapshot occupies its own ordered frame and never consumes later raw output.
+            // 尺寸快照独占有序帧，绝不吞并后续原始输出。
+            let batch = chunks.take_while(|chunk| {
+                (chunk.rows, chunk.cols) == (rows, cols)
+                    && if resize_reset {
+                        first.is_some_and(|first| chunk.sequence == first.sequence)
+                    } else {
+                        !chunk.reset
+                    }
+            });
+            let length = batch.clone().map(|chunk| chunk.data.len()).sum();
             let mut data = Vec::with_capacity(length);
-            for (_, chunk) in chunks {
-                data.extend_from_slice(chunk);
+            let mut included = None;
+            for chunk in batch {
+                data.extend_from_slice(&chunk.data);
+                included = Some(chunk.sequence);
+            }
+            if let Some(last) = included {
+                let newer_output = self
+                    .chunks
+                    .back()
+                    .is_some_and(|chunk| chunk.sequence > last);
+                if newer_output || (rows, cols) != current_grid {
+                    sequence = last;
+                }
             }
             data
         };
+        let caught_up = sequence == self.sequence;
         Frame {
             input_control: None,
             agent_activity_error: self.activity_error.clone(),
-            agent_events: Some(if reset {
+            agent_events: Some(if replay_reset {
                 vec![]
             } else {
                 self.activity_events
                     .iter()
-                    .filter(|event| after.is_some_and(|cursor| event.sequence > cursor))
+                    .filter(|event| {
+                        after.is_some_and(|cursor| event.sequence > cursor)
+                            && event.sequence <= sequence
+                    })
                     .cloned()
                     .collect()
             }),
             agent_state: self.agent_state.clone(),
             foreground_agent: self.foreground_agent.clone(),
-            sequence: self.sequence,
-            reset,
+            sequence,
+            reset: replay_reset || resize_reset,
+            resize_reset,
             rows,
             cols,
             data,
-            exited: self.exited,
-            code: self.code,
+            // The stream must deliver every older grid before an exit can end its ACK loop.
+            // 退出状态终止 ACK 循环前，流必须先交付所有较早网格的输出。
+            exited: self.exited && caught_up,
+            code: if caught_up { self.code } else { None },
             error: self.error.clone(),
         }
     }
@@ -867,8 +1016,8 @@ impl Output {
             // Task pipes retain the source bytes; replay them at the current width without grid cropping.
             // 任务管道保留原始字节，按当前宽度回放，避免网格裁剪。
             let mut data = b"\x1bc".to_vec();
-            for (_, chunk) in &self.chunks {
-                data.extend_from_slice(chunk);
+            for chunk in &self.chunks {
+                data.extend_from_slice(&chunk.data);
             }
             return data;
         }
@@ -879,7 +1028,7 @@ impl Output {
             data.extend_from_slice(b"\x1b[?1049h");
         } else {
             let mut history = screen.clone();
-            history.set_scrollback(3000);
+            history.set_scrollback(usize::MAX);
             let count = history.scrollback();
             for offset in (1..=count).rev() {
                 history.set_scrollback(offset);
@@ -1025,6 +1174,7 @@ impl Host {
         task: Option<(crate::tasks::TaskInfo, crate::tasks::Launch)>,
     ) -> Result<Arc<Entry>> {
         crate::size(rows, cols)?;
+        validate_scrollback(spec.scrollback)?;
         if spec.id.is_empty() || spec.id.len() > 200 {
             bail!("Invalid session identifier");
         }
@@ -1036,7 +1186,11 @@ impl Host {
             if entry.task.is_some() || task.is_some() {
                 bail!("JAVA_TASK_ATTACH_ONLY");
             }
-            if entry.spec != spec {
+            let mut process_spec = spec.clone();
+            // A display preference must not change the retained process identity.
+            // 显示偏好不能改变保留进程的身份。
+            process_spec.scrollback = entry.spec.scrollback;
+            if entry.spec != process_spec {
                 bail!("Session configuration differs from its running process");
             }
             return Ok(entry.clone());
@@ -1082,7 +1236,13 @@ impl Host {
         }
         drop(sessions);
         let output = Arc::new((
-            Mutex::new(Output::new(rows, cols, spec.agent.as_deref())),
+            Mutex::new(Output::configured(
+                rows,
+                cols,
+                spec.agent.as_deref(),
+                spec.scrollback,
+                task.is_some(),
+            )),
             Condvar::new(),
         ));
         let sink = output.clone();
@@ -1097,7 +1257,7 @@ impl Host {
             Some(crate::task_output::Capture::start(move |data| {
                 let mut output = lock(&sink.0);
                 output.task_log = true;
-                output.record(Event::Output { sequence: 0, data });
+                output.record_with_terminal(Event::Output { sequence: 0, data }, false);
                 output.parser.callbacks_mut().bytes.clear();
                 drop(output);
                 sink.1.notify_all();
@@ -1183,6 +1343,8 @@ impl Host {
                     }
                 }
                 let mut output = lock(&sink.0);
+                // ConPTY startup queries still need replies before a task connects its log pipe.
+                // 任务连接日志管道前，ConPTY 启动查询仍需应答。
                 output.record(event);
                 let replies = std::mem::take(&mut output.parser.callbacks_mut().bytes);
                 drop(output);
@@ -1531,7 +1693,11 @@ impl Host {
                 lock(&self.sessions).remove(&id);
                 // Restart never clears explicit-close history and restores replay if a new spawn fails.
                 // 重启不清除明确关闭记录；新进程启动失败时恢复旧回放。
-                match self.open_session_locked(entry.spec.clone(), rows, cols, true, None, None) {
+                let mut spec = entry.spec.clone();
+                let output = lock(&entry.output.0);
+                spec.scrollback = output.canonical_resizes.then_some(output.history_capacity);
+                drop(output);
+                match self.open_session_locked(spec, rows, cols, true, None, None) {
                     Ok(next) => Ok(Reply::Opened {
                         generation: next.generation.clone(),
                     }),
@@ -1638,6 +1804,7 @@ impl Host {
                 })
             }
             Operation::Resize {
+                scrollback,
                 id,
                 generation,
                 rows,
@@ -1645,14 +1812,13 @@ impl Host {
             } => {
                 let entry = self.entry(&id, &generation)?;
                 crate::size(rows, cols)?;
+                validate_scrollback(scrollback)?;
                 self.with_input_control(&entry, |control, now| {
                     control.authorize(view, now)?;
                     if !lock(&entry.output.0).exited {
                         entry.session.resize(rows, cols)?;
                         let mut output = lock(&entry.output.0);
-                        if output.parser.screen().size() != (rows, cols) {
-                            output.parser.screen_mut().set_size(rows, cols);
-                            output.sequence += 1;
+                        if output.resize_with_scrollback(rows, cols, scrollback) {
                             entry.output.1.notify_all();
                         }
                     }
@@ -1910,6 +2076,7 @@ mod tests {
         });
         let host = &fixture.0;
         let spec = SessionSpec {
+            scrollback: None,
             id: "restart-fixture".into(),
             directory: project.clone(),
             shell: "default".into(),
@@ -1980,6 +2147,7 @@ mod tests {
                 data: b"STALE\r".to_vec(),
             },
             Operation::Resize {
+                scrollback: None,
                 id: spec.id.clone(),
                 generation: old.clone(),
                 rows: 12,
@@ -2084,6 +2252,7 @@ mod tests {
         let task = std::thread::spawn(move || {
             starting.open_session(
                 SessionSpec {
+                    scrollback: None,
                     id: "slow".into(),
                     directory: work,
                     shell: "default".into(),
@@ -2117,6 +2286,1053 @@ mod tests {
         .unwrap();
         reader.join().unwrap();
         assert_eq!(responsive.ok(), Some(true));
+    }
+
+    #[test]
+    fn recorded_ssh_startup_text_survives_cached_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-ssh-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(24, 80, None);
+        for frame in fixture["frames"].as_array().unwrap() {
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            output.record(Event::Output {
+                sequence: 0,
+                data: serde_json::from_value(frame["data"].clone()).unwrap(),
+            });
+        }
+        // The startup bytes are captured; this reopen resize models the actual reset header.
+        // 启动字节来自真实采集，此处重开尺寸按实际重置帧头建模。
+        output.resize(
+            fixture["reopenRows"].as_u64().unwrap() as u16,
+            fixture["reopenColumns"].as_u64().unwrap() as u16,
+        );
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let mut history = replay.screen().clone();
+        history.set_scrollback(3000);
+        let count = history.scrollback();
+        let mut actual = String::new();
+        for offset in (1..=count).rev() {
+            history.set_scrollback(offset);
+            actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+        }
+        actual.push_str(&replay.screen().contents());
+        let normalized = |text: &str| {
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .collect::<String>()
+        };
+        assert_eq!(
+            normalized(&actual),
+            normalized(fixture["expectedPrefixText"].as_str().unwrap())
+        );
+    }
+
+    #[test]
+    fn recorded_windows_ssh_scrollback_survives_cached_reopen() {
+        for source in [
+            include_str!("../../../shared/fixtures/terminal-windows-ssh-replay.json"),
+            include_str!("../../../shared/fixtures/terminal-windows-ssh-margin-replay.json"),
+        ] {
+            let fixture: serde_json::Value = serde_json::from_str(source).unwrap();
+            let mut output = Output::new(24, 80, None);
+            for frame in fixture["frames"].as_array().unwrap() {
+                output.resize(
+                    frame["rows"].as_u64().unwrap() as u16,
+                    frame["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(frame["data"].clone()).unwrap(),
+                });
+            }
+            output.resize(
+                fixture["reopenRows"].as_u64().unwrap() as u16,
+                fixture["reopenColumns"].as_u64().unwrap() as u16,
+            );
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            let mut history = replay.screen().clone();
+            history.set_scrollback(3000);
+            let count = history.scrollback();
+            let mut actual = String::new();
+            for offset in (1..=count).rev() {
+                history.set_scrollback(offset);
+                actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+            }
+            actual.push_str(&replay.screen().contents());
+            let normalized = |text: &str| {
+                text.chars()
+                    .filter(|character| !character.is_whitespace())
+                    .collect::<String>()
+            };
+            assert_eq!(
+                normalized(&actual),
+                normalized(fixture["expectedPrefixText"].as_str().unwrap())
+            );
+        }
+    }
+
+    #[test]
+    fn viewport_reflow_keeps_the_configured_history_capacity() {
+        let mut output = Output::new(3, 8, None);
+        output.parser = vt100::Parser::new_with_callbacks(3, 8, 4, TerminalReplies::default());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"line-00\r\nline-01\r\nline-02\r\nline-03\r\nline-04\r\nTAIL_OK".to_vec(),
+        });
+        // Empty live rows must not let rewrapped history exceed its own capacity.
+        // 空视口不能使重排后的历史借用屏幕容量并突破历史上限。
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[H\x1b[2J".to_vec(),
+        });
+        for (rows, cols) in [(3, 4), (4, 12), (3, 6), (3, 8)] {
+            output.resize(rows, cols);
+            let mut history = output.parser.screen().clone();
+            history.set_scrollback(usize::MAX);
+            assert!(history.scrollback() <= 4);
+            assert_eq!(history.size(), (rows, cols));
+            assert!(output.error.is_none());
+        }
+    }
+
+    #[test]
+    fn configured_history_above_three_thousand_survives_resize_and_reopen() {
+        let mut output = Output::configured(24, 80, None, Some(5000), false);
+        let data = (0..4000)
+            .map(|index| format!("CAPACITY_{index:04}\r\n"))
+            .collect::<String>()
+            .into_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        assert_eq!(output.frame(Some(0)).data, data);
+        output.resize_with_scrollback(24, 79, Some(5000));
+        let resize = output.frame(Some(1));
+        assert!(resize.reset && resize.resize_reset);
+        for frame in [resize, output.frame(None)] {
+            let text = String::from_utf8(frame.data).unwrap();
+            assert!(text.contains("CAPACITY_0000"));
+            assert!(text.contains("CAPACITY_3999"));
+            assert!(text.len() < HISTORY_BYTES);
+        }
+        assert!(!output.resize_with_scrollback(24, 79, Some(5000)));
+        assert!(output.resize_with_scrollback(24, 79, Some(100)));
+        let reduced = String::from_utf8(output.frame(None).data).unwrap();
+        assert!(!reduced.contains("CAPACITY_0000"));
+        assert!(reduced.contains("CAPACITY_3999"));
+        let mut history = output.parser.screen().clone();
+        history.set_scrollback(usize::MAX);
+        assert!(history.scrollback() <= 100);
+    }
+
+    #[test]
+    fn a_task_answers_split_pty_cursor_queries_before_the_log_pipe_connects() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        for fragment in [b"\x1bc\x1b[".as_slice(), b"6n".as_slice()] {
+            output.record(Event::Output {
+                sequence: 0,
+                data: fragment.to_vec(),
+            });
+        }
+        assert_eq!(output.parser.callbacks_mut().bytes, b"\x1b[1;1R");
+        output.resize_with_scrollback(20, 79, Some(5000));
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        output.record(Event::Exit { code: Some(7) });
+        let frame = output.frame(None);
+        assert!(frame.exited);
+        assert_eq!(frame.code, Some(7));
+    }
+
+    #[test]
+    fn task_pipe_bytes_do_not_generate_pty_query_replies() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        let bytes = "\x1b[6n完整日志\n".as_bytes();
+        for byte in bytes {
+            output.record_with_terminal(
+                Event::Output {
+                    sequence: 0,
+                    data: vec![*byte],
+                },
+                false,
+            );
+        }
+        assert!(output.parser.callbacks_mut().bytes.is_empty());
+        output.resize_with_scrollback(20, 79, Some(5000));
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        assert_eq!(
+            output.frame(None).data,
+            "\x1bc\x1b[6n完整日志\r\n".as_bytes()
+        );
+    }
+
+    #[test]
+    fn a_task_waiting_for_its_first_pipe_bytes_never_inserts_a_display_snapshot() {
+        let mut output = Output::configured(24, 80, None, Some(5000), true);
+        output.resize_with_scrollback(20, 79, Some(5000));
+        let resized = output.frame(Some(0));
+        assert!(!resized.reset && resized.data.is_empty());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first task line\n".to_vec(),
+        });
+        assert!(output.chunks.iter().all(|chunk| !chunk.reset));
+        assert_eq!(output.frame(None).data, b"\x1bcfirst task line\r\n");
+    }
+
+    #[test]
+    fn legacy_clients_keep_legacy_resize_until_they_request_confirmed_history() {
+        let mut output = Output::configured(24, 80, None, None, false);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"legacy".to_vec(),
+        });
+        output.resize(24, 79);
+        let frame = output.frame(Some(1));
+        assert!(!frame.reset && frame.data.is_empty());
+        output.resize_with_scrollback(24, 79, Some(5000));
+        let updated = output.frame(Some(frame.sequence));
+        assert!(updated.resize_reset && updated.reset);
+        assert_eq!(output.history_capacity, 5000);
+        for limit in [0, 99, 100_001, usize::MAX] {
+            assert!(validate_scrollback(Some(limit)).is_err());
+        }
+        for limit in [100, 3000, 5000, 100_000] {
+            assert!(validate_scrollback(Some(limit)).is_ok());
+        }
+        assert!(validate_scrollback(None).is_ok());
+    }
+
+    #[test]
+    fn changing_history_capacity_preserves_partial_unicode_and_the_alternate_buffer() {
+        let mut output = Output::configured(24, 80, None, Some(3000), false);
+        let bytes = "中文".as_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[..2].to_vec(),
+        });
+        output.resize_with_scrollback(24, 80, Some(5000));
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[2..].to_vec(),
+        });
+        let frame = output.frame(None);
+        assert!(String::from_utf8(frame.data).unwrap().contains("中文"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049hALT".to_vec(),
+        });
+        let cursor = output.sequence;
+        output.resize_with_scrollback(24, 80, Some(100));
+        assert!(!output.frame(Some(cursor)).reset);
+        assert!(output.parser.screen().alternate_screen());
+        assert!(output.parser.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        assert!(String::from_utf8(output.frame(None).data)
+            .unwrap()
+            .contains("中文"));
+    }
+
+    #[test]
+    fn recorded_windows_tail_redraws_preserve_history_across_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-tail-replay.json"
+        ))
+        .unwrap();
+        let normalize = |text: &str| {
+            text.chars()
+                .filter(|character| !character.is_whitespace())
+                .collect::<String>()
+        };
+        let expected = normalize(fixture["expectedPrefixText"].as_str().unwrap());
+        let mut output = Output::new(24, 80, None);
+        for phase in ["frames", "reopenFrames"] {
+            for frame in fixture[phase].as_array().unwrap() {
+                // Reattachment reads a cache reset; it never writes that reset back to the PTY.
+                // 重连只读取缓存重置帧，不会把该帧重新写入 PTY。
+                if phase == "reopenFrames" && frame["reset"] == true {
+                    continue;
+                }
+                output.resize(
+                    frame["rows"].as_u64().unwrap() as u16,
+                    frame["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(frame["data"].clone()).unwrap(),
+                });
+            }
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            let mut history = replay.screen().clone();
+            history.set_scrollback(3000);
+            let count = history.scrollback();
+            let mut actual = String::new();
+            for offset in (1..=count).rev() {
+                history.set_scrollback(offset);
+                actual.push_str(&history.rows(0, frame.cols).next().unwrap());
+            }
+            actual.push_str(&replay.screen().contents());
+            assert!(
+                normalize(&actual).contains(&expected),
+                "Captured {phase} redraw loses the original banner, command or output prefix"
+            );
+        }
+    }
+
+    #[test]
+    fn posix_resize_retains_completed_text_and_its_saved_cursor() {
+        let mut output = Output::configured(6, 12, None, Some(3000), false);
+        output.preserve_cursor_line = true;
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"0123456789AB\x1b7CD\r\n".to_vec(),
+        });
+        output.resize(6, 5);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b8!".to_vec(),
+        });
+        assert_eq!(output.parser.screen().cursor_position(), (2, 3));
+        output.resize(6, 16);
+        let snapshot = output.frame(None);
+        let mut replay = vt100::Parser::new(snapshot.rows, snapshot.cols, 3000);
+        replay.process(&snapshot.data);
+        assert_eq!(replay.screen().cursor_position(), (2, 3));
+        assert!(replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("0123456789AB!D"));
+    }
+
+    #[test]
+    fn posix_prompt_resize_redraw_handles_a_wide_glyph_at_the_new_margin() {
+        let mut output = Output::configured(6, 6, None, Some(3000), false);
+        output.preserve_cursor_line = true;
+        output.record(Event::Output {
+            sequence: 0,
+            data: "prior中文\r\nabcd中".as_bytes().to_vec(),
+        });
+        output.resize(6, 5);
+        let row = output.parser.screen().cursor_position().0;
+        assert!(!output.parser.screen().cell(row, 4).unwrap().is_wide());
+        output.record(Event::Output {
+            sequence: 0,
+            data: "\r\x1b[2Kabcd中\r\n".as_bytes().to_vec(),
+        });
+        let frame = output.frame(None);
+        assert!(frame.error.is_none());
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let text = replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>();
+        assert!(text.contains("prior中文"));
+        assert!(text.contains("abcd中"));
+    }
+
+    #[test]
+    fn captured_macos_prompt_resizes_do_not_duplicate_the_active_line() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-prompt-resize.json"
+        ))
+        .unwrap();
+        let frames = fixture["frames"].as_array().unwrap();
+        let mut output = Output::configured(
+            frames[0]["rows"].as_u64().unwrap() as u16,
+            frames[0]["columns"].as_u64().unwrap() as u16,
+            None,
+            Some(3000),
+            false,
+        );
+        // The fixture contains POSIX PTY bytes even when this test runs on Windows.
+        // 即使在 Windows 运行，样例仍是 POSIX PTY 字节。
+        output.preserve_cursor_line = true;
+        for frame in frames {
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            // Only the first reset seeds captured state; resize snapshots are host output.
+            // 仅首次重置用于建立采集状态，尺寸快照属于宿主输出。
+            if frame["resizeReset"].as_bool() == Some(true) {
+                continue;
+            }
+            output.record(Event::Output {
+                sequence: 0,
+                data: frame["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|value| value.as_u64().unwrap() as u8)
+                    .collect(),
+            });
+            if frame["sourceSequence"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                < 12
+            {
+                continue;
+            }
+            let snapshot = output.frame(None);
+            let mut replay = vt100::Parser::new(snapshot.rows, snapshot.cols, 3000);
+            replay.process(&snapshot.data);
+            replay.screen_mut().set_scrollback(usize::MAX);
+            let mut text = String::new();
+            for offset in (1..=replay.screen().scrollback()).rev() {
+                replay.screen_mut().set_scrollback(offset);
+                text.extend(replay.screen().rows(0, snapshot.cols).next());
+            }
+            replay.screen_mut().set_scrollback(0);
+            text.push_str(&replay.screen().contents());
+            let flat = text
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>();
+            assert!(flat.contains(fixture["expectedMarker"].as_str().unwrap()));
+            assert_eq!(
+                flat.matches(fixture["hostPrefix"].as_str().unwrap())
+                    .count(),
+                fixture["expectedPromptPrefixCount"].as_u64().unwrap() as usize,
+                "Phantom prompt after captured sequence {} at {}x{}",
+                frame["sourceSequence"],
+                snapshot.cols,
+                snapshot.rows
+            );
+        }
+    }
+
+    #[test]
+    fn canonical_windows_stream_matches_the_shared_client_fixture() {
+        let captured: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-tail-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(24, 80, None);
+        let mut stream = Vec::new();
+        for phase in ["frames", "reopenFrames"] {
+            let initial = output.frame(None);
+            stream.push(serde_json::json!({
+                "phase": phase, "sequence": initial.sequence.to_string(),
+                "rows": initial.rows, "columns": initial.cols, "reset": true,
+                "resizeReset": false, "snapshotText": String::from_utf8(initial.data).unwrap(),
+            }));
+            let mut cursor = initial.sequence;
+            for (index, input) in captured[phase].as_array().unwrap().iter().enumerate() {
+                if phase == "reopenFrames" && input["reset"] == true {
+                    continue;
+                }
+                output.resize(
+                    input["rows"].as_u64().unwrap() as u16,
+                    input["columns"].as_u64().unwrap() as u16,
+                );
+                output.record(Event::Output {
+                    sequence: 0,
+                    data: serde_json::from_value(input["data"].clone()).unwrap(),
+                });
+                while cursor < output.sequence {
+                    let frame = output.frame(Some(cursor));
+                    assert!(frame.sequence > cursor);
+                    let mut saved = serde_json::json!({
+                        "phase": phase, "sequence": frame.sequence.to_string(),
+                        "rows": frame.rows, "columns": frame.cols, "reset": frame.reset,
+                        "resizeReset": frame.resize_reset,
+                    });
+                    if frame.reset {
+                        assert!(frame.resize_reset);
+                        saved["snapshotText"] = String::from_utf8(frame.data).unwrap().into();
+                    } else {
+                        assert_eq!(
+                            frame.data,
+                            serde_json::from_value::<Vec<u8>>(input["data"].clone()).unwrap()
+                        );
+                        saved["inputIndex"] = index.into();
+                    }
+                    stream.push(saved);
+                    cursor = frame.sequence;
+                }
+            }
+        }
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-windows-ssh-canonical-resize.json"
+        ))
+        .unwrap();
+        assert_eq!(serde_json::json!(stream), expected["frames"]);
+    }
+
+    #[test]
+    fn recorded_native_peer_output_survives_cached_reopen() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-peer-replay.json"
+        ))
+        .unwrap();
+        let mut output = Output::new(
+            fixture["initialRows"].as_u64().unwrap() as u16,
+            fixture["initialColumns"].as_u64().unwrap() as u16,
+            None,
+        );
+        for frame in fixture["frames"].as_array().unwrap() {
+            let previous_cursor = output.parser.screen().cursor_position();
+            output.resize(
+                frame["rows"].as_u64().unwrap() as u16,
+                frame["columns"].as_u64().unwrap() as u16,
+            );
+            let resized_cursor = output.parser.screen().cursor_position();
+            let resize_retained =
+                String::from_utf8_lossy(&output.frame(None).data).contains("SECOND_READY");
+            output.record(Event::Output {
+                sequence: 0,
+                data: serde_json::from_value(frame["data"].clone()).unwrap(),
+            });
+            let retained =
+                String::from_utf8_lossy(&output.frame(None).data).contains("SECOND_READY");
+            assert_eq!(retained, frame["clientRetainedMarker"].as_bool().unwrap(), "Cache differs from captured peer at sequence {} grid {}x{}; cursor {:?} -> {:?} -> {:?}, retained after resize={resize_retained}", frame["sourceSequence"], frame["columns"], frame["rows"], previous_cursor, resized_cursor, output.parser.screen().cursor_position());
+        }
+        let marker = fixture["expectedMarker"].as_str().unwrap();
+        assert!(
+            String::from_utf8_lossy(&output.frame(None).data).contains(marker),
+            "Captured initial peer packets lose the marker before any modeled reconnect operation"
+        );
+        output.resize(
+            fixture["reopenRows"].as_u64().unwrap() as u16,
+            fixture["reopenColumns"].as_u64().unwrap() as u16,
+        );
+        assert!(
+            String::from_utf8_lossy(&output.frame(None).data).contains(marker),
+            "A modeled reopen resize loses the peer marker"
+        );
+    }
+
+    #[test]
+    fn shrinking_cached_screen_retains_recent_unicode_output() {
+        let mut output = Output::new(24, 36, None);
+        for index in 0..18 {
+            output.record(Event::Output {
+                sequence: 0,
+                data: format!("retained line {index:02}\r\n").into_bytes(),
+            });
+        }
+        output.record(Event::Output {
+            sequence: 0,
+            data: "UTERM_SSH_TAURI_QA 中文 é\r\nprompt> ".as_bytes().to_vec(),
+        });
+        output.resize(14, 35);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\r\x1b[2Kprompt> ".to_vec(),
+        });
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay
+            .screen()
+            .contents()
+            .contains("UTERM_SSH_TAURI_QA 中文 é"));
+    }
+
+    #[test]
+    fn cached_normal_screen_and_saved_cursor_survive_reflow() {
+        let mut output = Output::new(6, 12, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"0123456789AB\x1b7CD".to_vec(),
+        });
+        output.resize(6, 5);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b8!".to_vec(),
+        });
+        assert_eq!(output.parser.screen().cursor_position(), (2, 3));
+        output.resize(6, 16);
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert_eq!(replay.screen().cursor_position(), (2, 3));
+        // The active physical rows stay wrapped; compare all retained characters across padding.
+        // 当前物理行仍保持软换行，跨填充核对全部保留字符。
+        assert!(replay
+            .screen()
+            .contents()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("0123456789AB!D"));
+    }
+
+    #[test]
+    fn alternate_screen_resize_retains_hidden_normal_text_and_colors() {
+        let mut output = Output::new(8, 32, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "\x1b[31mnormal 中文 é content\x1b[0m\r\n\x1b[?1049hALT"
+                .as_bytes()
+                .to_vec(),
+        });
+        output.resize(6, 16);
+        let alternate = output.frame(None);
+        let mut replay = vt100::Parser::new(alternate.rows, alternate.cols, 3000);
+        replay.process(&alternate.data);
+        assert!(replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        output.resize(8, 32);
+        let normal = output.frame(None);
+        let mut replay = vt100::Parser::new(normal.rows, normal.cols, 3000);
+        replay.process(&normal.data);
+        assert!(!replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("normal 中文 é content"));
+        assert!((0..normal.rows).any(|row| (0..normal.cols).any(|col| {
+            replay.screen().cell(row, col).is_some_and(|cell| {
+                cell.contents() == "n" && cell.fgcolor() == vt100::Color::Idx(1)
+            })
+        })));
+    }
+
+    #[test]
+    fn cached_text_below_the_cursor_survives_a_width_change() {
+        let mut output = Output::new(8, 40, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "header\r\nretained line\r\nUTERM_中文 é\x1b[H"
+                .as_bytes()
+                .to_vec(),
+        });
+        output.resize(8, 20);
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
+    fn cached_bulk_tail_survives_cursor_up_and_repeated_width_changes() {
+        let mut output = Output::new(24, 100, None);
+        let mut data = Vec::new();
+        for index in 0..1024 {
+            data.extend_from_slice(
+                format!("line {index:04} {} 中文 é\r\n", "x".repeat(80)).as_bytes(),
+            );
+        }
+        data.extend_from_slice("NATIVE_END_READY\r\nUTERM_中文 é\x1b[H".as_bytes());
+        output.record(Event::Output { sequence: 0, data });
+        for (rows, cols) in [(14, 48), (32, 100), (14, 48), (32, 100)] {
+            output.resize(rows, cols);
+        }
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
+    fn height_only_cache_resize_keeps_recent_unicode_and_raw_output() {
+        let mut output = Output::new(35, 48, None);
+        let mut data = Vec::new();
+        for index in 0..32 {
+            data.extend_from_slice(format!("retained line {index:02}\r\n").as_bytes());
+        }
+        data.extend_from_slice("NATIVE_END_READY\r\nUTERM_中文 é\r\nprompt> ".as_bytes());
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        for rows in [18, 35, 12, 35] {
+            output.resize(rows, 48);
+            let frame = output.frame(None);
+            let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+            replay.process(&frame.data);
+            assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+            assert!(replay.screen().contents().contains("UTERM_中文 é"));
+            assert!(replay.screen().contents().contains("prompt> "));
+            assert_eq!(replay.screen().cursor_position(), (rows - 1, 8));
+        }
+        let raw = output.frame(Some(0));
+        assert_eq!(raw.data, data);
+        assert_eq!((raw.rows, raw.cols), (35, 48));
+    }
+
+    #[test]
+    fn height_only_resize_in_alternate_screen_keeps_hidden_normal_tail() {
+        let mut output = Output::new(6, 48, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data:
+                "one\r\ntwo\r\nthree\r\nNATIVE_END_READY\r\nUTERM_中文 é\r\nprompt> \x1b[?1049hALT"
+                    .as_bytes()
+                    .to_vec(),
+        });
+        output.resize(3, 48);
+        assert!(output.parser.screen().alternate_screen());
+        assert!(output.parser.screen().contents().contains("ALT"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        assert!(!replay.screen().alternate_screen());
+        assert!(replay.screen().contents().contains("NATIVE_END_READY"));
+        assert!(replay.screen().contents().contains("UTERM_中文 é"));
+    }
+
+    #[test]
+    fn one_column_wide_output_does_not_reset_the_cache_or_change_raw_bytes() {
+        let mut output = Output::new(2, 1, None);
+        let data = "中文A".as_bytes().to_vec();
+        output.record(Event::Output {
+            sequence: 0,
+            data: data.clone(),
+        });
+        assert!(output.error.is_none());
+        assert_eq!(output.frame(Some(0)).data, data);
+        assert!(output.parser.screen().contents().contains('A'));
+    }
+
+    #[test]
+    fn narrow_reflow_with_wide_cells_is_bounded_and_does_not_panic() {
+        let mut output = Output::new(8, 20, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: "中文 é\r\nprompt> ".as_bytes().to_vec(),
+        });
+        for (rows, cols) in [(1, 1), (2, 2), (8, 3), (8, 5), (8, 20)] {
+            output.resize(rows, cols);
+            let frame = output.frame(None);
+            assert_eq!((frame.rows, frame.cols), (rows, cols));
+            assert!(frame.reset);
+            assert!(frame.data.len() < HISTORY_BYTES);
+            let mut history = output.parser.screen().clone();
+            history.set_scrollback(usize::MAX);
+            assert!(history.scrollback() <= 3000);
+        }
+        let frame = output.frame(None);
+        let mut replay = vt100::Parser::new(frame.rows, frame.cols, 3000);
+        replay.process(&frame.data);
+        let mut history = replay.screen().clone();
+        history.set_scrollback(3000);
+        let mut text = String::new();
+        for offset in (1..=history.scrollback()).rev() {
+            history.set_scrollback(offset);
+            text.push_str(&history.rows(0, frame.cols).next().unwrap());
+        }
+        text.push_str(&replay.screen().contents());
+        // Retained history can stay above the active prompt instead of being pulled into view.
+        // 保留历史可以仍在当前提示符上方，不必被拉回可见区域。
+        assert!(text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .contains("中文é"));
+    }
+
+    #[test]
+    fn captured_mac_redraws_are_framed_at_their_original_grid_boundaries() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shared/fixtures/terminal-macos-mixed-grid.json"
+        ))
+        .unwrap();
+        let expected = fixture["expectedSplitFrames"].as_array().unwrap();
+        let first: Vec<u8> = serde_json::from_value(expected[0]["data"].clone()).unwrap();
+        let second: Vec<u8> = serde_json::from_value(expected[1]["data"].clone()).unwrap();
+        let mut output = Output::new(28, 28, None);
+        output.sequence = 32;
+        output.record(Event::Output {
+            sequence: 0,
+            data: first.clone(),
+        });
+        assert!(output.resize(30, 51));
+        output.record(Event::Output {
+            sequence: 0,
+            data: second.clone(),
+        });
+        let before = output.frame(Some(32));
+        assert_eq!((before.rows, before.cols), (28, 28));
+        assert_eq!(before.sequence.to_string(), expected[0]["sequence"]);
+        assert_eq!(before.data, first);
+        let resized = output.frame(Some(before.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert_eq!((resized.rows, resized.cols, resized.sequence), (30, 51, 34));
+        let after = output.frame(Some(resized.sequence));
+        assert!(!after.reset);
+        assert_eq!((after.rows, after.cols), (30, 51));
+        assert_eq!(after.sequence.to_string(), expected[1]["sequence"]);
+        assert_eq!(after.data, second);
+    }
+
+    #[test]
+    fn grid_batches_stop_at_each_boundary_when_a_previous_size_returns() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first".to_vec(),
+        });
+        assert!(output.resize(24, 40));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"middle".to_vec(),
+        });
+        assert!(output.resize(24, 80));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"last".to_vec(),
+        });
+        let mut cursor = 0;
+        let mut raw = Vec::new();
+        for (cols, sequence, reset) in [
+            (80, 1, false),
+            (40, 2, true),
+            (40, 3, false),
+            (80, 4, true),
+            (80, 5, false),
+        ] {
+            let frame = output.frame(Some(cursor));
+            assert_eq!(
+                (frame.cols, frame.sequence, frame.reset),
+                (cols, sequence, reset)
+            );
+            assert_eq!(frame.resize_reset, reset);
+            if !reset {
+                raw.push(frame.data);
+            }
+            cursor = frame.sequence;
+        }
+        assert_eq!(raw, [b"first".as_slice(), b"middle", b"last"]);
+        let snapshot = output.frame(None);
+        assert!(snapshot.reset);
+        assert_eq!(
+            (snapshot.rows, snapshot.cols, snapshot.sequence),
+            (24, 80, 5)
+        );
+    }
+
+    #[test]
+    fn grid_batches_deliver_older_output_before_exit_and_activity() {
+        let mut output = Output::new(24, 80, Some("codex"));
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"before".to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"after".to_vec(),
+        });
+        output.activity("done", "hook");
+        output.record(Event::Exit { code: Some(0) });
+        let first = output.frame(Some(0));
+        assert_eq!(first.data, b"before");
+        assert!(!first.exited);
+        assert_eq!(first.code, None);
+        assert!(first.agent_events.as_ref().unwrap().is_empty());
+        let resized = output.frame(Some(first.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert!(!resized.exited);
+        assert!(resized.agent_events.as_ref().unwrap().is_empty());
+        let last = output.frame(Some(resized.sequence));
+        assert_eq!(last.data, b"after");
+        assert!(last.exited);
+        assert_eq!(last.code, Some(0));
+        let events = last.agent_events.as_ref().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].sequence > first.sequence && events[0].sequence <= last.sequence);
+        assert!(output
+            .frame(Some(last.sequence))
+            .agent_events
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn grid_batches_preserve_resize_snapshots_after_older_bytes() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"old grid".to_vec(),
+        });
+        assert!(output.resize(30, 40));
+        let first = output.frame(Some(0));
+        assert_eq!((first.cols, first.sequence), (80, 1));
+        let resized = output.frame(Some(first.sequence));
+        assert_eq!((resized.rows, resized.cols, resized.sequence), (30, 40, 2));
+        assert!(resized.reset && resized.resize_reset);
+        let mut replay = vt100::Parser::new(30, 40, 3000);
+        replay.process(&resized.data);
+        assert!(replay.screen().contents().contains("old grid"));
+        assert!(!output.resize(30, 40));
+        assert_eq!(output.sequence, 2);
+    }
+
+    #[test]
+    fn grid_batch_cursors_keep_every_unsigned_digit_at_the_sequence_limit() {
+        let mut output = Output::new(24, 80, None);
+        output.sequence = u64::MAX - 3;
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"first".to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"last".to_vec(),
+        });
+        let first = output.frame(Some(u64::MAX - 3));
+        assert_eq!(first.sequence, u64::MAX - 2);
+        assert!(serde_json::to_string(&first)
+            .unwrap()
+            .contains("\"sequence\":18446744073709551613"));
+        let resized = output.frame(Some(first.sequence));
+        assert_eq!(resized.sequence, u64::MAX - 1);
+        assert!(resized.reset && resized.resize_reset);
+        assert!(serde_json::to_string(&resized)
+            .unwrap()
+            .contains("18446744073709551614"));
+        let last = output.frame(Some(resized.sequence));
+        assert_eq!(last.sequence, u64::MAX);
+        assert_eq!(last.data, b"last");
+        let consumed = output.frame(Some(last.sequence));
+        assert!(!consumed.reset);
+        assert!(consumed.data.is_empty());
+        assert_eq!(consumed.sequence, u64::MAX);
+    }
+
+    #[test]
+    fn grid_batches_keep_split_utf8_bytes_in_their_original_order() {
+        let mut output = Output::new(24, 80, None);
+        let bytes = "中文".as_bytes();
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[..2].to_vec(),
+        });
+        output.resize(24, 40);
+        output.record(Event::Output {
+            sequence: 0,
+            data: bytes[2..].to_vec(),
+        });
+        let first = output.frame(Some(0));
+        let last = output.frame(Some(first.sequence));
+        assert_eq!(first.data, bytes[..2]);
+        assert_eq!(last.data, bytes[2..]);
+        assert_eq!([first.data, last.data].concat(), bytes);
+        let resized = output.frame(Some(last.sequence));
+        assert!(resized.reset && resized.resize_reset);
+        assert_eq!(resized.sequence, 4);
+        let mut replay = vt100::Parser::new(resized.rows, resized.cols, 3000);
+        replay.process(&resized.data);
+        assert!(replay.screen().contents().contains("中文"));
+    }
+
+    #[test]
+    fn resize_snapshots_wait_for_split_controls_and_preserve_original_fragments() {
+        for (head, tail) in [
+            (b"\x1b[31".as_slice(), b"mRED\x1b[m".as_slice()),
+            (b"\x1b]0;ti", b"tle\x07TEXT"),
+            (b"\x1bP1qignored", b"payload\x1b\\TEXT"),
+        ] {
+            let mut output = Output::new(24, 80, None);
+            output.record(Event::Output {
+                sequence: 0,
+                data: head.to_vec(),
+            });
+            output.resize(20, 40);
+            output.record(Event::Output {
+                sequence: 0,
+                data: tail.to_vec(),
+            });
+            let first = output.frame(Some(0));
+            let last = output.frame(Some(first.sequence));
+            assert!(!first.reset && !last.reset);
+            assert_eq!([first.data, last.data].concat(), [head, tail].concat());
+            let snapshot = output.frame(Some(last.sequence));
+            assert!(snapshot.reset && snapshot.resize_reset);
+            assert_eq!(
+                (snapshot.rows, snapshot.cols, snapshot.sequence),
+                (20, 40, 4)
+            );
+        }
+    }
+
+    #[test]
+    fn resize_snapshots_preserve_alternate_screens_and_do_not_recurse_task_logs() {
+        let mut output = Output::new(24, 80, None);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"NORMAL\x1b[?1049hALT".to_vec(),
+        });
+        output.resize(20, 40);
+        let alternate = output.frame(Some(1));
+        assert!(!alternate.reset && alternate.data.is_empty());
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"\x1b[?1049l".to_vec(),
+        });
+        let leave = output.frame(Some(2));
+        assert!(!leave.reset);
+        assert_eq!(leave.data, b"\x1b[?1049l");
+        let normal = output.frame(Some(leave.sequence));
+        assert!(normal.reset && normal.resize_reset);
+        assert!(String::from_utf8_lossy(&normal.data).contains("NORMAL"));
+
+        let mut task = Output::new(24, 80, None);
+        task.task_log = true;
+        task.record(Event::Output {
+            sequence: 0,
+            data: b"task\n".to_vec(),
+        });
+        task.resize(20, 40);
+        let size = task.frame(Some(1));
+        assert!(!size.reset && size.data.is_empty());
+        assert_eq!(task.chunks.len(), 1);
+        assert_eq!(task.frame(None).data, b"\x1bctask\r\n");
+    }
+
+    #[test]
+    fn resize_snapshots_retain_activity_and_recover_an_evicted_entire_queue() {
+        let mut output = Output::new(24, 80, Some("codex"));
+        output.activity("notice", "hook");
+        output.resize(20, 40);
+        let frame = output.frame(Some(0));
+        assert!(frame.reset && frame.resize_reset);
+        assert_eq!(frame.agent_events.unwrap().len(), 1);
+        let mut legacy = serde_json::to_value(output.frame(None)).unwrap();
+        assert!(legacy.get("resize_reset").is_none());
+        legacy.as_object_mut().unwrap().remove("resize_reset");
+        assert!(
+            !serde_json::from_value::<Frame>(legacy)
+                .unwrap()
+                .resize_reset
+        );
+
+        output.retain_chunk(vec![b'x'; HISTORY_BYTES + 1], false);
+        assert!(output.chunks.is_empty());
+        let fallback = output.frame(Some(0));
+        assert!(fallback.reset && !fallback.resize_reset);
+        assert!(!fallback.data.is_empty());
     }
 
     #[test]

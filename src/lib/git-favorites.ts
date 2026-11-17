@@ -124,6 +124,12 @@ export class SharedGitFavorites {
   async initialize(): Promise<CoreGitFavorites> {
     await this.retain();
     try {
+      if (this.legacy === null) {
+        // Reopening existing shared data is a read; absent entries still need legacy discovery.
+        // 重新打开已有共享数据只需读取，缺失的条目仍须查找旧数据。
+        const current = await this.request("git_favorites_read");
+        if (current.revision != null) return this.activate(current);
+      }
       if (this.storage && this.legacyDigest) {
         const current = await this.request("git_favorites_read");
         this.sharedExists = current.revision !== null;

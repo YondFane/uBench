@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { attachTerminalFit, createTerminalResizeQueue } from "../src/lib/terminal-resize.ts";
 
-function fitFixture(t) {
+function fitFixture(t, afterOutput) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let observe;
   let disconnected = false;
@@ -40,6 +40,7 @@ function fitFixture(t) {
     () => !replaying,
     (reason) => errors.push(reason),
     () => order.push("afterFit"),
+    afterOutput,
   );
   t.after(() => layout.dispose());
   return {
@@ -185,4 +186,16 @@ test("disposing an attachment drops pending sizes and late errors", async () => 
   reject(Error("detached"));
   await setImmediate();
   assert.equal(sent, 1);
+});
+
+test("fitting can share the ordered frame queue without bypassing active output", (t) => {
+  const pending = [];
+  const value = fitFixture(t, (operation) => pending.push(operation));
+  value.observe();
+  t.mock.timers.tick(120);
+  assert.equal(value.writes.length, 0);
+  assert.equal(value.fits(), 0);
+  assert.equal(pending.length, 1);
+  pending.shift()();
+  assert.equal(value.fits(), 1);
 });

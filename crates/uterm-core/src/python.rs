@@ -601,6 +601,7 @@ pub fn prepare(
     let root = root(directory)?;
     let launch = build_launch(&root, config, environment)?;
     let spec = SessionSpec {
+        scrollback: None,
         id: uuid::Uuid::new_v4().to_string(),
         directory: root.clone(),
         shell: "default".into(),

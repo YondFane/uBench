@@ -20,6 +20,8 @@ mod python;
 mod qa;
 #[cfg(feature = "qa")]
 mod qa_phase;
+#[cfg(feature = "qa")]
+mod qa_trace;
 mod redis;
 mod sessions;
 mod shared_core;

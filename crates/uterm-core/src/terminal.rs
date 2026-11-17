@@ -34,6 +34,8 @@ pub struct TerminalHeader {
     pub foreground_agent: Option<String>,
     pub sequence: u64,
     pub reset: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resize_reset: bool,
     pub rows: u16,
     pub cols: u16,
     pub exited: bool,
@@ -248,21 +250,11 @@ impl Links {
             pending: Mutex::new(None),
             acknowledged: Condvar::new(),
         });
-        if link
-            .client
+        // Deliver the retained grid before a renderer requests its fitted viewport.
+        // 在渲染器请求实际适配尺寸前，先交付保留网格，避免提前触发 PTY 重绘。
+        link.client
             .claim_control(&link.session, &link.generation, false)
-            .map_err(|error| format!("{error:#}"))?
-            .is_some_and(|status| status.owned)
-        {
-            link.client
-                .request(Operation::Resize {
-                    id: link.session.clone(),
-                    generation: link.generation.clone(),
-                    rows,
-                    cols,
-                })
-                .map_err(|error| format!("{error:#}"))?;
-        }
+            .map_err(|error| format!("{error:#}"))?;
         {
             let mut state = self.registry.lock().map_err(|e| e.to_string())?;
             if state.closed {
@@ -295,6 +287,7 @@ impl Links {
                             foreground_agent: None,
                             sequence: 0,
                             reset: false,
+                            resize_reset: false,
                             rows,
                             cols,
                             data: vec![],
@@ -320,6 +313,20 @@ impl Links {
         cols: Option<u16>,
         sequence: Option<u64>,
     ) -> Result<(), String> {
+        self.action_with_scrollback(attachment, action, data, rows, cols, sequence, None)
+    }
+
+    pub fn action_with_scrollback(
+        &self,
+        attachment: &str,
+        action: &str,
+        data: Option<Vec<u8>>,
+        rows: Option<u16>,
+        cols: Option<u16>,
+        sequence: Option<u64>,
+        scrollback: Option<usize>,
+    ) -> Result<(), String> {
+        utermd_local::daemon::validate_scrollback(scrollback).map_err(|error| error.to_string())?;
         if action == "detach" {
             if let Ok(link) = self.get(attachment) {
                 link.stop();
@@ -354,6 +361,7 @@ impl Links {
             if let (Some(rows), Some(cols)) = (rows, cols) {
                 link.client
                     .request(Operation::Resize {
+                        scrollback,
                         id: link.session.clone(),
                         generation: link.generation.clone(),
                         rows,
@@ -388,6 +396,7 @@ impl Links {
                 data: data.ok_or("Missing input")?,
             },
             "resize" => Operation::Resize {
+                scrollback,
                 id,
                 generation,
                 rows: rows.ok_or("Missing rows")?,
@@ -431,6 +440,7 @@ pub fn encode_frame(frame: &Frame, identity: Option<(&str, &str)>) -> Vec<u8> {
         foreground_agent: frame.foreground_agent.clone(),
         sequence: frame.sequence,
         reset: frame.reset,
+        resize_reset: frame.resize_reset,
         rows: frame.rows,
         cols: frame.cols,
         exited: frame.exited,
@@ -546,6 +556,7 @@ mod tests {
             foreground_agent: None,
             sequence: 42,
             reset: true,
+            resize_reset: false,
             rows: 24,
             cols: 80,
             data: (0..=255).collect(),
@@ -553,9 +564,15 @@ mod tests {
             code: Some(1),
             error: Some("连接错误".into()),
         };
-        for data in [frame.data.clone(), vec![]] {
+        for (data, resize_reset) in [(frame.data.clone(), false), (vec![], true)] {
             let frame = Frame {
                 data,
+                resize_reset,
+                sequence: if resize_reset {
+                    u64::MAX
+                } else {
+                    frame.sequence
+                },
                 ..frame.clone()
             };
             let bytes = encode_frame(&frame, None);
@@ -602,6 +619,7 @@ mod tests {
                 agent_activity_error: None,
                 foreground_agent: None,
                 reset: true,
+                resize_reset: false,
                 rows: 24,
                 cols: 80,
                 data: vec![0, 255],

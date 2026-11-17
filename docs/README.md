@@ -3,7 +3,7 @@ title: Desktop documentation
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-13
+updated: 2026-11-17
 ---
 # Desktop documentation / 开发文档
 

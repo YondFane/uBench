@@ -11,6 +11,7 @@ pub mod ssh;
 pub mod ssh_askpass;
 mod task_output;
 pub mod tasks;
+mod terminal_boundary;
 
 mod process;
 pub use process::{agent_program, resolve_program, shell_command, BackgroundChild};

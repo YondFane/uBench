@@ -5,6 +5,14 @@ public struct TerminalPacket: Sendable {
     public let bytes: Data
     let allocationSize: Int
 
+    public func renderAtHostSize(restoring viewport: (Int, Int)?, resize: (Int, Int) -> Void, feed: (Data) -> Void) {
+        // In-flight bytes retain their host grid after a local resize; restore the owner's viewport only after parsing.
+        // 本地缩放后，在途字节仍使用宿主网格；解析完成后才恢复输入所有者的视口。
+        resize(Int(header.cols), Int(header.rows))
+        feed(bytes)
+        if let viewport { resize(viewport.0, viewport.1) }
+    }
+
     init(_ data: Data) throws {
         guard data.count >= 4 else { throw BridgeFailure(code: "TERMINAL_FRAME", message: "Truncated frame") }
         let size = Int(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
@@ -13,7 +21,8 @@ public struct TerminalPacket: Sendable {
         }
         header = try JSONDecoder().decode(CoreTerminalHeader.self, from: data.subdata(in: 4..<(4 + size)))
         guard header.attachment?.isEmpty == false, header.generation?.isEmpty == false,
-              header.rows > 0, header.rows <= 1000, header.cols > 0, header.cols <= 1000 else {
+              header.rows > 0, header.rows <= 1000, header.cols > 0, header.cols <= 1000,
+              header.resize_reset != true || header.reset else {
             throw BridgeFailure(code: "TERMINAL_FRAME", message: "Invalid stream identity or dimensions")
         }
         bytes = data.suffix(from: 4 + size)

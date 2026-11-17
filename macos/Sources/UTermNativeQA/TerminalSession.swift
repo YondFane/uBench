@@ -63,6 +63,54 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
     private(set) var qaLastAcknowledgedSequence = "0"
     private(set) var qaLastAckUptime: TimeInterval = 0
     private(set) var qaReplayResets = 0
+    private(set) var qaLayoutEvents: [[String: Any]] = []
+    private(set) var qaLayoutTraceTruncated = false
+    private var qaLayoutTraceBytes = 0
+    var qaLayoutTraceSnapshot: [String: Any] {
+        ["id": id, "generation": generation ?? "", "events": qaLayoutEvents,
+         "encodedBytes": qaLayoutTraceBytes, "truncated": qaLayoutTraceTruncated]
+    }
+    private func traceLayout(_ event: String, packet: TerminalPacket? = nil) {
+        // Record only isolated Personal fixtures or explicitly requested native PTY smoke tests.
+        // 仅记录隔离个人版样例，或明确指定的原生 PTY 冒烟测试。
+        let profile = WorkspaceModel.applicationProfile
+        let terminalSmoke = profile.mode == .qa && profile.identifier == "sh.uterm.desktop.qa.native"
+            && WorkspaceModel.argument("--qa-data-root") != nil
+            && (WorkspaceModel.argument("--terminal-smoke-report") != nil || WorkspaceModel.argument("--terminal-reconnect-report") != nil)
+        guard profile.personalFixture || terminalSmoke else { return }
+        let eventLimit = terminalSmoke ? 1024 : 512
+        let byteLimit = terminalSmoke ? 4_194_304 : 1_048_576
+        guard qaLayoutEvents.count < eventLimit, qaLayoutTraceBytes < byteLimit else { qaLayoutTraceTruncated = true; return }
+        let terminal = view.getTerminal()
+        var record: [String: Any] = ["event": event, "uptime": ProcessInfo.processInfo.systemUptime]
+        record["columns"] = terminal.cols; record["rows"] = terminal.rows
+        record["cursorX"] = terminal.getCursorLocation().x; record["cursorY"] = terminal.getCursorLocation().y
+        record["displayRow"] = terminal.buffer.yDisp; record["applyingReplay"] = applyingReplay
+        record["fontName"] = view.font.fontName; record["fontSize"] = view.font.pointSize
+        record["lineSpacing"] = view.lineSpacing; record["viewWidth"] = view.bounds.width; record["viewHeight"] = view.bounds.height
+        record["windowVisible"] = view.window?.isVisible == true
+        record["hostColumns"] = hostSize?.0 ?? -1; record["hostRows"] = hostSize?.1 ?? -1
+        record["inputControl"] = inputControl.map { $0.owned ? "owner" : "viewer" } ?? "unknown"
+        let rendered = text
+        // Reserve the bounded native trace for later resize packets instead of repeating bulk history.
+        // 为后续尺寸变化数据包保留原生追踪预算，避免重复的大段历史耗尽配额。
+        let textLimit = terminalSmoke ? 1024 : 8192
+        record["text"] = terminalSmoke ? String(rendered.suffix(textLimit)) : String(rendered.prefix(textLimit))
+        record["textTruncated"] = rendered.count > textLimit; record["textSlice"] = terminalSmoke ? "tail" : "prefix"
+        if let packet {
+            guard packet.bytes.count <= 262_144 else { qaLayoutTraceTruncated = true; return }
+            record["sequence"] = String(packet.header.sequence); record["reset"] = packet.header.reset
+            record["resizeReset"] = packet.header.resize_reset == true
+            record["packetColumns"] = Int(packet.header.cols); record["packetRows"] = Int(packet.header.rows)
+            record["bytesBase64"] = packet.bytes.base64EncodedString()
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: record), qaLayoutTraceBytes + data.count <= byteLimit else { qaLayoutTraceTruncated = true; return }
+        qaLayoutTraceBytes += data.count; qaLayoutEvents.append(record)
+    }
+    var qaHostGrid: [String: Int] {
+        guard let (columns, rows) = hostSize else { return [:] }
+        return ["columns": columns, "rows": rows]
+    }
 
     init(entry: CoreSessionEntry, bridge: CoreBridge, taskGeneration: String? = nil) {
         self.entry = entry
@@ -95,6 +143,7 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
     func apply(settings: JSONValue, catalog: JSONValue = .null) {
         let light = NativePreferences.light(settings)
         guard settings != appliedSettings || catalog != appliedCatalog || appliedLight != light else { return }
+        traceLayout("settings-before")
         appliedSettings = settings; appliedCatalog = catalog; appliedLight = light
         let size = CGFloat(settings["fontSize"].number ?? 14)
         let font = NativePreferences.font(settings["fontFamily"].string ?? "monospace", size: size, mono: true, bold: settings["fontThicken"].bool == true)
@@ -102,7 +151,11 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         let spacing = CGFloat(settings["lineHeight"].number ?? 1)
         if view.lineSpacing != spacing { view.lineSpacing = spacing }
         let scrollback = Int(settings["scrollback"].number ?? 3000)
-        if view.getTerminal().options.scrollback != scrollback { view.getTerminal().changeScrollback(scrollback) }
+        if view.getTerminal().options.scrollback != scrollback {
+            view.getTerminal().changeScrollback(scrollback)
+            desiredSize = viewportSize ?? (view.getTerminal().cols, view.getTerminal().rows)
+            Task { await resizeIfNeeded() }
+        }
         let theme = NativePreferences.terminalTheme(settings, catalog: catalog)
         view.nativeBackgroundColor = NativePreferences.color(theme["background"], fallback: light ? .white : NSColor(calibratedWhite: 0.06, alpha: 1))
         view.nativeForegroundColor = NativePreferences.color(theme["foreground"], fallback: light ? .black : NSColor(calibratedWhite: 0.9, alpha: 1))
@@ -125,6 +178,7 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         view.cursorStyleChanged(source: view.getTerminal(), newStyle: style)
         view.copyOnSelect = settings["copyOnSelect"].bool == true
         view.backgroundOpacity = CGFloat(settings["opacity"].number ?? 1)
+        traceLayout("settings-after")
     }
 
     func connect(reconnectOnly: Bool = false) async {
@@ -140,7 +194,8 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
                     "id": .string(self.id), "attachment": .string(token),
                     "directory": .string(self.entry.directory),
                     "shell": self.entry.session["shell"], "rows": .number(Double(terminal.rows)),
-                    "cols": .number(Double(terminal.cols)), "reconnectOnly": .bool(reconnectOnly)
+                    "cols": .number(Double(terminal.cols)), "reconnectOnly": .bool(reconnectOnly),
+                    "scrollback": .number(Double(terminal.options.scrollback))
                 ]
                 if let agent = self.entry.session["agent"].string { params["agent"] = .string(agent) }
                 if self.taskGeneration != nil { params["taskOnly"] = .bool(true) }
@@ -180,6 +235,7 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
             guard packet.header.attachment == attachment, packet.header.generation == generation else { return }
         }
         let terminal = view.getTerminal()
+        traceLayout("packet-before", packet: packet)
         if agentState != packet.header.agent_state || activityUnavailable != (packet.header.agent_activity_error != nil) {
             agentState = packet.header.agent_state
             activityUnavailable = packet.header.agent_activity_error != nil
@@ -199,25 +255,18 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         let pausedAnchor = taskGeneration != nil && !taskLogFollowsOutput
             ? terminal.buffer.totalLinesTrimmed + terminal.buffer.yDisp : nil
         if taskGeneration != nil { applyingTaskLogViewport = true }
+        let intended = viewportSize ?? desiredSize ?? (terminal.cols, terminal.rows)
+        applyingReplay = true
         if packet.header.reset {
             qaReplayResets += 1
-            let intended = viewportSize ?? desiredSize ?? (terminal.cols, terminal.rows)
             viewportSize = intended
-            applyingReplay = true
             terminal.resetToInitialState()
-            terminal.resize(cols: Int(packet.header.cols), rows: Int(packet.header.rows))
-            feedFromHost(packet.bytes)
-            if inputControl?.owned != false { terminal.resize(cols: intended.0, rows: intended.1) }
-            applyingReplay = false
-            desiredSize = intended
-        } else {
-            restorePassiveSize()
-            feedFromHost(packet.bytes)
         }
+        packet.renderAtHostSize(restoring: nil,
+                                resize: { terminal.resize(cols: $0, rows: $1) }, feed: feedFromHost)
+        applyingReplay = false
+        if packet.header.reset { desiredSize = intended }
         if previousControl == false && inputControl?.owned == true, let viewportSize {
-            applyingReplay = true
-            terminal.resize(cols: viewportSize.0, rows: viewportSize.1)
-            applyingReplay = false
             desiredSize = viewportSize
         }
         if taskGeneration != nil {
@@ -232,6 +281,7 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
         search.outputChanged()
         qaRenderedFrames += 1
         qaLargestFrame = max(qaLargestFrame, packet.bytes.count)
+        traceLayout("packet-after")
         let wasExited = exited
         exited = packet.header.exited
         if wasExited != exited { changed?() }
@@ -323,10 +373,12 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
     private func resizeIfNeeded() async {
         guard generation != nil, receivedInitialFrame, inputControl?.owned != false, let (cols, rows) = desiredSize else { return }
         desiredSize = nil
+        traceLayout("resize-send")
         do { _ = try await bridge.call("terminal.action", params: .object([
             "attachment": .string(attachment), "action": .string("resize"),
-            "cols": .number(Double(cols)), "rows": .number(Double(rows))
-        ])) } catch { self.error = error.localizedDescription; changed?() }
+            "cols": .number(Double(cols)), "rows": .number(Double(rows)),
+            "scrollback": .number(Double(view.getTerminal().options.scrollback))
+        ])); traceLayout("resize-completed") } catch { self.error = error.localizedDescription; changed?() }
     }
 
     func takeInputControl() async {
@@ -383,6 +435,7 @@ final class TerminalSession: NSObject, @preconcurrency TerminalViewDelegate {
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         guard newCols > 0, newRows > 0, newCols <= 1000, newRows <= 1000 else { return }
+        traceLayout("view-resize")
         guard !applyingReplay else { return }
         viewportSize = (newCols, newRows)
         desiredSize = (newCols, newRows)

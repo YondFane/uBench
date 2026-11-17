@@ -2954,6 +2954,57 @@ test("shared Git favorite handoff retains exact sources, detects stale writes an
   assert.deepEqual((await reopened.refresh()).references, updated.references);
 });
 
+test("native Git favorite initialization only reads shared data and waits for a real released writer lock", async (t) => {
+  const fixture = gitFixture(t),
+    root = mkdtempSync(join(tmpdir(), "uterm-favorites-readonly-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const call = await client(t, root);
+  const imported = await call("git.favorites.import", {
+    directory: fixture.directory,
+    legacy: '["refs/heads/main"]',
+  });
+  assert.equal(imported.error, undefined);
+  const file = join(root, "git-favorites-v1.json"),
+    before = readFileSync(file),
+    methods = [],
+    busy = signal();
+  const native = new SharedGitFavorites(
+    fixture.directory,
+    "native-without-WebView-source",
+    async (method, params) => {
+      methods.push(method);
+      const reply = await call(gitFavoriteMethods[method], params);
+      if (reply.error?.code === "WRITER_BUSY") busy.resolve();
+      if (reply.error) throw Object.assign(Error(reply.error.message), { code: reply.error.code });
+      return reply.result;
+    },
+  );
+  const release = await holdWriter(t, root);
+  const pending = native.initialize().then(
+    (value) => ({ value }),
+    (error) => ({ error }),
+  );
+  let timeout;
+  try {
+    await Promise.race([
+      busy.promise,
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(Error("Real writer contention was not observed")), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+  await release();
+  const result = await pending;
+  assert.ifError(result.error);
+  assert.deepEqual(result.value.references, ["refs/heads/main"]);
+  assert.ok(methods.length >= 2);
+  assert.ok(methods.every((method) => method === "git_favorites_read"));
+  assert.deepEqual(readFileSync(file), before);
+  native.close();
+});
+
 test("Git favorite late reads cannot replace acknowledged writes and closing cancels real writer-lock backoff", async (t) => {
   const fixture = gitFixture(t),
     root = mkdtempSync(join(tmpdir(), "uterm-favorites-lock-"));
@@ -2977,13 +3028,14 @@ test("Git favorite late reads cannot replace acknowledged writes and closing can
   );
   const pending = signal(),
     release = signal();
-  let delayed = false;
+  let delayed = false,
+    delayReads = false;
   const clientA = new SharedGitFavorites(
     fixture.directory,
     "unused-without-WebView",
     async (method, params) => {
       const result = await raw(method, params);
-      if (method === "git_favorites_read" && !delayed) {
+      if (method === "git_favorites_read" && delayReads && !delayed) {
         delayed = true;
         pending.resolve();
         await release.promise;
@@ -2992,6 +3044,7 @@ test("Git favorite late reads cannot replace acknowledged writes and closing can
     },
   );
   await clientA.initialize();
+  delayReads = true;
   const reading = clientA.refresh();
   await pending.promise;
   const saved = await clientA.write(["refs/heads/main"]);
@@ -3004,15 +3057,16 @@ test("Git favorite late reads cannot replace acknowledged writes and closing can
     return raw(method, params);
   });
   await assert.rejects(blocked.initialize(), { code: "WRITER_BUSY" });
-  assert.equal(reads, 0);
+  assert.ok(reads > 0 && reads <= 7);
   await releaseLock();
   await blocked.initialize();
+  const beforeClosingRead = reads;
   const unlock = await holdWriter(t, root);
   const retrying = blocked.refresh();
   await new Promise((resolve) => setTimeout(resolve, 5));
   blocked.close();
   await assert.rejects(retrying, { code: "CLOSED" });
-  assert.equal(reads, 1);
+  assert.equal(reads, beforeClosingRead + 1);
   await unlock();
 });
 

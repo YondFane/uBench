@@ -157,6 +157,9 @@ Run `python3 -B scripts/macos-updates-smoke.py --personal` for actual SDK update
 See [personal installation and update steps](docs/features.md#personal-macos-app). Existing Tauri/QA
 profiles and the stable release workflow remain separate.
 
+Windows CI also runs `pwsh -File scripts/windows-window-capture.ps1 -SelfTest` to reject empty
+client captures. These synthetic pixel checks are separate from actual application screenshots.
+
 Shared core checks: `pnpm test:core` and `pnpm contracts:check`. The shared Java task checks require
 JDK 21 (`JAVA_HOME` and its `bin` on `PATH`); application builds still do not bundle or require a
 JDK. `uterm-core::{java,python}` owns shared run configuration and task rules; Tauri provides
@@ -310,7 +313,8 @@ Native terminal QA: `bash scripts/macos-terminal-smoke.sh` runs two real app pro
 temporary data, a bundled standalone helper and language/theme/width screenshot artifacts. It also
 launches system Vim, enters and pastes Unicode through native terminal actions, verifies the saved
 UTF-8 file and records the actual TUI window. This does not replace manual IME acceptance. SwiftPM
-resolves the pinned SwiftTerm 1.20.0 dependency; it does not change the legacy terminal renderer.
+resolves pinned SwiftTerm 1.20.0. Both Mac build/test helpers apply the digest-checked wrapped
+Unicode search fix documented in [its origin note](vendor/swiftterm-search-wrap/ORIGIN.md).
 
 Concurrent native ownership QA: `bash scripts/macos-input-control-smoke.sh` runs two isolated native
 app processes against the same session, exercises the take-control button and passive input/resize
@@ -470,6 +474,12 @@ The native Files inspector mounts the shared `src/components/FilePanel.tsx` thro
 editor draft guards. Current-source native interaction and matching screenshots remain required;
 Copied file sources survive native panel replacement within the same workspace, without saving paths
 to disk. Git/GitHub workbench embedding and cross-workspace file-copy alignment remain pending.
+
+The host replay cache uses a local copy of the MIT-licensed `term-wm-vt100` parser in
+`vendor/term-wm-vt100`. Its origin, package digest and local fixes are recorded in `ORIGIN.md`.
+Normal-screen resizing retains written rows below the cursor and the tail when height shrinks;
+alternate-screen applications keep their matrix layout. Cargo resolves the local source and
+downloads its registry dependencies during the normal build.
 
 The shared loopback control server is in `crates/utermd-local/src/control/server.rs`; Tauri and core
 operations use the same queue and lifecycle. The host directly declares Tokio and tempfile for this
