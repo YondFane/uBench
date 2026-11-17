@@ -1,3 +1,4 @@
+import { resourceIndicatorProof } from "./resource-indicator";
 import { invoke } from "@tauri-apps/api/core";
 import { databaseKinds, databasePorts, type DatabaseConfig } from "../lib/database";
 import databaseFixtureJSON from "../../shared/fixtures/database-qa.json?raw";
@@ -128,6 +129,11 @@ export async function runDatabase(
     [...document.querySelectorAll<HTMLButtonElement>("button.row-label")].find(
       (item) => item.title === `${config.name} — ${config.host}:${config.port}`,
     );
+  const indicator = (connected: boolean) =>
+    until(
+      () => resourceIndicatorProof(profile(), config.id, connected),
+      "actual sidebar connection indicator",
+    );
   (await until(profile, "PostgreSQL profile")).click();
   const workspace = await until(() => {
     const selected = document.querySelector<HTMLElement>(".database-workspace:not([hidden])");
@@ -170,6 +176,7 @@ export async function runDatabase(
   await ready();
   assert(editing() && !editing()!.checked, "Database must connect read-only");
   await scene("database-live-profiles", {
+    sidebarConnectionIndicator: await indicator(true),
     supportedKinds: databaseKinds,
     profileSavedInCore: true,
     temporaryPasswordNotPersisted: true,
@@ -321,5 +328,9 @@ export async function runDatabase(
     () => workspace.querySelector('input[aria-label="Temporary password"]'),
     "disconnect",
   );
+  await scene("database-live-disconnected", {
+    explicitDisconnectCompleted: true,
+    sidebarConnectionIndicator: await indicator(false),
+  });
   await invoke("qa_request_exit");
 }

@@ -45,7 +45,7 @@ try {
   report.rust = required("rustc", ["--version"]);
   report.cargo = required("cargo", ["--version"]);
   for (const [name, command, args, count] of [
-    ["redis-service", "pnpm", ["test:redis"], 11],
+    ["redis-service", "pnpm", ["test:redis"], 12],
     [
       "redis-host",
       "cargo",

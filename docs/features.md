@@ -8817,9 +8817,14 @@ On Linux, 263 Core tests and six FFI tests pass, with 17 opt-in Core cases skipp
 regressions cover real Redis socket admission/disconnect/close, database handle identity and
 last-handle removal, draft-only/opening states and lock contention. Four Foundation-only Swift
 checks and 123 Python checks, including 12 evidence-policy checks, also pass; these do not establish
-AppKit or Swift-to-Rust runtime acceptance. Native QA records the actual Core identity, AppKit
-row/ring and original window for connected and disconnected PostgreSQL/Redis profiles; this
-candidate's macOS execution and original-image acceptance remain pending.
+AppKit or Swift-to-Rust runtime acceptance.
+
+Native QA records the actual Core identity, AppKit row/ring and original window for connected and
+disconnected PostgreSQL/Redis profiles; this candidate's macOS execution and original-image
+acceptance remain pending.
+
+The ordinary desktop QA also records the same saved profile before and after explicit disconnect,
+checks the visible CSS ring and saves both original windows for comparison with the native scenes.
 
 Seventeen Linux UI regressions pass, covering directory collapse, reopening management, retained
 workbench identity and the existing profile-conflict/password guards. Type checking, production

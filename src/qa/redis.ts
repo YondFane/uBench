@@ -1,3 +1,4 @@
+import { resourceIndicatorProof } from "./resource-indicator";
 import { invoke } from "@tauri-apps/api/core";
 import type { RedisConfig } from "../lib/redis";
 
@@ -128,9 +129,14 @@ export async function runRedis(
     .flatMap((group) => group.redisConnections ?? [])
     .find((item) => item.name === name)!;
   const profile = () =>
-    [...document.querySelectorAll<HTMLElement>(".sidebar-row-name")]
-      .find((item) => item.textContent?.trim() === name || item.textContent?.trim() === `${name} *`)
-      ?.closest<HTMLButtonElement>("button");
+    [...document.querySelectorAll<HTMLButtonElement>("button.row-label")].find(
+      (item) => item.title === `${config.name} — ${config.host}:${config.port}`,
+    );
+  const indicator = (connected: boolean) =>
+    until(
+      () => resourceIndicatorProof(profile(), config.id, connected),
+      "actual sidebar connection indicator",
+    );
   (await until(profile, "saved sidebar profile")).click();
   const workspace = await until(visible, "real Redis workbench");
   await until(
@@ -146,6 +152,7 @@ export async function runRedis(
   assert(!writable.checked, "Redis connection did not default to read-only");
   await credentialBinding(config, fixture.password);
   await scene("redis-live-profile", {
+    sidebarConnectionIndicator: await indicator(true),
     profileSavedInCore: true,
     temporaryPasswordNotPersisted: true,
     realAuthenticatedConnection: true,
@@ -427,5 +434,9 @@ export async function runRedis(
   });
   await click("Disconnect", workspace);
   await until(() => workspace.querySelector('input[type="password"]'), "explicit disconnect");
+  await scene("redis-live-disconnected", {
+    explicitDisconnectCompleted: true,
+    sidebarConnectionIndicator: await indicator(false),
+  });
   await invoke("qa_request_exit");
 }

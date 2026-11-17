@@ -610,6 +610,7 @@ print(number.uint32Value)
           }
           if (phase === "database" && value.scene !== "failure") {
             const checks = {
+              "database-live-disconnected": ["explicitDisconnectCompleted"],
               "database-live-profiles": [
                 "profileSavedInCore",
                 "temporaryPasswordNotPersisted",
@@ -651,6 +652,7 @@ print(number.uint32Value)
           }
           if (phase === "redis" && value.scene !== "failure") {
             const checks = {
+              "redis-live-disconnected": ["explicitDisconnectCompleted"],
               "redis-live-profile": [
                 "profileSavedInCore",
                 "temporaryPasswordNotPersisted",
@@ -1107,9 +1109,9 @@ print(number.uint32Value)
           : phase === "agents"
             ? 3
             : phase === "database"
-              ? 5
+              ? 6
               : phase === "redis"
-                ? 6
+                ? 7
                 : phase === "ssh"
                   ? 3
                   : phase === "ssh-reopen"
@@ -1132,6 +1134,26 @@ print(number.uint32Value)
         );
         assertParityOperations(scenes, parityFixture);
       } else assert.equal(observed.size, expected, `${phase} omitted required scenes`);
+      if (["database", "redis"].includes(phase)) {
+        const connectedScene = phase + (phase === "database" ? "-live-profiles" : "-live-profile");
+        const disconnectedScene = phase + "-live-disconnected";
+        const connected = scenes.find((scene) => scene.scenario === connectedScene);
+        const disconnected = scenes.find((scene) => scene.scenario === disconnectedScene);
+        const first = connected?.checks.sidebarConnectionIndicator;
+        const last = disconnected?.checks.sidebarConnectionIndicator;
+        assert(first && last, "Missing actual resource connection-state scenes");
+        assert.equal(typeof first.profileID, "string");
+        assert(first.profileID.length > 0);
+        assert.equal(first.profileID, last.profileID, "Connection-state checks changed profile");
+        for (const [proof, active] of [
+          [first, true],
+          [last, false],
+        ]) {
+          assert.equal(proof.actualSidebarRow, true);
+          assert.equal(proof.actualRingVisible, active);
+        }
+        assert(connected.screenshot && disconnected.screenshot);
+      }
     } finally {
       if (phase === "git") writeFileSync(join(root, "project/.git/qa-git-release"), "release\n");
       if (writer) {
