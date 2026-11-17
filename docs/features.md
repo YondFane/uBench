@@ -723,6 +723,20 @@ completed text, saved cursors and wide glyphs at the new margin. Native QA uses 
 prompt and checks both actual terminal buffers after every language/theme/window-size change,
 fullscreen and reconnection. Fresh native runs and original-window review remain required.
 
+The native PTY smoke also writes `terminal-renderer-parity.json` into its CI artifact. It feeds each
+original packet through the production xterm frame writer and compares both actual SwiftTerm split
+traces before and after reconnect: text, grid, cursor and display row, with exact string/u64
+sequence ordering. Missing or truncated traces, stale source identities, replaced generations and
+mismatched text fail the audit. Only NUL blank cells are represented as spaces; written characters
+and positions remain unchanged. Captured text tails prove only their recorded suffix, not uncaptured
+history.
+
+Five Linux checks cover these rejection paths and maximum-u64 input. Against the historical
+`e90e738` Intel reports, 82 initial and two reconnect states match; the visible prompt fragments are
+also present in xterm on the same bytes. This parser comparison neither accepts those fragments nor
+replaces actual two-window, cell-attribute or physical input checks. Shared prompt cleanup and fresh
+source-bound Mac reports remain pending.
+
 Targeted Core framing and 25 Node checks cover the optional marker, maximum-u64 decoding and
 acknowledgement, live input during a resize snapshot, blocked initial replay, and the outgoing
 history preference. Complete Core/FFI, 17 production backend checks / 1 existing ignore, 30 QA
