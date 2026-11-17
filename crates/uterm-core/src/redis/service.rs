@@ -238,7 +238,7 @@ impl Service {
             .try_lock()
             .map_or(true, |values| !values.is_empty());
         Ok(
-            json!({"operations":operations,"busy":self.host.state.busy(),"dirty":self.host.state.dirty(),"connected":connected,"closed":self.closed.load(Ordering::Acquire),"quitting":self.quitting.load(Ordering::Acquire)}),
+            json!({"operations":operations,"busy":self.host.state.busy(),"dirty":self.host.state.dirty(),"connected":connected,"connectedProfileIds":self.host.state.connected_profile_ids(),"closed":self.closed.load(Ordering::Acquire),"quitting":self.quitting.load(Ordering::Acquire)}),
         )
     }
     pub fn resume(&self) -> Result<()> {

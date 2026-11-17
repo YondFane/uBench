@@ -91,15 +91,39 @@ def restored_session_evidence(directory, live, reopened):
     return image_evidence(directory, captures)
 
 
+def resource_connection_evidence(directory, report, kind, head, tested):
+    assert kind in ("database", "redis"), "Unknown resource type"
+    verify_source(report, head, tested)
+    assert report.get("passed") is True and report.get("platform") == "macOS", "Unaccepted resource interaction report"
+    proof = report.get(kind + "SidebarConnectionStatusProof", {})
+    captures, rows = [], []
+    for phase, connected in [("connected", True), ("disconnected", False)]:
+        state = proof.get(phase, {})
+        assert state.get("actualAppKitRow") is True and state.get("actualCoreStatus") is True, "Missing actual resource row/Core observation"
+        for key in ["coreReportedConnected", "modelReportedConnected", "actualRingVisible"]:
+            assert state.get(key) is connected, "Resource marker disagrees with Core: " + key
+        assert state.get("connectionSource") == kind + ".status connectedProfileIds", "Resource state was inferred from a window or draft"
+        prefix = "native-sidebar-row-" + ("d:" if kind == "database" else "r:")
+        row = state.get("rowIdentifier", "")
+        assert isinstance(row, str) and row.startswith(prefix) and len(row) > len(prefix), "Missing exact resource row identity"
+        rows.append(row)
+        capture = state.get("capture")
+        assert capture == "native-" + kind + "-sidebar-" + phase + ".png", "Missing original connection-state scene"
+        assert capture in report.get("native" + kind.title() + "Captures", []), "Connection-state image is not in the actual report"
+        captures.append(capture)
+    assert rows[0] == rows[1], "Connection-state checks changed profile identity"
+    return image_evidence(directory, captures)
+
+
 def native_matrix(directory, head, tested):
-    names = ["terminal-live", "terminal-reconnect", "settings-native", "inspector-native", "github-native", "editor-live", "agent-native", "workspace-panels-native"]
+    names = ["terminal-live", "terminal-reconnect", "settings-native", "inspector-native", "github-native", "editor-live", "agent-native", "workspace-panels-native", "database-live", "redis-live"]
     reports = {name: json.loads((directory / (name + ".json")).read_text(encoding="utf-8")) for name in names}
     captures = []
     for name, report in reports.items():
         verify_source(report, head, tested)
         assert report.get("platform") == "macOS", f"Wrong native platform: {name}"
         assert report.get("passed") is True, f"Unaccepted report: {name}"
-        if name != "terminal-reconnect":
+        if name not in ("terminal-reconnect", "database-live", "redis-live"):
             captures.extend(image_evidence(directory, report["captures"]))
             if report.get("preferenceCaptures"):
                 captures.extend(image_evidence(directory, report["preferenceCaptures"]))
@@ -118,6 +142,11 @@ def native_matrix(directory, head, tested):
     workspace = reports["workspace-panels-native"]
     assert workspace.get("architecture") == live["architecture"] and workspace.get("system") == live["system"], "Workspace proof belongs to another native platform"
     captures.extend(project_layout_evidence(directory, workspace, head, tested))
+    for kind in ["database", "redis"]:
+        resource = reports[kind + "-live"]
+        assert resource.get("architecture") == live["architecture"] and resource.get("system") == live["system"], "Resource proof belongs to another native platform"
+        captures.extend(image_evidence(directory, resource["native" + kind.title() + "Captures"]))
+        resource_connection_evidence(directory, resource, kind, head, tested)
     return {
         "platform": "macOS", "architecture": live["architecture"], "system": live["system"],
         "reports": [name + ".json" for name in names], "captures": sorted(set(captures)),
@@ -127,6 +156,7 @@ def native_matrix(directory, head, tested):
             "splitAndFullscreen": capability("real native window/retained terminal views"),
             "paneSwapZoomAndDragPayload": capability("actual pane swap/zoom and stale/foreign drag-payload rejection", native="actual toolbar actions; drag payload/drop callback simulated"),
             "fileTabsAndDrafts": capability("native tabs and actual WK editor guards"),
+            "resourceConnectionIndicators": capability("actual PostgreSQL/Redis connection/disconnect, Core profile identity, actual AppKit ring presence/absence and original window screenshots"),
             "mainTUI": capability("real /usr/bin/vim; exact saved UTF-8 file"),
             "composition": capability("simulated NSTextInputClient marked-text sequence; real terminal and PTY", automatic="passed labelled simulation", native="actual terminal/PTY; physical IME not executed"),
             "sleepWake": capability("simulated OS notifications; real retained PTY output", automatic="passed labelled simulation", native="physical sleep not executed"),

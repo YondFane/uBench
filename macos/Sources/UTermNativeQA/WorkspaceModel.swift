@@ -25,6 +25,12 @@ final class WorkspaceModel: ObservableObject {
         set { feedback.operation(newValue) }
     }
     @Published private(set) var terminalError = ""
+    @Published private(set) var connectedDatabaseProfiles: Set<String> = []
+    @Published private(set) var connectedRedisProfiles: Set<String> = []
+    @Published private(set) var resourceStatusError = ""
+    var workspaceError: String { error.isEmpty ? resourceStatusError : error }
+    private var resourceStatusFailures: [String: String] = [:]
+    private var resourceStatusTask: Task<Void, Never>?
     @Published var settingsPresented = false
     @Published var editorRecoveryPresented = false
     @Published var gitFavoritesRecoveryPresented = false
@@ -233,7 +239,7 @@ final class WorkspaceModel: ObservableObject {
                     sshBridge = ssh
                 } catch { await ssh.close(); throw error }
             }
-            if let sshBridge { startSSHTrust(sshBridge) }
+            if let sshBridge { startSSHTrust(sshBridge); startResourceStatus(sshBridge) }
             for session in terminals.values { session.rebind(bridge) }
             environment = try await bridge.call("host.environment")
             await reload(clearOperationError: true)
@@ -275,6 +281,45 @@ final class WorkspaceModel: ObservableObject {
         guard bridge != nil, !shuttingDown else { return }
         await refreshCycle.run { [weak self] in
             if let self { await self.readWorkspaceSnapshot() }
+        }
+    }
+
+    private func resourceStatusFailure(_ method: String, message: String?) {
+        resourceStatusFailures[method] = message
+        let next = ["database.status", "redis.status"].compactMap { resourceStatusFailures[$0] }.joined(separator: "\n")
+        if resourceStatusError != next { resourceStatusError = next }
+    }
+
+    private func startResourceStatus(_ source: CoreBridge) {
+        guard resourceStatusTask == nil else { return }
+        resourceStatusTask = Task { @MainActor [weak self, source] in
+            while !Task.isCancelled {
+                for method in ["database.status", "redis.status"] {
+                    do {
+                        let value = try await source.call(method)
+                        // A cancelled or replaced bridge must not restore an old connection marker.
+                        // 已取消或已替换的桥接不能恢复旧连接标记。
+                        guard let self, !Task.isCancelled, !self.shuttingDown, self.sshBridge === source else { return }
+                        let status = try ResourceConnectionStatus(value)
+                        if let ids = status.connectedProfileIDs {
+                            if method == "database.status" {
+                                if self.connectedDatabaseProfiles != ids { self.connectedDatabaseProfiles = ids }
+                            } else if self.connectedRedisProfiles != ids { self.connectedRedisProfiles = ids }
+                            self.resourceStatusFailure(method, message: nil)
+                        }
+                    } catch {
+                        guard let self, !Task.isCancelled, !self.shuttingDown, self.sshBridge === source else { return }
+                        if method == "database.status" {
+                            if !self.connectedDatabaseProfiles.isEmpty { self.connectedDatabaseProfiles = [] }
+                            self.resourceStatusFailure(method, message: localized("Database connection status is unavailable.", "无法读取数据库连接状态。"))
+                        } else {
+                            if !self.connectedRedisProfiles.isEmpty { self.connectedRedisProfiles = [] }
+                            self.resourceStatusFailure(method, message: localized("Redis connection status is unavailable.", "无法读取 Redis 连接状态。"))
+                        }
+                    }
+                }
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
         }
     }
 
@@ -684,6 +729,9 @@ final class WorkspaceModel: ObservableObject {
     func shutdown() async {
         if let operation { _ = await operation.value }
         shuttingDown = true
+        resourceStatusTask?.cancel(); resourceStatusTask = nil
+        connectedDatabaseProfiles = []; connectedRedisProfiles = []
+        resourceStatusFailures.removeAll(); resourceStatusError = ""
         breakTimer?.cancel(); breakTimer = nil
         agentNotifications.retain([])
         stopSSHTrust()

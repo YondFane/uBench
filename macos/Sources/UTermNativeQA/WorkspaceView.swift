@@ -75,9 +75,9 @@ struct WorkspaceView: View {
                                     HStack { Text(model.terminalError).font(.caption).textSelection(.enabled); Spacer(); Button(localized("Reconnect", "重新连接")) { Task { await model.reconnectTransport() } } }.padding(8)
                                 }
 
-                                if !model.error.isEmpty {
+                                if !model.workspaceError.isEmpty {
                                     HStack {
-                                        Text(model.error).font(.caption).textSelection(.enabled).lineLimit(3)
+                                        Text(model.workspaceError).font(.caption).textSelection(.enabled).lineLimit(3)
                                         Spacer()
                                         Button(localized("Reload", "重新读取")) { model.branchPicker.clearOperationError(); Task { await model.reload(clearOperationError: true) } }
                                         Button(localized("Recovery copies", "恢复副本")) { model.recover() }

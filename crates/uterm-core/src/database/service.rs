@@ -269,6 +269,7 @@ impl Service {
             "operations":operations,
             "busy":self.host.database.busy() || self.host.components.0.load(Ordering::Acquire),
             "dirty":self.host.database.dirty(), "connected":self.host.database.in_use(),
+            "connectedProfileIds": self.host.database.connected_profile_ids()?,
             "closed":self.closed.load(Ordering::Acquire),
             "quitting":self.quitting.load(Ordering::Acquire),
         }))

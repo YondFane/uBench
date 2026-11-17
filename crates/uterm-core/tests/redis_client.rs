@@ -67,17 +67,28 @@ fn unread_results_are_bounded_without_starving_disconnect_or_leaking_parameters(
         }
     });
     let service = Service::new(host()).unwrap();
+    assert_eq!(service.status().unwrap()["connectedProfileIds"], json!([]));
     let mut jobs = Vec::new();
+    let mut profiles = Vec::new();
     for _ in 0..8 {
+        let configuration = config(port);
+        profiles.push(configuration.id.clone());
         let job = service
             .start(Request::Connect {
-                config: config(port),
+                config: configuration,
                 password: Some("PRIVATE_PASSWORD_MARKER".into()),
             })
             .unwrap();
         assert_eq!(wait(&service, &job, false).state, "completed");
         jobs.push(job);
     }
+    let mut expected = profiles.clone();
+    expected.sort();
+    let connection_status = service.status().unwrap();
+    assert_eq!(connection_status["connectedProfileIds"], json!(expected));
+    assert!(!connection_status
+        .to_string()
+        .contains("PRIVATE_PASSWORD_MARKER"));
     assert_eq!(
         service
             .start(Request::Connect {
@@ -112,6 +123,11 @@ fn unread_results_are_bounded_without_starving_disconnect_or_leaking_parameters(
     );
     let disconnect = service.start(Request::Disconnect { handle }).unwrap();
     assert_eq!(wait(&service, &disconnect, true).state, "completed");
+    expected.retain(|id| id != &profiles[0]);
+    assert_eq!(
+        service.status().unwrap()["connectedProfileIds"],
+        json!(expected)
+    );
     let snapshot = serde_json::to_string(&service.operations().unwrap()).unwrap();
     assert!(!snapshot.contains("PRIVATE_PASSWORD_MARKER"));
     assert!(service
@@ -121,6 +137,7 @@ fn unread_results_are_bounded_without_starving_disconnect_or_leaking_parameters(
         .all(|value| value.result.is_none()));
     service.close();
     service.close();
+    assert_eq!(service.status().unwrap()["connectedProfileIds"], json!([]));
     server.join().unwrap();
 }
 
@@ -184,6 +201,8 @@ fn close_during_authentication_releases_transport_and_prevents_late_result_regis
         .unwrap();
     received.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(state.busy());
+    let status = service.status().unwrap();
+    assert!(status["connectedProfileIds"].is_null() || status["connectedProfileIds"] == json!([]));
     service.close();
     server.join().unwrap();
     assert!(!state.busy());
@@ -191,6 +210,7 @@ fn close_during_authentication_releases_transport_and_prevents_late_result_regis
     assert_eq!(value.state, "failed");
     assert_eq!(value.error.as_deref(), Some("REDIS_CLOSED"));
     assert!(value.result.is_none());
+    assert_eq!(service.status().unwrap()["connectedProfileIds"], json!([]));
 }
 
 fn execute(core: &Core, method: &str, params: Value) -> Response {

@@ -13,6 +13,43 @@ spec.loader.exec_module(matrix)
 
 
 class InteractionEvidenceTests(unittest.TestCase):
+    def resource_report(self, kind):
+        prefix = "d:" if kind == "database" else "r:"
+        proof = {}
+        for phase, active in [("connected", True), ("disconnected", False)]:
+            proof[phase] = {"actualAppKitRow": True, "actualCoreStatus": True,
+                            "coreReportedConnected": active, "modelReportedConnected": active,
+                            "actualRingVisible": active, "rowIdentifier": "native-sidebar-row-" + prefix + "fixture",
+                            "connectionSource": kind + ".status connectedProfileIds",
+                            "capture": "native-" + kind + "-sidebar-" + phase + ".png"}
+        return {"sourceHeadSHA": "head", "testedMergeSHA": "merge", "sourceTreeDirty": False,
+                "productionDataAccess": False, "passed": True, "platform": "macOS",
+                kind + "SidebarConnectionStatusProof": proof,
+                "native" + kind.title() + "Captures": [state["capture"] for state in proof.values()]}
+
+    def test_resource_evidence_requires_the_same_actual_profile_and_both_original_states(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for kind in ["database", "redis"]:
+                report = self.resource_report(kind)
+                for name in report["native" + kind.title() + "Captures"]:
+                    (root / name).write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(1024))
+                self.assertEqual(matrix.resource_connection_evidence(root, report, kind, "head", "merge"), report["native" + kind.title() + "Captures"])
+                for phase in ["connected", "disconnected"]:
+                    for field in ["actualAppKitRow", "actualCoreStatus", "coreReportedConnected", "modelReportedConnected", "actualRingVisible", "rowIdentifier", "connectionSource", "capture"]:
+                        changed = copy.deepcopy(report)
+                        changed[kind + "SidebarConnectionStatusProof"][phase].pop(field)
+                        with self.subTest(kind=kind, phase=phase, field=field), self.assertRaises(AssertionError):
+                            matrix.resource_connection_evidence(root, changed, kind, "head", "merge")
+                for change in ["wrong-state", "wrong-profile", "stale-source", "missing-image"]:
+                    changed = copy.deepcopy(report)
+                    if change == "wrong-state": changed[kind + "SidebarConnectionStatusProof"]["disconnected"]["actualRingVisible"] = True
+                    if change == "wrong-profile": changed[kind + "SidebarConnectionStatusProof"]["disconnected"]["rowIdentifier"] += "-other"
+                    if change == "stale-source": changed["sourceHeadSHA"] = "old"
+                    if change == "missing-image": changed["native" + kind.title() + "Captures"] = []; changed["captures"] = report["native" + kind.title() + "Captures"]
+                    with self.subTest(kind=kind, change=change), self.assertRaises(AssertionError):
+                        matrix.resource_connection_evidence(root, changed, kind, "head", "merge")
+
     def reopened_reports(self):
         sessions = [{"id": "first", "generation": "generation-one"}, {"id": "second", "generation": "generation-two"}]
         layout = {"kind": "split", "axis": "horizontal", "sessions": ["first", "second"]}

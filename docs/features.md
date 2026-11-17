@@ -8801,6 +8801,26 @@ main pane. The inner connection directory and management header stay hidden. Use
 button in the workbench toolbar to edit or add profiles, then **Return to workbench**. This keeps
 the same workbench mounted, including its connection, query, temporary password and drafts.
 
+The native database and Redis rows show an activity ring for profile IDs reported by actual Core
+connections. Opening a window, keeping a draft or waiting for authentication does not mark a profile
+connected. Hiding a workbench retains its indicator while the connection remains registered;
+disconnecting or closing the connection clears it.
+
+Connection indicators refresh every 500 ms in application memory. A contended Redis connection list
+is unknown and retains the last known set until an available read; a failed service read clears that
+service's indicators and displays a separate status message, preserving operation/conflict errors.
+Cancelled polls and replaced service bridges cannot publish old markers. This reports retained
+connection state and does not continuously probe server health or change configuration/credential
+formats.
+
+On Linux, 263 Core tests and six FFI tests pass, with 17 opt-in Core cases skipped. Connection-state
+regressions cover real Redis socket admission/disconnect/close, database handle identity and
+last-handle removal, draft-only/opening states and lock contention. Four Foundation-only Swift
+checks and 123 Python checks, including 12 evidence-policy checks, also pass; these do not establish
+AppKit or Swift-to-Rust runtime acceptance. Native QA records the actual Core identity, AppKit
+row/ring and original window for connected and disconnected PostgreSQL/Redis profiles; this
+candidate's macOS execution and original-image acceptance remain pending.
+
 Seventeen Linux UI regressions pass, covering directory collapse, reopening management, retained
 workbench identity and the existing profile-conflict/password guards. Type checking, production
 build, localization and documentation checks also pass. Source/tested commit `994a43a` passes the

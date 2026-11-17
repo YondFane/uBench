@@ -142,6 +142,9 @@ enum DatabaseSmoke {
         report["hiddenWindowRetainedConnectionDraftAndResult"] = true
         let blocked = try await bridge.call("database.status")
         guard blocked["connected"] == .bool(true), blocked["dirty"] == .bool(true) else { throw BridgeFailure(code: "DB_GUARD", message: "Active connection/draft protection missing") }
+        let connectedMarker = "native-database-sidebar-connected.png"
+        var connectionMarkers: [String: Any] = ["connected": try await NativeChromeSmoke.captureConnectionStatus(model: model, id: id, name: storedProfile["name"].string ?? "", category: "database", connected: true, capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(connectedMarker), report: &report)]
+        captures.append(connectedMarker)
         do {
             let current = try await bridge.snapshot()
             _ = try await bridge.call("database.profile.remove", params: .object(["expectedRevision": .string(current.revision), "workspaceId": .string(model.groupID), "id": .string(id)]))
@@ -172,6 +175,10 @@ enum DatabaseSmoke {
         }
         report["databaseDisconnectStatus"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(status))
         guard status["connected"] == .bool(false), status["busy"] == .bool(false) else { throw BridgeFailure(code: "DB_CLEANUP", message: "Database work remained after disconnect") }
+        let disconnectedMarker = "native-database-sidebar-disconnected.png"
+        connectionMarkers["disconnected"] = try await NativeChromeSmoke.captureConnectionStatus(model: model, id: id, name: storedProfile["name"].string ?? "", category: "database", connected: false, capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(disconnectedMarker), report: &report)
+        report["databaseSidebarConnectionStatusProof"] = connectionMarkers
+        captures.append(disconnectedMarker)
         let sidebarCapture = "native-database-sidebar-profile-en-dark.png"
         try await NativeChromeSmoke.selectConnection(model: model, id: id, name: storedProfile["name"].string ?? "", category: "database", capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(sidebarCapture), report: &report)
         try await wait(content, "document.querySelector('.native-database-profile-name[aria-pressed=true]') !== null")

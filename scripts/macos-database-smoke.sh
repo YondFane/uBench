@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='uterm-native-qa-database-') as director
         for key in ['nativeProfileSaveWithoutPasswordPersistence', 'nativeRealPostgresqlConnection', 'nativeSQLInputWaitedForReadyControls', 'nativeSQLClipboardMatchesEditedQuery', 'nativeExactBigintDecimalAndUnicode', 'hiddenWindowRetainedConnectionDraftAndResult', 'nativeActiveProfileMutationRefused', 'temporaryPasswordSurvivedWindowHideAndReconnect', 'nativeDatabaseThemeLanguageAndNarrowLayout']:
             assert report[key], key
         assert report['sharedComponentEventsReachSettingsAndWorkbench']
-        assert len(report['nativeDatabaseCaptures']) == 4
+        assert len(report['nativeDatabaseCaptures']) == 6
         direct = report['databaseDirectWorkbenchProof']
         assert all(direct[key] is True for key in ['fullMainPane', 'catalogHiddenAfterSidebarSelection', 'actualManagementButton', 'sameWorkbenchAfterManagement'])
         assert direct['capture'] == 'native-database-retained-connection-manager.png'

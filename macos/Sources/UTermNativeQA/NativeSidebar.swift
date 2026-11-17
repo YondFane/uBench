@@ -278,12 +278,12 @@ struct NativeSidebar: NSViewRepresentable {
             }
             if (section == "all" || section == "redis") && settings["showRedisConnections"].bool != false {
                 appendSection("redis", "Redis", rows: group["redisConnections"].array.compactMap { profile in
-                    profile["id"].string.map { Row(key: "r:" + $0, name: profile["name"].string ?? "Redis", symbol: "cylinder") }
+                    profile["id"].string.map { Row(key: "r:" + $0, name: profile["name"].string ?? "Redis", symbol: "cylinder", resourceActive: model.connectedRedisProfiles.contains($0)) }
                 })
             }
             if (section == "all" || section == "database") && settings["showDatabaseConnections"].bool != false {
                 appendSection("database", localized("Databases", "数据库"), rows: group["databaseConnections"].array.compactMap { profile in
-                    profile["id"].string.map { Row(key: "d:" + $0, name: profile["name"].string ?? localized("Database", "数据库"), symbol: "externaldrive") }
+                    profile["id"].string.map { Row(key: "d:" + $0, name: profile["name"].string ?? localized("Database", "数据库"), symbol: "externaldrive", resourceActive: model.connectedDatabaseProfiles.contains($0)) }
                 })
             }
             if showProjects {

@@ -345,6 +345,28 @@ impl DatabaseState {
     pub fn dirty(&self) -> bool {
         self.drafts.lock().map_or(true, |items| !items.is_empty())
     }
+    pub(crate) fn connected_profile_ids(&self) -> anyhow::Result<Vec<String>> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Ok(Vec::new());
+        }
+        let connections = self
+            .connections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("DB_OPERATION_FAILED"))?;
+        let mut ids = connections
+            .values()
+            .filter(|connection| !connection.dead.load(Ordering::SeqCst))
+            .filter_map(|connection| {
+                connection
+                    .browser_config
+                    .as_ref()
+                    .map(|(config, _, _)| config.id.clone())
+            })
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
+    }
     pub(crate) fn profile_in_use(&self, id: &str) -> bool {
         self.opening.load(Ordering::SeqCst) > 0
             || self.drafts.lock().map_or(true, |items| items.contains(id))
@@ -1045,6 +1067,53 @@ mod tests {
             reader: Mutex::new(None),
             temporary: Mutex::new(None),
         }
+    }
+
+    #[tokio::test]
+    async fn connected_profile_ids_deduplicate_live_handles_and_exclude_dead_or_unregistered_profiles(
+    ) {
+        let state = DatabaseState::default();
+        state.opening.store(1, Ordering::SeqCst);
+        state.drafts.lock().unwrap().insert("draft-only".into());
+        assert!(state.connected_profile_ids().unwrap().is_empty());
+        state.opening.store(0, Ordering::SeqCst);
+        for (handle, id, dead) in [
+            ("first", "profile-b", false),
+            ("second", "profile-a", false),
+            ("same", "profile-a", false),
+            ("dead", "profile-c", true),
+        ] {
+            let mut connection = fixture();
+            let config: Config = serde_json::from_value(json!({"id":id,"name":"fixture", "kind":"postgresql","host":"127.0.0.1","port":5432,"database":"fixture","username":"fixture","tls":false,"ca_file":"","credential_id":null})).unwrap();
+            connection.browser_config = Some((
+                config,
+                "PRIVATE_PASSWORD_MARKER".into(),
+                "private-identity".into(),
+            ));
+            connection.dead.store(dead, Ordering::SeqCst);
+            state
+                .connections
+                .lock()
+                .unwrap()
+                .insert(handle.into(), Arc::new(connection));
+        }
+        assert_eq!(
+            state.connected_profile_ids().unwrap(),
+            vec!["profile-a", "profile-b"]
+        );
+        state.connections.lock().unwrap()["second"]
+            .dead
+            .store(true, Ordering::SeqCst);
+        assert_eq!(
+            state.connected_profile_ids().unwrap(),
+            vec!["profile-a", "profile-b"]
+        );
+        state.connections.lock().unwrap()["same"]
+            .dead
+            .store(true, Ordering::SeqCst);
+        assert_eq!(state.connected_profile_ids().unwrap(), vec!["profile-b"]);
+        state.stop();
+        assert!(state.connected_profile_ids().unwrap().is_empty());
     }
 
     #[test]

@@ -71,6 +71,7 @@ fn unread_results_are_bounded_without_starving_disconnect_and_generations_cannot
     let root = tempfile::tempdir().unwrap();
     let host = host(root.path());
     let service = Service::new(host.clone()).unwrap();
+    assert_eq!(service.status().unwrap()["connectedProfileIds"], json!([]));
     let mut jobs = Vec::new();
     for _ in 0..8 {
         let job = service.start(status()).unwrap();
@@ -114,6 +115,7 @@ fn unread_results_are_bounded_without_starving_disconnect_and_generations_cannot
     assert_eq!(wait(&service, &retry, true).state, "completed");
     service.close();
     service.close();
+    assert_eq!(service.status().unwrap()["connectedProfileIds"], json!([]));
     assert_eq!(
         service.start(status()).err().unwrap().to_string(),
         "DB_CLOSED"

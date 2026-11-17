@@ -330,7 +330,14 @@ enum RedisSmoke {
         try await click(content, title: "Reconnect")
         try await wait(content, "document.querySelector('.redis-toolbar input[aria-label=\"Allow editing\"]')?.checked===false && !!document.querySelector('.redis-key')")
         report["nativeRedisTemporaryPasswordSurvivesReconnect"] = true
+        let connectedMarker = "native-redis-sidebar-connected.png"
+        var connectionMarkers: [String: Any] = ["connected": try await NativeChromeSmoke.captureConnectionStatus(model: model, id: id, name: config["name"]?.string ?? "Redis", category: "redis", connected: true, capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(connectedMarker), report: &report)]
+        captures.append(connectedMarker)
         try await click(content, title: "Disconnect")
+        let disconnectedMarker = "native-redis-sidebar-disconnected.png"
+        connectionMarkers["disconnected"] = try await NativeChromeSmoke.captureConnectionStatus(model: model, id: id, name: config["name"]?.string ?? "Redis", category: "redis", connected: false, capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(disconnectedMarker), report: &report)
+        report["redisSidebarConnectionStatusProof"] = connectionMarkers
+        captures.append(disconnectedMarker)
         let sidebarCapture = "native-redis-sidebar-profile-en-dark.png"
         try await NativeChromeSmoke.selectConnection(model: model, id: id, name: config["name"]?.string ?? "Redis", category: "redis", capture: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent(sidebarCapture), report: &report)
         try await wait(content, "document.querySelector('.native-database-profile-name[aria-pressed=true]') !== null")

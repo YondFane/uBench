@@ -1077,6 +1077,24 @@ impl RedisState {
     pub fn dirty(&self) -> bool {
         self.dirty.lock().map_or(true, |v| !v.is_empty())
     }
+    pub(crate) fn connected_profile_ids(&self) -> Option<Vec<String>> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Some(Vec::new());
+        }
+        // A held connection lock means unknown, not a disconnected or connected profile.
+        // 连接锁被占用时状态未知，不能据此判定某个配置已连接或已断开。
+        let connections = self.connections.try_lock().ok()?;
+        let mut ids = connections
+            .values()
+            .filter(|connection| {
+                !connection.dead.load(Ordering::SeqCst) && !connection.driver.is_finished()
+            })
+            .map(|connection| connection.config.id.clone())
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids.dedup();
+        Some(ids)
+    }
     pub fn first_dirty(&self) -> Option<String> {
         self.dirty.lock().ok()?.iter().next().cloned()
     }
@@ -1488,6 +1506,21 @@ mod tests {
         net::TcpListener,
         process::{Child, Command, Stdio},
     };
+    #[tokio::test]
+    async fn connection_profile_status_does_not_confuse_opening_drafts_or_a_held_lock_with_a_connection(
+    ) {
+        let state = RedisState::default();
+        state.opening.store(1, Ordering::SeqCst);
+        state.dirty.lock().unwrap().insert("draft-only".into());
+        assert_eq!(state.connected_profile_ids(), Some(Vec::new()));
+        state.opening.store(0, Ordering::SeqCst);
+        let held = state.connections.lock().await;
+        assert_eq!(state.connected_profile_ids(), None);
+        state.stop();
+        assert_eq!(state.connected_profile_ids(), Some(Vec::new()));
+        drop(held);
+    }
+
     fn collection(key: &str, change: serde_json::Value) -> Request {
         serde_json::from_value(serde_json::json!({"op":"collection", "key":STANDARD.encode(key), "db":0, "change":change})).unwrap()
     }
