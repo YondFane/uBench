@@ -4790,9 +4790,14 @@ revision 校验，连接使用中或有草稿时拒绝修改。临时密码只�
 
 Linux 的 263 项 Core 与 6 项 FFI 测试通过，17 项按条件启用的 Core 检查跳过。连接状态回归覆盖真实 Redis 套接字的接收／断开／关闭、数据库句柄身份及最后一个句柄移除、仅有草稿／正在连接状态和锁竞争。另有 4 项仅 Foundation 的 Swift 检查与 123 项 Python 检查（含 12 项证据策略检查）通过，不代表 AppKit 或 Swift 到 Rust 的运行验收。
 
-原生 QA 为 PostgreSQL／Redis 的已连接和已断开配置记录实际 Core 身份、AppKit 条目／外环及窗口原图；本候选的 macOS 执行与原图验收仍待完成。
+macOS 15.8.2 ARM64 与 macOS 15.7.9
+Intel 的真实 PostgreSQL／Redis 连接状态检查及窗口原图复核通过，验证断开前后的实际 Core 配置 ID、AppKit 条目及外环。普通桌面版也在 macOS
+ARM64（Darwin 24.6.0）和 Windows
+x64（10.0.26100）验证同一已保存配置与可见 CSS 外环。每个平台 4 张原图，共复核 16 张。已验证的实现为
+`7b1c76a`，实际 CI merge 为 `e96f8f3`。
 
-普通桌面版 QA 也记录同一已保存配置在显式断开前后的状态，检查可见 CSS 外环并保存两张窗口原图，用于与原生场景对照。
+报告和原图保存在[原生 ARM artifact](https://github.com/YondFane/uTerm/actions/runs/44020523272/artifacts/14301588477)、[原生 Intel artifact](https://github.com/YondFane/uTerm/actions/runs/44020523272/artifacts/14302525054)、[普通 macOS artifact](https://github.com/YondFane/uTerm/actions/runs/44020523253/artifacts/14302046057)和[普通 Windows artifact](https://github.com/YondFane/uTerm/actions/runs/44020523253/artifacts/14301856123)。这些结果验证连接外环行为。资源／Agent 图标、相同的测试配置名称、工作区语言和窗口尺寸、字体绘制及完整客户端一致性仍在
+[#53](https://github.com/YondFane/uTerm/issues/53) 跟踪。
 
 Linux 的 17 项界面回归通过，覆盖目录收起、重新打开管理、工作台身份保留以及既有配置冲突／密码保护；类型检查、生产构建、国际化及文档检查也通过。源码／实际测试提交
 `994a43a` 在 macOS 15.8.2 ARM64、Xcode 16.4、Swift

@@ -8819,12 +8819,21 @@ last-handle removal, draft-only/opening states and lock contention. Four Foundat
 checks and 123 Python checks, including 12 evidence-policy checks, also pass; these do not establish
 AppKit or Swift-to-Rust runtime acceptance.
 
-Native QA records the actual Core identity, AppKit row/ring and original window for connected and
-disconnected PostgreSQL/Redis profiles; this candidate's macOS execution and original-image
-acceptance remain pending.
+Real PostgreSQL/Redis connection-state checks and original-window review pass on macOS 15.8.2 ARM64
+and macOS 15.7.9 Intel. They verify actual Core profile IDs, AppKit rows and rings before and after
+disconnect. The ordinary desktop checks also verify the same saved profile and visible CSS ring on
+macOS ARM64 (Darwin 24.6.0) and Windows x64 (10.0.26100). Four original windows per platform, 16 in
+total, were reviewed. The validated implementation is `7b1c76a`; the actual CI merge is `e96f8f3`.
 
-The ordinary desktop QA also records the same saved profile before and after explicit disconnect,
-checks the visible CSS ring and saves both original windows for comparison with the native scenes.
+Reports and originals are available in the
+[native ARM artifact](https://github.com/YondFane/uTerm/actions/runs/44020523272/artifacts/14301588477),
+[native Intel artifact](https://github.com/YondFane/uTerm/actions/runs/44020523272/artifacts/14302525054),
+[ordinary macOS artifact](https://github.com/YondFane/uTerm/actions/runs/44020523253/artifacts/14302046057)
+and
+[ordinary Windows artifact](https://github.com/YondFane/uTerm/actions/runs/44020523253/artifacts/14301856123).
+This validates connection-indicator behavior. Resource/Agent glyphs, matched fixture names,
+workspace language and window dimensions, font painting and complete client parity remain under
+[#53](https://github.com/YondFane/uTerm/issues/53).
 
 Seventeen Linux UI regressions pass, covering directory collapse, reopening management, retained
 workbench identity and the existing profile-conflict/password guards. Type checking, production
