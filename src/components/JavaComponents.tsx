@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { tx } from "../lib/i18n";
@@ -11,6 +11,7 @@ type ComponentAction = "install" | "import" | "cancel";
 
 export function JavaComponents({ changed }: { changed?: () => void }) {
   useUiLanguage();
+  const jdkHomeId = useId();
   const [componentStatus, setComponentStatus] = useState<JavaComponentsStatus | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -170,38 +171,37 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
       <p className="java-help">
         {tx("安装前显示下载体积；下载中断可继续，也可手动下载后离线安装。")}
       </p>
-      <div className="java-form-actions">
-        <button
-          type="button"
-          disabled={busy || detecting || jdkBusy}
-          onClick={() => {
-            void refreshStatus(true);
-            void refreshJdks();
-          }}
-        >
-          {tx("检测本机 JDK")}
-        </button>
-        <button type="button" disabled={jdkBusy} onClick={() => setAdding(true)}>
-          {tx("手动添加 JDK")}
-        </button>
-        {installationPending && (
-          <button type="button" onClick={() => void runComponentAction("cancel")}>
-            {tx("取消安装")}
-          </button>
-        )}
-      </div>
-      {adding && (
-        <form
-          className="java-add-jdk"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void updateJdk(jdkHome.trim());
-          }}
-        >
-          <label>
-            {tx("JDK 主目录")}
+      <section className="java-detected-jdks" aria-label={tx("检测到的 JDK")}>
+        <header className="java-components-heading">
+          <h3>{tx("检测到的 JDK")}</h3>
+          <div className="java-component-actions">
+            <button
+              type="button"
+              disabled={busy || detecting || jdkBusy}
+              onClick={() => {
+                void refreshStatus(true);
+                void refreshJdks();
+              }}
+            >
+              {tx("检测本机 JDK")}
+            </button>
+            <button type="button" disabled={jdkBusy} onClick={() => setAdding(true)}>
+              {tx("手动添加 JDK")}
+            </button>
+          </div>
+        </header>
+        {adding && (
+          <form
+            className="java-add-jdk"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void updateJdk(jdkHome.trim());
+            }}
+          >
+            <label htmlFor={jdkHomeId}>{tx("JDK 主目录")}</label>
             <div className="java-path-input">
               <input
+                id={jdkHomeId}
                 autoFocus
                 value={jdkHome}
                 disabled={jdkBusy}
@@ -211,22 +211,19 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
                 {tx("选择 JDK 主目录")}
               </button>
             </div>
-          </label>
-          <p className="java-help">
-            {tx("选择包含 bin/java 和 bin/javac 的 JDK 8、11、17 或 21 目录。")}
-          </p>
-          <div className="java-form-actions">
-            <button type="submit" disabled={jdkBusy || !jdkHome.trim()}>
-              {tx("添加")}
-            </button>
-            <button type="button" disabled={jdkBusy} onClick={() => setAdding(false)}>
-              {tx("取消")}
-            </button>
-          </div>
-        </form>
-      )}
-      <section className="java-detected-jdks" aria-label={tx("检测到的 JDK")}>
-        <h3>{tx("检测到的 JDK")}</h3>
+            <p className="java-help">
+              {tx("选择包含 bin/java 和 bin/javac 的 JDK 8、11、17 或 21 目录。")}
+            </p>
+            <div className="java-form-actions">
+              <button type="submit" disabled={jdkBusy || !jdkHome.trim()}>
+                {tx("添加")}
+              </button>
+              <button type="button" disabled={jdkBusy} onClick={() => setAdding(false)}>
+                {tx("取消")}
+              </button>
+            </div>
+          </form>
+        )}
         {localJdks === null && !jdkError && <p className="java-help">{tx("正在读取…")}</p>}
         {localJdks?.length === 0 && (
           <p className="java-help">{tx("未检测到本机 JDK。可选择本机路径或安装所需版本。")}</p>
@@ -261,63 +258,72 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
           </p>
         )}
       </section>
-      <h3>{tx("可选托管工具")}</h3>
-      {componentStatus?.items.map((item) => (
-        <div className="java-component-row" key={item.id}>
-          <div>
-            <strong>
-              {item.id === "maven" ? tx("托管 Maven") : item.id.replace("jdk-", "JDK ")}
-            </strong>
-            <small>
-              {item.version} · {javaSize(item.size)} ·{" "}
-              {item.installed ? tx("已安装") : tx("未安装")}
-            </small>
-            <small>{new URL(item.source).hostname}</small>
-            {!item.installed && item.downloaded > 0 && (
-              <small>{tx("已下载 {size}", { size: javaSize(item.downloaded) })}</small>
-            )}
+      <section aria-label={tx("可选托管工具")}>
+        <header className="java-components-heading">
+          <h3>{tx("可选托管工具")}</h3>
+          {installationPending && (
+            <button type="button" onClick={() => void runComponentAction("cancel")}>
+              {tx("取消安装")}
+            </button>
+          )}
+        </header>
+        {componentStatus?.items.map((item) => (
+          <div className="java-component-row" key={item.id}>
+            <div>
+              <strong>
+                {item.id === "maven" ? tx("托管 Maven") : item.id.replace("jdk-", "JDK ")}
+              </strong>
+              <small>
+                {item.version} · {javaSize(item.size)} ·{" "}
+                {item.installed ? tx("已安装") : tx("未安装")}
+              </small>
+              <small>{new URL(item.source).hostname}</small>
+              {!item.installed && item.downloaded > 0 && (
+                <small>{tx("已下载 {size}", { size: javaSize(item.downloaded) })}</small>
+              )}
+            </div>
+            <div className="java-component-actions">
+              <button
+                type="button"
+                disabled={installationPending || item.installed}
+                onClick={() => void runComponentAction("install", item.id)}
+              >
+                {item.installed ? tx("已就绪") : item.downloaded ? tx("继续下载") : tx("安装")}
+              </button>
+              <button
+                type="button"
+                disabled={installationPending}
+                onClick={() => void runComponentAction("import", item.id)}
+              >
+                {tx("离线安装")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void invoke("open_external", { url: item.source }).catch((reason) =>
+                    setError(javaError(reason)),
+                  )
+                }
+              >
+                {tx("手动下载")}
+              </button>
+            </div>
           </div>
-          <div className="java-component-actions">
-            <button
-              type="button"
-              disabled={installationPending || item.installed}
-              onClick={() => void runComponentAction("install", item.id)}
-            >
-              {item.installed ? tx("已就绪") : item.downloaded ? tx("继续下载") : tx("安装")}
-            </button>
-            <button
-              type="button"
-              disabled={installationPending}
-              onClick={() => void runComponentAction("import", item.id)}
-            >
-              {tx("离线安装")}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void invoke("open_external", { url: item.source }).catch((reason) =>
-                  setError(javaError(reason)),
-                )
-              }
-            >
-              {tx("手动下载")}
-            </button>
+        ))}
+        {progress && installationPending && (
+          <div className="java-progress" role="status">
+            <span>
+              {progress.id} · {javaSize(progress.received)} / {javaSize(progress.total)}
+            </span>
+            <progress value={progress.received} max={progress.total} />
           </div>
-        </div>
-      ))}
-      {progress && installationPending && (
-        <div className="java-progress" role="status">
-          <span>
-            {progress.id} · {javaSize(progress.received)} / {javaSize(progress.total)}
-          </span>
-          <progress value={progress.received} max={progress.total} />
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="java-error">
-          {error}
-        </p>
-      )}
+        )}
+        {error && (
+          <p role="alert" className="java-error">
+            {error}
+          </p>
+        )}
+      </section>
     </section>
   );
 }

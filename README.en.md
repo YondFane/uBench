@@ -55,7 +55,7 @@ supported Agent to view its usage below the configuration controls. See
 [notifications without Hooks](docs/features.md#notifications-without-hooks).
 
 Open **Settings → Development tools** for the Database components, Maven settings and Java
-development tools tabs.
+development tools tabs. The Maven tab opens the system-wide form directly.
 
 ## What you can do
 

@@ -945,6 +945,7 @@ test("real settings tabs, commands and panels render in both languages without u
         assert.equal(panel(maven).children.length, 0);
         await act(async () => maven.click());
         selected(maven);
+        assert.equal(panel(maven).querySelector(".java-scope-tabs"), null);
         await act(async () =>
           panel(maven).querySelector('button[aria-label="Choose Maven home"]').click(),
         );

@@ -273,8 +273,9 @@
 .java-add-jdk {
   margin-top: 12px;
 }
-.java-add-jdk label {
+.java-components .java-add-jdk label {
   display: block;
+  margin: 0 0 6px;
 }
 .java-add-jdk input {
   flex: 1;
@@ -439,6 +440,10 @@
 .maven-setting-fields input {
   height: 32px;
 }
+.maven-setting-fields select {
+  min-height: 32px;
+  padding-block: 4px;
+}
 .settings-content .maven-setting-fields label:not(.java-checkbox) {
   align-items: stretch;
   margin: 0;
@@ -446,6 +451,22 @@
 .settings-content .maven-setting-fields input:not([type="checkbox"]),
 .settings-content .maven-setting-fields select {
   width: 100%;
+}
+.java-components > section {
+  margin-block-start: 20px;
+}
+.java-components-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.java-components .java-components-heading h3 {
+  margin: 0;
+  font-size: 14px;
 }
 .java-component-row {
   display: flex;
@@ -456,8 +477,9 @@
   border-bottom: 1px solid var(--ui-border);
 }
 .java-component-row > div:first-child {
-  flex: 1;
-  min-width: 170px;
+  flex: 1 1 170px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .java-component-row strong,
 .java-component-row small {
@@ -475,7 +497,8 @@
 .java-component-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
+  max-width: 100%;
 }
 .java-progress {
   display: grid;

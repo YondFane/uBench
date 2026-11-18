@@ -2,7 +2,7 @@ use crate::BackgroundChild;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{pipe, BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -42,27 +42,48 @@ fn port() -> Result<u16> {
         .port())
 }
 
-fn supports_remote(program: &Path) -> Result<bool> {
+fn cli_help(program: &Path) -> Result<Option<String>> {
+    let (output, writer) = pipe()?;
     let mut command = crate::process::background_command(program, &["--help".into()]);
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stdout(writer.try_clone()?)
+        .stderr(writer);
     let mut child = BackgroundChild::spawn(&mut command)?;
-    let stdout = child.take_stdout().context("Missing CLI help output")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = vec![];
-        let _ = stdout.take(256 * 1024).read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).contains("--remote-auth-token-env")
+    drop(command);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if output.take(256 * 1024).read_to_end(&mut bytes).is_ok() {
+            let _ = send.send(String::from_utf8_lossy(&bytes).into_owned());
+        }
     });
     let deadline = Instant::now() + Duration::from_secs(2);
-    while child.try_wait()?.is_none() {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if !status.success() {
+                return Ok(None);
+            }
+            return Ok(receive
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .ok());
+        }
         if Instant::now() >= deadline {
-            return Ok(false);
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    Ok(reader.join().unwrap_or(false))
+}
+
+fn opencode_supports_local_server(program: &Path) -> bool {
+    // The newer TUI starts through its service and no longer accepts listener flags.
+    // 新版终端界面通过服务启动，已不再接受监听参数。
+    cli_help(program).ok().flatten().is_some_and(|help| {
+        ["--hostname", "--port"].into_iter().all(|flag| {
+            help.lines()
+                .any(|line| line.split_ascii_whitespace().next() == Some(flag))
+        })
+    })
 }
 
 pub(crate) fn prepare(
@@ -86,7 +107,9 @@ pub(crate) fn prepare(
                 .iter()
                 .any(|arg| arg == "--remote" || arg.starts_with("--remote=")) =>
         {
-            if codex_needs_local_configuration(&arguments) || !supports_remote(program)? {
+            if codex_needs_local_configuration(&arguments)
+                || !cli_help(program)?.is_some_and(|help| help.contains("--remote-auth-token-env"))
+            {
                 arguments.splice(
                     0..0,
                     [
@@ -192,13 +215,25 @@ pub(crate) fn prepare(
             None
         }
         "opencode"
-            if !arguments.iter().any(|arg| {
-                matches!(
-                    arg.as_str(),
-                    "attach" | "serve" | "web" | "--port" | "--hostname" | "--mdns"
-                ) || arg.starts_with("--port=")
-                    || arg.starts_with("--hostname=")
-            }) =>
+            if !arguments
+                .iter()
+                .take_while(|arg| arg.as_str() != "--")
+                .any(|arg| {
+                    matches!(
+                        arg.as_str(),
+                        "attach"
+                            | "serve"
+                            | "web"
+                            | "--port"
+                            | "--hostname"
+                            | "--mdns"
+                            | "--server"
+                            | "--standalone"
+                    ) || arg.starts_with("--port=")
+                        || arg.starts_with("--hostname=")
+                        || arg.starts_with("--server=")
+                })
+                && opencode_supports_local_server(program) =>
         {
             let address = format!("http://127.0.0.1:{}", port()?);
             let password = uuid::Uuid::new_v4().to_string();
@@ -294,6 +329,7 @@ fn explicit_command(agent: &str, arguments: &[String]) -> bool {
         "opencode" => &[
             "completion",
             "acp",
+            "api",
             "mcp",
             "attach",
             "run",
@@ -302,6 +338,7 @@ fn explicit_command(agent: &str, arguments: &[String]) -> bool {
             "auth",
             "agent",
             "upgrade",
+            "update",
             "uninstall",
             "serve",
             "web",
@@ -312,6 +349,10 @@ fn explicit_command(agent: &str, arguments: &[String]) -> bool {
             "github",
             "pr",
             "session",
+            "service",
+            "reload",
+            "pair",
+            "mini",
             "plugin",
             "db",
             "help",
@@ -326,8 +367,16 @@ fn explicit_command(agent: &str, arguments: &[String]) -> bool {
         if matches!(argument.as_str(), "--help" | "-h" | "--version" | "-V") {
             return true;
         }
-        if agent == "opencode" && matches!(argument.as_str(), "-c" | "--continue" | "--fork") {
-            continue;
+        if agent == "opencode" {
+            match argument.as_str() {
+                "-v" => return true,
+                "-c" | "--continue" | "--fork" => continue,
+                "--server" | "--session" | "--prompt" | "--log-level" => {
+                    remaining.next();
+                    continue;
+                }
+                _ => {}
+            }
         }
         if matches!(
             argument.as_str(),
@@ -883,6 +932,93 @@ mod tests {
             &args(&["--model", "run", "D:/project with spaces"])
         ));
         assert!(!explicit_command("custom", &args(&["exec"])));
+    }
+
+    #[test]
+    fn opencode_only_injects_listener_flags_advertised_by_the_tui() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/opencode-help")
+            .join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        let program = root.join(if cfg!(windows) {
+            "opencode.cmd"
+        } else {
+            "opencode"
+        });
+        let original = vec!["--continue".into(), "--prompt".into(), "work here".into()];
+
+        for (flags, supports_listener, output_redirect) in [
+            (
+                &[
+                    "--standalone Run with a private server",
+                    "--server Connect to a server",
+                    "serve Use --hostname and --port",
+                ][..],
+                false,
+                "",
+            ),
+            (&["--hostname Hostname to listen on"][..], false, ""),
+            (
+                &[
+                    "--hostname Hostname to listen on",
+                    "--port Port to listen on",
+                ][..],
+                true,
+                " >&2",
+            ),
+        ] {
+            #[cfg(windows)]
+            let script = format!(
+                "@echo off\r\n{}\r\n",
+                flags
+                    .iter()
+                    .map(|line| format!("echo   {line}{output_redirect}"))
+                    .collect::<Vec<_>>()
+                    .join("\r\n")
+            );
+            #[cfg(unix)]
+            let script = format!(
+                "#!/bin/sh\ncat <<'HELP'{output_redirect}\n{}\nHELP\n",
+                flags.join("\n")
+            );
+            std::fs::write(&program, script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let launch = prepare("opencode", &program, original.clone(), &root, &root).unwrap();
+            if supports_listener {
+                assert_eq!(
+                    &launch.arguments[..3],
+                    ["--hostname", "127.0.0.1", "--port"]
+                );
+                assert_eq!(launch.arguments[4..], original);
+                let Some(Observer::OpenCode { address, password }) = &launch.observer else {
+                    panic!("Missing authenticated OpenCode observer");
+                };
+                assert_eq!(
+                    *address,
+                    format!("http://127.0.0.1:{}", launch.arguments[3])
+                );
+                assert!(launch
+                    .environment
+                    .contains(&("OPENCODE_SERVER_PASSWORD".into(), password.clone())));
+            } else {
+                assert_eq!(launch.arguments, original);
+                assert!(launch.observer.is_none() && launch.environment.is_empty());
+            }
+        }
+        for arguments in [
+            vec!["--server=http://127.0.0.1:3000".into()],
+            vec!["--standalone".into()],
+            vec!["service".into(), "status".into()],
+        ] {
+            let launch = prepare("opencode", &program, arguments.clone(), &root, &root).unwrap();
+            assert_eq!(launch.arguments, arguments);
+            assert!(launch.observer.is_none() && launch.environment.is_empty());
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

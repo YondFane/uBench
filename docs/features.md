@@ -2193,16 +2193,18 @@ return. Maven saves and native path selection temporarily block tab changes.
 
 #### Validation
 
-- The settings integration test and Chromium checks with simulated desktop commands cover tab
-  selection, keyboard focus, draft retention and the Maven path-picker lock. Chromium checks use
-  Chinese and English at different window widths. Native path selection and installation remain
-  unverified for this layout.
+- Settings integration tests cover tab selection, keyboard focus, draft retention and the Maven
+  path-picker lock. Chromium checks with simulated desktop commands cover the direct Maven form, JDK
+  headings and actions, and wrapping for long paths and managed-tool buttons in Chinese and English.
+  Isolated Linux desktop inspection covers the Maven form and Java headings at normal and minimum
+  window widths. Managed downloads and native path selection remain unverified.
 
 ### System-wide and project Maven configuration
 
-**Settings → Development tools → Maven settings** edits system-wide defaults. The run panel's
-**Maven configuration → Settings** also offers Project configuration. Both configure local/managed
-Maven, Maven home, `settings.xml`, the local repository and preference for the project's Wrapper.
+**Settings → Development tools → Maven settings** opens the system-wide form directly. To switch
+between system-wide and project configuration, open **Maven configuration → Settings** in the run
+panel. Both forms configure local/managed Maven, Maven home, `settings.xml`, the local repository
+and preference for the project's Wrapper.
 
 Choose opens a native folder picker for Maven home and the local repository, or an XML file picker
 for `settings.xml`. The selected path updates the active global/project draft; canceling retains the
@@ -2238,8 +2240,11 @@ the run panel, downloads or imports only selected components. A full JDK needs b
 its `Contents/Home` directory before JDK validation.
 
 Detected JDKs lists full local installation paths separately from optional managed downloads. The
-run panel also shows the selected or detected JDK home. Detect local JDKs updates detection without
-installing tools. Repeated detection sources for the same JDK home appear only once.
+**Detect local JDKs** and **Add local JDK** buttons are in that section's heading. Each optional
+managed tool has its own install, offline install and manual download buttons, which wrap in narrow
+windows. The run panel also shows the selected or detected JDK home. Detect local JDKs updates
+detection without installing tools. Repeated detection sources for the same JDK home appear only
+once.
 
 Choose **Add local JDK**, enter its home or use **Choose JDK home**, then choose **Add**.
 Registration validates a complete JDK 8/11/17/21 and saves its canonical path across restarts.
@@ -2956,7 +2961,7 @@ The original interactive terminal interface is retained. Installing Hooks is opt
 | Agent                                                                                | Notification source                                                                                                                                                                |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Codex                                                                                | A dedicated authenticated loopback app-server and the original TUI connected through `--remote`; unsupported versions or invocation-specific configuration use terminal reminders. |
-| OpenCode                                                                             | Its own authenticated loopback server and SSE session/permission events. Custom server or attach arguments retain terminal reminders.                                              |
+| OpenCode                                                                             | Authenticated loopback SSE when the CLI supports `--hostname` and `--port`. Other builds and custom server or attach arguments use terminal reminders.                             |
 | Claude                                                                               | A terminal bell enabled for this launch with `--settings`; explicit later CLI settings retain precedence.                                                                          |
 | Gemini, Kimi, Grok, Hermes, Pi, MiniMax, Qwen Code, Copilot CLI, iFlow CLI, TRAE CLI | Native terminal notifications or BEL when the CLI emits them. Availability and enablement depend on the CLI version and settings.                                                  |
 
@@ -2974,6 +2979,9 @@ The original interactive terminal interface is retained. Installing Hooks is opt
   starting-directory overrides retain the original local launch with terminal reminders, so an
   independent server cannot silently change those settings. Configuration from `CODEX_HOME` remains
   available to the managed event server.
+
+- OpenCode builds that omit the listener flags start with their original arguments. This preserves
+  the CLI's default background service or a user-selected server.
 
 - Codex and OpenCode use structured status to distinguish work, completion, attention and failure.
   Codex excludes subagents and temporary helper threads and supports both paginated and legacy
@@ -3032,6 +3040,11 @@ authenticated completion events, and closing the session removes its temporary a
 OpenCode CLI 1.18.32 runs its original TUI with authenticated SSE and rejects unauthenticated
 requests; it makes no model request in this check. A loopback SSE fixture covers child-session
 filtering, permissions, failures and completion.
+
+Linux host tests cover OpenCode help with and without listener flags, including help written to
+standard error, custom server modes and subcommands. An isolated Linux PTY run with OpenCode 1.19.6
+also verifies authenticated SSE without model requests. macOS testing with the reported CLI build
+remains pending.
 
 An isolated native Tauri/WebView2 app (`sh.uterm.desktop.qa.nativeactivity`) renders the real
 settings and indicators with fixture availability. Chinese/dark and English/light screenshots

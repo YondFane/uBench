@@ -171,16 +171,16 @@ export function MavenSettings({
   }
   return (
     <section className="maven-settings" aria-label={tx("Maven 设置")}>
-      <div className="java-scope-tabs" role="group" aria-label={tx("Maven 配置层级")}>
-        <button
-          type="button"
-          disabled={busy}
-          aria-pressed={activeScope === "global"}
-          onClick={() => setActiveScope("global")}
-        >
-          {tx("系统全局配置")}
-        </button>
-        {directory && (
+      {directory && (
+        <div className="java-scope-tabs" role="group" aria-label={tx("Maven 配置层级")}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={activeScope === "global"}
+            onClick={() => setActiveScope("global")}
+          >
+            {tx("系统全局配置")}
+          </button>
           <button
             type="button"
             disabled={busy}
@@ -189,8 +189,8 @@ export function MavenSettings({
           >
             {tx("项目独立配置")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <p className="java-help">
         {activeScope === "global"
           ? tx("所有继承全局配置的项目共用以下设置。")
