@@ -20,16 +20,16 @@ pub async fn frontend_start(
     manager: String,
     script: Option<String>,
     arguments: Vec<String>,
-    environment: HashMap<String, String>,
+    mut environment: HashMap<String, String>,
 ) -> Result<TaskSession, String> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<TaskSession> {
         let root = root(&directory)?;
         let info = project(&root)?;
-        let (program, mut args) = manager_command(&manager)?;
         if script.is_none() && !environment.is_empty() {
             bail!("FRONTEND_SCRIPT_INVALID");
         }
+        let (program, mut args) = manager_command(&manager, &mut environment)?;
         args.extend(script_arguments(
             &manager,
             script.as_deref(),

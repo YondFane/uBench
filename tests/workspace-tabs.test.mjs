@@ -258,6 +258,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
     assert.ok(tabs().some((tab) => tab.textContent === "Terminal"));
     assert.equal(calls.filter((call) => call.command === "control_session").length, 0);
     let diffClosed = 0;
+    const runTab = { key: "frontend-repo", language: "frontend", directory: "/repo", open: true };
     await act(async () =>
       root.render(
         React.createElement(WorkspaceTabs, {
@@ -265,10 +266,12 @@ test("workspace tabs retain files, guard switching and only offer file close but
           closeDiff() {
             diffClosed++;
           },
-          sessions: [],
+          runTabs: [runTab],
+          activeRun: runTab.key,
+          sessions: [{ id: "claude", name: "Claude", shell: "default", agent: "claude" }],
           documents: editor.documents,
           activeFile: null,
-          activeSession: null,
+          activeSession: "claude",
           detectedAgents: {},
           disabled: false,
           selectSession() {},
@@ -277,6 +280,16 @@ test("workspace tabs retain files, guard switching and only offer file close but
         }),
       ),
     );
+    assert.deepEqual(
+      tabs().map((tab) => tab.id),
+      [
+        "workspace-session-claude",
+        "run-tab-frontend-repo",
+        "workspace-git-diff",
+        `workspace-file-${editor.document.id}`,
+      ],
+    );
+    assert.equal(tabs()[1].getAttribute("aria-selected"), "true");
     await middleClick(document.querySelector("#workspace-git-diff"), 2);
     assert.equal(diffClosed, 0);
     await middleClick(document.querySelector("#workspace-git-diff"));

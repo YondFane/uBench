@@ -62,9 +62,10 @@ Agent installation, configuration, Hooks and notifications are in **Settings →
 | **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview Markdown and PDF.       |
 | **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                  |
 
-**Run tasks stay with their projects.** Java, Python and frontend panels open as full main-area
-tabs. Started tasks appear under their project beside terminal and Agent sessions; closing a tab
-leaves the process running. [Frontend and run tabs](docs/features.md#frontend-scripts-and-run-tabs).
+**Run tasks stay with their projects.** Java, Python and frontend panels open as full main-area tabs
+for the current project or Worktree, ahead of file tabs. Started tasks appear beside terminal and
+Agent sessions in the sidebar. Closing a tab leaves the process running.
+[Frontend and run tabs](docs/features.md#frontend-scripts-and-run-tabs).
 
 - **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and
   Maven tools install on demand. [Java and Maven guide](docs/features.md#java-and-maven-builds).

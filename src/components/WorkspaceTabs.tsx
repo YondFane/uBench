@@ -156,9 +156,10 @@ export function WorkspaceTabs({
   ]);
   const visibleSessions = sessions.filter((session) => session.id === activeSession);
   if (!documents.length && !diff && !runTabs.length) return null;
+  const diffActive = !activeRun && !!diff?.active;
   const hasActiveTab =
     !!activeRun ||
-    !!diff?.active ||
+    diffActive ||
     documents.some((file) => file.id === activeFile) ||
     (activeFile === null && visibleSessions.some((session) => session.id === activeSession));
   return (
@@ -190,7 +191,28 @@ export function WorkspaceTabs({
           tabs[next]?.click();
         }}
       >
-        {runTabs.map((tab) => {
+        {visibleSessions.map((session, index) => {
+          const active =
+            !activeRun && !diff?.active && activeFile === null && activeSession === session.id;
+          return (
+            <div className="workspace-tab" data-active={active || undefined} key={session.id}>
+              <button
+                role="tab"
+                id={`workspace-session-${session.id}`}
+                aria-controls="workspace-content"
+                aria-selected={active}
+                tabIndex={active || (!hasActiveTab && index === 0) ? 0 : -1}
+                title={session.name}
+                disabled={disabled}
+                onClick={() => selectSession(session.id)}
+              >
+                <SessionIcon agent={session.agent ?? detectedAgents[session.id]} />
+                <span>{session.name}</span>
+              </button>
+            </div>
+          );
+        })}
+        {runTabs.map((tab, index) => {
           const active = tab.key === activeRun;
           const running = runTasks.some(
             (task) =>
@@ -218,7 +240,9 @@ export function WorkspaceTabs({
                 id={`run-tab-${tab.key}`}
                 aria-controls={`run-content-${tab.key}`}
                 aria-selected={active}
-                tabIndex={active ? 0 : -1}
+                tabIndex={
+                  active || (!hasActiveTab && !visibleSessions.length && index === 0) ? 0 : -1
+                }
                 disabled={disabled}
                 title={tab.directory}
                 onClick={() => selectRun?.(tab)}
@@ -244,31 +268,10 @@ export function WorkspaceTabs({
             </div>
           );
         })}
-        {visibleSessions.map((session, index) => {
-          const active =
-            !activeRun && !diff?.active && activeFile === null && activeSession === session.id;
-          return (
-            <div className="workspace-tab" data-active={active || undefined} key={session.id}>
-              <button
-                role="tab"
-                id={`workspace-session-${session.id}`}
-                aria-controls="workspace-content"
-                aria-selected={active}
-                tabIndex={active || (!hasActiveTab && index === 0) ? 0 : -1}
-                title={session.name}
-                disabled={disabled}
-                onClick={() => selectSession(session.id)}
-              >
-                <SessionIcon agent={session.agent ?? detectedAgents[session.id]} />
-                <span>{session.name}</span>
-              </button>
-            </div>
-          );
-        })}
         {diff && (
           <div
             className="workspace-tab"
-            data-active={(!activeRun && diff.active) || undefined}
+            data-active={diffActive || undefined}
             onMouseDown={(event) => {
               if (event.button === 1) event.preventDefault();
             }}
@@ -282,8 +285,10 @@ export function WorkspaceTabs({
               role="tab"
               id="workspace-git-diff"
               aria-controls="workspace-content"
-              aria-selected={!activeRun && diff.active}
-              tabIndex={diff.active ? 0 : -1}
+              aria-selected={diffActive}
+              tabIndex={
+                diffActive || (!hasActiveTab && !visibleSessions.length && !runTabs.length) ? 0 : -1
+              }
               title={diff.path}
               disabled={disabled}
               onClick={selectDiff}
@@ -330,7 +335,14 @@ export function WorkspaceTabs({
                 aria-controls="workspace-content"
                 aria-selected={active}
                 tabIndex={
-                  active || (!hasActiveTab && !visibleSessions.length && index === 0) ? 0 : -1
+                  active ||
+                  (!hasActiveTab &&
+                    !visibleSessions.length &&
+                    !runTabs.length &&
+                    !diff &&
+                    index === 0)
+                    ? 0
+                    : -1
                 }
                 title={filePath(file)}
                 aria-haspopup="menu"

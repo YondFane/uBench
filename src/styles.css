@@ -2945,11 +2945,17 @@ select:focus-visible {
   height: 17px;
   flex-shrink: 0;
 }
-.toolbar-actions :is(.toolbar-icon-java, .toolbar-icon-python) {
+.toolbar-actions :is(.toolbar-icon-java, .toolbar-icon-python, .toolbar-icon-frontend) {
   color: #959595;
 }
 :is(.toolbar-actions, .sidebar-resource-icon) .toolbar-icon-java.toolbar-icon-running {
   color: #6db33f;
+}
+.toolbar-icon-frontend {
+  color: #959595;
+}
+.toolbar-icon-frontend.toolbar-icon-running {
+  color: #68a063;
 }
 .toolbar-icon-python.toolbar-icon-running .python-blue {
   stroke: #549ed3;
@@ -2957,13 +2963,21 @@ select:focus-visible {
 .toolbar-icon-python.toolbar-icon-running .python-yellow {
   stroke: #ffd343;
 }
-:root[data-appearance="light"] .toolbar-actions :is(.toolbar-icon-java, .toolbar-icon-python) {
+:root[data-appearance="light"]
+  .toolbar-actions
+  :is(.toolbar-icon-java, .toolbar-icon-python, .toolbar-icon-frontend) {
   color: #82796e;
 }
 :root[data-appearance="light"]
   :is(.toolbar-actions, .sidebar-resource-icon)
   .toolbar-icon-java.toolbar-icon-running {
   color: #4f8b25;
+}
+:root[data-appearance="light"] .toolbar-icon-frontend {
+  color: #82796e;
+}
+:root[data-appearance="light"] .toolbar-icon-frontend.toolbar-icon-running {
+  color: #4f7f42;
 }
 :root[data-appearance="light"] .toolbar-icon-python.toolbar-icon-running .python-blue {
   stroke: #3776ab;

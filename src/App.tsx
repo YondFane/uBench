@@ -156,10 +156,7 @@ export function App() {
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
-  const [activeRun, setActiveRun] = useState<string | null>(null);
-  const activeRunTab = runTabs.find((tab) => tab.key === activeRun);
-  const javaDirectory = activeRunTab?.language === "java" ? activeRunTab.directory : null;
-  const pythonDirectory = activeRunTab?.language === "python" ? activeRunTab.directory : null;
+  const [activeRunKey, setActiveRun] = useState<string | null>(null);
   const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
   const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
     if (prepare) runPreparers.current.set(key, prepare);
@@ -1196,14 +1193,6 @@ export function App() {
   );
   const selectedRunDirectory = selectedWorktree?.path ?? selected?.directory ?? null;
   const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
-  useEffect(() => {
-    if (
-      activeRunTab &&
-      selectedRunDirectory &&
-      runTabKey(activeRunTab.language, selectedRunDirectory) !== activeRunTab.key
-    )
-      setActiveRun(null);
-  }, [selectedRunDirectory, activeRunTab]);
   const selectedSession = roster?.sessions.find(
     (session) => session.id === workspace?.selectedSession,
   );
@@ -1479,6 +1468,19 @@ export function App() {
             ?.directory ??
           runtime?.home ??
           "");
+  const visibleRunTabs =
+    selectedRunDirectory && !activeRedis && !activeDatabase && !activeSsh
+      ? runTabs.filter(
+          (tab) => tab.open && tab.key === runTabKey(tab.language, selectedRunDirectory),
+        )
+      : [];
+  const activeRunTab = visibleRunTabs.find((tab) => tab.key === activeRunKey);
+  const activeRun = activeRunTab?.key ?? null;
+  const javaDirectory = activeRunTab?.language === "java" ? activeRunTab.directory : null;
+  const pythonDirectory = activeRunTab?.language === "python" ? activeRunTab.directory : null;
+  useEffect(() => {
+    if (activeRunKey && !activeRun) setActiveRun(null);
+  }, [activeRun, activeRunKey]);
   useEffect(() => {
     if (!editor.document) setFocusRequest((value) => value + 1);
   }, [editor.document?.id]);
@@ -3071,7 +3073,7 @@ export function App() {
           />
         )}
         <WorkspaceTabs
-          runTabs={runTabs.filter((tab) => tab.open)}
+          runTabs={visibleRunTabs}
           activeRun={activeRun}
           runTasks={runTasks.tasks}
           selectRun={(tab) =>
@@ -3452,7 +3454,7 @@ export function App() {
           <RunPanel
             key={tab.key}
             tab={tab}
-            visible={activeRun === tab.key && !activeRedis && !activeDatabase && !activeSsh}
+            visible={activeRun === tab.key}
             register={registerRunClose}
             onSelectTask={selectRunTask}
           />

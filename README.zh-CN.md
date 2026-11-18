@@ -58,7 +58,7 @@ Agent 的安装、配置、Hooks 和通知都在**设置 → Agent**中。参见
 | **文件与 Git**   | 查看差异与提交，编辑文件时保留冲突检查和草稿恢复，预览 Markdown 与 PDF。              |
 | **远程与数据**   | 打开 SSH/SFTP，浏览 Redis，查询 MySQL、PostgreSQL、Oracle、Elasticsearch 和 MongoDB。 |
 
-**运行任务归属对应项目**。Java、Python、前端面板在占满主内容区的标签中打开；启动后显示在项目下，与终端和 Agent 会话同级，关闭标签不停止进程。[前端与运行标签指南](docs/features.zh-CN.md#前端脚本与运行标签)。
+**运行任务归属对应项目**。Java、Python、前端面板在当前项目或 Worktree 的标签中打开，排在文件标签前。启动后的任务与终端、Agent 会话在侧栏同级。关闭标签后进程继续运行。[前端与运行标签指南](docs/features.zh-CN.md#前端脚本与运行标签)。
 
 - **Java**：Maven 构建、Spring Boot 开发运行和 JAR 启动，按需安装完整 JDK 8/11/17/21 与 Maven。
   [Java 与 Maven 指南](docs/features.zh-CN.md#java-与-maven-构建)。

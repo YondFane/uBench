@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 # uTerm feature guide
@@ -1693,17 +1693,14 @@ Middle clicks never close terminal or Agent sessions, and disabled transitions i
 
 ### Central tab bar
 
-The main workspace has a compact tab bar showing the selected terminal or Agent session, files
-opened in the current directory and any Git diff tab. Tabs are 28 px high and stay on one row when
-they fit. They wrap to at most two visible rows; additional rows can be reached by vertical
-scrolling.
+The selected terminal or Agent session appears first, followed by the open Java, Python and frontend
+run tabs for the current project or Worktree. Git diffs and open files follow. Tabs are 28 px high
+and stay on one row when they fit. They wrap to at most two visible rows. Scroll vertically to reach
+additional rows.
 
 Selecting a tab, resizing the workspace or closing a background tab keeps the active tab visible.
-The bar is hidden when there are no file or Git diff tabs, even if terminal or Agent sessions are
-running.
-
-- Opening a file or diff shows it again. Component checks cover session-only hiding and hiding after
-  the last file closes; native layout acceptance remains pending.
+The bar appears when there is an open file, Git diff or run tab for the current directory. A
+terminal or Agent session alone keeps the bar hidden.
 
 - Other running sessions remain in the sidebar and take no space in the central tab bar. Selecting a
   different sidebar session replaces the session tab, including while a file is visible; the session
@@ -2043,7 +2040,8 @@ visible.
 Java, Python and Frontend share one toolbar row. Open a local project or Worktree and select an
 entry to create a tab in the main tab bar. Each panel fills the main content area while retaining
 the project sidebar. Reopening the same language/root focuses its existing tab; switching projects
-does not replace another tab's draft. Configurations can be collapsed to give logs more space.
+shows only the destination's run tabs. Returning to a project or Worktree restores its open tabs and
+drafts. Configurations can be collapsed to give logs more space.
 
 Toolbar run buttons are enabled by the selected project/Worktree: a root `pom.xml` enables Java, a
 root `package.json` enables Frontend, and Python manifests or `.py` sources enable Python. Mixed
@@ -2055,6 +2053,10 @@ the tooltip. Detection refreshes on window focus and every five seconds without 
 switching projects never applies a previous directory's pending result. Existing task rows and tabs
 remain available independently of the toolbar's detection result.
 
+The Frontend icon stays gray before a task starts, even when its panel is selected. Selecting the
+panel changes only the button background. The icon turns green when the host reports a running
+frontend task and returns to gray after the last frontend task exits, including in light appearance.
+
 Started tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
 Click a task to open its panel and log. The context menu offers Open, Restart, Stop and Remove;
 Remove is disabled while running. Stopped and failed tasks retain output. Closing a tab saves its
@@ -2063,11 +2065,14 @@ unsaved drafts remain mounted during this app session; reopening the app discove
 does not automatically start scripts. Removed history rows are hidden for the current app session.
 
 Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
-`packageManager`, then a recognized lockfile, then npm; users can choose npm, pnpm, Yarn or Bun. The
-manager must already be installed on PATH. Windows supports native executables and the standard
-npm/pnpm/Yarn JavaScript entry points beside PATH directories. Corepack shims and custom
-installations may require an ordinary project terminal. Monorepos use the selected package
-directory.
+`packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
+Yarn or Bun. On macOS, uTerm checks PATH and common install directories, including
+`/opt/homebrew/bin` and `/usr/local/bin`. It passes those directories to frontend tasks so package
+managers started from the desktop can find Node.js.
+
+Windows supports native executables and the standard npm/pnpm/Yarn JavaScript entry points beside
+PATH directories. Corepack shims and custom installations may require an ordinary project terminal.
+Monorepos use the selected package directory.
 
 Select a script, optionally add literal arguments and per-run environment variables, then Start.
 Install dependencies only runs when explicitly clicked and may execute the package manager's usual
@@ -2083,12 +2088,18 @@ rejected by the host. A running install blocks other frontend launches for that 
 
 ### Validation and limits
 
-Linux component checks cover tab identity, draft-safe closing, sidebar task navigation across
-workspaces/Worktrees, frontend launch arguments, pending-operation guards, URL extraction and
-restart. Host tests cover package metadata, package-manager precedence, escaped package paths and
-task concurrency. Browser checks use the real React application with simulated desktop commands;
-they do not establish native Windows/macOS process, package-manager or service acceptance. Full
-Linux desktop compilation requires GTK/WebKit development libraries unavailable in this environment.
+Linux browser checks with simulated desktop commands verify gray idle/selected icons, green running
+icons and gray stopped icons in dark and light appearance. They also verify that switching projects
+restores only the destination’s run tabs and keeps the session and run tabs before files.
+
+Linux component checks cover project and Worktree tab scope, session and run tab order, draft-safe
+closing, sidebar task navigation, frontend launch arguments, pending-operation guards, URL
+extraction and restart. Host tests cover package metadata, package-manager precedence, escaped
+package paths and task concurrency. A Linux regression test uses a simulated Homebrew layout and
+starts an npm shim that resolves Node.js through the task's PATH. Browser checks use the real React
+application with simulated desktop commands; they do not establish native Windows/macOS process,
+package-manager or service acceptance. Full Linux desktop compilation requires GTK/WebKit
+development libraries unavailable in this environment.
 
 ## Java and Maven builds
 

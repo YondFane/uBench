@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 #[derive(Serialize)]
 pub struct ProjectInfo {
@@ -9,28 +9,50 @@ pub struct ProjectInfo {
     pub managers: Vec<String>,
     pub node_version: String,
 }
-fn executable(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| {
+fn manager_paths() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        crate::process::command_path()
+            .into_iter()
+            .filter(|dir| dir.is_absolute())
+            .collect()
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
+    }
+}
+
+fn executable(name: &str, paths: &[PathBuf]) -> Option<PathBuf> {
+    paths.iter().find_map(|dir| {
         let path = dir.join(format!("{name}{}", if cfg!(windows) { ".exe" } else { "" }));
-        path.is_file().then(|| path.canonicalize().ok()).flatten()
+        let metadata = path.metadata().ok()?;
+        if !metadata.is_file() {
+            return None;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o111 == 0 {
+                return None;
+            }
+        }
+        path.canonicalize().ok()
     })
 }
-pub fn manager_command(manager: &str) -> Result<(PathBuf, Vec<String>)> {
+fn resolve_manager(manager: &str, paths: &[PathBuf]) -> Result<(PathBuf, Vec<String>)> {
     if !["npm", "pnpm", "yarn", "bun"].contains(&manager) {
         bail!("FRONTEND_MANAGER_MISSING");
     }
-    if let Some(path) = executable(manager) {
+    if let Some(path) = executable(manager, paths) {
         return Ok((path, vec![]));
     }
     if cfg!(windows) {
-        let node = executable("node").context("FRONTEND_MANAGER_MISSING")?;
+        let node = executable("node", paths).context("FRONTEND_MANAGER_MISSING")?;
         let entry = match manager {
             "npm" => "node_modules/npm/bin/npm-cli.js",
             "pnpm" => "node_modules/pnpm/bin/pnpm.cjs",
             "yarn" => "node_modules/yarn/bin/yarn.js",
             _ => bail!("FRONTEND_MANAGER_MISSING"),
         };
-        for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+        for dir in paths {
             let path = dir.join(entry);
             if path.is_file() {
                 return Ok((node, vec![path.to_string_lossy().into_owned()]));
@@ -38,6 +60,46 @@ pub fn manager_command(manager: &str) -> Result<(PathBuf, Vec<String>)> {
         }
     }
     bail!("FRONTEND_MANAGER_MISSING")
+}
+
+fn manager_with_task_path(
+    manager: &str,
+    paths: Vec<PathBuf>,
+    environment: &mut HashMap<String, String>,
+) -> Result<(PathBuf, Vec<String>)> {
+    let mut task_paths: Vec<_> = environment
+        .get("PATH")
+        .into_iter()
+        .flat_map(|path| std::env::split_paths(path))
+        .filter(|dir| dir.is_absolute())
+        .collect();
+    for dir in paths {
+        if !task_paths.contains(&dir) {
+            task_paths.push(dir);
+        }
+    }
+    let command = resolve_manager(manager, &task_paths)?;
+    // The background host may have a different PATH from the desktop app.
+    // 后台宿主的 PATH 可能与桌面应用不同。
+    environment.insert(
+        "PATH".into(),
+        std::env::join_paths(task_paths)?
+            .to_string_lossy()
+            .into_owned(),
+    );
+    Ok(command)
+}
+
+pub fn manager_command(
+    manager: &str,
+    environment: &mut HashMap<String, String>,
+) -> Result<(PathBuf, Vec<String>)> {
+    let paths = manager_paths();
+    if cfg!(target_os = "macos") {
+        manager_with_task_path(manager, paths, environment)
+    } else {
+        resolve_manager(manager, &paths)
+    }
 }
 pub fn root(directory: &str) -> Result<PathBuf> {
     let root = Path::new(directory).canonicalize()?;
@@ -64,9 +126,10 @@ pub fn project(root: &Path) -> Result<ProjectInfo> {
                 .collect()
         })
         .unwrap_or_default();
+    let paths = manager_paths();
     let managers: Vec<String> = ["npm", "pnpm", "yarn", "bun"]
         .iter()
-        .filter(|m| manager_command(m).is_ok())
+        .filter(|m| resolve_manager(m, &paths).is_ok())
         .map(|m| (*m).into())
         .collect();
     let preferred = value
@@ -91,7 +154,7 @@ pub fn project(root: &Path) -> Result<ProjectInfo> {
         scripts,
         manager,
         managers,
-        node_version: executable("node")
+        node_version: executable("node", &paths)
             .map(|_| "Node.js".into())
             .unwrap_or_default(),
     })
@@ -144,6 +207,46 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&path)?;
         Ok(Temp(path.canonicalize()?))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrew_style_npm_finds_node_when_the_host_inherits_a_minimal_path() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        use std::process::Command;
+
+        let temp = tempdir().unwrap();
+        let bin = temp.path().join("homebrew/bin");
+        let cli = temp
+            .path()
+            .join("homebrew/lib/node_modules/npm/bin/npm-cli.js");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "#!/usr/bin/env node\n").unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(&cli, bin.join("npm")).unwrap();
+        let node = bin.join("node");
+        std::fs::write(&node, "#!/bin/sh\nprintf '%s\\n' \"$2\"\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let desktop_bin = temp.path().join("desktop bin");
+        assert!(resolve_manager("npm", std::slice::from_ref(&desktop_bin)).is_err());
+        let desktop_paths = vec![desktop_bin.clone(), bin];
+        assert_eq!(resolve_manager("npm", &desktop_paths).unwrap().0, cli);
+
+        let mut environment =
+            HashMap::from([("PATH".into(), desktop_bin.to_str().unwrap().into())]);
+        let (program, arguments) =
+            manager_with_task_path("npm", desktop_paths, &mut environment).unwrap();
+        let output = Command::new(program)
+            .env_clear()
+            .envs(environment)
+            .args(arguments)
+            .arg("run")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        assert_eq!(output.stdout, b"run\n");
     }
 
     #[test]
@@ -200,6 +303,6 @@ mod tests {
             .unwrap();
             assert!(project(temp.path()).is_err());
         }
-        assert!(manager_command("npm; echo injected").is_err());
+        assert!(resolve_manager("npm; echo injected", &[]).is_err());
     }
 }

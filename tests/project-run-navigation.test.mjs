@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("run tabs retain project drafts, guard closing and navigate sidebar tasks across workspaces and Worktrees", async () => {
+test("run tabs stay scoped to their project or Worktree and retain drafts when switching", async () => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -216,19 +216,27 @@ test("run tabs retain project drafts, guard closing and navigate sidebar tasks a
     await act(async () => button("java").click());
     await settlePanel();
     assert.equal(panel().dataset.directory, "/one");
-    await clickProject("Two");
-    assert.equal(panel(), null);
-    assert.equal(document.querySelector('[data-run-panel="java"]').dataset.directory, "/one");
-    await act(async () => button("java").click());
-    assert.equal(panel().dataset.directory, "/two");
-    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
     const runTab = (name) =>
       [...document.querySelectorAll('.workspace-tabs [role="tab"]')].find((tab) =>
         tab.textContent.includes(name),
       );
+    const originalPanel = panel();
+    await clickProject("Two");
+    assert.equal(panel(), null);
+    assert.equal(runTab("Java · one"), undefined);
+    assert.ok(originalPanel.isConnected, "switching projects retains the draft panel");
+    await act(async () => button("java").click());
+    assert.equal(panel().dataset.directory, "/two");
+    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
+    assert.ok(runTab("Java · two"));
+    assert.equal(runTab("Java · one"), undefined);
+    await clickProject("One");
+    assert.equal(panel(), null);
+    assert.equal(runTab("Java · two"), undefined);
+    assert.equal(runTab("Java · one").tabIndex, 0);
     await act(async () => runTab("Java · one").click());
     assert.equal(stored().selectedProject, "one");
-    assert.equal(panel().dataset.directory, "/one");
+    assert.equal(panel(), originalPanel);
     prepare = async () => false;
     await act(async () =>
       runTab("Java · one").parentElement.querySelector(".workspace-tab-close").click(),
@@ -281,6 +289,13 @@ test("run tabs retain project drafts, guard closing and navigate sidebar tasks a
     assert.equal(stored().selectedWorktree, "tree");
     assert.equal(panel().dataset.directory, "/one/tree");
     assert.equal(panel().dataset.runPanel, "python");
+    assert.ok(runTab("Python · tree"));
+    assert.equal(runTab("Python · one"), undefined);
+    assert.equal(runTab("Java · third"), undefined);
+
+    await clickProject("One");
+    assert.ok(runTab("Python · one"));
+    assert.equal(runTab("Python · tree"), undefined);
 
     listFailure = true;
     await openList("java");

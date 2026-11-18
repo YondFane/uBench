@@ -209,7 +209,7 @@ export function ToolbarIcon({
       className={`toolbar-icon toolbar-icon-${name}${running ? " toolbar-icon-running" : ""}`}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={name === "frontend" ? "#68a063" : "currentColor"}
+      stroke="currentColor"
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"

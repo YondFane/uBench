@@ -499,7 +499,7 @@ mod background_tests {
     }
 }
 
-fn command_path() -> Vec<PathBuf> {
+pub(crate) fn command_path() -> Vec<PathBuf> {
     let mut paths: Vec<_> = std::env::var_os("PATH")
         .map(|value| std::env::split_paths(&value).collect())
         .unwrap_or_default();
