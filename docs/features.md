@@ -2182,11 +2182,27 @@ Redis or database views retains the local Java draft until returning. Check agai
 project/tool detection without discarding an existing draft. To adopt saved values after a conflict,
 explicitly choose Reload saved configuration.
 
+### Development tools in Settings
+
+Open **Settings → Development tools** to manage **Database components**, **Maven settings** and
+**Java development tools** in one place. The Database components tab opens first. Use the Left and
+Right arrow keys to move between focused tabs, or Home and End to select the first or last tab.
+
+Switching between these tabs keeps the Maven draft and any component progress visible when you
+return. Maven saves and native path selection temporarily block tab changes.
+
+#### Validation
+
+- The settings integration test and Chromium checks with simulated desktop commands cover tab
+  selection, keyboard focus, draft retention and the Maven path-picker lock. Chromium checks use
+  Chinese and English at different window widths. Native path selection and installation remain
+  unverified for this layout.
+
 ### System-wide and project Maven configuration
 
-**Settings → Maven settings** edits system-wide defaults. The run panel's **Maven configuration →
-Settings** also offers Project configuration. Both configure local/managed Maven, Maven home,
-`settings.xml`, the local repository and preference for the project's Wrapper.
+**Settings → Development tools → Maven settings** edits system-wide defaults. The run panel's
+**Maven configuration → Settings** also offers Project configuration. Both configure local/managed
+Maven, Maven home, `settings.xml`, the local repository and preference for the project's Wrapper.
 
 Choose opens a native folder picker for Maven home and the local repository, or an XML file picker
 for `settings.xml`. The selected path updates the active global/project draft; canceling retains the
@@ -2215,11 +2231,11 @@ before the user starts a build/run.
 
 ### Optional JDK and Maven tools
 
-**Settings → Java development tools**, also available through Manage tools in the run panel,
-downloads or imports only selected components. A full JDK needs both `java` and `javac`; the
-database JRE cannot compile projects. Choose a local JDK home or use detection through `JAVA_HOME`,
-`PATH` and platform installation directories. Selecting a macOS `.jdk` bundle resolves its
-`Contents/Home` directory before JDK validation.
+**Settings → Development tools → Java development tools**, also available through Manage tools in
+the run panel, downloads or imports only selected components. A full JDK needs both `java` and
+`javac`; the database JRE cannot compile projects. Choose a local JDK home or use detection through
+`JAVA_HOME`, `PATH` and platform installation directories. Selecting a macOS `.jdk` bundle resolves
+its `Contents/Home` directory before JDK validation.
 
 Detected JDKs lists full local installation paths separately from optional managed downloads. The
 run panel also shows the selected or detected JDK home. Detect local JDKs updates detection without
@@ -2572,14 +2588,16 @@ enabled or close existing sessions.
 
 ### Usage and quota refresh
 
-Settings → Usage provides separate Claude, Codex, Kimi and Grok tabs. Opening Usage immediately
-queries Claude, and selecting another Agent tab directly queries that Agent, including its local
-seven-day token totals and available provider quota windows.
+In Settings → Agent, select Claude, Codex, Kimi or Grok to view local seven-day token totals and
+available provider quota windows under the configuration buttons. Custom Agents that use one of
+these CLI executables show that CLI’s shared usage data.
 
-- Each tab retains its latest result and error while switching between Agents; macOS automatically
-  allows the Claude query to request credentials from Keychain. The Usage page also sets the
-  remaining-usage refresh interval to a whole 10–3600 seconds (60 seconds by default); the value is
-  saved across restarts.
+- Selecting a supported Agent refreshes its usage. The panel retains the latest result for each
+  provider while you browse the Agent list. For Claude on macOS, select **Read usage using
+  Keychain** to allow access to Keychain credentials.
+
+- Set the shared refresh interval under **Usage** to a whole number between 10 and 3600 seconds. The
+  default is 60 seconds, and the value is saved across restarts.
 
 - For an active supported Agent session, the workspace title bar queries immediately and then at
   that interval, without overlapping a still-running request. Clicking the remaining percentage
@@ -2591,9 +2609,9 @@ seven-day token totals and available provider quota windows.
 
 #### Validation and limits
 
-- The 147 frontend/build-helper tests, localization check and production build pass, including
-  settings compatibility, interval validation, automatic tab queries, non-overlapping refresh and
-  the clickable details; authenticated provider queries and native interaction remain pending.
+- Tests cover provider selection, custom Agents, and the shared refresh interval. Browser checks use
+  simulated desktop responses and cover usage placement and the Keychain button. Authenticated
+  provider queries and native interaction remain unverified.
 
 ### Token logs and incomplete UTF-8 records
 
@@ -3848,10 +3866,10 @@ settings and restored defaults use the same navigation layout.
 - Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 48 px rail
   stays visible with its category and footer buttons. Click a category or Show sidebar to restore
   the list at its previous width, or drag the rail's right edge to expand it.
-- Add, Commands, Settings and Agent share the button group at the bottom of the rail. The Add menu
-  starts with New terminal, followed by Add project and enabled Agent chats, then SSH, Redis and
-  database connection actions. Selected navigation icons use the configured Icon highlight color.
-  Narrow sidebars use compact controls.
+- Add, Commands, the Settings gear and Agent share the button group at the bottom of the rail. The
+  Add menu starts with New terminal, followed by Add project and enabled Agent chats, then SSH,
+  Redis and database connection actions. Selected navigation icons use the configured Icon highlight
+  color. Narrow sidebars use compact controls.
 
 #### Sidebar checks and limits
 
@@ -3865,6 +3883,8 @@ settings and restored defaults use the same navigation layout.
   Paper appearance preserves the 48 px rail when collapsed, the complete Add menu with Escape
   dismissal, and category selection restores the 248 px list. Connection categories and welcome
   actions remain available with all saved visibility switches off.
+- Chromium with mocked desktop commands verifies the visible gear and confirms that clicking it or
+  pressing Enter while it is focused opens Settings, including when the rail is collapsed.
 - No real sessions or server connections are used. Windows/Linux runtime acceptance and native
   restart persistence remain pending. Existing Vite WebSocket-port and production large-chunk
   warnings remain.
@@ -4664,9 +4684,9 @@ atomically.
 - Main builds need no JDK. Java and vendor drivers remain optional and excluded from installers.
 
 - The app validates an explicitly selected Java first, then detects working Java 17+ from JAVA_HOME,
-  PATH and platform locations, then uses a managed runtime. Component management is available in
-  Settings, the sidebar section and connection dialog; an unavailable component never replaces the
-  SQL editor.
+  PATH and platform locations, then uses a managed runtime. Manage components in **Settings →
+  Development tools → Database components**, the sidebar section or the connection dialog. The SQL
+  editor remains available when a component is missing.
 
 - Install required components displays the missing download size and installs only selected
   dependencies. No automatic downloads or system Java changes occur.

@@ -49,9 +49,13 @@ Privacy & Security**. On Windows, follow the installation wizard.
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
 
-Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. See
+Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. Select a
+supported Agent to view its usage below the configuration controls. See
 [Agent setup](docs/features.md#agents-and-settings), [TRAE CLI](docs/features.md#trae-cli) and
 [notifications without Hooks](docs/features.md#notifications-without-hooks).
+
+Open **Settings → Development tools** for the Database components, Maven settings and Java
+development tools tabs.
 
 ## What you can do
 

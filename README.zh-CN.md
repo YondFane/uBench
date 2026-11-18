@@ -45,9 +45,12 @@ macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 �
 
 退出应用会分离窗口，本地会话仍继续运行。再次打开即可重新连接；**关闭会话**才会终止所选进程。
 
-Agent 的安装、配置、Hooks 和通知都在**设置 → Agent**中。参见
+Agent 的安装、配置、Hooks 和通知都在**设置 →
+Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查看用量。参见
 [Agent 配置](docs/features.zh-CN.md#agent-与设置)、 [TRAE CLI](docs/features.zh-CN.md#trae-cli) 和
 [无需 Hooks 的通知](docs/features.zh-CN.md#无需-hooks-的通知)。
+
+在**设置 → 开发工具**中可以切换数据库组件、Maven 设置和 Java 开发环境三个标签。
 
 ## 可以做什么
 

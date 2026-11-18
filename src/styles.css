@@ -1939,37 +1939,25 @@ select:focus-visible {
 .agent-settings > button {
   margin-top: 12px;
 }
-.usage-agent-tabs {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--ui-border);
+.agent-usage-settings {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border);
 }
-.usage-agent-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 8px 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 6px 6px 0 0;
-  background: transparent;
-  color: var(--ui-muted);
+.agent-usage-settings h4 {
+  margin: 0;
+  font-size: 14px;
 }
-.usage-agent-tabs button[aria-selected="true"] {
-  border-bottom-color: var(--ui-accent);
-  background: var(--ui-selected);
-  color: var(--ui-text);
+.settings-content .agent-usage-interval {
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-size: 12px;
 }
-.usage-agent-tabs .sidebar-icon {
-  width: 15px;
-  height: 15px;
+.settings-content .agent-usage-interval input[type="number"] {
+  width: 84px;
+  max-width: 100%;
 }
-.usage-agent-panel {
-  padding-top: 8px;
-}
-.usage-agent-panel > [role="alert"] {
+.agent-usage-settings > [role="alert"] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1993,9 +1981,13 @@ select:focus-visible {
   color: var(--ui-muted);
 }
 .agent-usage {
-  border-top: 1px solid var(--ui-border);
   margin-top: 12px;
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.agent-usage h5 {
+  margin: 0 0 8px;
+  font-size: 13px;
 }
 .agent-usage dl {
   display: grid;
@@ -2692,6 +2684,12 @@ select:focus-visible {
 .settings-content h3 {
   margin: 0 0 18px;
   font-size: 15px;
+}
+.settings-content .development-settings-tabs {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--ui-border);
 }
 .workspace-manager {
   border-bottom: 1px solid var(--ui-border);

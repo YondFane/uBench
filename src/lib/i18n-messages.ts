@@ -418,6 +418,7 @@ export const messages: Record<string, string> = {
     "Database operations, transactions or SQL drafts remain. Wait for operations, commit or roll back transactions, and save or discard drafts before quitting.",
   返回工作台: "Return to workbench",
   "放弃 SQL 草稿并退出": "Discard SQL drafts and quit",
+  开发工具: "Development tools",
   数据库组件: "Database components",
   "Java 运行时": "Java runtime",
   "连接引擎已内置，自动检测并优先使用本机 Java 17 或更新版本，再按需安装数据库驱动。":

@@ -116,6 +116,7 @@ test("real settings tabs, commands and panels render in both languages without u
   let installedAgent;
   let copiedFiles;
   let copyFail = false;
+  let finishMavenPicker;
   const usageReads = [];
   mockIPC(
     (cmd, args) => {
@@ -175,6 +176,16 @@ test("real settings tabs, commands and panels render in both languages without u
       }
       if (cmd === "control_status")
         return { enabled: true, port: 1234, directory: "C:/fixture", endpoint: "loopback" };
+      if (cmd === "database_components") return { java: null, items: [], busy: false };
+      if (cmd === "java_components") return { items: [], busy: false };
+      if (cmd === "java_detect_jdks") return [];
+      if (cmd === "java_configuration")
+        return {
+          revision: "test",
+          global: { distribution: "local", home: "", settings: "", repository: "", wrapper: true },
+        };
+      if (cmd === "java_select_path")
+        return new Promise((resolve) => (finishMavenPicker = resolve));
       if (cmd === "directory_tools" || cmd === "github_repositories") return [];
       if (cmd === "git_snapshot") return { changes: [], branches: [], branch: "release" };
       if (cmd === "list_files" || cmd === "file_list")
@@ -714,173 +725,251 @@ test("real settings tabs, commands and panels render in both languages without u
         assert.match(host.textContent, /Git 对比字号/);
       },
     );
-    await context.test("all nine settings tabs and immediate language switching", async () => {
-      i18n.setUiLanguage("en");
-      await mount(
-        React.createElement(SettingsPanel, {
-          runtime,
-          updates,
-          close: noop,
-          reloadAgents: async () => {},
-          workspace: emptyWorkspace(),
-          updateWorkspace: noop,
-        }),
-        "en",
-      );
-      assert.match(host.textContent, /Reset interface and terminal settings/);
-      const reminderRow = host.querySelector(".break-reminder-settings-row");
-      assert.ok(reminderRow.querySelector('[role="switch"]'));
-      assert.ok(reminderRow.querySelector('input[type="number"]'));
-      assert.equal(reminderRow.querySelector(".muted"), null);
-      const startupSwitch = host.querySelector('[role="switch"]');
-      assert.equal(startupSwitch.checked, false);
-      assert.equal(startupSwitch.disabled, false);
-      await act(async () => startupSwitch.click());
-      assert.equal(startupSwitch.checked, true);
-      assert.equal(autostart, true);
-      autostartFail = true;
-      await act(async () => startupSwitch.click());
-      assert.equal(startupSwitch.checked, true);
-      assert.match(host.textContent, /Unable to configure launch at login:.*Access denied/);
-      autostartFail = false;
-      await act(async () => emit("autostart-changed", true));
-      assert.doesNotMatch(host.textContent, /Access denied/);
-      await act(async () => startupSwitch.click());
-      assert.equal(startupSwitch.checked, false);
-      assert.equal(autostart, false);
-      await act(async () => emit("autostart-changed", true));
-      assert.equal(startupSwitch.checked, true);
-      await act(async () => emit("autostart-changed", false));
-      assert.equal(startupSwitch.checked, false);
-      const originalDialog = host.querySelector("dialog");
-      const select = host.querySelector("select");
-      await act(async () => {
-        select.value = "zh-Hans";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      assert.match(host.textContent, /恢复界面与终端默认设置/);
-      await act(async () => {
-        select.value = "en";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      assert.equal(host.querySelector("dialog"), originalDialog);
-      for (const tab of [
-        "General",
-        "Appearance",
-        "Terminal",
-        "Workspace",
-        "Keyboard shortcuts",
-        "Agent",
-        "Usage",
-        "Local control",
-        "Software update",
-      ]) {
-        await click(tab);
+    await context.test(
+      "settings navigation, localized Agent usage, and immediate language switching",
+      async () => {
+        i18n.setUiLanguage("en");
+        await mount(
+          React.createElement(SettingsPanel, {
+            runtime: {
+              ...runtime,
+              agent_definitions: [
+                { id: "codex2", name: "Codex2", program: "C:/Tools/codex.cmd", arguments: [] },
+              ],
+            },
+            updates,
+            close: noop,
+            reloadAgents: async () => {},
+            workspace: emptyWorkspace(),
+            updateWorkspace: noop,
+          }),
+          "en",
+        );
+        assert.match(host.textContent, /Reset interface and terminal settings/);
+        const reminderRow = host.querySelector(".break-reminder-settings-row");
+        assert.ok(reminderRow.querySelector('[role="switch"]'));
+        assert.ok(reminderRow.querySelector('input[type="number"]'));
+        assert.equal(reminderRow.querySelector(".muted"), null);
+        const startupSwitch = host.querySelector('[role="switch"]');
+        assert.equal(startupSwitch.checked, false);
+        assert.equal(startupSwitch.disabled, false);
+        await act(async () => startupSwitch.click());
+        assert.equal(startupSwitch.checked, true);
+        assert.equal(autostart, true);
+        autostartFail = true;
+        await act(async () => startupSwitch.click());
+        assert.equal(startupSwitch.checked, true);
+        assert.match(host.textContent, /Unable to configure launch at login:.*Access denied/);
+        autostartFail = false;
+        await act(async () => emit("autostart-changed", true));
+        assert.doesNotMatch(host.textContent, /Access denied/);
+        await act(async () => startupSwitch.click());
+        assert.equal(startupSwitch.checked, false);
+        assert.equal(autostart, false);
+        await act(async () => emit("autostart-changed", true));
+        assert.equal(startupSwitch.checked, true);
+        await act(async () => emit("autostart-changed", false));
+        assert.equal(startupSwitch.checked, false);
+        const originalDialog = host.querySelector("dialog");
+        const select = host.querySelector("select");
+        await act(async () => {
+          select.value = "zh-Hans";
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        assert.match(host.textContent, /恢复界面与终端默认设置/);
+        await act(async () => {
+          select.value = "en";
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        assert.equal(host.querySelector("dialog"), originalDialog);
+        for (const tab of [
+          "General",
+          "Appearance",
+          "Terminal",
+          "Workspace",
+          "Keyboard shortcuts",
+          "Agent",
+          "Local control",
+          "Software update",
+        ]) {
+          await click(tab);
+          assert.equal(
+            host.textContent.includes("Reset interface and terminal settings"),
+            tab === "General",
+          );
+          assertEnglish();
+        }
+        usageReads.length = 0;
+        await click("Agent");
+        assert.ok(
+          ![...host.querySelectorAll("nav button")].some(
+            (button) => button.textContent === "Usage",
+          ),
+        );
+        const usage = host.querySelector(".agent-detail .agent-usage-settings");
+        assert.ok(usage);
+        assert.match(usage.textContent, /Codex · Past 7 days/);
+        assert.match(usage.textContent, /222/);
+        assert.match(usage.textContent, /The current totals include only readable log records\./);
+        assert.equal(usage.querySelector("progress").value, 25);
+        const chooseAgent = async (name) => {
+          const agent = [...host.querySelectorAll(".agent-select")].find(
+            (button) => button.textContent === name,
+          );
+          assert.ok(agent, name);
+          await act(async () => agent.click());
+        };
+        const usageInterval = [...host.querySelectorAll("label")]
+          .find((label) => label.textContent.includes("Usage query interval (seconds)"))
+          ?.querySelector('input[type="number"]');
+        assert.ok(usageInterval);
+        assert.equal(usageInterval.value, "60");
+        assert.equal(usageInterval.min, "10");
+        assert.equal(usageInterval.max, "3600");
+        await act(async () => {
+          usageInterval.value = "30";
+          usageInterval.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
+        });
+        assert.equal(JSON.parse(localStorage.getItem(settingsKey)).usageRefreshInterval, 30);
+        await chooseAgent("Claude");
+        assert.match(usage.textContent, /Claude · Past 7 days/);
+        assert.match(usage.textContent, /111/);
+        await chooseAgent("Codex2");
+        assert.equal(host.querySelector(".agent-definition strong").textContent, "Codex2");
+        assert.match(usage.textContent, /Codex · Past 7 days/);
+        await act(async () => i18n.setUiLanguage("zh-Hans"));
+        assert.match(usage.textContent, /当前统计仅包含可读取的日志记录。/);
+        await act(async () => i18n.setUiLanguage("en"));
+        await chooseAgent("Gemini");
+        assert.match(usage.textContent, /This agent has no readable usage records yet/);
+        assert.doesNotMatch(usage.textContent, /Past 7 days/);
+        await chooseAgent("Kimi");
+        assert.match(usage.textContent, /Kimi · Past 7 days/);
+        await chooseAgent("Grok");
+        assert.match(usage.textContent, /Grok · Past 7 days/);
+        assert.deepEqual(usageReads, ["codex", "claude", "codex", "kimi", "grok"]);
+        assertEnglish();
+        await mount(
+          React.createElement(SettingsPanel, {
+            runtime,
+            updates: {
+              ...updates,
+              phase: "ready",
+              available: {
+                ...updates.available,
+                enabled: true,
+                notes:
+                  "## 中文\n\n- 清晰列表\n\n## English\n\n- Clear list\n<script>bad()</script>",
+              },
+              progress: { downloaded: 1992294, total: null },
+            },
+            close: noop,
+            reloadAgents: async () => {},
+            workspace: emptyWorkspace(),
+            updateWorkspace: noop,
+          }),
+          "en",
+        );
+        await click("Software update");
+        assert.ok(
+          [...host.querySelectorAll("button")].some(
+            (button) => button.textContent === "Download installer manually",
+          ),
+        );
+        const downloadProgress = host.querySelector(".update-download-progress");
+        assert.ok(downloadProgress);
+        assert.equal(downloadProgress.firstElementChild.tagName, "PROGRESS");
+        assert.equal(downloadProgress.firstElementChild.max, 1992294);
+        assert.equal(downloadProgress.firstElementChild.value, 1992294);
+        assert.match(downloadProgress.textContent, /Downloaded 1.9 MB/);
+        assert.match(host.textContent, /Update downloaded and signature verified/);
+        await click("Download installer manually");
+        assert.equal(openedUrls.at(-1), "https://github.com/YondFane/uTerm/releases/latest");
+        const notes = host.querySelector(".update-release-notes");
+        assert.equal(notes.querySelectorAll("h2").length, 2);
+        assert.equal(notes.querySelectorAll("li").length, 2);
+        assert.equal(notes.querySelector("script"), null);
+        const install = [...host.querySelectorAll("button")].find(
+          (button) => button.textContent === "Install and restart",
+        );
+        assert.ok(
+          install.compareDocumentPosition(notes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        assert.ok(
+          downloadProgress.compareDocumentPosition(notes) &
+            dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        assert.equal(JSON.parse(localStorage.getItem(settingsKey)).language, "en");
+      },
+    );
+    await context.test(
+      "development tool tabs retain drafts and respect Maven operations",
+      async () => {
+        await mount(
+          React.createElement(SettingsPanel, {
+            runtime,
+            updates,
+            close: noop,
+            reloadAgents: async () => {},
+            workspace: emptyWorkspace(),
+            updateWorkspace: noop,
+          }),
+          "en",
+        );
+        await click("Development tools");
+        const toolTabs = [...host.querySelectorAll('[role="tablist"] [role="tab"]')];
+        const [database, maven, java] = toolTabs;
+        assert.deepEqual(
+          toolTabs.map((tab) => tab.textContent),
+          ["Database components", "Maven settings", "Java development tools"],
+        );
+        const navigation = [...host.querySelectorAll(".settings-layout nav button")];
+        assert.ok(
+          !navigation.some((button) =>
+            toolTabs.some((tab) => tab.textContent === button.textContent),
+          ),
+        );
+        const panel = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
+        const selected = (tab) => {
+          assert.deepEqual(
+            toolTabs.filter((item) => item.getAttribute("aria-selected") === "true"),
+            [tab],
+          );
+          assert.deepEqual(
+            toolTabs.filter((item) => !panel(item).hidden),
+            [tab],
+          );
+        };
+        selected(database);
+        assert.ok(panel(database).querySelector(".database-components"));
+        assert.equal(panel(maven).children.length, 0);
+        await act(async () => maven.click());
+        selected(maven);
+        await act(async () =>
+          panel(maven).querySelector('button[aria-label="Choose Maven home"]').click(),
+        );
+        assert.equal(java.disabled, true);
+        assert.equal(host.querySelector(".settings-close").disabled, true);
+        const press = (tab, key) =>
+          act(async () =>
+            tab.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true })),
+          );
+        await press(maven, "ArrowRight");
+        selected(maven);
+        await act(async () => finishMavenPicker("C:/tools/maven"));
+        await press(maven, "ArrowRight");
+        selected(java);
+        assert.ok(panel(java).querySelector(".java-components"));
+        assert.equal(document.activeElement, java);
+        await press(java, "ArrowLeft");
+        selected(maven);
         assert.equal(
-          host.textContent.includes("Reset interface and terminal settings"),
-          tab === "General",
+          panel(maven).querySelector('input[aria-label="Maven home"]').value.replaceAll("\\", "/"),
+          "C:/tools/maven",
         );
         assertEnglish();
-      }
-      await click("Agent");
-      assert.equal(
-        [...host.querySelectorAll("button")].some((button) => button.textContent === "Read usage"),
-        false,
-      );
-      usageReads.length = 0;
-      await click("Usage");
-      const agentTabs = host.querySelectorAll('.usage-agent-tabs [role="tab"]');
-      assert.equal(agentTabs.length, 4);
-      assert.equal(agentTabs[0].textContent.trim(), "Claude");
-      assert.equal(agentTabs[0].getAttribute("aria-selected"), "true");
-      assert.equal(host.textContent.includes("Select an Agent to read usage"), false);
-      assert.equal(host.textContent.includes("Fetch provider quotas"), false);
-      assert.equal(host.textContent.includes("Reset interface and terminal settings"), false);
-      assert.equal(
-        [...host.querySelectorAll("button")].some((button) => button.textContent === "Read usage"),
-        false,
-      );
-      const usageInterval = [...host.querySelectorAll("label")]
-        .find((label) => label.textContent.includes("Usage query interval (seconds)"))
-        ?.querySelector('input[type="number"]');
-      assert.ok(usageInterval);
-      assert.equal(usageInterval.value, "60");
-      assert.equal(usageInterval.min, "10");
-      assert.equal(usageInterval.max, "3600");
-      await act(async () => {
-        usageInterval.value = "30";
-        usageInterval.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
-      });
-      assert.equal(JSON.parse(localStorage.getItem(settingsKey)).usageRefreshInterval, 30);
-      assert.match(host.textContent, /Claude · Past 7 days/);
-      assert.match(host.textContent, /111/);
-      await click("Codex");
-      assert.match(host.textContent, /Codex · Past 7 days/);
-      assert.match(host.textContent, /222/);
-      assert.match(host.textContent, /The current totals include only readable log records\./);
-      assert.equal(host.querySelector(".agent-usage progress").value, 25);
-      await act(async () => i18n.setUiLanguage("zh-Hans"));
-      assert.match(host.textContent, /当前统计仅包含可读取的日志记录。/);
-      await act(async () => i18n.setUiLanguage("en"));
-      await click("Claude");
-      assert.match(host.textContent, /Claude · Past 7 days/);
-      assert.match(host.textContent, /111/);
-      assert.doesNotMatch(
-        host.textContent,
-        /The current totals include only readable log records\./,
-      );
-      assert.deepEqual(usageReads, ["claude", "codex", "claude"]);
-      await mount(
-        React.createElement(SettingsPanel, {
-          runtime,
-          updates: {
-            ...updates,
-            phase: "ready",
-            available: {
-              ...updates.available,
-              enabled: true,
-              notes: "## 中文\n\n- 清晰列表\n\n## English\n\n- Clear list\n<script>bad()</script>",
-            },
-            progress: { downloaded: 1992294, total: null },
-          },
-          close: noop,
-          reloadAgents: async () => {},
-          workspace: emptyWorkspace(),
-          updateWorkspace: noop,
-        }),
-        "en",
-      );
-      await click("Software update");
-      assert.ok(
-        [...host.querySelectorAll("button")].some(
-          (button) => button.textContent === "Download installer manually",
-        ),
-      );
-      const downloadProgress = host.querySelector(".update-download-progress");
-      assert.ok(downloadProgress);
-      assert.equal(downloadProgress.firstElementChild.tagName, "PROGRESS");
-      assert.equal(downloadProgress.firstElementChild.max, 1992294);
-      assert.equal(downloadProgress.firstElementChild.value, 1992294);
-      assert.match(downloadProgress.textContent, /Downloaded 1.9 MB/);
-      assert.match(host.textContent, /Update downloaded and signature verified/);
-      await click("Download installer manually");
-      assert.equal(openedUrls.at(-1), "https://github.com/YondFane/uTerm/releases/latest");
-      const notes = host.querySelector(".update-release-notes");
-      assert.equal(notes.querySelectorAll("h2").length, 2);
-      assert.equal(notes.querySelectorAll("li").length, 2);
-      assert.equal(notes.querySelector("script"), null);
-      const install = [...host.querySelectorAll("button")].find(
-        (button) => button.textContent === "Install and restart",
-      );
-      assert.ok(
-        install.compareDocumentPosition(notes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      assert.ok(
-        downloadProgress.compareDocumentPosition(notes) &
-          dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      assert.equal(JSON.parse(localStorage.getItem(settingsKey)).language, "en");
-    });
+      },
+    );
     await context.test("command palette uses translated command labels", async () => {
       await mount(
         React.createElement(CommandPalette, {

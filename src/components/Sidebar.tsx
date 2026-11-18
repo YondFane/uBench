@@ -1405,7 +1405,7 @@ export function Sidebar({
                     disabled={!runtime}
                     onClick={manageDatabase}
                   >
-                    <ToolbarIcon name="settings" />
+                    <ToolbarIcon name="sliders" />
                   </button>
                   <button
                     className="icon-button"

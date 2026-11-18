@@ -6,12 +6,12 @@ import DOMPurify from "dompurify";
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { interfacePalette, interfaceThemes } from "../lib/interface-themes";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AgentSettings, AgentUsage } from "./AgentPanel";
+import { AgentSettings } from "./AgentPanel";
 import { canRemoveWorkspace, createWorkspaceGroup, removeWorkspace } from "../lib/workspace";
 import type { Workspace } from "../lib/workspace";
 import { useSettings } from "../lib/SettingsContext";
@@ -90,13 +90,103 @@ const tabs = [
   "工作区",
   "快捷键",
   "Agent",
-  "用量",
   "本地控制",
-  "数据库组件",
-  "Maven 设置",
-  "Java 开发环境",
+  "开发工具",
   "软件更新",
 ] as const;
+
+function DevelopmentToolsSettings({
+  mavenBusy,
+  mavenBusyChanged,
+}: {
+  mavenBusy: boolean;
+  mavenBusyChanged: (busy: boolean) => void;
+}) {
+  const developmentTabs = [
+    ["database", tx("数据库组件")],
+    ["maven", tx("Maven 设置")],
+    ["java", tx("Java 开发环境")],
+  ] as const;
+  type DevelopmentTab = (typeof developmentTabs)[number][0];
+  const id = useId();
+  const [selected, setSelected] = useState<DevelopmentTab>("database");
+  const [opened, setOpened] = useState<DevelopmentTab[]>(["database"]);
+
+  function select(tab: DevelopmentTab) {
+    setSelected(tab);
+    setOpened((previous) => (previous.includes(tab) ? previous : [...previous, tab]));
+  }
+
+  return (
+    <>
+      <div
+        className="inspector-tabs development-settings-tabs"
+        role="tablist"
+        aria-label={tx("开发工具")}
+      >
+        {developmentTabs.map(([tab, label], index) => (
+          <button
+            key={tab}
+            type="button"
+            id={`${id}-tab-${tab}`}
+            role="tab"
+            aria-selected={selected === tab}
+            aria-controls={`${id}-panel-${tab}`}
+            tabIndex={selected === tab ? 0 : -1}
+            disabled={mavenBusy && selected !== tab}
+            onClick={() => select(tab)}
+            onKeyDown={(event) => {
+              if (mavenBusy) return;
+              const last = developmentTabs.length - 1;
+              let next: number;
+              switch (event.key) {
+                case "ArrowLeft":
+                  next = index === 0 ? last : index - 1;
+                  break;
+                case "ArrowRight":
+                  next = index === last ? 0 : index + 1;
+                  break;
+                case "Home":
+                  next = 0;
+                  break;
+                case "End":
+                  next = last;
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault();
+              select(developmentTabs[next][0]);
+              event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {developmentTabs.map(([tab]) => (
+        <div
+          key={tab}
+          id={`${id}-panel-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`${id}-tab-${tab}`}
+          tabIndex={0}
+          hidden={selected !== tab}
+        >
+          {opened.includes(tab) &&
+            (tab === "database" ? (
+              <DatabaseComponents showHeading={false} />
+            ) : tab === "maven" ? (
+              <MavenSettings busyChanged={mavenBusyChanged} />
+            ) : (
+              <JavaComponents />
+            ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function SettingsPanel({
   runtime,
   close,
@@ -879,32 +969,7 @@ export function SettingsPanel({
           {tab === "Agent" && (
             <>
               <p>{tx("配置 Agent 程序、启动参数、Hooks 和任务通知。")}</p>
-              <AgentSettings runtime={runtime} reload={reloadAgents} />
-            </>
-          )}
-          {tab === "用量" && (
-            <>
-              <label>
-                {tx("用量查询间隔（秒）")}
-                <input
-                  type="number"
-                  min={10}
-                  max={3600}
-                  step={1}
-                  defaultValue={settings.usageRefreshInterval}
-                  key={settings.usageRefreshInterval}
-                  onBlur={(event) => {
-                    const value = event.target.valueAsNumber;
-                    if (Number.isInteger(value) && value >= 10 && value <= 3600)
-                      change({ usageRefreshInterval: value });
-                    else {
-                      event.target.value = String(settings.usageRefreshInterval);
-                      setMessage(tx("用量查询间隔必须为 10 至 3600 秒的整数。"));
-                    }
-                  }}
-                />
-              </label>
-              <AgentUsage runtime={runtime} />
+              <AgentSettings runtime={runtime} reload={reloadAgents} showUsage />
             </>
           )}
           {tab === "本地控制" && (
@@ -956,9 +1021,9 @@ export function SettingsPanel({
               </p>
             </>
           )}
-          {tab === "数据库组件" && <DatabaseComponents />}
-          {tab === "Maven 设置" && <MavenSettings busyChanged={mavenBusyChanged} />}
-          {tab === "Java 开发环境" && <JavaComponents />}
+          {tab === "开发工具" && (
+            <DevelopmentToolsSettings mavenBusy={mavenBusy} mavenBusyChanged={mavenBusyChanged} />
+          )}
           {tab === "软件更新" && (
             <>
               <p>uTerm {runtime.version}</p>

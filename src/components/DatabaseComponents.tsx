@@ -11,7 +11,13 @@ import {
   type DatabaseComponents as ComponentStatus,
 } from "../lib/database";
 
-export function DatabaseComponents({ selectedKind }: { selectedKind?: DatabaseKind }) {
+export function DatabaseComponents({
+  selectedKind,
+  showHeading = true,
+}: {
+  selectedKind?: DatabaseKind;
+  showHeading?: boolean;
+}) {
   useUiLanguage();
   const [status, setStatus] = useState<ComponentStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,7 +115,7 @@ export function DatabaseComponents({ selectedKind }: { selectedKind?: DatabaseKi
     bytes < 1000000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1000000).toFixed(1)} MB`;
   return (
     <section className="database-components" aria-label={tx("数据库组件")}>
-      <h3>{tx("数据库组件")}</h3>
+      {showHeading && <h3>{tx("数据库组件")}</h3>}
       <p>
         {tx("连接引擎已内置，自动检测并优先使用本机 Java 17 或更新版本，再按需安装数据库驱动。")}
       </p>

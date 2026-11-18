@@ -2,12 +2,12 @@ import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx, getUiLanguage, localizeMessage } from "../lib/i18n";
 import { useSettings } from "../lib/SettingsContext";
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentDefinition, RuntimeInfo } from "../lib/desktop";
 import { agentNames, SessionIcon, ToolbarIcon } from "./SidebarIcon";
 import { agentHookAgents, agentInstallers } from "../lib/agent-install";
 import { downloadError } from "../lib/download-error";
+import { quotaAgent } from "../lib/usage";
 export const notificationKey = "uterm.desktop.agentNotifications";
 interface Usage {
   input: number;
@@ -61,9 +61,11 @@ export function AgentPanel({
 export function AgentSettings({
   runtime,
   reload,
+  showUsage = false,
 }: {
   runtime: RuntimeInfo;
   reload: () => Promise<void>;
+  showUsage?: boolean;
 }) {
   useUiLanguage();
 
@@ -116,6 +118,14 @@ export function AgentSettings({
     );
   });
   const activeId = visibleIds.includes(selected) ? selected : visibleIds[0];
+  const programName = definitions
+    .find((item) => item.id === activeId)
+    ?.program.trim()
+    .split(/[\\/]/)
+    .at(-1)
+    ?.replace(/\.(exe|cmd)$/i, "")
+    .toLowerCase();
+  const usageAgent = quotaAgent(activeId) ?? quotaAgent(programName);
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -456,6 +466,7 @@ export function AgentSettings({
               </div>
             </form>
           )}
+          {showUsage && activeId && <AgentUsage agent={usageAgent} runtime={runtime} />}
         </div>
       </div>
       <label className="notification-toggle">
@@ -492,34 +503,31 @@ export function AgentSettings({
   );
 }
 
-const usageAgents = ["claude", "codex", "kimi", "grok"] as const;
-type UsageAgent = (typeof usageAgents)[number];
+type UsageAgent = NonNullable<ReturnType<typeof quotaAgent>>;
 
-export function AgentUsage({ runtime }: { runtime: RuntimeInfo }) {
-  useUiLanguage();
-
-  const [selected, setSelected] = useState<UsageAgent>(usageAgents[0]);
-  const [results, setResults] = useState<Partial<Record<string, Usage>>>({});
-  const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
+function AgentUsage({ agent, runtime }: { agent: UsageAgent | null; runtime: RuntimeInfo }) {
+  const { settings, save } = useSettings();
+  const titleId = useId();
+  const [results, setResults] = useState<Partial<Record<UsageAgent, Usage>>>({});
+  const [errors, setErrors] = useState<Partial<Record<UsageAgent, string>>>({});
   const [busyAgents, setBusyAgents] = useState<Partial<Record<UsageAgent, boolean>>>({});
+  const [intervalError, setIntervalError] = useState("");
   const pendingAgents = useRef(new Set<UsageAgent>());
   const requestQueue = useRef(Promise.resolve());
-  const mounted = useRef(true);
-  const name = (id: string) =>
-    runtime.agent_definitions.find((definition) => definition.id === id)?.name ??
-    agentNames[id] ??
-    id;
-  function readUsage(agent: UsageAgent) {
-    if (pendingAgents.current.has(agent)) return;
-    pendingAgents.current.add(agent);
-    setBusyAgents((previous) => ({ ...previous, [agent]: true }));
-    setErrors((previous) => ({ ...previous, [agent]: undefined }));
+  const mounted = useRef(false);
+  function readUsage(target: UsageAgent, allowKeychain = false) {
+    if (pendingAgents.current.has(target)) return;
+    pendingAgents.current.add(target);
+    setBusyAgents((previous) => ({ ...previous, [target]: true }));
+    setErrors((previous) => ({ ...previous, [target]: undefined }));
     const request = requestQueue.current.then(() =>
-      invoke<Usage>("agent_usage", {
-        agent,
-        remote: true,
-        ...(agent === "claude" && runtime.platform === "macos" ? { allowKeychain: true } : {}),
-      }),
+      mounted.current
+        ? invoke<Usage>("agent_usage", {
+            agent: target,
+            remote: true,
+            ...(allowKeychain ? { allowKeychain: true } : {}),
+          })
+        : undefined,
     );
     requestQueue.current = request.then(
       () => undefined,
@@ -527,82 +535,85 @@ export function AgentUsage({ runtime }: { runtime: RuntimeInfo }) {
     );
     void request
       .then((value) => {
-        if (mounted.current) setResults((previous) => ({ ...previous, [agent]: value }));
+        if (mounted.current && value) setResults((previous) => ({ ...previous, [target]: value }));
       })
       .catch((reason) => {
-        if (mounted.current) setErrors((previous) => ({ ...previous, [agent]: String(reason) }));
+        if (mounted.current) setErrors((previous) => ({ ...previous, [target]: String(reason) }));
       })
       .finally(() => {
-        pendingAgents.current.delete(agent);
-        if (mounted.current) setBusyAgents((previous) => ({ ...previous, [agent]: false }));
+        pendingAgents.current.delete(target);
+        if (mounted.current) setBusyAgents((previous) => ({ ...previous, [target]: false }));
       });
   }
-  useEffect(() => {
-    readUsage(selected);
-  }, [selected]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  function selectTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const nextIndex =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? usageAgents.length - 1
-          : offset
-            ? (index + offset + usageAgents.length) % usageAgents.length
-            : -1;
-    if (nextIndex < 0) return;
-    event.preventDefault();
-    const next = usageAgents[nextIndex];
-    setSelected(next);
-    event.currentTarget.parentElement
-      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-      [nextIndex]?.focus();
-  }
-  const result = results[selected];
-  const error = errors[selected];
+  useEffect(() => {
+    if (agent) readUsage(agent);
+  }, [agent]);
+
+  const result = agent ? results[agent] : undefined;
+  const error = agent ? errors[agent] : undefined;
+  const busy = agent ? busyAgents[agent] : false;
   return (
-    <div className="agent-usage-settings">
-      <div className="usage-agent-tabs" role="tablist" aria-label={tx("用量")}>
-        {usageAgents.map((agent, index) => (
-          <button
-            key={agent}
-            id={`usage-tab-${agent}`}
-            role="tab"
-            aria-selected={selected === agent}
-            aria-controls={`usage-panel-${agent}`}
-            tabIndex={selected === agent ? 0 : -1}
-            onClick={() => setSelected(agent)}
-            onKeyDown={(event) => selectTab(event, index)}
-          >
-            <SessionIcon agent={agent} />
-            {name(agent)}
-          </button>
-        ))}
-      </div>
-      <section
-        className="usage-agent-panel"
-        id={`usage-panel-${selected}`}
-        role="tabpanel"
-        aria-labelledby={`usage-tab-${selected}`}
-      >
-        {busyAgents[selected] && <p role="status">{tx("正在处理…")}</p>}
-        {error && <p role="alert">{localizeMessage(error)}</p>}
-        {result && <UsageResult agent={name(selected)} usage={result} />}
-      </section>
-    </div>
+    <section className="agent-usage-settings" aria-labelledby={titleId}>
+      <h4 id={titleId}>{tx("用量")}</h4>
+      <label className="agent-usage-interval">
+        {tx("用量查询间隔（秒）")}
+        <input
+          type="number"
+          min={10}
+          max={3600}
+          step={1}
+          defaultValue={settings.usageRefreshInterval}
+          key={settings.usageRefreshInterval}
+          onBlur={(event) => {
+            const input = event.currentTarget;
+            const value = input.valueAsNumber;
+            if (!Number.isInteger(value) || value < 10 || value > 3600) {
+              input.value = String(settings.usageRefreshInterval);
+              setIntervalError(tx("用量查询间隔必须为 10 至 3600 秒的整数。"));
+              return;
+            }
+            try {
+              if (value !== settings.usageRefreshInterval)
+                save({ ...settings, usageRefreshInterval: value }, runtime.platform === "macos");
+              setIntervalError("");
+            } catch (reason) {
+              input.value = String(settings.usageRefreshInterval);
+              setIntervalError(String(reason));
+            }
+          }}
+        />
+      </label>
+      {intervalError && <p role="alert">{localizeMessage(intervalError)}</p>}
+      {agent ? (
+        <>
+          {agent === "claude" && runtime.platform === "macos" && (
+            <div className="agent-buttons">
+              <button disabled={busy} onClick={() => readUsage(agent, true)}>
+                {tx("通过钥匙串读取用量")}
+              </button>
+            </div>
+          )}
+          {busy && <p role="status">{tx("正在处理…")}</p>}
+          {error && <p role="alert">{localizeMessage(error)}</p>}
+          {result && <UsageResult agent={agentNames[agent] ?? agent} usage={result} />}
+        </>
+      ) : (
+        <p className="muted">{tx("此 Agent 尚未提供可读取的用量记录。")}</p>
+      )}
+    </section>
   );
 }
 
 function UsageResult({ agent, usage }: { agent: string; usage: Usage }) {
   return (
     <section className="agent-usage">
-      <h3>{tx("{p0} · 近 7 天", { p0: agent })}</h3>
+      <h5>{tx("{p0} · 近 7 天", { p0: agent })}</h5>
       <dl>
         <dt>{tx("输入")}</dt>
         <dd>{usage.input.toLocaleString(getUiLanguage())}</dd>
