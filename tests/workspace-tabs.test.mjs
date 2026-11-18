@@ -87,6 +87,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
           }),
         selectFile: (file) => void editor.open(file.directory, file.path),
         closeFile: (id) => void editor.close(undefined, id),
+        closeFiles: (ids, keepId) => void editor.closeFiles(ids, keepId),
       });
     }
     await act(async () => root.render(React.createElement(Harness)));
@@ -277,6 +278,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
           selectSession() {},
           selectFile() {},
           closeFile() {},
+          closeFiles() {},
         }),
       ),
     );
@@ -307,6 +309,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
           selectSession() {},
           selectFile() {},
           closeFile() {},
+          closeFiles() {},
         }),
       ),
     );
@@ -317,6 +320,57 @@ test("workspace tabs retain files, guard switching and only offer file close but
       scrolledTabs.at(-1),
       document.getElementById(`workspace-file-${editor.documents[0].id}`).parentElement,
     );
+
+    limit = 10;
+    await act(async () => {
+      setUiLanguage("en");
+      root.render(React.createElement(Harness));
+    });
+    await act(async () => editor.open("/other", "unrelated.txt"));
+    for (const path of ["first.txt", "middle.txt", "last.txt"])
+      await act(async () => editor.open("/repo", path));
+    const paths = () => editor.documents.map(({ path }) => path);
+    const batch = async (path, label) => {
+      const file = editor.documents.find((item) => item.path === path);
+      const tab = document.getElementById(`workspace-file-${file.id}`);
+      await act(async () =>
+        tab.dispatchEvent(
+          new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      );
+      const item = [...document.querySelectorAll('.workspace-file-menu [role="menuitem"]')].find(
+        (button) => button.textContent === label,
+      );
+      assert.ok(item && !item.disabled);
+      await act(async () => item.click());
+    };
+    await act(async () => editor.change("batch draft"));
+    failSave = true;
+    await batch("middle.txt", "Close tabs to the right");
+    assert.equal(editor.pending, true);
+    assert.deepEqual(paths(), ["unrelated.txt", "first.txt", "middle.txt", "last.txt"]);
+    await act(async () => editor.cancel());
+    assert.equal(editor.document.text, "batch draft");
+
+    failSave = false;
+    const savesBeforeBatch = calls.filter((call) => call.command === "file_save").length;
+    await batch("middle.txt", "Close tabs to the right");
+    assert.deepEqual(paths(), ["unrelated.txt", "first.txt", "middle.txt"]);
+    assert.equal(editor.document.path, "middle.txt");
+    assert.equal(calls.filter((call) => call.command === "file_save").length, savesBeforeBatch + 1);
+    await batch("middle.txt", "Close other tabs");
+    assert.deepEqual(paths(), ["unrelated.txt", "middle.txt"]);
+    assert.equal(editor.document.path, "middle.txt");
+
+    await act(async () => editor.change("discard this batch draft"));
+    failSave = true;
+    await batch("middle.txt", "Close all");
+    assert.equal(editor.pending, true);
+    assert.deepEqual(paths(), ["unrelated.txt", "middle.txt"]);
+    await act(async () => editor.discard());
+    assert.deepEqual(paths(), ["unrelated.txt"]);
+    assert.equal(editor.document, null);
+
     await act(async () => root.unmount());
     assert.ok(
       observers

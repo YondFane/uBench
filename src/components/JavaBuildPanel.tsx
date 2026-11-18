@@ -936,9 +936,6 @@ export function JavaBuildPanel({
             onAgentState={() => {}}
             onDetectedAgent={() => {}}
             onPaneDragStart={() => {}}
-            onDragOver={() => {}}
-            onDragLeave={() => {}}
-            onDrop={() => {}}
           />
         ) : (
           <p className="java-help">{tx("选择模块后构建或运行，输出显示在这里。")}</p>

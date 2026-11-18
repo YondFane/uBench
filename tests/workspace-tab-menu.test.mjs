@@ -63,6 +63,7 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
     let clipboard;
     const selections = [];
     const closes = [];
+    const batchCloses = [];
     const calls = [];
     let revealFailure = false;
     mockIPC((command, args) => {
@@ -86,6 +87,7 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
           selectSession() {},
           selectFile: (file) => selections.push(file.id),
           closeFile: (id) => closes.push(id),
+          closeFiles: (ids, keepId) => batchCloses.push({ ids, keepId }),
         }),
         React.createElement(FilePanel, {
           directory: "D:/Destination",
@@ -135,11 +137,20 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
     assert.equal(menu.style.top, "266px");
     assert.deepEqual(
       [...menu.querySelectorAll("button")].map((b) => b.textContent),
-      ["Copy", "Copy file name", "Copy file path", "Open in File Manager"],
+      [
+        "Copy",
+        "Copy file name",
+        "Copy file path",
+        "Open in File Manager",
+        "Close all",
+        "Close other tabs",
+        "Close tabs to the right",
+        "Close tabs to the left",
+      ],
     );
     assert.equal(document.activeElement.textContent, "Copy");
     await key("End");
-    assert.equal(document.activeElement.textContent, "Open in File Manager");
+    assert.equal(document.activeElement.textContent, "Close tabs to the left");
     await key("ArrowDown");
     assert.equal(document.activeElement.textContent, "Copy");
     await key("Escape");
@@ -188,6 +199,26 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
     assert.deepEqual(closes, []);
     assert.equal(document.querySelector('[aria-selected="true"]').id, "workspace-file-1");
     assert.equal(first.text, "unsaved draft");
+    documents = [first, second, makeFile(4, "third.txt")];
+    await render();
+    const middle = document.getElementById("workspace-file-2");
+    for (const label of [
+      "Close tabs to the left",
+      "Close tabs to the right",
+      "Close other tabs",
+      "Close all",
+    ]) {
+      await openMenu(middle);
+      await click(label);
+    }
+    assert.deepEqual(batchCloses, [
+      { ids: [1], keepId: 2 },
+      { ids: [4], keepId: 2 },
+      { ids: [1, 4], keepId: 2 },
+      { ids: [1, 2, 4], keepId: undefined },
+    ]);
+    documents = [first, second];
+    await render();
     clipboardFailure = true;
     await openMenu();
     await click("Copy file path");
@@ -201,7 +232,16 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
     await openMenu();
     assert.deepEqual(
       [...document.querySelectorAll(".workspace-file-menu button")].map((b) => b.textContent),
-      ["复制", "复制文件名", "复制文件路径", "在文件管理器中打开"],
+      [
+        "复制",
+        "复制文件名",
+        "复制文件路径",
+        "在文件管理器中打开",
+        "全部关闭",
+        "关闭其他标签",
+        "关闭右侧标签",
+        "关闭左侧标签",
+      ],
     );
     await act(async () => window.dispatchEvent(new window.Event("blur")));
     assert.equal(document.querySelector(".workspace-file-menu"), null);
@@ -234,10 +274,13 @@ test("file-tab menus preserve the active draft and copy or reveal the clicked fi
     await openMenu();
     assert.deepEqual(
       [...document.querySelectorAll(".workspace-file-menu button")].map((b) => b.disabled),
-      [true, false, false, true],
+      [true, false, false, true, false, true, true, true],
     );
     await click("复制文件路径");
     assert.equal(written.at(-1), "ssh://qa-host/home/qa/remote.txt");
+    await openMenu();
+    await click("全部关闭");
+    assert.deepEqual(batchCloses.at(-1), { ids: [3], keepId: undefined });
     await act(async () => setFileClipboard(null));
   } finally {
     await act(async () => root.unmount());

@@ -27,7 +27,7 @@ import { terminalRendererPool } from "../lib/terminal-renderer";
 import { attachTerminalAccessibilityLimit } from "../lib/terminal-accessibility";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
-import type { DragEventHandler, PointerEventHandler } from "react";
+import type { PointerEventHandler } from "react";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { FitAddon } from "@xterm/addon-fit";
@@ -71,9 +71,6 @@ export function TerminalView({
   onDetectedAgent,
   agentState,
   dropEdge,
-  onDragOver,
-  onDragLeave,
-  onDrop,
   onPaneDragStart,
 }: {
   existingOnly?: boolean;
@@ -88,9 +85,6 @@ export function TerminalView({
   onAgentEvent?: (event: AgentActivityEvent) => void;
   onDetectedAgent: (agent: string | null) => void;
   dropEdge?: string;
-  onDragOver: DragEventHandler<HTMLElement>;
-  onDragLeave: DragEventHandler<HTMLElement>;
-  onDrop: DragEventHandler<HTMLElement>;
   directory: string;
   session: SessionConfig;
   active: boolean;
@@ -676,9 +670,6 @@ export function TerminalView({
         if (logView && (event.key === "PageUp" || (event.ctrlKey && event.key === "Home")))
           followLogs(false);
       }}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
     >
       {dropEdge && <div className={`pane-drop-target ${dropEdge}`} aria-hidden="true" />}
       <div className="session-controls">

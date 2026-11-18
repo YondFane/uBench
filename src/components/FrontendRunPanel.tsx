@@ -350,9 +350,6 @@ export function FrontendRunPanel({
             onAgentState={() => {}}
             onDetectedAgent={() => {}}
             onPaneDragStart={() => {}}
-            onDragOver={() => {}}
-            onDragLeave={() => {}}
-            onDrop={() => {}}
           />
         ) : (
           <p className="java-help">{tx("选择运行脚本后启动，日志显示在这里。")}</p>

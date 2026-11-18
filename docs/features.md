@@ -1748,6 +1748,33 @@ terminal or Agent session alone keeps the bar hidden.
   and focus, in Chinese/dark and English/light at workspace widths of 900, 480 and 260 px. Native
   Agent/save-conflict dialogs and macOS/Linux runtime acceptance remain pending.
 
+### Dragging files into uTerm
+
+Drag one or more local files from the system file manager. uTerm highlights the destination as the
+pointer moves over the workspace.
+
+- Drop onto the center pane to open each supported file in its own tab. Project files keep their
+  normal editor permissions. Files outside the current root open as read-only tabs, and the editor
+  checks for unsaved changes before switching.
+
+- Drop onto the tool pane's **Files → File tree** to copy files into the current project or Worktree
+  root. A drop over a nested folder still targets the root. The tree refreshes after the import, and
+  files with conflicting names are skipped with an error.
+
+File drops support regular files in the local workspace. Preview types and size limits are the same
+as for opening files from the tree. The file tree accepts other regular files for copying, including
+files the editor cannot preview. Local Markdown links and images resolve within the selected root.
+
+#### Validation
+
+Ten focused frontend checks and fourteen Rust file checks pass. They cover drop targets, tab reuse,
+project boundaries, directory and link rejection, and name collisions.
+
+The isolated Linux desktop build accepts native drops from a separate GTK application. Checks cover
+opening a PNG and HTML in tabs, dropping onto the HTML preview, copying over a folder row into the
+project root, preserving an existing file on a name conflict, and dragging a sidebar session to
+split the terminal. Native macOS and Windows drag and drop remain unverified.
+
 ### File-tab context menu
 
 Right-click an open file tab, or focus it and press Shift+F10, to open its file menu:
@@ -1758,34 +1785,41 @@ Right-click an open file tab, or focus it and press Shift+F10, to open its file 
 - **Copy file path** copies the full path. Windows drive and UNC paths omit the extended-path
   prefix.
 - **Open in File Manager** reveals the local file in its containing folder.
+- **Close all**, **Close other tabs**, **Close tabs to the right**, and **Close tabs to the left**
+  act on file tabs in the current directory. Left and right follow the displayed order from the tab
+  that opened the menu. The menu disables actions with no matching tabs.
 
-The menu acts on the clicked tab without switching the active file or saving its draft. Copy uses
-the file on disk; save edits first to include them in the copy. Remote tabs allow copying their name
-or SSH path; file copying and opening a local file manager are disabled.
+Copy and Open in File Manager act on the clicked tab. Copy uses the file on disk. Save edits first
+to include them in the copy. Remote tabs allow copying their name or SSH path. Closing a batch that
+includes the active file uses the editor save guard before closing any tabs. If the tab that opened
+the menu remains open, it becomes active when the previously active file closes.
 
 The menu stays within the window and outside the tab bar's scroll clipping. Arrow keys and Home/End
 navigate actions; Esc closes it and returns focus to the tab. Clicking outside, scrolling the tab
 bar, resizing or leaving the window closes it. Copy and opening failures appear visibly.
 
-#### File-tab menu checks on Windows
+#### File-tab menu checks
 
 - Three focused component checks pass, including existing tab/draft guards and file-tree menus. The
   new regression covers background-tab targeting, cross-project paste, normalized Windows clipboard
   paths, remote restrictions, keyboard focus, edge positioning and visible failures. TypeScript,
   localization, changed-source formatting and production build pass.
 - An isolated Windows app (`sh.uterm.desktop.qa.tabmenu`) uses the real tab bar, file panel and
-  filesystem commands with disposable files. Chinese/dark and English/light views verify all four
-  actions, system clipboard writes, real file copy/paste, file-manager command success, retained
-  active tab, keyboard controls and an unclipped menu at 640×420.
-- Explorer's selected-file highlight and macOS/Linux runtime behavior for this tab menu remain
+  filesystem commands with disposable files. Chinese/dark and English/light views verify the copy
+  and reveal actions, system clipboard writes, real file copy/paste, file-manager command success,
+  retained active tab, keyboard controls and an unclipped menu at 640×420.
+- Explorer's selected-file highlight and native macOS/Linux checks for copy and reveal remain
   unverified. The production build retains its existing large-chunk warning.
+- Focused component checks cover the four close actions, directory scope and save conflict handling.
+  An isolated Linux desktop check verifies all four actions with temporary file tabs. Native macOS
+  and Windows bulk closure remain unverified.
 
 ### Deleting files and directories
 
-In the local or remote file tree, right-click a file or directory and choose Delete. Directory
-deletion opens a centered modal with the full path and a warning that all subdirectories and files
-will be removed, including hidden entries and entries beyond the list's display limit. Cancel is
-focused initially; Cancel or Escape closes the dialog and returns focus to the directory row.
+In the local or remote file tree, right-click a file or directory and choose Delete. A centered
+dialog shows the full path. Directory confirmation also describes the removal of all subdirectories
+and files, including hidden entries and entries beyond the list's display limit. Cancel is focused
+initially. Cancel or Escape closes the dialog and returns focus to the selected row.
 
 - Deletion is permanent and cannot be undone. The selected project or remote root cannot be deleted.
   The existing editor save guard runs before deletion; save conflicts block the operation until
@@ -1794,11 +1828,11 @@ focused initially; Cancel or Escape closes the dialog and returns focus to the d
   directory removes its nested links without following their targets.
 - The confirmation closes before editor save protection runs, allowing its own conflict dialog to
   remain usable. Replacing the target, switching roots or unmounting cancels a deferred mutation.
-- Completion refreshes the list. Failure also refreshes it and reopens directory confirmation; some
-  contents may already be deleted. Permission errors, connection loss or unsupported remote
-  filenames stop the operation without automatically retrying or restoring deleted contents.
+- Completion refreshes the list. Failure also refreshes it and reopens the confirmation. Some
+  directory contents may already be deleted. Permission errors, connection loss or unsupported
+  remote filenames stop the operation without automatically retrying or restoring deleted contents.
 
-#### Deletion checks on macOS
+#### Deletion checks
 
 - Component regression checks cover Simplified Chinese and English confirmation, cancellation, modal
   placement and initial Cancel focus, root/link restrictions, deferred editor protection, unmount
@@ -1812,8 +1846,11 @@ focused initially; Cancel or Escape closes the dialog and returns focus to the d
   fixture includes 2,100 files to verify deletion beyond the display limit.
 - An isolated macOS app (`sh.uterm.desktop.qa.dialogsidebar`) verifies the centered directory modal,
   full path, initially focused Cancel button and Escape returning focus to the directory without
-  deleting it. Credentialed remote servers and Windows/Linux runtime acceptance remain unverified.
-  The production build retains its existing large-chunk warning.
+  deleting it.
+- Twelve focused frontend checks pass. An isolated Linux desktop run verifies the centered file
+  dialog, initial Cancel focus, Escape preserving the file and returning focus, and confirmation
+  deleting only the temporary target. The file dialog remains unverified on native macOS and Windows
+  and on a credentialed remote server.
 
 ### Automatic file-tree refresh
 
@@ -1989,15 +2026,27 @@ unchanged.
   while desktop commands retain the original directory. macOS/Linux runtime acceptance remains
   pending.
 
-### Inline creation and renaming
+### Creating and renaming files
 
-New files and folders are named inline inside the target folder in the file tree; renaming edits the
-existing row. Enter confirms and Escape cancels; failures retain the input.
+Choose New file in the file tree to open a centered dialog with focus on the file name. New folders
+are named inline inside the target folder, and renaming edits the existing row. Enter confirms and
+Escape cancels. If creation fails, the dialog keeps the entered name and shows the error.
 
 Creation from a folder's context menu expands that folder. Refresh preserves expanded folders.
 
-Deletion still requires explicit confirmation. Native inline-edit focus and input-method acceptance
-remain unverified.
+A newly created file opens in its own tab. Existing tabs stay open within the configured file-tab
+limit. The editor saves the current draft before switching and keeps it visible if saving fails. A
+new folder leaves the active tab in place.
+
+Deleting files or folders opens a confirmation dialog. Native inline-edit focus and input-method
+acceptance remain unverified.
+
+#### Creation checks
+
+- Component tests cover the name dialog, initial focus, cancellation, conflict feedback and tab
+  retention with local and SSH commands. An isolated Linux desktop run verifies Enter and Escape,
+  creation from the toolbar and a folder's context menu, and preservation of existing tabs. Live SSH
+  and native macOS and Windows creation remain unverified.
 
 ### Root boundaries and recovery drafts
 
@@ -2010,6 +2059,21 @@ diffs and commits, with worktree management.
 GitHub integration requires the user's credentials and access. A non-Git directory leaves the list
 empty without displaying Git's fatal diagnostic or retaining a previous repository selection. Other
 discovery and GitHub operation failures remain visible.
+
+### Markdown images
+
+Markdown previews display PNG, JPEG, GIF, WebP and SVG files referenced by paths relative to the
+document. The paths resolve within the selected local project or SSH file root. Embedded raster
+images also display. Missing files, paths outside the root and external URLs keep the image label.
+
+#### Markdown image validation
+
+- Automated checks cover relative paths, SSH read routing, embedded raster images and rejected
+  paths. Chromium checks with simulated reads cover PNG and SVG rendering, missing images, file
+  switches during reads and font changes.
+- An isolated Linux desktop build displays PNG and SVG from real local files, including a PNG path
+  with Chinese characters and a space. Live SSH and native macOS and Windows previews remain
+  unverified.
 
 ### View on GitLab
 

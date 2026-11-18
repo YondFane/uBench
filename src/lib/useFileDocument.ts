@@ -1,4 +1,4 @@
-import { tx } from "./i18n.ts";
+import { localizeMessage, tx } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
 import { fileInvoke } from "./file-target";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -12,6 +12,14 @@ import {
   DocumentSaveQueue,
 } from "./file-document";
 import type { FileData, OpenFile } from "./file-document";
+
+function readDropped(directory: string, source: string) {
+  return invoke<{ path: string; external: boolean; data: FileData }>("file_open_dropped", {
+    directory,
+    source,
+  });
+}
+
 export function useFileDocument(fileTabLimit = 10) {
   const [document, render] = useState<OpenFile | null>(null);
   const current = useRef<OpenFile | null>(null);
@@ -132,7 +140,7 @@ export function useFileDocument(fileTabLimit = 10) {
     )
       void request(trimTabs);
   }, [fileTabLimit, documents, transitioning, pending]);
-  async function open(directory: string, path: string, line?: number) {
+  async function open(directory: string, path: string, line?: number, external = false) {
     if (transition.current || pendingAction.current) return;
     const existing = current.current;
     if (existing?.directory === directory && existing.path === path) {
@@ -144,17 +152,15 @@ export function useFileDocument(fileTabLimit = 10) {
         (item) => item.directory === directory && item.path === path,
       );
       if (cached) {
-        await invoke("editor_guard", { active: cached.kind === "text" && !cached.readonly });
-        setDocument({ ...cached, line, jump: cached.jump + 1 });
-        setRecovered(false);
-        setError("");
-        setConflict(false);
+        await activateDocument({ ...cached, line, jump: cached.jump + 1 });
         return;
       }
-      const data = await fileInvoke<FileData>("file_read", { directory, path });
-      await invoke("editor_guard", { active: data.kind === "text" && !data.readonly });
-      setDocument({
+      const data = external
+        ? (await readDropped(directory, path)).data
+        : await fileInvoke<FileData>("file_read", { directory, path });
+      await activateDocument({
         ...data,
+        ...(external ? { external, readonly: true } : {}),
         id: ++sequence.current,
         directory,
         path,
@@ -163,19 +169,70 @@ export function useFileDocument(fileTabLimit = 10) {
         jump: 0,
       });
       await trimTabs();
-      setRecovered(false);
-      setError("");
-      setConflict(false);
     });
+  }
+  async function openDropped(
+    directory: string,
+    sources: string[],
+    show: () => void,
+    reportError: (message: string) => void,
+  ) {
+    await request(async () => {
+      const failures: string[] = [];
+      let opened = false;
+      for (const source of sources) {
+        try {
+          const { path, external, data } = await readDropped(directory, source);
+          const cached = retained.current.find(
+            (item) => item.directory === directory && item.path === path,
+          );
+          await activateDocument(
+            cached ?? {
+              ...data,
+              id: ++sequence.current,
+              directory,
+              path,
+              external,
+              saved: data.text,
+              jump: 0,
+            },
+          );
+          await trimTabs();
+          opened = true;
+        } catch (reason) {
+          failures.push(`${source.split(/[\\/]/).at(-1)}: ${localizeMessage(String(reason))}`);
+        }
+      }
+      if (opened) show();
+      if (failures.length)
+        reportError(tx("未能打开部分拖入的文件：{p0}", { p0: failures.join("\n") }));
+    });
+  }
+  async function activateDocument(value: OpenFile | null) {
+    await invoke("editor_guard", { active: value?.kind === "text" && !value.readonly });
+    setDocument(value);
+    setRecovered(false);
+    setError("");
+    setConflict(false);
   }
   async function hide(after?: () => void | Promise<void>) {
     await request(async () => {
-      await invoke("editor_guard", { active: false });
-      setDocument(null);
-      setRecovered(false);
-      setError("");
-      setConflict(false);
+      await activateDocument(null);
       await after?.();
+    });
+  }
+  async function closeFiles(ids: number[], keepId?: number) {
+    if (!ids.length || transition.current || pendingAction.current) return;
+    const closing = new Set(ids);
+    const remove = () => setDocuments(retained.current.filter(({ id }) => !closing.has(id)));
+    if (!current.current || !closing.has(current.current.id)) {
+      remove();
+      return;
+    }
+    await request(async () => {
+      const next = retained.current.find(({ id }) => id === keepId && !closing.has(id));
+      await activateDocument(next ?? null);
+      remove();
     });
   }
   async function close(after?: () => void | Promise<void>, id = current.current?.id) {
@@ -203,10 +260,12 @@ export function useFileDocument(fileTabLimit = 10) {
     const snapshot = current.current;
     if (!snapshot) return;
     const action = async () => {
-      const data = await fileInvoke<FileData>("file_read", {
-        directory: snapshot.directory,
-        path: snapshot.path,
-      });
+      const data = snapshot.external
+        ? { ...(await readDropped(snapshot.directory, snapshot.path)).data, readonly: true }
+        : await fileInvoke<FileData>("file_read", {
+            directory: snapshot.directory,
+            path: snapshot.path,
+          });
       await invoke("editor_guard", { active: data.kind === "text" && !data.readonly });
       setDocument({ ...snapshot, ...data, id: ++sequence.current, saved: data.text });
       setRecovered(false);
@@ -337,7 +396,9 @@ export function useFileDocument(fileTabLimit = 10) {
     transitioning,
     pending,
     open,
+    openDropped,
     close,
+    closeFiles,
     hide,
     closeDirectory,
     save,

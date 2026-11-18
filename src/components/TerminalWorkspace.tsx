@@ -1,7 +1,12 @@
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
-import { memo, useMemo, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties, DragEvent, RefObject, PointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ComponentProps,
+  CSSProperties,
+  RefObject,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 import { TerminalView } from "./TerminalView";
 import {
   clampRatio,
@@ -55,10 +60,7 @@ type PaneActions = Pick<
   | "onAgentEvent"
   | "onClosed"
 > & {
-  startDrag: (id: string, event: PointerEvent<HTMLElement>) => void;
-  dragOver: (id: string, event: DragEvent<HTMLElement>) => void;
-  dragLeave: (event: DragEvent<HTMLElement>) => void;
-  dropPane: (id: string, event: DragEvent<HTMLElement>) => void;
+  startDrag: (id: string, event: ReactPointerEvent<HTMLElement>) => void;
 };
 type SessionPaneProps = Omit<
   ComponentProps<typeof TerminalView>,
@@ -66,9 +68,6 @@ type SessionPaneProps = Omit<
   | "onStatus"
   | "onPaneDragStart"
   | "onDetectedAgent"
-  | "onDragOver"
-  | "onDragLeave"
-  | "onDrop"
   | "onFocus"
   | "onAgentState"
   | "onAgentEvent"
@@ -87,9 +86,6 @@ const SessionPane = memo(function SessionPane({ actions, ...props }: SessionPane
       }
       onPaneDragStart={(event) => actions.current.startDrag(id, event)}
       onDetectedAgent={(agent) => actions.current.onDetectedAgent(id, agent)}
-      onDragOver={(event) => actions.current.dragOver(id, event)}
-      onDragLeave={(event) => actions.current.dragLeave(event)}
-      onDrop={(event) => actions.current.dropPane(id, event)}
       onFocus={() => {
         if (actions.current.workspace.selectedSession !== id)
           actions.current.update((previous) => selectSession(previous, id));
@@ -129,7 +125,14 @@ export function TerminalWorkspace({
     id: string;
     edge: "left" | "right" | "top" | "bottom";
   } | null>(null);
-  const moving = useRef<{ id: string; x: number; y: number } | null>(null);
+  const moving = useRef<{
+    id: string;
+    pointerId: number;
+    x: number;
+    y: number;
+    sidebar?: HTMLButtonElement;
+  } | null>(null);
+  const suppressClick = useRef<HTMLButtonElement | null>(null);
   const selected = useMemo(
     () => selectedRoster(workspace),
     [
@@ -202,6 +205,84 @@ export function TerminalWorkspace({
     return null;
   }
 
+  const pointerActions = useRef({ pointerTarget, update });
+  pointerActions.current = { pointerTarget, update };
+  useEffect(() => {
+    function startSidebarDrag(event: PointerEvent) {
+      suppressClick.current = null;
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.pointerType !== "mouse" ||
+        moving.current
+      )
+        return;
+      const sidebar = (event.target as Element | null)?.closest<HTMLButtonElement>(
+        "button[data-pane-drag-session]:not(:disabled)",
+      );
+      if (!sidebar) return;
+      moving.current = {
+        id: sidebar.dataset.paneDragSession!,
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        sidebar,
+      };
+      sidebar.setPointerCapture(event.pointerId);
+    }
+    function dragTarget(event: PointerEvent) {
+      const source = moving.current;
+      if (source?.pointerId !== event.pointerId) return;
+      const dragged = Math.hypot(event.clientX - source.x, event.clientY - source.y) >= 6;
+      return {
+        source,
+        dragged,
+        target: dragged ? pointerActions.current.pointerTarget(event.clientX, event.clientY) : null,
+      };
+    }
+    function move(event: PointerEvent) {
+      const drag = dragTarget(event);
+      if (drag) setDrop(drag.target);
+    }
+    function cancel(event: PointerEvent) {
+      if (moving.current?.pointerId !== event.pointerId) return;
+      moving.current = null;
+      setDrop(null);
+    }
+    function finish(event: PointerEvent) {
+      const drag = dragTarget(event);
+      if (!drag) return;
+      const { source, target, dragged } = drag;
+      cancel(event);
+      if (dragged && source.sidebar) suppressClick.current = source.sidebar;
+      if (target)
+        pointerActions.current.update((previous) =>
+          moveSessionPane(previous, source.id, target.id, target.edge),
+        );
+    }
+    function preventDragClick(event: MouseEvent) {
+      if (event.detail && suppressClick.current?.contains(event.target as Node)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      suppressClick.current = null;
+    }
+    window.addEventListener("pointerdown", startSidebarDrag);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("click", preventDragClick, true);
+    return () => {
+      window.removeEventListener("pointerdown", startSidebarDrag);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("click", preventDragClick, true);
+    };
+  }, []);
+
   const paneActions = useRef<PaneActions>(null!);
   // Read current actions from stable refs; memoized panes must never retain stale callbacks.
   // 通过稳定引用读取最新操作，避免已记忆的窗格使用过期回调。
@@ -216,72 +297,15 @@ export function TerminalWorkspace({
     onAgentEvent,
     onClosed,
     startDrag(id, event) {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || moving.current) return;
       event.preventDefault();
-      moving.current = { id, x: event.clientX, y: event.clientY };
+      moving.current = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
       container.current?.setPointerCapture(event.pointerId);
-    },
-    dragOver(id, event) {
-      if (!event.dataTransfer.types.includes("application/x-uterm-session")) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      const box = event.currentTarget.getBoundingClientRect();
-      const x = (event.clientX - box.left) / box.width;
-      const y = (event.clientY - box.top) / box.height;
-      const edge =
-        Math.min(x, 1 - x) < Math.min(y, 1 - y)
-          ? x < 0.5
-            ? "left"
-            : "right"
-          : y < 0.5
-            ? "top"
-            : "bottom";
-      setDrop({ id, edge });
-    },
-    dragLeave(event) {
-      if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null);
-    },
-    dropPane(id, event) {
-      event.preventDefault();
-      if (drop) {
-        const moved = event.dataTransfer.getData("application/x-uterm-session");
-        update((previous) => moveSessionPane(previous, moved, id, drop.edge));
-      }
-      setDrop(null);
     },
   };
 
   return (
-    <div
-      ref={container}
-      className="terminal-workspace"
-      onPointerMove={(event) => {
-        const source = moving.current;
-        if (!source || Math.hypot(event.clientX - source.x, event.clientY - source.y) < 6) return;
-        setDrop(pointerTarget(event.clientX, event.clientY));
-      }}
-      onPointerUp={(event) => {
-        const source = moving.current;
-        const target =
-          source && Math.hypot(event.clientX - source.x, event.clientY - source.y) >= 6
-            ? pointerTarget(event.clientX, event.clientY)
-            : null;
-        moving.current = null;
-        setDrop(null);
-        if (source && target)
-          update((previous) => moveSessionPane(previous, source.id, target.id, target.edge));
-        if (source && event.currentTarget.hasPointerCapture(event.pointerId))
-          event.currentTarget.releasePointerCapture(event.pointerId);
-      }}
-      onPointerCancel={() => {
-        moving.current = null;
-        setDrop(null);
-      }}
-      onLostPointerCapture={() => {
-        moving.current = null;
-        setDrop(null);
-      }}
-    >
+    <div ref={container} className="terminal-workspace">
       {/* Keep session IDs stable so switching and regrouping preserve the PTY and terminal buffer.
           保持会话 ID 稳定，让切换和重新分组保留 PTY 与终端缓冲区。 */}
       {entries.map(({ session, directory }) => (

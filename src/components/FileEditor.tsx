@@ -1,4 +1,3 @@
-import { displayDirectory } from "../lib/file-target";
 import { localizeMessage } from "../lib/i18n";
 import { editorPhrases } from "../lib/editor-i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -14,19 +13,15 @@ import { openSearchPanel, searchPanelOpen, gotoLine } from "@codemirror/search";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
-import MarkdownIt from "markdown-it";
-import DOMPurify from "dompurify";
 import { htmlPreview } from "../lib/html-preview";
-import { isDirty, editorText, documentText, clipboardPath } from "../lib/file-document";
+import { readMarkdownImage, renderMarkdownPreview } from "../lib/markdown-preview";
+import { isDirty, editorText, documentText, openFilePath } from "../lib/file-document";
 import type { OpenFile } from "../lib/file-document";
 import type { useFileDocument } from "../lib/useFileDocument";
 
-const markdown = new MarkdownIt({ html: false, linkify: false, breaks: false });
 const PdfReader = lazy(() =>
   import("./PdfReader").then((module) => ({ default: module.PdfReader })),
 );
-markdown.renderer.rules.image = (tokens, index) =>
-  `<span class="preview-image-label">${markdown.utils.escapeHtml(tx("[图片：{p0}]", { p0: tokens[index].content }))}</span>`;
 export function CodeEditor({
   document,
   blocked,
@@ -219,7 +214,8 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
   const view = useRef<EditorView | null>(null);
   const [preview, setPreview] = useState(false);
   const [previewError, setPreviewError] = useState("");
-  const [previewSource, setPreviewSource] = useState("");
+  const markdownArticle = useRef<HTMLElement | null>(null);
+  const previewSource = document?.text ?? "";
   const isMarkdown = !!document && /\.(md|markdown|mdown)$/i.test(document.path);
   const isHtml = !!document && /\.html?$/i.test(document.path);
   const htmlDocument = useMemo(
@@ -228,25 +224,49 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
   );
   useEffect(() => {
     setPreview((isMarkdown || isHtml) && !document?.line);
-    setPreviewSource(document?.text ?? "");
     setPreviewError("");
   }, [document?.id]);
   useEffect(() => {
     if (document?.line) setPreview(false);
   }, [document?.jump]);
-  const html = useMemo(
-    () =>
-      DOMPurify.sanitize(markdown.render(previewSource), {
-        USE_PROFILES: { html: true },
-        FORBID_TAGS: ["img", "iframe", "style", "form"],
-        FORBID_ATTR: ["style"],
-      }),
-    [previewSource, uiLanguage],
+  const markdownPreview = useMemo(
+    () => (preview && isMarkdown ? renderMarkdownPreview(previewSource) : null),
+    [preview, isMarkdown, previewSource, uiLanguage, document?.id],
   );
+  useEffect(() => {
+    const article = markdownArticle.current;
+    if (!article || !document || document.external || !markdownPreview?.images.length) return;
+    const { directory, path } = document;
+    const { images } = markdownPreview;
+    const labels = article.querySelectorAll<HTMLElement>("[data-preview-image]");
+    const sources = new Map<string, string | null>();
+    let disposed = false;
+    async function loadImages() {
+      for (const label of labels) {
+        if (disposed) break;
+        const reference = images[Number(label.dataset.previewImage)];
+        if (!reference) continue;
+        if (!sources.has(reference.source))
+          sources.set(reference.source, await readMarkdownImage(directory, path, reference.source));
+        const source = sources.get(reference.source);
+        if (!source || disposed) continue;
+        const image = label.ownerDocument.createElement("img");
+        image.alt = reference.alt;
+        if (reference.title) image.title = reference.title;
+        image.decoding = "async";
+        image.onload = () => {
+          if (!disposed) label.replaceWith(image);
+        };
+        image.src = source;
+      }
+    }
+    void loadImages();
+    return () => {
+      disposed = true;
+    };
+  }, [document?.directory, document?.path, document?.external, markdownPreview]);
   if (!document) return null;
-  const filePath = clipboardPath(
-    `${displayDirectory(document.directory).replace(/[\\/]+$/, "")}/${document.path}`,
-  );
+  const filePath = openFilePath(document);
   return (
     <section className="file-editor" aria-label={tx("文件编辑器 {p0}", { p0: document.path })}>
       <header className="editor-header">
@@ -287,13 +307,7 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
                 : tx("已保存")}
         </span>
         {(isMarkdown || isHtml) && (
-          <button
-            aria-pressed={preview}
-            onClick={() => {
-              if (!preview) setPreviewSource(document.text);
-              setPreview(!preview);
-            }}
-          >
+          <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
             {preview ? tx("编辑") : tx("预览")}
           </button>
         )}
@@ -388,8 +402,10 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
               />
             </>
           )}
-          {preview && !isHtml && (
+          {markdownPreview && (
             <article
+              key={document.id}
+              ref={markdownArticle}
               className="markdown-preview"
               onClick={(event) => {
                 const link = (event.target as HTMLElement).closest("a");
@@ -400,7 +416,7 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
                   void invoke("open_external", { url: href }).catch((reason) =>
                     setPreviewError(String(reason)),
                   );
-                else if (!href.startsWith("#")) {
+                else if (!href.startsWith("#") && !document.external) {
                   try {
                     const parts = document.path.split("/").slice(0, -1);
                     for (const part of decodeURIComponent(href.split("#")[0]).split("/")) {
@@ -417,7 +433,7 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
                   }
                 }
               }}
-              dangerouslySetInnerHTML={{ __html: html }}
+              dangerouslySetInnerHTML={markdownPreview.markup}
             />
           )}
         </>

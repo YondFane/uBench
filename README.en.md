@@ -59,12 +59,15 @@ development tools tabs. The Maven tab opens the system-wide form directly.
 
 ## What you can do
 
-| Keep the work together | In uTerm                                                                                                      |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.         |
-| **Build & run**        | Build Java with Maven; run Java, Python and frontend projects with searchable logs and stop/restart controls. |
-| **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview Markdown and PDF.       |
-| **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                  |
+| Keep the work together | In uTerm                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.                     |
+| **Build & run**        | Build Java with Maven; run Java, Python and frontend projects with searchable logs and stop/restart controls.             |
+| **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview PDF and Markdown with local images. |
+| **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                              |
+
+In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
+files and folders. The file-tab context menu can close all, other, left or right file tabs.
 
 **Run tasks stay with their projects.** Java, Python and frontend panels open as full main-area tabs
 for the current project or Worktree, ahead of file tabs. Started tasks appear beside terminal and

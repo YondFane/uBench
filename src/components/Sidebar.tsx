@@ -645,11 +645,7 @@ export function Sidebar({
         <button
           className="row-label"
           disabled={active && activityDisabled}
-          draggable
-          onDragStart={(event) => {
-            event.dataTransfer.setData("application/x-uterm-session", session.id);
-            event.dataTransfer.effectAllowed = "move";
-          }}
+          data-pane-drag-session={session.id}
           title={breadcrumb ? `${breadcrumb} / ${session.name}` : session.name}
           aria-current={session.id === workspace?.selectedSession ? "true" : undefined}
           onClick={() => {

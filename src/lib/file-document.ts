@@ -18,6 +18,7 @@ export interface OpenFile extends FileData {
   id: number;
   directory: string;
   path: string;
+  external?: boolean;
   saved: string;
   line?: number;
   jump: number;
@@ -25,6 +26,21 @@ export interface OpenFile extends FileData {
 export function clipboardPath(path: string): string {
   if (isRemoteDirectory(path)) return displayDirectory(path);
   return displayLocalPath(path);
+}
+export function openFilePath(file: OpenFile): string {
+  return clipboardPath(
+    file.external
+      ? file.path
+      : `${displayDirectory(file.directory).replace(/[\\/]+$/, "")}/${file.path}`,
+  );
+}
+export function openFileLocation(file: OpenFile): { directory: string; path: string } {
+  if (!file.external) return { directory: file.directory, path: file.path };
+  const slash = file.path.lastIndexOf("/");
+  const separator = file.path.startsWith("/")
+    ? slash
+    : Math.max(slash, file.path.lastIndexOf("\\"));
+  return { directory: file.path.slice(0, separator + 1), path: file.path.slice(separator + 1) };
 }
 export function fileBytes(document: Pick<FileData, "text" | "bom">): string {
   return `${document.bom ? "\ufeff" : ""}${document.text}`;

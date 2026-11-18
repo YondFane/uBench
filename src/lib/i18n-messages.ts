@@ -853,6 +853,7 @@ export const messages: Record<string, string> = {
     "Delete workspace “{p0}”? Files on disk will not be deleted.",
   确认删除: "Confirm deletion",
   删除目录: "Delete directory",
+  删除文件: "Delete file",
   项目排序: "Project order",
   手动: "Manual",
   名称: "Name",
@@ -1076,11 +1077,16 @@ export const messages: Record<string, string> = {
   项目搜索: "Project search",
   刷新文件列表: "Refresh files",
   工作区标签: "Workspace tabs",
+  全部关闭: "Close all",
+  关闭其他标签: "Close other tabs",
+  关闭右侧标签: "Close tabs to the right",
+  关闭左侧标签: "Close tabs to the left",
   "关闭文件 {p0}": "Close file {p0}",
   "永久删除目录“{p0}”及其全部子目录和文件？此操作无法撤销。":
     "Permanently delete directory “{p0}” and all its subdirectories and files? This cannot be undone.",
   "永久删除文件“{p0}”？此操作无法撤销。": "Permanently delete file “{p0}”? This cannot be undone.",
   文件或目录名称: "File or directory name",
+  文件名: "File name",
   确定: "OK",
   "链接不能在此修改。": "Links cannot be modified here.",
   搜索文件路径: "Search file paths",
@@ -1418,6 +1424,13 @@ export const messages: Record<string, string> = {
     "A file or directory with that name already exists. Select the overwrite option to replace uploaded files.",
   "仅支持普通文件，不支持目录传输或链接。":
     "Only regular files are supported. Directory transfers and links are unavailable.",
+  "不支持复制链接或特殊文件。": "Links and special files cannot be copied.",
+  "文件路径无效。": "Invalid file path.",
+  "文件必须通过拖放选取。": "Select the file by dragging it into uTerm.",
+  "无法导入：项目根目录已存在同名文件或目录。":
+    "A file or folder with that name already exists in the project root.",
+  "未能打开部分拖入的文件：{p0}": "Could not open these dropped files: {p0}",
+  "未能导入部分拖入的文件：{p0}": "Could not import these dropped files: {p0}",
   "文件超过编辑或预览上限，请使用下载功能。":
     "The file exceeds the editing or preview limit. Download it instead.",
   "传输已取消。": "Transfer cancelled.",

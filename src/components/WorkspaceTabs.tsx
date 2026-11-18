@@ -1,20 +1,17 @@
 import { runLabel, taskLanguage, type RunTab } from "../lib/run-tabs";
 import { projectRunRootKey } from "../lib/useProjectRunSummary";
 import type { JavaTask } from "../lib/java-build";
-import { displayDirectory, isRemoteDirectory } from "../lib/file-target";
+import { isRemoteDirectory } from "../lib/file-target";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { clipboardPath, isDirty, type OpenFile } from "../lib/file-document";
+import { openFileLocation, openFilePath, isDirty, type OpenFile } from "../lib/file-document";
 import { setFileClipboard } from "../lib/file-clipboard";
 import type { SessionConfig } from "../lib/workspace";
 import { SessionIcon, ToolbarIcon } from "./SidebarIcon";
 import { TransientError } from "./TransientError";
-
-const filePath = (file: OpenFile) =>
-  clipboardPath(`${displayDirectory(file.directory).replace(/[\\/]+$/, "")}/${file.path}`);
 
 export function WorkspaceTabs({
   runTabs = [],
@@ -31,6 +28,7 @@ export function WorkspaceTabs({
   selectSession,
   selectFile,
   closeFile,
+  closeFiles,
   diff,
   selectDiff,
   closeDiff,
@@ -52,6 +50,7 @@ export function WorkspaceTabs({
   selectSession: (id: string) => void;
   selectFile: (file: OpenFile) => void;
   closeFile: (id: number) => void;
+  closeFiles: (ids: number[], keepId?: number) => void;
 }) {
   const language = useUiLanguage();
   const list = useRef<HTMLDivElement>(null);
@@ -116,7 +115,9 @@ export function WorkspaceTabs({
   async function copyText(file: OpenFile, path: boolean) {
     setMenu(null);
     try {
-      await navigator.clipboard.writeText(path ? filePath(file) : file.path.split(/[\\/]/).at(-1)!);
+      await navigator.clipboard.writeText(
+        path ? openFilePath(file) : file.path.split(/[\\/]/).at(-1)!,
+      );
     } catch (reason) {
       setError(tx("复制失败：{p0}", { p0: String(reason) }));
     }
@@ -155,6 +156,8 @@ export function WorkspaceTabs({
     runTabs.length,
   ]);
   const visibleSessions = sessions.filter((session) => session.id === activeSession);
+  const menuFiles = menu ? documents.filter((file) => file.directory === menu.file.directory) : [];
+  const menuIndex = menuFiles.findIndex((file) => file.id === menu?.file.id);
   if (!documents.length && !diff && !runTabs.length) return null;
   const diffActive = !activeRun && !!diff?.active;
   const hasActiveTab =
@@ -344,7 +347,7 @@ export function WorkspaceTabs({
                     ? 0
                     : -1
                 }
-                title={filePath(file)}
+                title={openFilePath(file)}
                 aria-haspopup="menu"
                 disabled={disabled}
                 onClick={() => selectFile(file)}
@@ -429,7 +432,7 @@ export function WorkspaceTabs({
               role="menuitem"
               disabled={isRemoteDirectory(menu.file.directory)}
               onClick={() => {
-                setFileClipboard({ directory: menu.file.directory, path: menu.file.path });
+                setFileClipboard(openFileLocation(menu.file));
                 setMenu(null);
               }}
             >
@@ -445,7 +448,7 @@ export function WorkspaceTabs({
               role="menuitem"
               disabled={isRemoteDirectory(menu.file.directory)}
               onClick={() => {
-                const { directory, path } = menu.file;
+                const { directory, path } = openFileLocation(menu.file);
                 setMenu(null);
                 void invoke("file_reveal", { directory, path }).catch((reason) =>
                   setError(String(reason)),
@@ -454,6 +457,42 @@ export function WorkspaceTabs({
             >
               {tx("在文件管理器中打开")}
             </button>
+            <hr />
+            {[
+              { label: tx("全部关闭"), files: menuFiles, keepId: undefined },
+              {
+                label: tx("关闭其他标签"),
+                files: menuFiles.filter((file) => file.id !== menu.file.id),
+                keepId: menu.file.id,
+              },
+              {
+                label: tx("关闭右侧标签"),
+                files: menuFiles.slice(menuIndex + 1),
+                keepId: menu.file.id,
+              },
+              {
+                label: tx("关闭左侧标签"),
+                files: menuFiles.slice(0, menuIndex),
+                keepId: menu.file.id,
+              },
+            ].map(({ label, files, keepId }) => (
+              <button
+                key={label}
+                role="menuitem"
+                disabled={disabled || menuIndex < 0 || files.length === 0}
+                onClick={() => {
+                  setMenu(null);
+                  closeFiles(
+                    files.map((file) => file.id),
+                    keepId,
+                  );
+                  if (keepId !== undefined)
+                    document.getElementById(`workspace-file-${keepId}`)?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>,
           document.body,
         )}

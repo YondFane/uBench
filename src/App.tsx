@@ -78,6 +78,7 @@ import type { FileMode } from "./components/FilePanel";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import { DeferredFileEditor } from "./components/DeferredFileEditor";
 import { useFileDocument } from "./lib/useFileDocument";
+import { useDesktopFileDrop } from "./lib/useDesktopFileDrop";
 import { Sidebar } from "./components/Sidebar";
 import type { SidebarMenu } from "./components/Sidebar";
 import { TerminalWorkspace } from "./components/TerminalWorkspace";
@@ -1468,6 +1469,42 @@ export function App() {
             ?.directory ??
           runtime?.home ??
           "");
+  const [fileImportRevision, setFileImportRevision] = useState(0);
+  const localDropDirectory = workspace && !activeSsh ? fileDirectory : "";
+  const importDirectory =
+    localDropDirectory && localDropDirectory === selectedRunDirectory ? localDropDirectory : "";
+  const fileDropTarget = useDesktopFileDrop(
+    runtime?.platform,
+    (target, paths) => {
+      setError("");
+      if (target === "open" && localDropDirectory) {
+        void editor.openDropped(
+          localDropDirectory,
+          paths,
+          () => {
+            setActiveRun(null);
+            setGitDiffActive(false);
+          },
+          setError,
+        );
+      } else if (target === "import" && importDirectory) {
+        void importDroppedFiles(importDirectory, paths);
+      }
+    },
+    setError,
+  );
+  async function importDroppedFiles(directory: string, paths: string[]) {
+    const failures: string[] = [];
+    for (const source of paths) {
+      try {
+        await invoke("file_import_dropped", { directory, source });
+      } catch (reason) {
+        failures.push(`${source.split(/[\\/]/).at(-1)}: ${localizeMessage(String(reason))}`);
+      }
+    }
+    setFileImportRevision((value) => value + 1);
+    if (failures.length) setError(tx("未能导入部分拖入的文件：{p0}", { p0: failures.join("\n") }));
+  }
   const visibleRunTabs =
     selectedRunDirectory && !activeRedis && !activeDatabase && !activeSsh
       ? runTabs.filter(
@@ -2786,7 +2823,10 @@ export function App() {
         />
       )}
       {runtime && <RemoteTransferShelf />}
-      <main>
+      <main
+        data-file-drop-target={localDropDirectory ? "open" : undefined}
+        data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
+      >
         <header className="toolbar" data-tauri-drag-region>
           <div className="workspace-heading" data-tauri-drag-region>
             {!sidebarVisible && (
@@ -3089,7 +3129,7 @@ export function App() {
           selectSession={revealTaskbarSession}
           selectFile={(file) => {
             setActiveRun(null);
-            void editor.open(file.directory, file.path);
+            void editor.open(file.directory, file.path, undefined, file.external);
           }}
           diff={
             gitOpen && gitExpanded && gitDiffPath
@@ -3104,6 +3144,7 @@ export function App() {
           }
           closeDiff={() => changeGitExpanded(false)}
           closeFile={(id) => void editor.close(undefined, id)}
+          closeFiles={(ids, keepId) => void editor.closeFiles(ids, keepId)}
         />
         {activeDatabase && selectedDatabaseId === "components" && (
           <div className="database-component-workspace">
@@ -3502,6 +3543,9 @@ export function App() {
           directory={fileDirectory}
           mode={fileMode}
           request={fileRequest}
+          importRevision={fileImportRevision}
+          dropEnabled={!!importDirectory && fileMode === "tree"}
+          dropActive={fileDropTarget === "import"}
           setMode={setFileMode}
           open={(path, line) => void editor.open(fileDirectory, path, line)}
           beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}

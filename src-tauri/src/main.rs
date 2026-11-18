@@ -384,6 +384,16 @@ fn main() {
         })
         .manage(std::sync::Arc::new(sessions::Sessions::default()))
         .manage(files::EditorGuard::default())
+        .manage(files::DroppedFiles::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) =
+                    event
+                {
+                    window.state::<files::DroppedFiles>().record(paths);
+                }
+            }
+        })
         .manage(ssh::SshFiles::default())
         .manage(ssh_auth::SshAuth::default())
         .manage(ssh_tunnels::SshTunnels::default())
@@ -477,6 +487,8 @@ fn main() {
             files::files_list,
             files::file_mutate,
             files::file_copy,
+            files::file_open_dropped,
+            files::file_import_dropped,
             files::file_reveal,
             files::file_read,
             files::file_save,

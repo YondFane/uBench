@@ -114,7 +114,7 @@ function Folder({
     <ul className="file-tree" aria-label={path || tx("项目文件")}>
       {error && <li role="alert">{localizeMessage(error)}</li>}
       {!listing && !error && <li className="muted">{tx("正在读取…")}</li>}
-      {edit && !edit.rename && edit.path === path && (
+      {edit?.node && !edit.rename && edit.path === path && (
         <li style={{ paddingLeft: 12 + depth * 15 }}>{edit.node}</li>
       )}
       {listing?.entries.map((entry) => {
@@ -218,6 +218,9 @@ export function FilePanel({
   setMode,
   open,
   beforeMutation,
+  importRevision = 0,
+  dropEnabled = false,
+  dropActive = false,
 }: {
   resizeHandle: ReactNode;
   headerActions: ReactNode;
@@ -228,21 +231,28 @@ export function FilePanel({
   setMode: (mode: FileMode) => void;
   open: (path: string, line?: number) => void;
   beforeMutation: (action: () => void) => void;
+  importRevision?: number;
+  dropEnabled?: boolean;
+  dropActive?: boolean;
 }) {
   useUiLanguage();
 
   const hidden = true;
-  const [revision, setRevision] = useState(0);
+  const [localRevision, setRevision] = useState(0);
+  const revision = localRevision + importRevision;
   const [target, setTarget] = useState<Entry | null>(null);
   const [action, setAction] = useState("file");
   const [name, setName] = useState("");
   const [mutating, setMutating] = useState(false);
-  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const mutationDialog = useRef<HTMLDialogElement>(null);
   const cancelDelete = useRef<HTMLButtonElement>(null);
-  const deleteTitle = useId();
+  const mutationTitle = useId();
   const mutationAttempt = useRef(0);
   const mutationInFlight = useRef(false);
-  const directoryDelete = action === "delete" && !!target?.directory;
+  const confirmingDelete = action === "delete" && !!target;
+  const creatingFile = action === "file" && !!target;
+  const hasMutationDialog = confirmingDelete || creatingFile;
+  const showMutationDialog = creatingFile || (confirmingDelete && !mutating);
   const [menu, setMenu] = useState<{ entry: Entry; x: number; y: number; quick?: boolean } | null>(
     null,
   );
@@ -264,21 +274,22 @@ export function FilePanel({
     setFocusedEntry(null);
     setError("");
   }, [directory]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       mutationAttempt.current++;
     };
   }, []);
   useEffect(() => {
-    if (!directoryDelete || mutating) return;
-    const dialog = deleteDialog.current;
+    if (!showMutationDialog) return;
+    const dialog = mutationDialog.current;
     dialog?.showModal();
-    cancelDelete.current?.focus();
+    if (creatingFile) dialog?.querySelector("input")?.focus();
+    else cancelDelete.current?.focus();
     return () => dialog?.close();
-  }, [directoryDelete, target, mutating]);
+  }, [showMutationDialog, target, creatingFile]);
   function dismissMutation() {
     mutationAttempt.current++;
-    deleteDialog.current?.close();
+    mutationDialog.current?.close();
     setTarget(null);
     const row = [...(results.current?.querySelectorAll<HTMLButtonElement>(".file-row") ?? [])].find(
       (entry) => entry.dataset.path === target?.path,
@@ -452,9 +463,29 @@ export function FilePanel({
       clearTimeout(timer);
     };
   }, [directory, query, mode, sensitive, hidden, revision]);
+  const cancelMutation = (
+    <button
+      ref={confirmingDelete ? cancelDelete : undefined}
+      type="button"
+      disabled={mutating}
+      onClick={dismissMutation}
+    >
+      {tx("取消")}
+    </button>
+  );
+  const confirmMutation = (
+    <button
+      className={confirmingDelete ? "danger" : undefined}
+      disabled={mutating || target?.symlink || (action !== "delete" && !name.trim())}
+    >
+      {confirmingDelete ? tx("确认删除") : creatingFile ? tx("创建") : tx("确定")}
+    </button>
+  );
   const mutationForm = target && (
     <form
-      className={action === "delete" ? "file-management" : "file-inline-edit"}
+      className={
+        confirmingDelete ? "file-management" : creatingFile ? undefined : "file-inline-edit"
+      }
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !mutating) {
@@ -475,33 +506,39 @@ export function FilePanel({
         const attempt = ++mutationAttempt.current;
         // Release the modal before editor save protection opens its own dialog.
         // 在编辑器保存保护打开自身窗口前，先关闭当前模态窗口。
-        if (directoryDelete) deleteDialog.current?.close();
-        beforeMutation(() => {
+        if (confirmingDelete) mutationDialog.current?.close();
+        const mutate = () => {
           if (
             attempt !== mutationAttempt.current ||
             currentDirectory.current !== directory ||
             mutationInFlight.current
           )
             return;
-          mutationAttempt.current++;
+          const operation = ++mutationAttempt.current;
           mutationInFlight.current = true;
           setMutating(true);
           setError("");
           void fileInvoke("file_mutate", { directory, path: target.path, action, name })
             .then(() => {
-              if (currentDirectory.current !== directory) return;
+              if (operation !== mutationAttempt.current || currentDirectory.current !== directory)
+                return;
               setTarget(null);
               setRevision((value) => value + 1);
+              if (creatingFile) {
+                mutationDialog.current?.close();
+                open(target.path ? `${target.path}/${name}` : name);
+              }
             })
             .catch((reason) => {
-              if (currentDirectory.current !== directory) return;
+              if (operation !== mutationAttempt.current || currentDirectory.current !== directory)
+                return;
               setError(
                 action === "delete" && remote
                   ? tx("删除失败，部分内容可能已删除：{error}", {
                       error: localizeMessage(String(reason)),
                     })
                   : String(reason),
-                true,
+                !creatingFile,
               );
               if (action === "delete") setRevision((value) => value + 1);
             })
@@ -509,19 +546,24 @@ export function FilePanel({
               mutationInFlight.current = false;
               setMutating(false);
             });
-        });
+        };
+        // Creation cannot overwrite an open file. Opening the new tab uses the editor's save guard.
+        // 新建操作不会覆盖已打开的文件，打开新标签时会经过编辑器的保存保护。
+        if (action === "file" || action === "directory") mutate();
+        else beforeMutation(mutate);
       }}
     >
-      {directoryDelete && (
+      {confirmingDelete && (
         <>
-          <h2 id={deleteTitle}>{tx("删除目录")}</h2>
+          <h2 id={mutationTitle}>{tx(target.directory ? "删除目录" : "删除文件")}</h2>
           <p className="file-delete-path">
             {clipboardPath(`${displayDirectory(directory).replace(/[\\/]+$/, "")}/${target.path}`)}
           </p>
         </>
       )}
+      {creatingFile && <h2 id={mutationTitle}>{tx("新建文件")}</h2>}
       {action === "delete" ? (
-        <p>
+        <p id={`${mutationTitle}-warning`}>
           {tx(
             target.directory
               ? "永久删除目录“{p0}”及其全部子目录和文件？此操作无法撤销。"
@@ -531,11 +573,13 @@ export function FilePanel({
         </p>
       ) : (
         <input
-          autoFocus
+          autoFocus={!creatingFile}
           key={`${action}:${target.path}`}
           onFocus={(event) => event.currentTarget.select()}
-          disabled={mutating}
-          aria-label={tx("文件或目录名称")}
+          disabled={mutating && !creatingFile}
+          readOnly={mutating && creatingFile}
+          aria-label={tx(creatingFile ? "文件名" : "文件或目录名称")}
+          placeholder={creatingFile ? tx("文件名") : undefined}
           required
           maxLength={255}
           value={name}
@@ -545,28 +589,29 @@ export function FilePanel({
           }}
         />
       )}
-      {directoryDelete && (
-        <button ref={cancelDelete} type="button" disabled={mutating} onClick={dismissMutation}>
-          {tx("取消")}
-        </button>
+      {hasMutationDialog && error && <p role="alert">{localizeMessage(error)}</p>}
+      {creatingFile ? (
+        <div>
+          {cancelMutation}
+          {confirmMutation}
+        </div>
+      ) : (
+        <>
+          {confirmingDelete && cancelMutation}
+          {confirmMutation}
+          {!confirmingDelete && cancelMutation}
+        </>
       )}
-      <button
-        className={directoryDelete ? "danger" : undefined}
-        disabled={mutating || target.symlink || (action !== "delete" && !name.trim())}
-      >
-        {action === "delete" ? tx("确认删除") : tx("确定")}
-      </button>
-      {!directoryDelete && (
-        <button type="button" disabled={mutating} onClick={dismissMutation}>
-          {tx("取消")}
-        </button>
-      )}
-      {directoryDelete && error && <p role="alert">{localizeMessage(error)}</p>}
       {target.symlink && <p>{tx("链接不能在此修改。")}</p>}
     </form>
   );
   return (
-    <aside className="file-panel" aria-label={tx("文件面板")}>
+    <aside
+      className="file-panel"
+      aria-label={tx("文件面板")}
+      data-file-drop-target={dropEnabled ? "import" : undefined}
+      data-file-drop-active={dropEnabled && dropActive ? "true" : undefined}
+    >
       {resizeHandle}
       <header className="inspector-header">{headerActions}</header>
       <div role="tablist" aria-label={tx("文件视图")} className="inspector-tabs">
@@ -642,24 +687,27 @@ export function FilePanel({
           </label>
         )}
       </div>
-      {action === "delete" &&
-        (directoryDelete
-          ? createPortal(
-              <dialog
-                ref={deleteDialog}
-                className="name-dialog file-delete-dialog"
-                aria-labelledby={deleteTitle}
-                onCancel={(event) => {
-                  event.preventDefault();
-                  if (!mutating) dismissMutation();
-                }}
-              >
-                {mutationForm}
-              </dialog>,
-              document.body,
-            )
-          : mutationForm)}
-      {error && mode === "tree" && !directoryDelete && <p role="alert">{localizeMessage(error)}</p>}
+      {hasMutationDialog &&
+        createPortal(
+          <dialog
+            ref={mutationDialog}
+            className={
+              confirmingDelete ? "name-dialog file-delete-dialog" : "name-dialog file-create-dialog"
+            }
+            aria-labelledby={mutationTitle}
+            aria-describedby={confirmingDelete ? `${mutationTitle}-warning` : undefined}
+            onCancel={(event) => {
+              event.preventDefault();
+              if (!mutating) dismissMutation();
+            }}
+          >
+            {mutationForm}
+          </dialog>,
+          document.body,
+        )}
+      {error && mode === "tree" && !hasMutationDialog && (
+        <p role="alert">{localizeMessage(error)}</p>
+      )}
       {gitStatus.error && (
         <p className="inspector-message" role="alert">
           {tx("无法读取 Git 文件状态：{p0}", { p0: localizeMessage(gitStatus.error) })}
@@ -746,7 +794,11 @@ export function FilePanel({
             gitStates={gitStatus.states}
             edit={
               target && action !== "delete"
-                ? { path: target.path, rename: action === "rename", node: mutationForm }
+                ? {
+                    path: target.path,
+                    rename: action === "rename",
+                    node: creatingFile ? null : mutationForm,
+                  }
                 : null
             }
             open={open}

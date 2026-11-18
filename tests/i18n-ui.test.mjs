@@ -273,7 +273,8 @@ test("real settings tabs, commands and panels render in both languages without u
       copyFail = false;
       await act(async () => folder.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
       await click("New file");
-      const nameInput = host.querySelector("input");
+      const nameInput = document.querySelector("dialog[open] input");
+      assert.ok(nameInput, "The file name dialog is open");
       const countBefore = calls.filter((command) => command === "file_copy").length;
       const pasteKey = new dom.window.KeyboardEvent("keydown", {
         key: "v",
@@ -626,9 +627,6 @@ test("real settings tabs, commands and panels render in both languages without u
           onAgentState: noop,
           onDetectedAgent: noop,
           onPaneDragStart: noop,
-          onDragOver: noop,
-          onDragLeave: noop,
-          onDrop: noop,
         };
         for (const language of ["en", "zh-Hans"]) {
           i18n.setUiLanguage(language);

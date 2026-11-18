@@ -688,9 +688,6 @@ export function PythonRunPanel({
             onAgentState={() => {}}
             onDetectedAgent={() => {}}
             onPaneDragStart={() => {}}
-            onDragOver={() => {}}
-            onDragLeave={() => {}}
-            onDrop={() => {}}
           />
         ) : (
           <p className="java-help">

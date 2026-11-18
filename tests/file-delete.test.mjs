@@ -147,13 +147,22 @@ test("file deletion requires explicit confirmation, preserves save guards and re
         assert.equal(document.querySelector(".file-delete-dialog"), null);
         assert.equal(writes.length, 0);
         await click(await menuFor("file.txt"));
-        assert.match(document.querySelector(".file-management p").textContent, /file\.txt/);
-        assert.doesNotMatch(
-          document.querySelector(".file-management p").textContent,
-          /subdirectories|子目录/,
+        const fileDialog = document.querySelector(".file-delete-dialog");
+        assert.equal(fileDialog.open, true);
+        assert.equal(fileDialog.parentElement, document.body);
+        assert.equal(document.querySelector(".file-panel .file-management"), null);
+        assert.equal(
+          fileDialog.querySelector("h2").textContent,
+          language === "en" ? "Delete file" : "删除文件",
         );
+        const fileWarning = document.getElementById(fileDialog.getAttribute("aria-describedby"));
+        assert.match(fileWarning.textContent, /file\.txt/);
+        assert.doesNotMatch(fileWarning.textContent, /subdirectories|子目录/);
+        assert.equal(document.activeElement.textContent, language === "en" ? "Cancel" : "取消");
         await click(document.querySelector('.file-management button[type="button"]'));
-        await click(await menuFor("folder"));
+        assert.equal(document.activeElement.dataset.path, "file.txt");
+        assert.equal(writes.length, 0);
+        await click(await menuFor("file.txt"));
         await submit();
         assert.equal(writes.length, 0);
         assert.equal(document.querySelector(".file-delete-dialog").open, false);
@@ -172,7 +181,7 @@ test("file deletion requires explicit confirmation, preserves save guards and re
         const write = writes.at(-1);
         assert.deepEqual(write.args, {
           ...(directory === "/fixture" ? { directory } : { root: descriptor }),
-          path: "folder",
+          path: "file.txt",
           action: "delete",
           name: "",
         });
@@ -184,7 +193,7 @@ test("file deletion requires explicit confirmation, preserves save guards and re
         assert.equal(writes.length, 2);
         await act(async () => finish());
         assert.equal(document.querySelector(".file-management"), null);
-        assert.equal(document.querySelector('.file-row[title="folder"]'), null);
+        assert.equal(document.querySelector('.file-row[title="file.txt"]'), null);
         await act(async () => guardedAction());
         assert.equal(writes.length, 2);
       }

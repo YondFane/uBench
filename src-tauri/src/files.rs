@@ -3,6 +3,7 @@ use ignore::WalkBuilder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
@@ -17,6 +18,25 @@ const PREVIEW_LIMIT: usize = 8 * 1024 * 1024;
 static WRITES: Mutex<()> = Mutex::new(());
 #[derive(Default)]
 pub struct EditorGuard(pub AtomicBool);
+
+#[derive(Default)]
+pub struct DroppedFiles(Mutex<HashSet<PathBuf>>);
+
+impl DroppedFiles {
+    pub fn record(&self, paths: &[PathBuf]) {
+        if let Ok(mut dropped) = self.0.lock() {
+            dropped.extend(paths.iter().cloned());
+        }
+    }
+
+    fn check(&self, source: &Path) -> Result<(), String> {
+        let dropped = self.0.lock().map_err(|error| error.to_string())?;
+        if !source.is_absolute() || !dropped.contains(source) {
+            return Err("文件必须通过拖放选取。".into());
+        }
+        Ok(())
+    }
+}
 #[tauri::command]
 pub fn editor_guard(app: tauri::AppHandle, active: bool) {
     app.state::<EditorGuard>().0.store(active, Ordering::SeqCst);
@@ -265,6 +285,52 @@ fn reject_copy_link(path: &Path) -> Result<std::fs::Metadata, String> {
     Ok(metadata)
 }
 
+fn import_dropped_file(directory: &str, source: &Path) -> Result<(), String> {
+    let _guard = WRITES.lock().map_err(|error| error.to_string())?;
+    let metadata = reject_copy_link(source)?;
+    if !metadata.is_file() {
+        return Err("仅支持普通文件，不支持目录传输或链接。".into());
+    }
+    let (root, _) = resolve(directory, "")?;
+    let target = root.join(source.file_name().ok_or("文件路径无效。")?);
+    let collision = "无法导入：项目根目录已存在同名文件或目录。";
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(collision.into());
+    }
+    let mut input = std::fs::File::open(source).map_err(|error| error.to_string())?;
+    let mut staged = tempfile::Builder::new()
+        .prefix(".uterm-file-import-")
+        .tempfile_in(root)
+        .map_err(|error| error.to_string())?;
+    std::io::copy(&mut input, &mut staged).map_err(|error| error.to_string())?;
+    staged
+        .as_file()
+        .set_permissions(metadata.permissions())
+        .map_err(|error| error.to_string())?;
+    staged
+        .persist_noclobber(target)
+        .map(|_| ())
+        .map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                collision.into()
+            } else {
+                error.to_string()
+            }
+        })
+}
+
+#[tauri::command]
+pub async fn file_import_dropped(
+    app: tauri::AppHandle,
+    directory: String,
+    source: PathBuf,
+) -> Result<(), String> {
+    app.state::<DroppedFiles>().check(&source)?;
+    tauri::async_runtime::spawn_blocking(move || import_dropped_file(&directory, &source))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn copy_tree(source: &Path, target: &Path, depth: usize, count: &mut usize) -> Result<(), String> {
     *count += 1;
     if depth > 64 || *count > 100_000 {
@@ -432,6 +498,52 @@ pub struct Document {
     bom: bool,
     readonly: bool,
     pub(crate) notice: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct DroppedDocument {
+    path: String,
+    external: bool,
+    data: Document,
+}
+
+fn open_dropped_file(directory: &str, source: &Path) -> Result<DroppedDocument, String> {
+    if !reject_copy_link(source)?.is_file() {
+        return Err("仅支持普通文件，不支持目录传输或链接。".into());
+    }
+    let (root, _) = resolve(directory, "")?;
+    let canonical = source.canonicalize().map_err(|error| error.to_string())?;
+    if let Ok(relative) = canonical.strip_prefix(root) {
+        let path = relative
+            .to_str()
+            .ok_or("文件路径无效。")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let data = read(directory, &path)?;
+        return Ok(DroppedDocument {
+            path,
+            external: false,
+            data,
+        });
+    }
+    let data = document_from_bytes(read_bytes(&canonical, PREVIEW_LIMIT)?, true)?;
+    let path = source.to_str().ok_or("文件路径无效。")?.to_owned();
+    Ok(DroppedDocument {
+        path,
+        external: true,
+        data,
+    })
+}
+
+#[tauri::command]
+pub async fn file_open_dropped(
+    app: tauri::AppHandle,
+    directory: String,
+    source: PathBuf,
+) -> Result<DroppedDocument, String> {
+    app.state::<DroppedFiles>().check(&source)?;
+    tauri::async_runtime::spawn_blocking(move || open_dropped_file(&directory, &source))
+        .await
+        .map_err(|error| error.to_string())?
 }
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -747,6 +859,54 @@ pub async fn files_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dropped_files_open_in_scope_and_import_at_the_root_without_overwrite() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("project");
+        let nested = root.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        let text = nested.join("notes.txt");
+        let image = fixture.path().join("示例 image.png");
+        std::fs::write(&text, "notes").unwrap();
+        std::fs::write(&image, b"\x89PNG\r\n\x1a\npreview").unwrap();
+        let directory = root.to_str().unwrap();
+        let dropped = DroppedFiles::default();
+        assert!(dropped.check(&image).is_err());
+        dropped.record(&[text.clone(), image.clone()]);
+        assert!(dropped.check(&image).is_ok());
+        assert!(dropped.check(&fixture.path().join("other.png")).is_err());
+        let project_file = open_dropped_file(directory, &text).unwrap();
+        assert_eq!(project_file.path, "nested/notes.txt");
+        assert!(!project_file.external && !project_file.data.readonly);
+        let preview = open_dropped_file(directory, &image).unwrap();
+        assert_eq!(preview.path, image.to_str().unwrap());
+        assert!(preview.external && preview.data.readonly);
+        assert_eq!(preview.data.kind, "image");
+
+        import_dropped_file(directory, &image).unwrap();
+        let copy = root.join(image.file_name().unwrap());
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            std::fs::read(&image).unwrap()
+        );
+        std::fs::write(&image, "new content").unwrap();
+        assert!(import_dropped_file(directory, &image).is_err());
+        assert_ne!(
+            std::fs::read(&copy).unwrap(),
+            std::fs::read(&image).unwrap()
+        );
+        assert!(import_dropped_file(directory, &nested).is_err());
+        assert!(open_dropped_file(directory, &nested).is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+        #[cfg(unix)]
+        {
+            let link = fixture.path().join("link.png");
+            std::os::unix::fs::symlink(&image, &link).unwrap();
+            assert!(import_dropped_file(directory, &link).is_err());
+            assert!(open_dropped_file(directory, &link).is_err());
+        }
+    }
+
     #[test]
     fn listing_keeps_directories_first_and_case_insensitive_unicode_order() {
         let fixture = tempfile::tempdir().unwrap();
