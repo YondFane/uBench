@@ -1,16 +1,20 @@
 import { panelCollapseWidth } from "./sidebar-layout.ts";
+const minimumContentWidth = 320;
 
 export function inspectorDragLayout(available: number, requestedWidth: number) {
   return {
-    ...inspectorLayout(available, requestedWidth / Math.max(560, available)),
+    ...inspectorLayout(
+      available,
+      requestedWidth / Math.max(minimumContentWidth + panelCollapseWidth, available),
+    ),
     hidden: requestedWidth <= panelCollapseWidth,
   };
 }
 
 export function inspectorLayout(availableWidth: number, ratio: number) {
-  const available = Math.max(560, availableWidth);
+  const available = Math.max(minimumContentWidth + panelCollapseWidth, availableWidth);
   const minimum = panelCollapseWidth;
-  const maximum = Math.min(available - 320, available * 0.6);
+  const maximum = Math.min(available - minimumContentWidth, available * 0.6);
   const width = Math.max(minimum, Math.min(maximum, available * ratio));
   return { available, minimum, maximum, width, ratio: width / available };
 }

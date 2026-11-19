@@ -36,6 +36,15 @@ test("width follows the available space without losing the requested ratio", () 
   assert.equal(inspectorLayout(852, 1).width, 511.2);
 });
 
+test("a narrow desktop keeps the inspector within the actual remaining width", () => {
+  for (const available of [392, 448, 560]) {
+    const layout = inspectorLayout(available, 0.35);
+    assert.equal(layout.available, available);
+    assert.ok(layout.width + 320 <= available);
+    assert.equal(inspectorDragLayout(available, 31).width, 31);
+  }
+});
+
 test("inspector columns require renderable content instead of only an open preference", () => {
   const panels = { files: false, directory: false, git: false, github: false };
   for (const key of Object.keys(panels)) {

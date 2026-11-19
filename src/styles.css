@@ -2290,32 +2290,44 @@ select:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.file-row[data-git-status="modified"] {
+.file-row[data-git-status="modified"],
+.git-file[data-git-status="modified"] {
   color: #deb573;
 }
 .file-row[data-git-status="added"],
-.file-row[data-git-status="untracked"] {
+.git-file[data-git-status="added"],
+.file-row[data-git-status="untracked"],
+.git-file[data-git-status="untracked"] {
   color: #72c78b;
 }
 .file-row[data-git-status="deleted"],
-.file-row[data-git-status="conflict"] {
+.git-file[data-git-status="deleted"],
+.file-row[data-git-status="conflict"],
+.git-file[data-git-status="conflict"] {
   color: #e18a8a;
 }
-.file-row[data-git-status="renamed"] {
+.file-row[data-git-status="renamed"],
+.git-file[data-git-status="renamed"] {
   color: #83b8e5;
 }
-:root[data-appearance="light"] .file-row[data-git-status="modified"] {
+:root[data-appearance="light"] .file-row[data-git-status="modified"],
+:root[data-appearance="light"] .git-file[data-git-status="modified"] {
   color: #8c5e0a;
 }
 :root[data-appearance="light"] .file-row[data-git-status="added"],
-:root[data-appearance="light"] .file-row[data-git-status="untracked"] {
+:root[data-appearance="light"] .git-file[data-git-status="added"],
+:root[data-appearance="light"] .file-row[data-git-status="untracked"],
+:root[data-appearance="light"] .git-file[data-git-status="untracked"] {
   color: #237a3b;
 }
 :root[data-appearance="light"] .file-row[data-git-status="deleted"],
-:root[data-appearance="light"] .file-row[data-git-status="conflict"] {
+:root[data-appearance="light"] .git-file[data-git-status="deleted"],
+:root[data-appearance="light"] .file-row[data-git-status="conflict"],
+:root[data-appearance="light"] .git-file[data-git-status="conflict"] {
   color: #b23a3a;
 }
-:root[data-appearance="light"] .file-row[data-git-status="renamed"] {
+:root[data-appearance="light"] .file-row[data-git-status="renamed"],
+:root[data-appearance="light"] .git-file[data-git-status="renamed"] {
   color: #245f99;
 }
 .file-git-status {
@@ -6871,4 +6883,98 @@ button:hover:not(:disabled) > .close-icon > circle {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.git-file-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.git-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-file-directory {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+.git-file[data-git-status] .git-status {
+  color: inherit;
+}
+.git-changes-tree,
+.git-changes-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.git-change-directory {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 16px);
+  margin: 0 8px;
+  height: 28px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--ui-text);
+  font-size: 12px;
+}
+.git-change-directory .sidebar-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--ui-muted);
+}
+.git-change-chevron {
+  flex: 0 0 9px;
+  color: var(--ui-muted);
+}
+.git-directory-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.git-change-count {
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.git-content h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.git-navigation {
+  gap: 4px;
+  min-width: 0;
+}
+.git-navigation > .inspector-tabs {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+}
+.git-navigation > .git-changes-view {
+  flex: 0 0 26px;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.git-navigation > .inspector-tabs > button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
