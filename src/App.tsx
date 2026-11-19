@@ -64,7 +64,7 @@ import {
   shortcutLabel,
   shortcutCommand,
 } from "./lib/settings";
-import type { CommandId } from "./lib/settings";
+import type { CommandId, FontSizeSetting } from "./lib/settings";
 import { isDirty } from "./lib/file-document";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -633,6 +633,7 @@ export function App() {
   const [fileMode, setFileMode] = useState<FileMode>("tree");
   const [fileRequest, setFileRequest] = useState(0);
   const notes = useNotes();
+  const [notesToolbarHost, setNotesToolbarHost] = useState<HTMLDivElement | null>(null);
   const editor = useFileDocument(settings.fileTabLimit, notes.beforeExit);
   useEffect(() => {
     if (editor.document) {
@@ -1557,7 +1558,8 @@ export function App() {
   useEffect(() => {
     setZoomedGroup(null);
   }, [workspace?.selectedProject, workspace?.selectedWorkspace, activeGroupId]);
-  function contentFontKey(): "fontSize" | "fileFontSize" | "gitDiffFontSize" | null {
+  function contentFontKey(): FontSizeSetting | null {
+    if (notes.active) return "noteFontSize";
     if (javaPanelHasFocus()) return "fontSize";
     if (gitOpen && gitExpanded && gitDiffActive) return "gitDiffFontSize";
     if (editor.document)
@@ -1570,7 +1572,16 @@ export function App() {
     if (!runtime || !workspace || editor.transitioning || editor.pending) return false;
     if (notes.active)
       return (
-        !notes.busy && ["palette", "settings", "agents", "close", "toggleSidebar"].includes(id)
+        !notes.busy &&
+        [
+          "palette",
+          "settings",
+          "agents",
+          "close",
+          "toggleSidebar",
+          "fontDecrease",
+          "fontIncrease",
+        ].includes(id)
       );
     if (javaPanelHasFocus()) {
       if (id === "close" || id === "terminalSearch") return true;
@@ -2830,7 +2841,10 @@ export function App() {
         data-file-drop-target={localDropDirectory ? "open" : undefined}
         data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
       >
-        <header className="toolbar" data-tauri-drag-region>
+        <header
+          className={notes.active ? "toolbar notes-toolbar-header" : "toolbar"}
+          data-tauri-drag-region
+        >
           <div className="workspace-heading" data-tauri-drag-region>
             {!sidebarVisible && (
               <button
@@ -2872,6 +2886,7 @@ export function App() {
               />
             )}
           </div>
+          {notes.active && <div className="notes-toolbar-host" ref={setNotesToolbarHost} />}
           <div className="toolbar-actions" hidden={notes.active}>
             {runtime &&
               selected &&
@@ -3015,7 +3030,7 @@ export function App() {
               </p>
             }
           >
-            <NotesEditor notes={notes} />
+            <NotesEditor notes={notes} toolbarHost={notesToolbarHost} />
           </Suspense>
         )}
         {!notes.active && activeSsh && activeSshConnection && (

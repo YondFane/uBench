@@ -3,9 +3,9 @@ import { englishMessages } from "../src/lib/i18n.ts";
 import { sourceFiles, sourceTree, parseSource, walk, hasHan, backendKeys } from "./i18n-source.mjs";
 
 const catalogData = {
-  "src/lib/settings.ts": ["commands"],
+  "src/lib/settings.ts": ["commands", "interfaceFonts", "terminalFonts"],
   "src/lib/interface-themes.ts": ["interfaceThemes"],
-  "src/components/SettingsPanel.tsx": ["tabs", "interfaceFonts", "terminalFonts"],
+  "src/components/SettingsPanel.tsx": ["tabs"],
 };
 export function checkSources() {
   const issues = [];

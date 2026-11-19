@@ -39,6 +39,18 @@ struct Metadata {
     title: String,
     format: NoteFormat,
     pinned: bool,
+    #[serde(
+        default,
+        rename = "notebookId",
+        skip_serializing_if = "Option::is_none"
+    )]
+    notebook_id: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Notebook {
+    id: String,
+    title: String,
 }
 
 #[derive(Serialize)]
@@ -62,14 +74,23 @@ pub struct Note {
 #[derive(Serialize)]
 pub struct Listing {
     notes: Vec<Summary>,
+    notebooks: Vec<Notebook>,
     skipped: usize,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum NoteChange {
-    Rename { title: String },
-    Pin { pinned: bool },
+    Rename {
+        title: String,
+    },
+    Pin {
+        pinned: bool,
+    },
+    Move {
+        #[serde(rename = "notebookId")]
+        notebook_id: Option<String>,
+    },
     Trash,
     Restore,
     Purge,
@@ -131,6 +152,13 @@ fn checked_title(title: &str) -> Result<String, String> {
     Ok(title.into())
 }
 
+fn notebook_index(notebooks: &[Notebook], id: &str) -> Result<usize, String> {
+    notebooks
+        .iter()
+        .position(|notebook| notebook.id == id)
+        .ok_or_else(|| "笔记本不存在。".into())
+}
+
 impl Store {
     fn open(app_data: &Path) -> Result<Self, String> {
         fs::create_dir_all(app_data).map_err(io_error)?;
@@ -159,6 +187,61 @@ impl Store {
         Ok(file)
     }
 
+    fn notebooks(&self) -> Result<Vec<Notebook>, String> {
+        let path = self.0.join("notebooks.json");
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {
+                serde_json::from_slice(&read_bytes(&path, TEXT_LIMIT)?)
+                    .map_err(|error| error.to_string())
+            }
+            Ok(_) => Err("仅支持普通文件。".into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(io_error(error)),
+        }
+    }
+
+    fn write_notebooks(&self, notebooks: &[Notebook]) -> Result<(), String> {
+        let bytes = serde_json::to_vec(notebooks).map_err(|error| error.to_string())?;
+        if bytes.len() > TEXT_LIMIT {
+            return Err("笔记本列表过大。".into());
+        }
+        write_atomic(&self.0.join("notebooks.json"), &bytes)
+    }
+
+    fn save_notebook(&self, id: Option<&str>, title: &str) -> Result<Notebook, String> {
+        let title = checked_title(title)
+            .map_err(|_| "笔记本名称需包含 1 至 160 个字符，且不能包含控制字符。")?;
+        let mut notebooks = self.notebooks()?;
+        let folded = title.to_lowercase();
+        if notebooks
+            .iter()
+            .any(|book| Some(book.id.as_str()) != id && book.title.to_lowercase() == folded)
+        {
+            return Err("已存在同名笔记本。".into());
+        }
+        let book = if let Some(id) = id {
+            let index = notebook_index(&notebooks, id)?;
+            notebooks[index].title = title;
+            notebooks[index].clone()
+        } else {
+            let book = Notebook {
+                id: Uuid::new_v4().to_string(),
+                title,
+            };
+            notebooks.push(book.clone());
+            book
+        };
+        self.write_notebooks(&notebooks)?;
+        Ok(book)
+    }
+
+    fn remove_notebook(&self, id: &str) -> Result<(), String> {
+        let mut notebooks = self.notebooks()?;
+        let index = notebook_index(&notebooks, id)?;
+        notebooks.remove(index);
+        self.write_notebooks(&notebooks)
+    }
+
     fn folder(&self, trashed: bool) -> PathBuf {
         self.0.join(if trashed { "trash" } else { "active" })
     }
@@ -175,11 +258,29 @@ impl Store {
     }
 
     fn read(&self, id: &str, trashed: bool) -> Result<Note, String> {
+        self.read_with_notebooks(id, trashed, &self.notebooks()?)
+    }
+
+    fn read_with_notebooks(
+        &self,
+        id: &str,
+        trashed: bool,
+        notebooks: &[Notebook],
+    ) -> Result<Note, String> {
         let directory = self.entry(id, trashed)?;
         let metadata_path = directory.join("meta.json");
         require_regular_file(&metadata_path)?;
-        let metadata: Metadata = serde_json::from_slice(&read_bytes(&metadata_path, 4096)?)
+        let mut metadata: Metadata = serde_json::from_slice(&read_bytes(&metadata_path, 4096)?)
             .map_err(|error| error.to_string())?;
+        // Removing a notebook atomically makes its notes unfiled, including notes in Trash.
+        // 删除笔记本会原子地取消其中笔记的归类，也包括回收站里的笔记。
+        if metadata
+            .notebook_id
+            .as_deref()
+            .is_some_and(|id| !notebooks.iter().any(|book| book.id == id))
+        {
+            metadata.notebook_id = None;
+        }
         let path = directory.join(format!("note.{}", metadata.format.extension()));
         require_regular_file(&path)?;
         let bytes = read_bytes(&path, TEXT_LIMIT)?;
@@ -221,6 +322,7 @@ impl Store {
         let needle = query.trim().to_lowercase();
         let mut result = Listing {
             notes: Vec::new(),
+            notebooks: self.notebooks()?,
             skipped: 0,
         };
         for entry in fs::read_dir(folder).map_err(io_error)? {
@@ -229,7 +331,7 @@ impl Store {
             let Some(id) = id.to_str().filter(|id| Uuid::parse_str(id).is_ok()) else {
                 continue;
             };
-            match self.read(id, trashed) {
+            match self.read_with_notebooks(id, trashed, &result.notebooks) {
                 Ok(note) => {
                     if needle.is_empty()
                         || note.summary.metadata.title.to_lowercase().contains(&needle)
@@ -251,11 +353,22 @@ impl Store {
         Ok(result)
     }
 
-    fn create(&self, title: &str, format: NoteFormat, content: &str) -> Result<Note, String> {
+    fn create(
+        &self,
+        title: &str,
+        format: NoteFormat,
+        content: &str,
+        notebook_id: Option<String>,
+    ) -> Result<Note, String> {
+        let notebooks = self.notebooks()?;
+        if let Some(id) = notebook_id.as_deref() {
+            notebook_index(&notebooks, id)?;
+        }
         let metadata = Metadata {
             title: checked_title(title)?,
             format,
             pinned: false,
+            notebook_id,
         };
         checked_text(content.as_bytes())?;
         let id = Uuid::new_v4().to_string();
@@ -271,7 +384,7 @@ impl Store {
             content.as_bytes(),
         )?;
         fs::rename(staging.path(), folder.join(&id)).map_err(io_error)?;
-        self.read(&id, false)
+        self.read_with_notebooks(&id, false, &notebooks)
     }
 
     fn save(&self, id: &str, content: &str, expected: &str) -> Result<Note, String> {
@@ -310,6 +423,12 @@ impl Store {
                 match change {
                     NoteChange::Rename { title } => metadata.title = checked_title(&title)?,
                     NoteChange::Pin { pinned } => metadata.pinned = pinned,
+                    NoteChange::Move { notebook_id } => {
+                        if let Some(id) = notebook_id.as_deref() {
+                            notebook_index(&self.notebooks()?, id)?;
+                        }
+                        metadata.notebook_id = notebook_id;
+                    }
                     _ => unreachable!(),
                 }
                 write_atomic(
@@ -320,7 +439,7 @@ impl Store {
         }
     }
 
-    fn import(&self, path: &Path) -> Result<Note, String> {
+    fn import(&self, path: &Path, notebook_id: Option<String>) -> Result<Note, String> {
         let format = match path
             .extension()
             .and_then(|value| value.to_str())
@@ -340,7 +459,7 @@ impl Store {
             .take(160)
             .collect();
         let bytes = read_bytes(path, TEXT_LIMIT)?;
-        self.create(&title, format, checked_text(&bytes)?)
+        self.create(&title, format, checked_text(&bytes)?, notebook_id)
     }
 }
 
@@ -381,6 +500,20 @@ pub async fn notes_list(
 }
 
 #[tauri::command]
+pub async fn notebook_save(
+    app: tauri::AppHandle,
+    id: Option<String>,
+    title: String,
+) -> Result<Notebook, String> {
+    with_store(app, move |store| store.save_notebook(id.as_deref(), &title)).await
+}
+
+#[tauri::command]
+pub async fn notebook_remove(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    with_store(app, move |store| store.remove_notebook(&id)).await
+}
+
+#[tauri::command]
 pub async fn note_read(app: tauri::AppHandle, id: String, trashed: bool) -> Result<Note, String> {
     with_store(app, move |store| store.read(&id, trashed)).await
 }
@@ -391,8 +524,12 @@ pub async fn note_create(
     title: String,
     format: NoteFormat,
     content: String,
+    notebook_id: Option<String>,
 ) -> Result<Note, String> {
-    with_store(app, move |store| store.create(&title, format, &content)).await
+    with_store(app, move |store| {
+        store.create(&title, format, &content, notebook_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -418,6 +555,7 @@ pub async fn note_update(
 pub async fn note_import(
     window: tauri::WebviewWindow,
     title: String,
+    notebook_id: Option<String>,
 ) -> Result<Option<Note>, String> {
     let app = window.app_handle().clone();
     let selection = tauri::async_runtime::spawn_blocking(move || {
@@ -435,7 +573,7 @@ pub async fn note_import(
         return Ok(None);
     };
     let path = path.into_path().map_err(|error| error.to_string())?;
-    with_store(app, move |store| store.import(&path))
+    with_store(app, move |store| store.import(&path, notebook_id))
         .await
         .map(Some)
 }
@@ -539,10 +677,10 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let store = Store::open(data.path()).unwrap();
         let markdown = store
-            .create("发布检查", NoteFormat::Md, "# 验证安装包")
+            .create("发布检查", NoteFormat::Md, "# 验证安装包", None)
             .unwrap();
         let id = &markdown.summary.id;
-        let plain = store.create("Commands", NoteFormat::Txt, "").unwrap();
+        let plain = store.create("Commands", NoteFormat::Txt, "", None).unwrap();
         let plain = store
             .save(&plain.summary.id, "pnpm TEST", &plain.revision)
             .unwrap();
@@ -575,10 +713,86 @@ mod tests {
     }
 
     #[test]
+    fn notebooks_preserve_legacy_notes_and_unfile_notes_when_removed() {
+        let data = tempfile::tempdir().unwrap();
+        let store = Store::open(data.path()).unwrap();
+        let legacy = store
+            .create("Existing note", NoteFormat::Txt, "keep me", None)
+            .unwrap();
+        assert!(store.notebooks().unwrap().is_empty());
+        assert!(legacy.summary.metadata.notebook_id.is_none());
+
+        let notebook = store.save_notebook(None, "  Project  ").unwrap();
+        assert_eq!(notebook.title, "Project");
+        assert!(store.save_notebook(None, "project").is_err());
+        assert!(store.save_notebook(None, "  ").is_err());
+        let id = notebook.id;
+        store
+            .update(
+                &legacy.summary.id,
+                NoteChange::Move {
+                    notebook_id: Some(id.clone()),
+                },
+            )
+            .unwrap();
+        let added = store
+            .create("Checklist", NoteFormat::Md, "# Tasks", Some(id.clone()))
+            .unwrap();
+        let path = data.path().join("Reference.txt");
+        fs::write(&path, "reference").unwrap();
+        let imported = store.import(&path, Some(id.clone())).unwrap();
+        store
+            .update(&imported.summary.id, NoteChange::Trash)
+            .unwrap();
+
+        let reopened = Store::open(data.path()).unwrap();
+        let renamed = reopened.save_notebook(Some(&id), "新项目").unwrap();
+        assert_eq!(renamed.id, id);
+        let active = reopened.list(false, "").unwrap();
+        assert_eq!(active.notebooks[0].title, "新项目");
+        assert_eq!(active.notes.len(), 2);
+        assert!(active
+            .notes
+            .iter()
+            .all(|note| note.metadata.notebook_id.as_deref() == Some(id.as_str())));
+        assert_eq!(
+            reopened
+                .read(&imported.summary.id, true)
+                .unwrap()
+                .summary
+                .metadata
+                .notebook_id
+                .as_deref(),
+            Some(id.as_str()),
+        );
+
+        reopened.remove_notebook(&id).unwrap();
+        reopened
+            .update(&imported.summary.id, NoteChange::Restore)
+            .unwrap();
+        assert!(reopened
+            .update(
+                &legacy.summary.id,
+                NoteChange::Move {
+                    notebook_id: Some(id)
+                }
+            )
+            .is_err());
+        for note in [legacy, added, imported] {
+            let saved = reopened.read(&note.summary.id, false).unwrap();
+            assert!(saved.summary.metadata.notebook_id.is_none());
+            assert_eq!(saved.content, note.content);
+            assert_eq!(saved.revision, note.revision);
+        }
+    }
+
+    #[test]
     fn concurrent_writers_cannot_overwrite_a_new_revision() {
         let data = tempfile::tempdir().unwrap();
         let store = Store::open(data.path()).unwrap();
-        let note = store.create("Scratch", NoteFormat::Txt, "base").unwrap();
+        let note = store
+            .create("Scratch", NoteFormat::Txt, "base", None)
+            .unwrap();
         let attempt = |content| {
             let lock = store.lock().unwrap();
             let result = store.save(&note.summary.id, content, &note.revision);
@@ -608,10 +822,10 @@ mod tests {
         let source = data.path().join("课堂.MD");
         let content = "\u{feff}你好\r\nWorld";
         fs::write(&source, content).unwrap();
-        let note = store.import(&source).unwrap();
+        let note = store.import(&source, None).unwrap();
         assert_eq!(note.summary.metadata.title, "课堂");
         assert_eq!(note.content, content);
-        let copy = store.import(&source).unwrap();
+        let copy = store.import(&source, None).unwrap();
         assert_ne!(copy.summary.id, note.summary.id);
         assert_eq!(export_name(&note), "课堂.md");
         assert_eq!(fs::read_to_string(source).unwrap(), content);
@@ -624,7 +838,7 @@ mod tests {
         assert_eq!(store.read(id, false).unwrap().content, content);
         let invalid = data.path().join("invalid.txt");
         fs::write(&invalid, [0xff]).unwrap();
-        assert!(store.import(&invalid).is_err());
+        assert!(store.import(&invalid, None).is_err());
     }
 
     #[cfg(unix)]
@@ -634,7 +848,9 @@ mod tests {
 
         let data = tempfile::tempdir().unwrap();
         let store = Store::open(data.path()).unwrap();
-        let note = store.create("Scratch", NoteFormat::Txt, "body").unwrap();
+        let note = store
+            .create("Scratch", NoteFormat::Txt, "body", None)
+            .unwrap();
         let outside = data.path().join("outside.txt");
         fs::write(&outside, "outside").unwrap();
         let body = store

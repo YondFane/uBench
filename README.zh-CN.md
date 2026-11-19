@@ -112,7 +112,8 @@ macOS 脚本安装至
 
 ## 开发
 
-基于 **Tauri · React · TypeScript · Rust · xterm.js**，使用 WebGL 渲染终端。
+基于 **Tauri · React · TypeScript · Rust ·
+xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本的 Markdown 代码块使用 Lezer 进行语法着色。
 
 环境配置、命令、仓库布局、验证和发布步骤见[开发指南](docs/development.zh-CN.md)。贡献时请遵循
 [AGENTS.md](AGENTS.md)

@@ -39,6 +39,8 @@ export const commands = [
   ["fontIncrease", "增大内容字号", "Mod+Equal"],
 ] as const;
 export type CommandId = (typeof commands)[number][0];
+export type FontSizeSetting = "fontSize" | "fileFontSize" | "gitDiffFontSize" | "noteFontSize";
+export const defaultMonospaceFont = '"Cascadia Code", "SFMono-Regular", Consolas, monospace';
 export interface Settings {
   automaticUpdates: boolean;
   fileTabLimit: number;
@@ -65,6 +67,9 @@ export interface Settings {
   fontSize: number;
   fileFontSize: number;
   gitDiffFontSize: number;
+  noteFontSize: number;
+  noteFontFamily: string;
+  noteLineWrapping: boolean;
   lineHeight: number;
   cursorStyle: "block" | "bar" | "underline";
   cursorBlink: boolean;
@@ -102,11 +107,14 @@ export const defaults: Settings = {
   language: "system",
   version: 1,
   appearance: "dark",
-  fontFamily: '"Cascadia Code", "SFMono-Regular", Consolas, monospace',
+  fontFamily: defaultMonospaceFont,
   fontThicken: false,
   fontSize: 14,
   fileFontSize: 14,
   gitDiffFontSize: 14,
+  noteFontSize: 14,
+  noteFontFamily: defaultMonospaceFont,
+  noteLineWrapping: true,
   lineHeight: 1,
   cursorStyle: "block",
   cursorBlink: true,
@@ -123,6 +131,29 @@ export const defaults: Settings = {
   usageRefreshInterval: 60,
   shortcuts: {},
 };
+export const interfaceFonts = [
+  ["系统默认", defaults.interfaceFont],
+  ["Arial", "Arial, sans-serif"],
+  ["Helvetica Neue", '"Helvetica Neue", Arial, sans-serif'],
+  ["Segoe UI", '"Segoe UI", sans-serif'],
+  ["苹方", '"PingFang SC", sans-serif'],
+  ["微软雅黑", '"Microsoft YaHei", sans-serif'],
+  ["思源黑体", '"Source Han Sans SC", "Noto Sans CJK SC", sans-serif'],
+] as const;
+export const terminalFonts = [
+  ["系统默认等宽字体", defaults.fontFamily],
+  ...[
+    "Cascadia Code",
+    "Cascadia Mono",
+    "SFMono-Regular",
+    "Menlo",
+    "Monaco",
+    "Consolas",
+    "JetBrains Mono",
+    "Fira Code",
+    "Source Code Pro",
+  ].map((name) => [name, `"${name}", monospace`] as const),
+] as const;
 export function binding(settings: Settings, id: CommandId, mac: boolean): string {
   const value = settings.shortcuts[id];
   if (value !== undefined) return value;
@@ -187,6 +218,14 @@ export function readSettings(raw: string | null): Settings {
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     gitDiffFontSize:
       parsed.gitDiffFontSize === undefined ? defaults.gitDiffFontSize : parsed.gitDiffFontSize,
+    noteFontSize:
+      parsed.noteFontSize === undefined
+        ? (parsed.fileFontSize ?? defaults.noteFontSize)
+        : parsed.noteFontSize,
+    noteFontFamily:
+      parsed.noteFontFamily === undefined ? defaults.noteFontFamily : parsed.noteFontFamily,
+    noteLineWrapping:
+      parsed.noteLineWrapping === undefined ? defaults.noteLineWrapping : parsed.noteLineWrapping,
     automaticUpdates: parsed.automaticUpdates === undefined ? false : parsed.automaticUpdates,
     fileTabLimit: parsed.fileTabLimit === undefined ? defaults.fileTabLimit : parsed.fileTabLimit,
     enabledAgents: parsed.enabledAgents === undefined ? [] : parsed.enabledAgents,
@@ -249,6 +288,12 @@ export function readSettings(raw: string | null): Settings {
     !Number.isInteger(v.fileFontSize) ||
     !finite(v.gitDiffFontSize, 10, 32) ||
     !Number.isInteger(v.gitDiffFontSize) ||
+    !finite(v.noteFontSize, 10, 32) ||
+    !Number.isInteger(v.noteFontSize) ||
+    typeof v.noteFontFamily !== "string" ||
+    !v.noteFontFamily.trim() ||
+    v.noteFontFamily.length > 300 ||
+    typeof v.noteLineWrapping !== "boolean" ||
     !finite(v.lineHeight, 1, 2) ||
     !["block", "bar", "underline"].includes(v.cursorStyle) ||
     typeof v.cursorBlink !== "boolean" ||

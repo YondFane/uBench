@@ -1,40 +1,135 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isolateHistory } from "@codemirror/commands";
+import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
+import { openSearchPanel } from "@codemirror/search";
+import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { localizeMessage, tx } from "../lib/i18n";
 import { renderMarkdownPreview } from "../lib/markdown-preview";
+import { checkNoteBlockSize, noteBlockChange } from "../lib/note-blocks";
+import type { NoteBlock } from "../lib/note-blocks";
+import { darkLogHighlighting, noteCodeLanguage } from "../lib/note-code-language";
+import { noteSelectionChange } from "../lib/note-selection";
+import type { NoteSelectionAction } from "../lib/note-selection";
 import type { Notes } from "../lib/useNotes";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import { useSettings } from "../lib/SettingsContext";
+import { interfaceFonts, terminalFonts } from "../lib/settings";
+import type { Settings } from "../lib/settings";
+import { isLightInterfaceTheme } from "../lib/interface-themes";
 import { CodeEditor } from "./FileEditor";
+import { NoteBlockDialog } from "./NoteBlockDialog";
+import type { NoteBlockDialogKind, NoteBlockRequest } from "./NoteBlockDialog";
 import { SidebarIcon } from "./SidebarIcon";
 
 type Mode = "edit" | "split" | "preview";
+type SelectionMenu = { view: EditorView; state: EditorState; x: number; y: number };
+const noteFonts = [...terminalFonts, ...interfaceFonts];
+const noteMarkdown = [markdownLanguage({ codeLanguages: noteCodeLanguage }), darkLogHighlighting];
 
-export default function NotesEditor({ notes }: { notes: Notes }) {
+export default function NotesEditor({
+  notes,
+  toolbarHost,
+}: {
+  notes: Notes;
+  toolbarHost: HTMLDivElement | null;
+}) {
   useUiLanguage();
+  const { light, settings, save, resizeFont } = useSettings();
+  const [preferencesError, setPreferencesError] = useState("");
   const { note } = notes;
   const region = useRef<HTMLElement>(null);
   const body = useRef<EditorView>(null);
   const title = useRef<HTMLInputElement>(null);
   const [focusAfterRename, setFocusAfterRename] = useState(false);
   const [mode, setMode] = useState<Mode>("edit");
+  const [highlightRevision, setHighlightRevision] = useState(0);
   const [splitAvailable, setSplitAvailable] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [linkError, setLinkError] = useState("");
+  const [selectionMenu, setSelectionMenu] = useState<SelectionMenu | null>(null);
+  const [blockDialog, setBlockDialog] = useState<{
+    kind: NoteBlockDialogKind;
+    target: SelectionMenu;
+  } | null>(null);
+  const [selectionError, setSelectionError] = useState("");
+  const selectionPopup = useRef<HTMLDivElement>(null);
   const deferredContent = useDeferredValue(note?.content ?? "");
   const markdown = note?.format === "md";
+  const lineEnding = note?.saved.match(/\r\n|\r|\n/)?.[0] ?? "\n";
+  const bom = note?.content.startsWith("\uFEFF") ?? false;
   const preview = markdown && mode !== "edit" && (mode !== "split" || splitAvailable);
   const editingTitle = !!note && !notes.trashed && (renaming || notes.renameId === note.id);
   const rendered = useMemo(
-    () => (preview ? renderMarkdownPreview(deferredContent, { tasks: true }) : null),
-    [preview, deferredContent],
+    () =>
+      preview
+        ? renderMarkdownPreview(deferredContent, {
+            tasks: true,
+            highlightFences: true,
+            noteBlocks: true,
+          })
+        : null,
+    [preview, deferredContent, highlightRevision],
   );
+
+  useEffect(() => {
+    if (!rendered?.pendingLanguages.length) return;
+    let active = true;
+    void Promise.allSettled(rendered.pendingLanguages.map((language) => language.load())).then(
+      (results) => {
+        if (active && results.some((result) => result.status === "fulfilled")) {
+          setHighlightRevision((revision) => revision + 1);
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [rendered]);
 
   useEffect(() => {
     setMode("edit");
     setRenaming(false);
     setLinkError("");
+    setSelectionError("");
   }, [note?.generation]);
+
+  useEffect(() => {
+    setSelectionMenu(null);
+  }, [mode, note?.generation, notes.busy, notes.trashed]);
+
+  useLayoutEffect(() => {
+    const popup = selectionPopup.current;
+    if (!selectionMenu || !popup) return;
+    const bounds = popup.getBoundingClientRect();
+    popup.style.left = `${Math.max(8, Math.min(selectionMenu.x, window.innerWidth - bounds.width - 8))}px`;
+    popup.style.top = `${Math.max(8, Math.min(selectionMenu.y, window.innerHeight - bounds.height - 8))}px`;
+    const frame = requestAnimationFrame(() =>
+      popup.querySelector("button")?.focus({ preventScroll: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [selectionMenu]);
+
+  useEffect(() => {
+    if (!selectionMenu) return;
+    const dismiss = () => setSelectionMenu(null);
+    const outside = (event: Event) => {
+      if (!selectionPopup.current?.contains(event.target as Node)) dismiss();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("scroll", outside, true);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("scroll", outside, true);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, [selectionMenu]);
 
   useEffect(() => {
     if (!editingTitle || notes.busy || !title.current) return;
@@ -63,6 +158,174 @@ export default function NotesEditor({ notes }: { notes: Notes }) {
     return () => resize.disconnect();
   }, []);
 
+  function menuView(target: EventTarget, markdownArea: boolean) {
+    const view = body.current;
+    if (
+      !view ||
+      notes.busy ||
+      view.state.readOnly ||
+      !(target instanceof Element) ||
+      !(markdownArea ? view.scrollDOM : view.contentDOM).contains(target) ||
+      (markdownArea && target.closest(".cm-gutters")) ||
+      (!markdown && view.state.selection.ranges.every((range) => range.empty))
+    ) {
+      setSelectionMenu(null);
+      return null;
+    }
+    return view;
+  }
+
+  function showSelectionMenu(view: EditorView, x?: number, y?: number) {
+    const point = view.coordsAtPos(view.state.selection.main.head);
+    setSelectionError("");
+    setSelectionMenu({
+      view,
+      state: view.state,
+      x: x ?? point?.left ?? 0,
+      y: y ?? point?.bottom ?? 0,
+    });
+  }
+
+  function openSelectionMenu(event: MouseEvent) {
+    const view = menuView(event.target, markdown);
+    if (!view) return;
+    event.preventDefault();
+    if (markdown && view.state.selection.ranges.every((range) => range.empty)) {
+      const anchor = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+      view.dispatch({ selection: { anchor } });
+    }
+    showSelectionMenu(view, event.clientX, event.clientY);
+  }
+
+  function hasMenuTarget(target: SelectionMenu) {
+    return (
+      body.current === target.view &&
+      target.view.state.doc === target.state.doc &&
+      target.view.state.selection.eq(target.state.selection)
+    );
+  }
+
+  function blockEdit(target: SelectionMenu, block: NoteBlock) {
+    const result = noteBlockChange(target.view.state, block);
+    checkNoteBlockSize(target.view.state, result.changes, lineEnding, bom);
+    return { ...result, annotations: isolateHistory.of("full"), scrollIntoView: true };
+  }
+
+  function blockError(reason: unknown) {
+    return reason instanceof RangeError ? tx("笔记大小不能超过 2 MB。") : localizeMessage(reason);
+  }
+
+  function applyBlock(block: NoteBlock) {
+    const target = selectionMenu;
+    setSelectionMenu(null);
+    if (!target || !hasMenuTarget(target) || notes.busy || target.view.state.readOnly) return;
+    try {
+      target.view.dispatch(blockEdit(target, block));
+    } catch (reason) {
+      setSelectionError(blockError(reason));
+    }
+    target.view.focus();
+  }
+
+  function promptForBlock(kind: NoteBlockDialogKind) {
+    if (selectionMenu && hasMenuTarget(selectionMenu) && !notes.busy)
+      setBlockDialog({ kind, target: selectionMenu });
+    setSelectionMenu(null);
+  }
+
+  async function submitBlock(request: NoteBlockRequest, target: SelectionMenu) {
+    if (!note || !hasMenuTarget(target) || notes.busy || target.view.state.readOnly)
+      return tx("笔记已切换，请重新打开菜单。");
+    try {
+      if (request.kind !== "page") {
+        target.view.dispatch(blockEdit(target, request));
+        return null;
+      }
+      blockEdit(target, {
+        kind: "link",
+        label: request.title,
+        href: "uterm-note:00000000-0000-4000-8000-000000000000",
+      });
+      const page = await notes.createLinkedPage(note.generation, request.title);
+      if (!page) return tx("无法创建关联笔记。");
+      try {
+        if (hasMenuTarget(target)) {
+          target.view.dispatch(
+            blockEdit(target, { kind: "link", label: page.title, href: "uterm-note:" + page.id }),
+          );
+          return null;
+        }
+      } catch (reason) {
+        setSelectionError(tx("页面已创建，链接未插入：{p0}", { p0: blockError(reason) }));
+        return null;
+      }
+      if (body.current) {
+        setSelectionError(tx("页面已创建，链接未插入。"));
+      }
+      return null;
+    } catch (reason) {
+      return blockError(reason);
+    }
+  }
+
+  function transformSelection(action: NoteSelectionAction) {
+    setSelectionMenu(null);
+    const view = body.current;
+    if (
+      !view ||
+      !selectionMenu ||
+      !hasMenuTarget(selectionMenu) ||
+      view.state.readOnly ||
+      notes.busy
+    )
+      return;
+    try {
+      const result = noteSelectionChange(view.state, action);
+      if (!result.changes.empty) {
+        view.dispatch({ ...result, annotations: isolateHistory.of("full") });
+      }
+      setSelectionError("");
+    } catch (error) {
+      if (error instanceof SyntaxError) setSelectionError(tx("选中的内容不是有效的 JSON。"));
+      else if (error instanceof RangeError) setSelectionError(tx("笔记大小不能超过 2 MB。"));
+      else setSelectionError(localizeMessage(error));
+    }
+    view.focus();
+  }
+
+  function savePreferences(
+    preferences: Partial<Pick<Settings, "noteFontFamily" | "noteLineWrapping">>,
+  ) {
+    try {
+      save({ ...settings, ...preferences }, navigator.platform.startsWith("Mac"));
+      setPreferencesError("");
+    } catch (reason) {
+      setPreferencesError(tx("无法保存笔记编辑器设置：{p0}", { p0: localizeMessage(reason) }));
+    }
+  }
+
+  function resizeNoteFont(delta: number) {
+    try {
+      resizeFont("noteFontSize", delta, navigator.platform.startsWith("Mac"));
+      setPreferencesError("");
+    } catch (reason) {
+      setPreferencesError(tx("无法保存字号：{p0}", { p0: localizeMessage(reason) }));
+    }
+  }
+
+  function findInNote() {
+    const view = body.current;
+    if (!view || notes.busy) return;
+    if (preview && mode === "preview") {
+      setMode("edit");
+      requestAnimationFrame(() => {
+        if (body.current === view) openSearchPanel(view);
+      });
+    } else {
+      openSearchPanel(view);
+    }
+  }
+
   function endRename() {
     setFocusAfterRename(true);
     setRenaming(false);
@@ -71,6 +334,65 @@ export default function NotesEditor({ notes }: { notes: Notes }) {
 
   return (
     <section ref={region} className="notes-workbench" aria-label={tx("笔记编辑器")}>
+      {toolbarHost &&
+        createPortal(
+          <div className="notes-toolbar" role="group" aria-label={tx("笔记编辑工具")}>
+            <button
+              type="button"
+              aria-pressed={settings.noteLineWrapping}
+              onClick={() => savePreferences({ noteLineWrapping: !settings.noteLineWrapping })}
+            >
+              {tx("自动换行")}
+            </button>
+            <div className="editor-font-controls" role="group" aria-label={tx("笔记字号")}>
+              <button
+                type="button"
+                aria-label={tx("减小笔记字号")}
+                title={tx("减小笔记字号")}
+                disabled={settings.noteFontSize <= 10}
+                onClick={() => resizeNoteFont(-1)}
+              >
+                {tx("A−")}
+              </button>
+              <output aria-live="polite">{tx("{p0} px", { p0: settings.noteFontSize })}</output>
+              <button
+                type="button"
+                aria-label={tx("增大笔记字号")}
+                title={tx("增大笔记字号")}
+                disabled={settings.noteFontSize >= 32}
+                onClick={() => resizeNoteFont(1)}
+              >
+                {tx("A+")}
+              </button>
+            </div>
+            <select
+              value={settings.noteFontFamily}
+              aria-label={tx("笔记字体")}
+              title={tx("笔记字体")}
+              onChange={(event) => savePreferences({ noteFontFamily: event.currentTarget.value })}
+            >
+              {!noteFonts.some(([, font]) => font === settings.noteFontFamily) && (
+                <option value={settings.noteFontFamily}>
+                  {tx("当前自定义字体：{p0}", { p0: settings.noteFontFamily })}
+                </option>
+              )}
+              {noteFonts.map(([label, font]) => (
+                <option key={font} value={font}>
+                  {/\p{Script=Han}/u.test(label) ? tx(label) : label}
+                </option>
+              ))}
+            </select>
+            <button type="button" disabled={!note || notes.busy} onClick={findInNote}>
+              {notes.trashed ? tx("查找") : tx("查找/替换")}
+            </button>
+          </div>,
+          toolbarHost,
+        )}
+      {preferencesError && (
+        <p className="editor-error" role="alert">
+          {preferencesError}
+        </p>
+      )}
       {notes.actionError && (
         <p className="editor-error" role="alert">
           {localizeMessage(notes.actionError)}
@@ -222,10 +544,25 @@ export default function NotesEditor({ notes }: { notes: Notes }) {
               {localizeMessage(linkError)}
             </p>
           )}
+          {selectionError && (
+            <div className="editor-error notes-save-error" role="alert">
+              <span>{selectionError}</span>
+              <button onClick={() => setSelectionError("")}>{tx("关闭")}</button>
+            </div>
+          )}
           <div className="notes-edit-area">
             <div
               className={`editor-code${preview && mode === "preview" ? " concealed" : ""}`}
               inert={preview && mode === "preview"}
+              onContextMenu={openSelectionMenu}
+              onKeyDownCapture={(event) => {
+                if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+                const view = menuView(event.target, false);
+                if (!view) return;
+                event.preventDefault();
+                event.stopPropagation();
+                showSelectionMenu(view);
+              }}
             >
               <CodeEditor
                 document={{
@@ -233,29 +570,42 @@ export default function NotesEditor({ notes }: { notes: Notes }) {
                   jump: 0,
                   path: `${note.title}.${note.format}`,
                   text: note.content.replace(/^\uFEFF/, ""),
-                  line_ending: note.saved.match(/\r\n|\r|\n/)?.[0] ?? "\n",
-                  bom: note.content.startsWith("\uFEFF"),
+                  line_ending: lineEnding,
+                  bom,
                   readonly: notes.trashed,
                 }}
                 autoFocus={!editingTitle && !notes.trashed}
+                syntax={markdown ? noteMarkdown : undefined}
+                lineWrapping={settings.noteLineWrapping}
+                fontSize={settings.noteFontSize}
+                fontFamily={settings.noteFontFamily}
+                lightTheme={isLightInterfaceTheme(settings.interfaceTheme, light)}
+                searchAtTop
                 blocked={notes.busy}
-                change={(text) =>
-                  notes.change(note.content.startsWith("\uFEFF") ? `\uFEFF${text}` : text)
-                }
+                change={(text) => {
+                  setSelectionError("");
+                  notes.change(bom ? `\uFEFF${text}` : text);
+                }}
                 save={() => void notes.save()}
                 controls={body}
               />
             </div>
             {rendered && (
               <article
-                className="markdown-preview"
+                className="markdown-preview notes-markdown-preview"
+                style={{ fontSize: `${settings.noteFontSize}px` }}
                 aria-label={tx("Markdown 预览")}
                 tabIndex={0}
                 onClick={(event) => {
-                  const href = (event.target as HTMLElement).closest("a")?.getAttribute("href");
+                  const anchor = (event.target as HTMLElement).closest("a");
+                  const href = anchor?.getAttribute("href");
                   if (!href) return;
                   event.preventDefault();
-                  if (/^https?:\/\//i.test(href))
+                  setLinkError("");
+                  const id = anchor?.dataset.noteId;
+                  if (id) {
+                    if (!notes.busy) void notes.openLinkedNote(id);
+                  } else if (/^https?:\/\//i.test(href))
                     void invoke("open_external", { url: href }).catch((reason) =>
                       setLinkError(String(reason)),
                     );
@@ -266,6 +616,139 @@ export default function NotesEditor({ notes }: { notes: Notes }) {
             )}
           </div>
         </>
+      )}
+      {selectionMenu &&
+        createPortal(
+          <div
+            ref={selectionPopup}
+            className={"context-menu notes-menu" + (markdown ? " notes-block-menu" : "")}
+            role="menu"
+            aria-label={markdown ? tx("Markdown 区块") : tx("选区操作")}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" || event.key === "Tab") {
+                event.preventDefault();
+                event.stopPropagation();
+                setSelectionMenu(null);
+                body.current?.focus();
+                return;
+              }
+              const buttons = [...event.currentTarget.querySelectorAll("button")];
+              const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? buttons.length - 1
+                    : event.key === "ArrowDown"
+                      ? (index + 1) % buttons.length
+                      : event.key === "ArrowUp"
+                        ? (index + buttons.length - 1) % buttons.length
+                        : -1;
+              if (next >= 0) {
+                event.preventDefault();
+                event.stopPropagation();
+                buttons[next]?.focus();
+              }
+            }}
+          >
+            {selectionMenu.state.selection.ranges.some((range) => !range.empty) && (
+              <div role="group" aria-label={tx("选区操作")}>
+                {markdown && <p aria-hidden="true">{tx("选区操作")}</p>}
+                <button type="button" role="menuitem" onClick={() => transformSelection("json")}>
+                  {tx("格式化 JSON")}
+                </button>
+                <button type="button" role="menuitem" onClick={() => transformSelection("upper")}>
+                  {tx("转为大写")}
+                </button>
+                <button type="button" role="menuitem" onClick={() => transformSelection("lower")}>
+                  {tx("转为小写")}
+                </button>
+              </div>
+            )}
+            {markdown && (
+              <>
+                <div role="group" aria-label={tx("基础区块")}>
+                  <p aria-hidden="true">{tx("基础区块")}</p>
+                  {(
+                    [
+                      [{ kind: "text" }, tx("文本"), ""],
+                      [{ kind: "h1" }, tx("标题 {p0}", { p0: 1 }), "#"],
+                      [{ kind: "h2" }, tx("标题 {p0}", { p0: 2 }), "##"],
+                      [{ kind: "h3" }, tx("标题 {p0}", { p0: 3 }), "###"],
+                      [{ kind: "h4" }, tx("标题 {p0}", { p0: 4 }), "####"],
+                      [{ kind: "bullet" }, tx("项目符号列表"), "-"],
+                      [{ kind: "ordered" }, tx("有序列表"), "1."],
+                      [{ kind: "task" }, tx("待办事项"), "[ ]"],
+                      [{ kind: "details", title: tx("折叠标题") }, tx("折叠列表"), ""],
+                      [{ kind: "annotation", placeholder: tx("在此输入标注") }, tx("标注"), ""],
+                      [{ kind: "quote" }, tx("引用"), ">"],
+                      [
+                        {
+                          kind: "table",
+                          headers: [tx("列 {p0}", { p0: 1 }), tx("列 {p0}", { p0: 2 })],
+                        },
+                        tx("表格"),
+                        "|",
+                      ],
+                      [{ kind: "divider" }, tx("分隔线"), "---"],
+                    ] satisfies [NoteBlock, string, string][]
+                  ).map(([block, label, hint]) => (
+                    <button
+                      type="button"
+                      key={block.kind}
+                      role="menuitem"
+                      onClick={() => applyBlock(block)}
+                    >
+                      <span>{label}</span>
+                      {hint && <span aria-hidden="true">{hint}</span>}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="dialog"
+                    onClick={() => promptForBlock("code")}
+                  >
+                    <span>{tx("代码")}</span>
+                    <span aria-hidden="true">{"```"}</span>
+                  </button>
+                </div>
+                <div role="group" aria-label={tx("页面与链接")}>
+                  <p aria-hidden="true">{tx("页面与链接")}</p>
+                  {(
+                    [
+                      ["page", tx("页面")],
+                      ["video", tx("视频")],
+                      ["audio", tx("音频")],
+                      ["file", tx("文件链接")],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button
+                      type="button"
+                      key={kind}
+                      role="menuitem"
+                      aria-haspopup="dialog"
+                      onClick={() => promptForBlock(kind)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
+      {blockDialog && (
+        <NoteBlockDialog
+          kind={blockDialog.kind}
+          failure={localizeMessage(notes.actionError || notes.saveError)}
+          onSubmit={(request) => submitBlock(request, blockDialog.target)}
+          onClose={() => {
+            setBlockDialog(null);
+            requestAnimationFrame(() => body.current?.focus());
+          }}
+        />
       )}
     </section>
   );

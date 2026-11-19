@@ -4,12 +4,14 @@ import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "../lib/SettingsContext";
+import { defaultMonospaceFont } from "../lib/settings";
+import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { basicSetup } from "codemirror";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
-import { openSearchPanel, searchPanelOpen, gotoLine } from "@codemirror/search";
+import { openSearchPanel, searchPanelOpen, gotoLine, search } from "@codemirror/search";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -31,6 +33,11 @@ export function CodeEditor({
   controls,
   syntax,
   autoFocus = true,
+  lineWrapping = true,
+  fontSize,
+  fontFamily,
+  lightTheme,
+  searchAtTop = false,
 }: {
   document: Pick<
     OpenFile,
@@ -43,11 +50,18 @@ export function CodeEditor({
   controls: React.RefObject<EditorView | null>;
   syntax?: Extension;
   autoFocus?: boolean;
+  lineWrapping?: boolean;
+  fontSize?: number;
+  fontFamily?: string;
+  lightTheme?: boolean;
+  searchAtTop?: boolean;
 }) {
   const uiLanguage = useUiLanguage();
 
   const { light, settings } = useSettings();
+  const editorLight = lightTheme ?? light;
   const appearance = useRef(new Compartment());
+  const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef({ change, save, close });
@@ -65,8 +79,9 @@ export function CodeEditor({
         doc: editorText(document.text),
         extensions: [
           basicSetup,
-          appearance.current.of(light ? [] : oneDark),
-          EditorView.lineWrapping,
+          appearance.current.of(editorLight ? [] : oneDark),
+          wrapping.current.of(lineWrapping ? EditorView.lineWrapping : []),
+          searchAtTop ? search({ top: true }) : [],
           language.current.of(syntax ?? []),
           editable.current.of([
             EditorState.readOnly.of(document.readonly || blocked),
@@ -115,11 +130,11 @@ export function CodeEditor({
             "&": {
               height: "100%",
               backgroundColor: "transparent",
-              fontSize: "var(--file-font-size, 14px)",
+              fontSize: "var(--code-editor-font-size, var(--file-font-size, 14px))",
             },
             ".cm-scroller": {
               overflow: "auto",
-              fontFamily: '"Cascadia Code", "SFMono-Regular", Consolas, monospace',
+              fontFamily: `var(--code-editor-font-family, ${defaultMonospaceFont})`,
             },
             ".cm-gutters": { backgroundColor: "transparent", borderRight: "1px solid #8884" },
             ".cm-content": { padding: "12px 0" },
@@ -163,11 +178,18 @@ export function CodeEditor({
     });
   }, [uiLanguage, document.path]);
   useEffect(() => {
-    controls.current?.dispatch({ effects: appearance.current.reconfigure(light ? [] : oneDark) });
-  }, [light]);
+    controls.current?.dispatch({
+      effects: appearance.current.reconfigure(editorLight ? [] : oneDark),
+    });
+  }, [editorLight]);
+  useEffect(() => {
+    controls.current?.dispatch({
+      effects: wrapping.current.reconfigure(lineWrapping ? EditorView.lineWrapping : []),
+    });
+  }, [lineWrapping, document.id]);
   useEffect(() => {
     controls.current?.requestMeasure();
-  }, [settings.fileFontSize, document.id]);
+  }, [settings.fileFontSize, fontSize, fontFamily, document.id]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: editable.current.reconfigure([
@@ -188,7 +210,16 @@ export function CodeEditor({
   }, [document.id, document.line, document.jump]);
   return (
     <>
-      <div className="code-editor-host" ref={host} />
+      <div
+        className="code-editor-host"
+        ref={host}
+        style={
+          {
+            "--code-editor-font-size": fontSize === undefined ? undefined : `${fontSize}px`,
+            "--code-editor-font-family": fontFamily,
+          } as CSSProperties
+        }
+      />
       {languageError && <p role="alert">{localizeMessage(languageError)}</p>}
       <footer className="editor-status">
         <span>{tx("行 {p0}，列 {p1}", { p0: position.line, p1: position.column })}</span>

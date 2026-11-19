@@ -1311,15 +1311,15 @@ directories, SSH files, Quick open and Project search keep their existing presen
 
 ### Opening changed files
 
-In Git → Changes, right-click a file under Staged or Working directory and choose Open file to open
-its current working-directory content in the file editor. Clicking a file opens its staged or
-working diff in the central workspace by default. Open file also returns from a diff to an already
-open file tab.
+In **Git → Changes**, middle-click a file under **Staged** or **Working directory** to open its
+current contents in a file tab. You can also right-click and choose **Open file**. Left-click opens
+the staged or working diff in the central workspace. If the file is already open, the editor focuses
+its existing tab.
 
 The menu supports Shift+F10, arrow keys, Home/End and Escape. Opening uses the existing editor tabs,
 save-conflict protection and file-size limits. Missing or unreadable files show an error and retain
-the current editor. Files outside the selected project directory have Open file disabled, including
-when the selected directory is a repository subdirectory.
+the current editor. Both ways to open a file are limited to the selected project directory,
+including when it is a repository subdirectory.
 
 #### Validation and limits
 
@@ -1331,7 +1331,12 @@ when the selected directory is a repository subdirectory.
 - An isolated Windows Tauri/WebView2 app (`sh.uterm.desktop.qa.gitopenfile`) uses a disposable local
   Git repository and real file reads. Native inspection verifies the two-item Chinese menu, clicking
   for a staged diff, opening full current content including unstaged lines, and returning from an
-  expanded diff to an existing editor tab. macOS/Linux runtime acceptance remains pending.
+  expanded diff to an existing editor tab.
+
+- Linux component checks cover middle-click for staged and untracked files, read errors, a pending
+  save decision, and the selected project boundary. An isolated Linux desktop run used a disposable
+  Git repository to verify left-click diff, middle-click file opening from both lists, and reuse of
+  the existing file tab. Native middle-click checks on macOS and Windows remain pending.
 
 - Frozen dependency installation, repository formatting, localization, documentation,
   TypeScript/production and isolated desktop builds pass. The full frontend/build-helper suite
@@ -2130,10 +2135,53 @@ changed while a draft was open, choose **Keep a copy** or **Reload**.
 The Markdown preview renders headings, task lists, tables, and code blocks. Embedded images show
 their labels. Click an HTTP or HTTPS link to open it in your browser.
 
+Add a language after the opening fence to color a code block in the editor and preview. Use `json`
+for keys and values or `log` for timestamps and levels such as `INFO`, `WARN`, and `ERROR`.
+JavaScript, TypeScript, Python, Java, Shell, SQL, and YAML are also supported. Unlabeled and
+unsupported blocks display as plain code. Preview highlighting is limited to 65,536 characters of
+code per note.
+
+Use **Word wrap**, **A− / A+**, and the font picker in the top toolbar to adjust the note editor.
+The app remembers these settings for all notes across restarts. The Markdown preview also uses the
+note font size.
+
+**Find/replace** opens the search panel for the current note. Use **Replace** for one match or
+**Replace all** for every match. Opening it from Markdown preview switches to editing.
+
+Select text in a plain text or Markdown note and right-click for **Format JSON**, **Convert to
+uppercase**, or **Convert to lowercase**. JSON formatting uses two-space indentation and keeps the
+original values. Invalid JSON displays an error and leaves the selection intact. These edits support
+undo and autosave.
+
+### Insert Markdown blocks
+
+Right-click in the Markdown editor or press Shift+F10 with the editor focused. In Side by side mode,
+use the editing pane. With text selected, the menu also shows the selection actions.
+
+- Choose **Text**, a heading from 1 to 4, a list, or **Quote** to change the current or selected
+  lines. **Text** removes a recognized block marker.
+- **Collapsible list** and **Callout** wrap selected text or insert a template. Click the heading of
+  a collapsible block in Preview to expand it. **Table** and **Divider** insert after the current or
+  selected lines, and **Code** lets you choose a language.
+- **Page** creates a linked Markdown note in the source note's notebook. Click the link in Preview
+  to open it. The link still works after renaming or moving the target. Undo removes the link and
+  keeps the created note.
+- **Video**, **Audio**, and **File link** insert an HTTP or HTTPS link with the name you enter.
+  Click the link in Preview to open it in your browser.
+
+Block edits can be undone and are saved automatically. Collapsible lists and callouts use the
+Markdown quote markers `> [!DETAILS] Title` and `> [!NOTE]`. Other readers can display them as
+quotes. Page links refer to local notes in uTerm.
+
 ### Find, import and organize notes
 
-- Search titles and contents. Pin a note from its action menu to keep it above recently edited
-  notes.
+- Open **+ → New notebook** and enter a name. Choose a notebook above the search box to see its
+  notes. New notes and imports go into the selected notebook. **All notes** shows every note, and
+  **Unfiled** shows notes without a notebook.
+- Use **Move to notebook…** in a note's menu. The list menu can rename or delete the selected
+  notebook. Deleting a notebook moves its notes to **Unfiled**.
+- Search titles and contents in the current view. Pin a note from its action menu to keep it above
+  recently edited notes.
 - Choose **Import file…** from **New note** to copy a UTF-8 `.txt` or `.md` file into Notepad.
   Choose **Export note** in the note's action menu to save a separate file. Each note supports up to
   2 MB.
@@ -2144,13 +2192,31 @@ their labels. Click an HTTP or HTTPS link to open it in your browser.
 
 Linux automated checks cover reopening and searching the store, pinning and restoring notes, copying
 UTF-8 imports, preserving content after failed saves, and rejecting stale writes. Markdown tests
-exercise the read-only checklist rendering.
+exercise read-only checklists, code coloring in the editor and sanitized preview, and plain code
+fallback. Notebook tests cover existing metadata, moving notes, import into a notebook, and
+preserving active and trashed notes when a notebook is deleted. Selection tests cover JSON values,
+invalid input, and case conversion across multiple selections.
+
+Markdown block checks cover indentation, selection boundaries, single-step undo, the serialized size
+limit, and preview markup. Linked note checks cover creation and save failures, renamed or moved
+targets, and missing targets.
 
 An isolated Linux desktop run verified editing after naming a note, autosave on window close,
 selection after restart, recovering an interrupted draft as a copy, search, pinning, and Trash
 restore. It also checked live Markdown preview at wide and narrow widths and compared a native
 import and export byte for byte. A running terminal retained its shell state while Notepad was open.
-Native macOS and Windows acceptance is pending.
+The desktop run also checked notebook creation, moving an existing note, adding and importing notes,
+reopening the selected notebook, renaming it, and placing its notes in Unfiled on deletion. It
+verified right-click formatting and case conversion on selected text, including undo, autosave, and
+the invalid JSON error. The Notepad toolbar retained its word wrap, font size, and font family
+across note switches and a restart. Find/replace opened from Markdown preview, and replacing all
+matches in a text note saved the changes.
+
+An isolated Linux desktop run verified JSON, log, and Python coloring in the editor and preview with
+light and dark interface themes. Desktop testing also covered the scrollable context menu in a
+narrow window, keyboard insertion and undo, expanding a block in side-by-side preview, and creating
+and opening a linked page. The linked page and its edits remained available after restart. Native
+macOS and Windows acceptance is pending.
 
 ## Frontend scripts and run tabs
 

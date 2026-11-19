@@ -6427,6 +6427,43 @@ button:hover:not(:disabled) > .close-icon > circle {
 .sidebar .project-list[hidden] {
   display: none;
 }
+.notes-toolbar-header {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 4px;
+}
+.notes-toolbar-host {
+  min-width: 0;
+  max-width: 100%;
+}
+.notes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  font-size: 12px;
+}
+.notes-toolbar :is(button, select) {
+  min-height: 28px;
+  padding: 3px 7px;
+}
+.notes-toolbar button[aria-pressed="true"] {
+  border-color: var(--ui-border);
+  background: var(--ui-selected);
+  color: var(--ui-text);
+}
+.notes-toolbar > select {
+  width: 160px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.notes-toolbar .editor-font-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
 .notes-sidebar-container,
 .notes-sidebar {
   flex: 1;
@@ -6463,6 +6500,33 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .notes-search:focus {
   border-color: var(--ui-accent);
+}
+.notes-notebook-select {
+  padding-right: 22px;
+  text-overflow: ellipsis;
+}
+.notes-notebook-dialog {
+  width: min(360px, calc(100vw - 32px));
+}
+.notes-notebook-dialog h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+.notes-notebook-field {
+  display: grid;
+  gap: 6px;
+}
+.notes-notebook-field :is(input, select) {
+  min-width: 0;
+}
+.notes-notebook-dialog .dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.notes-notebook-dialog .dialog-actions button {
+  margin: 0;
 }
 .notes-scroll {
   flex: 1;
@@ -6558,6 +6622,58 @@ button:hover:not(:disabled) > .close-icon > circle {
   position: fixed;
   min-width: 140px;
 }
+.notes-block-menu {
+  width: min(230px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(430px, calc(100vh - 16px));
+  scrollbar-width: thin;
+}
+.notes-block-menu::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+}
+.notes-block-menu::-webkit-scrollbar-thumb {
+  background: var(--ui-border);
+  border-radius: 3px;
+}
+.notes-block-menu [role="group"] + [role="group"] {
+  border-top: 1px solid var(--ui-border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.notes-block-menu p {
+  margin: 5px 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.notes-block-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+}
+.notes-block-menu button:is(:hover, :focus-visible) {
+  background: var(--ui-hover);
+}
+.notes-block-menu button > [aria-hidden] {
+  color: var(--ui-muted);
+  font-family: monospace;
+}
+.note-block-dialog {
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+.note-block-dialog label {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.note-block-dialog [role="alert"] {
+  color: var(--ui-danger, var(--ui-text));
+  overflow-wrap: anywhere;
+}
 .notes-workbench {
   display: flex;
   flex: 1;
@@ -6644,6 +6760,63 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .notes-edit-area > .editor-code:not(.concealed) + .markdown-preview {
   border-left: 1px solid var(--ui-border);
+}
+.notes-edit-area {
+  --note-code-name: #8bc5ff;
+  --note-code-string: #a5d6a7;
+  --note-code-literal: #e3b771;
+  --note-code-keyword: #d2a8ff;
+  --note-code-comment: #a0a8b3;
+  --note-code-error: #ff8e8e;
+}
+:root[data-appearance="light"] .notes-edit-area {
+  --note-code-name: #0550ae;
+  --note-code-string: #116329;
+  --note-code-literal: #855100;
+  --note-code-keyword: #6f42c1;
+  --note-code-comment: #59636e;
+  --note-code-error: #b42318;
+}
+.notes-markdown-preview .note-code-name {
+  color: var(--note-code-name);
+}
+.notes-markdown-preview .note-code-string {
+  color: var(--note-code-string);
+}
+.notes-markdown-preview .note-code-literal {
+  color: var(--note-code-literal);
+}
+.notes-markdown-preview .note-code-keyword {
+  color: var(--note-code-keyword);
+}
+.notes-markdown-preview .note-code-comment {
+  color: var(--note-code-comment);
+}
+.notes-markdown-preview .note-code-error,
+.notes-edit-area .cm-content .note-code-error {
+  color: var(--note-code-error);
+}
+.notes-markdown-preview :is(.note-details, .note-callout) {
+  margin: 1em 0;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-surface);
+}
+.notes-markdown-preview .note-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.notes-markdown-preview .note-callout {
+  border-inline-start: 3px solid var(--ui-accent);
+}
+.notes-markdown-preview .note-callout-title {
+  margin-top: 0;
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+.notes-markdown-preview :is(.note-details, .note-callout) > :last-child {
+  margin-bottom: 0;
 }
 .notes-edit-area :is(.cm-editor, .cm-gutters) {
   background-color: var(--ui-canvas);

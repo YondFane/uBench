@@ -100,8 +100,19 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
   const rollbacks = () => calls.filter((call) => call.command === "git_rollback_file");
   const button = (label, within = document) =>
     [...within.querySelectorAll("button")].find((item) => item.textContent === label);
+  const fileRow = (path) =>
+    [...document.querySelectorAll(".git-file")].find((item) => item.title === path);
+  const auxiliaryClick = async (row, button = 1) => {
+    const event = new dom.window.MouseEvent("auxclick", {
+      button,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => row.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
   const openMenu = async (path = tracked.path, keyboard = false) => {
-    const row = [...document.querySelectorAll(".git-file")].find((item) => item.title === path);
+    const row = fileRow(path);
     await act(async () =>
       row.dispatchEvent(
         keyboard
@@ -155,8 +166,9 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     assert.equal(calls.filter((call) => call.command === "file_read").length, 0);
     assert.equal(calls.filter((call) => call.command === "git_diff").at(-1).args.mode, "staged");
     const diffCount = calls.filter((call) => call.command === "git_diff").length;
-    await openMenu();
-    await act(async () => button("Open file").click());
+    assert.equal(await auxiliaryClick(row, 2), false);
+    assert.equal(editor.document, null);
+    assert.equal(await auxiliaryClick(row), true);
     assert.equal(document.querySelector('[role="menu"]'), null);
     assert.equal(editor.document.path, tracked.path);
     assert.deepEqual(calls.find((call) => call.command === "file_read").args, {
@@ -170,11 +182,16 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     assert.equal(calls.filter((call) => call.command === "git_diff").at(-1).args.mode, "working");
 
     readFails = true;
-    await openMenu(added.path);
-    await act(async () => button("Open file").click());
+    const addedRow = fileRow(added.path);
+    assert.equal(await auxiliaryClick(addedRow), true);
     assert.equal(editor.document.path, tracked.path);
     assert.match(editor.error, /file is missing/);
     readFails = false;
+    const workingDiffCount = calls.filter((call) => call.command === "git_diff").length;
+    assert.equal(await auxiliaryClick(addedRow), true);
+    assert.equal(editor.document.path, added.path);
+    assert.equal(calls.filter((call) => call.command === "git_diff").length, workingDiffCount);
+    await act(async () => editor.open("/repo", tracked.path));
     await openMenu(added.path, true);
     await act(async () => button("Open file").click());
     assert.equal(editor.document.path, added.path);
@@ -186,6 +203,9 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     assert.equal(editor.document.path, tracked.path);
     assert.equal(editor.document.text, "unsaved");
     assert.equal(editor.pending, true);
+    const countWhilePending = calls.length;
+    await auxiliaryClick(addedRow);
+    assert.equal(calls.length, countWhilePending);
     await openMenu(added.path);
     assert.equal(document.querySelector('[role="menu"]'), null);
     await act(async () => editor.cancel());
@@ -273,6 +293,9 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     });
     await openMenu();
     assert.equal(document.querySelector('[role="menu"]'), null);
+    const countInCompare = calls.length;
+    assert.equal(await auxiliaryClick(fileRow(tracked.path)), false);
+    assert.equal(calls.length, countInCompare);
 
     await act(async () => button("变更").click());
     await act(async () => editor.open("/repo", added.path));
@@ -287,6 +310,9 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     savedFails = false;
     await act(async () => editor.discard());
     assert.equal(rollbacks().length, before);
+    const countOutside = calls.length;
+    assert.equal(await auxiliaryClick(fileRow(added.path)), true);
+    assert.equal(calls.length, countOutside);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

@@ -65,6 +65,35 @@ test("settings round trip and invalid data is rejected without normalizing it aw
   ])
     assert.throws(() => readSettings(JSON.stringify({ ...defaults, ...patch })));
 });
+test("note editor preferences migrate and persist independently of file and terminal fonts", () => {
+  const { noteFontSize, noteFontFamily, noteLineWrapping, ...old } = defaults;
+  const migrated = readSettings(JSON.stringify({ ...old, fileFontSize: 19 }));
+  assert.equal(migrated.noteFontSize, 19);
+  assert.equal(migrated.noteFontFamily, noteFontFamily);
+  assert.equal(migrated.noteLineWrapping, noteLineWrapping);
+  const edited = readSettings(
+    JSON.stringify({
+      ...migrated,
+      noteFontSize: 22,
+      noteFontFamily: "Arial, sans-serif",
+      noteLineWrapping: false,
+    }),
+  );
+  assert.equal(edited.noteFontSize, 22);
+  assert.equal(edited.noteFontFamily, "Arial, sans-serif");
+  assert.equal(edited.noteLineWrapping, false);
+  assert.equal(edited.fileFontSize, 19);
+  assert.equal(edited.fontFamily, defaults.fontFamily);
+  assert.equal(edited.fontSize, defaults.fontSize);
+  for (const patch of [
+    { noteFontSize: 33 },
+    { noteFontSize: 14.5 },
+    { noteFontFamily: "" },
+    { noteLineWrapping: "false" },
+  ])
+    assert.throws(() => readSettings(JSON.stringify({ ...edited, ...patch })));
+});
+
 test("connection sections default visible for old settings and preserve independent choices", () => {
   const { showSshConnections, showRedisConnections, ...old } = defaults;
   const migrated = readSettings(JSON.stringify(old));

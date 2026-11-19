@@ -4,7 +4,7 @@ import { themes } from "./themes";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { defaults, readSettings, settingsKey, validateShortcuts } from "./settings";
-import type { Settings } from "./settings";
+import type { FontSizeSetting, Settings } from "./settings";
 import { activeLanguage, setUiLanguage } from "./i18n";
 import { interfacePalette, isLightInterfaceTheme } from "./interface-themes";
 const Context = createContext<{
@@ -12,11 +12,7 @@ const Context = createContext<{
   light: boolean;
   error: string;
   save: (value: Settings, mac: boolean) => void;
-  resizeFont: (
-    key: "fontSize" | "fileFontSize" | "gitDiffFontSize",
-    delta: number,
-    mac: boolean,
-  ) => void;
+  resizeFont: (key: FontSizeSetting, delta: number, mac: boolean) => void;
   reset: () => void;
 } | null>(null);
 export function SettingsProvider({ children }: { children: ReactNode }) {
@@ -97,11 +93,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSettings(checked);
     setError("");
   }
-  function resizeFont(
-    key: "fontSize" | "fileFontSize" | "gitDiffFontSize",
-    delta: number,
-    mac: boolean,
-  ) {
+  function resizeFont(key: FontSizeSetting, delta: number, mac: boolean) {
     const current = currentSettings.current;
     save({ ...current, [key]: Math.max(10, Math.min(32, current[key] + delta)) }, mac);
   }

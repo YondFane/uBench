@@ -422,6 +422,18 @@ export function GitPanel({
             title={change.original ? `${change.original} → ${change.path}` : change.path}
             aria-haspopup={tab === "changes" ? "menu" : undefined}
             disabled={mutating || branchBusy}
+            onMouseDown={(event) => {
+              if (tab === "changes" && event.button === 1) event.preventDefault();
+            }}
+            onAuxClick={(event) => {
+              if (tab !== "changes" || event.button !== 1) return;
+              event.preventDefault();
+              if (disabled || changing.current || branchBusy || confirmation || !snapshot) return;
+              const path = gitFilePath(directory, snapshot.root, change.path);
+              if (path === null || !onOpenFile) return;
+              closeMenu();
+              onOpenFile(path);
+            }}
             onContextMenu={(event) => {
               if (tab !== "changes") return;
               event.preventDefault();

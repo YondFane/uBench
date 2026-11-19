@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { localizeMessage, tx } from "../lib/i18n";
-import type { Notes, NoteSummary } from "../lib/useNotes";
+import type { Notebook, Notes, NoteSummary } from "../lib/useNotes";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { SidebarIcon } from "./SidebarIcon";
 
@@ -14,10 +14,19 @@ type Menu =
       note: NoteSummary;
     };
 
+type NotebookDialog =
+  | { kind: "create" }
+  | { kind: "rename"; notebook: Notebook }
+  | { kind: "remove"; notebook: Notebook }
+  | { kind: "move"; note: NoteSummary };
+
 export function NotesList({ notes }: { notes: Notes }) {
   const language = useUiLanguage();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [purge, setPurge] = useState<NoteSummary | null>(null);
+  const [notebookDialog, setNotebookDialog] = useState<NotebookDialog | null>(null);
+  const [notebookSubmitted, setNotebookSubmitted] = useState(false);
+  const notebookModal = useRef<HTMLDialogElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
 
@@ -57,6 +66,15 @@ export function NotesList({ notes }: { notes: Notes }) {
     if (purge) confirmation.current?.showModal();
   }, [purge]);
 
+  useEffect(() => {
+    if (notebookDialog) notebookModal.current?.showModal();
+  }, [notebookDialog]);
+
+  function openNotebookDialog(dialog: NotebookDialog) {
+    setNotebookSubmitted(false);
+    setNotebookDialog(dialog);
+  }
+
   function menuItem(label: string, action: () => void) {
     return (
       <button
@@ -74,6 +92,10 @@ export function NotesList({ notes }: { notes: Notes }) {
   }
 
   const items = notes.listing?.notes ?? [];
+  const notebooks = [...(notes.listing?.notebooks ?? [])].sort((a, b) =>
+    a.title.localeCompare(b.title, language),
+  );
+  const selectedNotebook = notebooks.find((book) => book.id === notes.notebookScope);
   const date = new Intl.DateTimeFormat(language, { month: "short", day: "numeric" });
   const time = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" });
   const today = new Date().toDateString();
@@ -158,8 +180,8 @@ export function NotesList({ notes }: { notes: Notes }) {
           <>
             <button
               className="toolbar-icon-button"
-              title={tx("新建笔记")}
-              aria-label={tx("新建笔记")}
+              title={tx("新建笔记或笔记本")}
+              aria-label={tx("新建笔记或笔记本")}
               aria-haspopup="menu"
               aria-expanded={menu?.kind === "create"}
               disabled={notes.busy}
@@ -189,6 +211,23 @@ export function NotesList({ notes }: { notes: Notes }) {
           </>
         )}
       </div>
+      {!notes.trashed && (
+        <select
+          className="notes-search notes-notebook-select"
+          value={notes.notebookScope}
+          aria-label={tx("笔记本")}
+          disabled={notes.busy || !notes.listing}
+          onChange={(event) => void notes.openNotebook(event.currentTarget.value)}
+        >
+          <option value="all">{tx("全部笔记")}</option>
+          <option value="unfiled">{tx("未归类")}</option>
+          {notebooks.map((book) => (
+            <option key={book.id} value={book.id}>
+              {book.title}
+            </option>
+          ))}
+        </select>
+      )}
       <input
         className="notes-search"
         type="search"
@@ -277,10 +316,23 @@ export function NotesList({ notes }: { notes: Notes }) {
               <>
                 {menuItem(tx("纯文本"), () => void notes.create("txt"))}
                 {menuItem("Markdown", () => void notes.create("md"))}
+                {menuItem(tx("新建笔记本"), () => openNotebookDialog({ kind: "create" }))}
                 {menuItem(tx("导入文件…"), () => void notes.importNote())}
               </>
             ) : menu.kind === "shelf" ? (
-              menuItem(tx("回收站"), () => void notes.showTrash(true))
+              <>
+                {selectedNotebook && (
+                  <>
+                    {menuItem(tx("重命名笔记本"), () =>
+                      openNotebookDialog({ kind: "rename", notebook: selectedNotebook }),
+                    )}
+                    {menuItem(tx("删除笔记本"), () =>
+                      openNotebookDialog({ kind: "remove", notebook: selectedNotebook }),
+                    )}
+                  </>
+                )}
+                {menuItem(tx("回收站"), () => void notes.showTrash(true))}
+              </>
             ) : notes.trashed ? (
               <>
                 {menuItem(
@@ -296,6 +348,10 @@ export function NotesList({ notes }: { notes: Notes }) {
                   menu.note.pinned ? tx("取消置顶") : tx("置顶"),
                   () => void notes.update(menu.note.id, { kind: "pin", pinned: !menu.note.pinned }),
                 )}
+                {notebooks.length > 0 &&
+                  menuItem(tx("移动到笔记本…"), () =>
+                    openNotebookDialog({ kind: "move", note: menu.note }),
+                  )}
                 {menuItem(tx("导出笔记"), () => void notes.exportNote(menu.note.id))}
                 {menuItem(
                   tx("移至回收站"),
@@ -304,6 +360,114 @@ export function NotesList({ notes }: { notes: Notes }) {
               </>
             )}
           </div>,
+          document.body,
+        )}
+      {notebookDialog &&
+        createPortal(
+          <dialog
+            ref={notebookModal}
+            className="database-confirm-dialog notes-notebook-dialog"
+            aria-labelledby="notes-notebook-dialog-title"
+            onCancel={(event) => {
+              if (notes.busy) event.preventDefault();
+            }}
+            onClose={() => setNotebookDialog(null)}
+          >
+            <h2 id="notes-notebook-dialog-title">
+              {notebookDialog.kind === "create"
+                ? tx("新建笔记本")
+                : notebookDialog.kind === "rename"
+                  ? tx("重命名笔记本")
+                  : notebookDialog.kind === "remove"
+                    ? tx("删除笔记本")
+                    : tx("移动到笔记本…")}
+            </h2>
+            <form
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const values = new FormData(event.currentTarget);
+                setNotebookSubmitted(true);
+                let ok: boolean;
+                if (notebookDialog.kind === "move") {
+                  const notebookId = String(values.get("notebookId") ?? "") || null;
+                  ok =
+                    notebookId === (notebookDialog.note.notebookId ?? null) ||
+                    (await notes.update(notebookDialog.note.id, { kind: "move", notebookId }));
+                } else if (notebookDialog.kind === "remove") {
+                  ok = await notes.removeNotebook(notebookDialog.notebook.id);
+                } else {
+                  ok = await notes.saveNotebook(
+                    String(values.get("title") ?? ""),
+                    notebookDialog.kind === "rename" ? notebookDialog.notebook.id : null,
+                  );
+                }
+                if (ok) notebookModal.current?.close();
+              }}
+            >
+              {notebookDialog.kind === "move" ? (
+                <label className="notes-notebook-field">
+                  {tx("目标笔记本")}
+                  <select
+                    name="notebookId"
+                    defaultValue={notebookDialog.note.notebookId ?? ""}
+                    disabled={notes.busy}
+                    autoFocus
+                  >
+                    <option value="">{tx("未归类")}</option>
+                    {notebooks.map((book) => (
+                      <option key={book.id} value={book.id}>
+                        {book.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : notebookDialog.kind === "remove" ? (
+                <p>
+                  {tx("删除笔记本「{p0}」？其中的笔记将移至「未归类」。", {
+                    p0: notebookDialog.notebook.title,
+                  })}
+                </p>
+              ) : (
+                <label className="notes-notebook-field">
+                  {tx("笔记本名称")}
+                  <input
+                    name="title"
+                    defaultValue={
+                      notebookDialog.kind === "rename" ? notebookDialog.notebook.title : ""
+                    }
+                    maxLength={320}
+                    required
+                    disabled={notes.busy}
+                    autoFocus
+                  />
+                </label>
+              )}
+              {notebookSubmitted && (notes.actionError || notes.saveError) && (
+                <p className="editor-error" role="alert">
+                  {localizeMessage(notes.actionError || notes.saveError)}
+                </p>
+              )}
+              <div className="dialog-actions">
+                <button
+                  type="button"
+                  disabled={notes.busy}
+                  autoFocus={notebookDialog.kind === "remove"}
+                  onClick={() => notebookModal.current?.close()}
+                >
+                  {tx("取消")}
+                </button>
+                <button type="submit" disabled={notes.busy}>
+                  {notebookDialog.kind === "create"
+                    ? tx("创建")
+                    : notebookDialog.kind === "remove"
+                      ? tx("确认删除")
+                      : notebookDialog.kind === "move"
+                        ? tx("移动")
+                        : tx("保存")}
+                </button>
+              </div>
+            </form>
+          </dialog>,
           document.body,
         )}
       {purge &&

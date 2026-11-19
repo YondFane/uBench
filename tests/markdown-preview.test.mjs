@@ -2,6 +2,63 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { markdown } from "@codemirror/lang-markdown";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
+import { classHighlighter, highlightTree } from "@lezer/highlight";
+
+test("notepad previews controlled callouts, collapsible lists and local page links", async () => {
+  const dom = new JSDOM("", { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  try {
+    const { renderMarkdownPreview } = await import("../src/lib/markdown-preview.ts");
+    const id = "00000000-0000-4000-8000-000000000001";
+    const source = [
+      "> [!DETAILS] More <img src=x onerror=alert(1)>",
+      ">",
+      "> - A collapsible item",
+      "> - [x] Done",
+      "",
+      "> [!NOTE]",
+      ">",
+      "> See [the page](uterm-note:" + id + ") and [a video](https://example.test/video).",
+      "",
+      "[Invalid](uterm-note:" + id + "/extra)",
+      "",
+      "~~~text",
+      "> [!NOTE]",
+      "~~~",
+    ].join("\n");
+    const parse = (options) =>
+      new dom.window.DOMParser().parseFromString(
+        renderMarkdownPreview(source, options).markup.__html,
+        "text/html",
+      );
+    const plain = parse();
+    assert.equal(plain.querySelector("details,aside,[data-note-id]"), null);
+    const rendered = parse({ tasks: true, noteBlocks: true });
+    const details = rendered.querySelector("details");
+    assert.equal(details.open, false);
+    assert.equal(details.querySelector("summary").textContent, "More <img src=x onerror=alert(1)>");
+    assert.equal(details.querySelector("li").textContent.trim(), "A collapsible item");
+    assert.equal(details.querySelector("input").checked, true);
+    assert.equal(details.querySelector("input").disabled, true);
+    assert.equal(rendered.querySelectorAll("aside.note-callout").length, 1);
+    const local = rendered.querySelector("aside a[data-note-id]");
+    assert.equal(local.dataset.noteId, id);
+    assert.equal(local.getAttribute("href"), "#");
+    assert.equal(rendered.querySelectorAll("a[data-note-id]").length, 1);
+    assert.equal(
+      rendered.querySelector("aside a:not([data-note-id])").getAttribute("href"),
+      "https://example.test/video",
+    );
+    assert.equal(rendered.querySelector("img,[onerror]"), null);
+    assert.equal(rendered.querySelector("code").textContent.trim(), "> [!NOTE]");
+  } finally {
+    dom.window.close();
+    delete globalThis.window;
+  }
+});
 
 test("Markdown images use bounded local and SSH reads while retaining sanitized labels", async () => {
   const dom = new JSDOM("", { url: "http://localhost/" });
@@ -91,6 +148,88 @@ test("Markdown images use bounded local and SSH reads while retaining sanitized 
     assert.equal(await readMarkdownImage("/fixture", "docs/page.md", "unsupported.bin"), null);
   } finally {
     clearMocks();
+    dom.window.close();
+    delete globalThis.window;
+  }
+});
+
+test("notepad highlights labeled Markdown fences in the editor and the sanitized preview", async () => {
+  const dom = new JSDOM("", { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  try {
+    const { renderMarkdownPreview } = await import("../src/lib/markdown-preview.ts");
+    const { noteCodeLanguage } = await import("../src/lib/note-code-language.ts");
+    const json = '{"name":"<img src=x onerror=alert(1)> & 文本","count":42,"ok":true}';
+    const log =
+      "2026-11-19T08:25:34.120+08:00 [INFO] Started\n08:25:35 WARN Slow\n08:25:36 ERROR Stopped";
+    const source = [
+      `\`\`\`JSON example\n${json}\n\`\`\``,
+      `\`\`\`logs\n${log}\n\`\`\``,
+      "~~~python\nprint(123)\n~~~",
+      "\`\`\`unknown\nERROR <b>literal</b>\n\`\`\`",
+      "\`\`\`\nWARN\n\`\`\`",
+    ].join("\n\n");
+    const options = { highlightFences: true };
+    const firstRender = renderMarkdownPreview(source, options);
+    assert.deepEqual(
+      firstRender.pendingLanguages.map(({ name }) => name),
+      ["JSON", "Python"],
+    );
+    await Promise.all(firstRender.pendingLanguages.map((language) => language.load()));
+    const rendered = renderMarkdownPreview(source, options);
+    assert.equal(rendered.pendingLanguages.length, 0);
+    dom.window.document.body.innerHTML = rendered.markup.__html;
+    const [jsonBlock, logBlock, pythonBlock, unknownBlock, plainBlock] = [
+      ...dom.window.document.querySelectorAll("pre code"),
+    ];
+    assert.equal(jsonBlock.textContent, `${json}\n`);
+    assert.equal(jsonBlock.querySelector(".note-code-name").textContent, '"name"');
+    assert.equal(jsonBlock.querySelector(".note-code-literal").textContent, "42");
+    assert.equal(jsonBlock.querySelector(".note-code-keyword").textContent, "true");
+    assert.equal(logBlock.textContent, `${log}\n`);
+    assert.equal(
+      logBlock.querySelector(".note-code-comment").textContent,
+      "2026-11-19T08:25:34.120+08:00",
+    );
+    assert.equal(logBlock.querySelector(".note-code-keyword").textContent, "INFO");
+    assert.equal(logBlock.querySelector(".note-code-literal").textContent, "WARN");
+    assert.equal(logBlock.querySelector(".note-code-error").textContent, "ERROR");
+    assert.equal(pythonBlock.querySelector(".note-code-literal").textContent, "123");
+    assert.equal(unknownBlock.textContent, "ERROR <b>literal</b>\n");
+    assert.equal(unknownBlock.children.length, 0);
+    assert.equal(plainBlock.children.length, 0);
+    assert.equal(dom.window.document.querySelector("img,[onerror]"), null);
+    assert.doesNotMatch(renderMarkdownPreview(source).markup.__html, /class="note-code-/);
+
+    const state = EditorState.create({
+      doc: source,
+      extensions: [markdown({ codeLanguages: noteCodeLanguage })],
+    });
+    const tree = ensureSyntaxTree(state, state.doc.length);
+    assert.ok(tree);
+    const tokens = [];
+    highlightTree(tree, classHighlighter, (from, to, classes) =>
+      tokens.push([source.slice(from, to), classes]),
+    );
+    assert.ok(
+      tokens.some(([text, classes]) => text === '"name"' && classes.includes("tok-propertyName")),
+    );
+    assert.ok(
+      tokens.some(([text, classes]) => text === "ERROR" && classes.includes("tok-invalid")),
+    );
+    assert.ok(tokens.some(([text, classes]) => text === "123" && classes.includes("tok-number")));
+
+    const oversized = "ERROR ".repeat(11_000);
+    const large = renderMarkdownPreview(
+      `\`\`\`log\n${oversized}\n\`\`\`\n\n\`\`\`log\nWARN\n\`\`\``,
+      options,
+    );
+    dom.window.document.body.innerHTML = large.markup.__html;
+    const [largeBlock, followingBlock] = dom.window.document.querySelectorAll("pre code");
+    assert.equal(largeBlock.children.length, 0);
+    assert.equal(largeBlock.textContent, `${oversized}\n`);
+    assert.equal(followingBlock.querySelector(".note-code-literal").textContent, "WARN");
+  } finally {
     dom.window.close();
     delete globalThis.window;
   }

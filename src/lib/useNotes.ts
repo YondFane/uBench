@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DocumentSaveQueue } from "./file-document";
-import { tx } from "./i18n";
+import { localizeMessage, tx } from "./i18n";
 
 export type NoteFormat = "txt" | "md";
 
@@ -11,27 +11,44 @@ export type NoteSummary = {
   title: string;
   format: NoteFormat;
   pinned: boolean;
+  notebookId?: string;
   updatedAt: number;
   excerpt: string;
 };
 
+export type Notebook = { id: string; title: string };
+type Listing = { notes: NoteSummary[]; notebooks: Notebook[]; skipped: number };
 type Note = NoteSummary & { content: string; revision: string };
 type NoteDocument = Note & { saved: string; generation: number };
 type NoteChange =
   | { kind: "rename"; title: string }
   | { kind: "pin"; pinned: boolean }
+  | { kind: "move"; notebookId: string | null }
   | { kind: "trash" | "restore" | "purge" };
 
 const lastNoteKey = "uterm.desktop.notes.last.v1";
+const notebookScopeKey = "uterm.desktop.notes.notebookScope.v1";
 const draftKey = (id: string) => `uterm.desktop.notes.draft.v1.${id}`;
 const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 const dirty = (note: NoteDocument | null) => !!note && note.content !== note.saved;
+
+function inNotebook(note: NoteSummary, scope: string) {
+  return scope === "all" || (note.notebookId ?? "unfiled") === scope;
+}
 
 export function useNotes() {
   const [active, setActive] = useState(false);
   const [trashed, setTrashed] = useState(false);
   const [query, setQuery] = useState("");
-  const [listing, setListing] = useState<{ notes: NoteSummary[]; skipped: number } | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [notebookScope, setNotebookScope] = useState(() => {
+    try {
+      return localStorage.getItem(notebookScopeKey) ?? "all";
+    } catch {
+      return "all";
+    }
+  });
+  const notebookId = notebookScope === "all" || notebookScope === "unfiled" ? null : notebookScope;
   const [listError, setListError] = useState("");
   const [listRevision, setListRevision] = useState(0);
   const [note, setNote] = useState<NoteDocument | null>(null);
@@ -71,7 +88,7 @@ export function useNotes() {
     }
   }
 
-  function selectDocument(value: Note | null, useDraft = true) {
+  function selectDocument(value: Note | null, useDraft = true, fromTrash = trashed) {
     setRenameId("");
     setSaveError("");
     setDraftError("");
@@ -82,7 +99,7 @@ export function useNotes() {
       return;
     }
     const next = { ...value, saved: value.content, generation: ++generation.current };
-    if (!trashed) {
+    if (!fromTrash) {
       try {
         const raw = localStorage.getItem(draftKey(value.id));
         if (raw && useDraft) {
@@ -200,6 +217,7 @@ export function useNotes() {
         title: tx("无标题笔记"),
         format,
         content: "",
+        notebookId,
       });
       selectDocument(value);
       setRenameId(value.id);
@@ -208,9 +226,46 @@ export function useNotes() {
     });
   }
 
+  async function createLinkedPage(sourceGeneration: number, title: string): Promise<Note | null> {
+    let page: Note | null = null;
+    await run(async () => {
+      const source = current.current;
+      if (trashed || source?.generation !== sourceGeneration || source.format !== "md")
+        throw new Error(tx("笔记已切换，请重新打开菜单。"));
+      page = await invoke<Note>("note_create", {
+        title,
+        format: "md",
+        content: "",
+        notebookId: source.notebookId ?? null,
+      });
+      refresh();
+    });
+    return page;
+  }
+
+  function openLinkedNote(id: string) {
+    return run(async () => {
+      if (!trashed && current.current?.id === id) return;
+      const target = await invoke<Note>("note_read", { id, trashed: false }).catch((reason) => {
+        throw new Error(tx("无法打开关联笔记：{p0}", { p0: localizeMessage(reason) }));
+      });
+      if (trashed) {
+        restoreSelection.current = false;
+        setListing(null);
+        setTrashed(false);
+      }
+      if (!inNotebook(target, notebookScope)) selectNotebook(target.notebookId ?? "unfiled");
+      setQuery("");
+      selectDocument(target, true, false);
+    });
+  }
+
   function importNote() {
     return run(async () => {
-      const value = await invoke<Note | null>("note_import", { title: tx("导入笔记") });
+      const value = await invoke<Note | null>("note_import", {
+        title: tx("导入笔记"),
+        notebookId,
+      });
       if (!value) return;
       selectDocument(value);
       setQuery("");
@@ -227,18 +282,75 @@ export function useNotes() {
   function update(id: string, change: NoteChange) {
     return run(async () => {
       await invoke("note_update", { id, change });
-      if (current.current?.id === id) {
-        if (change.kind === "rename" || change.kind === "pin") {
-          const value = current.current;
-          setDocument(
-            change.kind === "rename"
-              ? { ...value, title: change.title.trim() }
-              : { ...value, pinned: change.pinned },
-          );
-        } else {
-          setRenameId("");
-          setDocument(null);
-        }
+      const value = current.current;
+      if (value?.id === id) {
+        if (change.kind === "rename") setDocument({ ...value, title: change.title.trim() });
+        else if (change.kind === "pin") setDocument({ ...value, pinned: change.pinned });
+        else if (change.kind === "move") {
+          const moved = { ...value, notebookId: change.notebookId ?? undefined };
+          if (inNotebook(moved, notebookScope)) setDocument(moved);
+          else selectDocument(null);
+        } else selectDocument(null);
+      }
+      refresh();
+    });
+  }
+
+  function selectNotebook(scope: string) {
+    setNotebookScope(scope);
+    try {
+      localStorage.setItem(notebookScopeKey, scope);
+    } catch {
+      // The current notebook remains usable when view preferences cannot be saved.
+      // 无法保存视图偏好时，仍可使用当前笔记本。
+    }
+    if (current.current && !inNotebook(current.current, scope)) selectDocument(null);
+  }
+
+  function openNotebook(scope: string) {
+    return run(async () => {
+      selectNotebook(scope);
+      setQuery("");
+    });
+  }
+
+  function saveNotebook(title: string, id: string | null) {
+    return run(async () => {
+      const book = await invoke<Notebook>("notebook_save", { title, id });
+      setListing((value) =>
+        value
+          ? {
+              ...value,
+              notebooks: [...value.notebooks.filter((item) => item.id !== book.id), book],
+            }
+          : value,
+      );
+      if (!id) {
+        selectNotebook(book.id);
+        setQuery("");
+      }
+      refresh();
+    });
+  }
+
+  function removeNotebook(id: string) {
+    return run(async () => {
+      await invoke("notebook_remove", { id });
+      setListing(
+        (value) =>
+          value && {
+            ...value,
+            notebooks: value.notebooks.filter((item) => item.id !== id),
+            notes: value.notes.map((item) =>
+              item.notebookId === id ? { ...item, notebookId: undefined } : item,
+            ),
+          },
+      );
+      if (current.current?.notebookId === id)
+        setDocument({ ...current.current, notebookId: undefined });
+      if (notebookScope === id) {
+        selectNotebook("unfiled");
+        setQuery("");
       }
       refresh();
     });
@@ -270,6 +382,7 @@ export function useNotes() {
         title: tx("{p0}（副本）", { p0: Array.from(value.title).slice(0, 145).join("") }),
         format: value.format,
         content: value.content,
+        notebookId: value.notebookId ?? null,
       });
       selectDocument(copy);
       setQuery("");
@@ -282,14 +395,18 @@ export function useNotes() {
     }, false);
   }
 
-  const acceptList = useEffectEvent((value: NonNullable<typeof listing>) => {
+  const acceptList = useEffectEvent((value: Listing) => {
     setListing(value);
+    const scope =
+      notebookId && !value.notebooks.some((book) => book.id === notebookId) ? "all" : notebookScope;
+    if (scope !== notebookScope) selectNotebook(scope);
     if (!restoreSelection.current || trashed || query) return;
     restoreSelection.current = false;
     if (!current.current) {
       try {
         const id = localStorage.getItem(lastNoteKey);
-        if (id && value.notes.some((item) => item.id === id)) void open(id);
+        if (id && value.notes.some((item) => item.id === id && inNotebook(item, scope)))
+          void open(id);
       } catch (reason) {
         setActionError(message(reason));
       }
@@ -302,7 +419,7 @@ export function useNotes() {
     setListError("");
     const timer = setTimeout(
       () => {
-        void invoke<NonNullable<typeof listing>>("notes_list", { trashed, query })
+        void invoke<Listing>("notes_list", { trashed, query })
           .then((value) => {
             if (!cancelled) acceptList(value);
           })
@@ -372,7 +489,16 @@ export function useNotes() {
     showTrash,
     query,
     setQuery,
-    listing,
+    listing: listing && {
+      ...listing,
+      notes: trashed
+        ? listing.notes
+        : listing.notes.filter((item) => inNotebook(item, notebookScope)),
+    },
+    notebookScope,
+    openNotebook,
+    saveNotebook,
+    removeNotebook,
     listError,
     refresh,
     note,
@@ -387,6 +513,8 @@ export function useNotes() {
     conflict,
     open,
     create,
+    createLinkedPage,
+    openLinkedNote,
     importNote,
     exportNote,
     update,

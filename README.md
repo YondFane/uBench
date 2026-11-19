@@ -127,7 +127,8 @@ cache reuse when the stable feed supplies size and SHA-256.
 
 ## Development
 
-Built with **Tauri · React · TypeScript · Rust · xterm.js**, with WebGL terminal rendering.
+Built with **Tauri · React · TypeScript · Rust · xterm.js**, with WebGL terminal rendering. The
+editor uses CodeMirror, with Lezer syntax highlighting for Notepad's Markdown code blocks.
 
 Start with the [development guide](docs/development.md) for setup, commands, repository layout,
 validation and releases. Follow [AGENTS.md](AGENTS.md) and the

@@ -500,6 +500,8 @@ fn main() {
             notes::notes_guard,
             notes::notes_hide_window,
             notes::notes_list,
+            notes::notebook_save,
+            notes::notebook_remove,
             notes::note_read,
             notes::note_create,
             notes::note_save,
