@@ -65,6 +65,16 @@ test("settings round trip and invalid data is rejected without normalizing it aw
   ])
     assert.throws(() => readSettings(JSON.stringify({ ...defaults, ...patch })));
 });
+test("code wrapping defaults migrate, persist and reject non-boolean preferences", () => {
+  const { codeLineWrapping, ...old } = defaults;
+  assert.equal(codeLineWrapping, false);
+  assert.equal(readSettings(JSON.stringify(old)).codeLineWrapping, false);
+  const saved = readSettings(JSON.stringify({ ...defaults, codeLineWrapping: true }));
+  assert.equal(saved.codeLineWrapping, true);
+  assert.equal(saved.noteLineWrapping, defaults.noteLineWrapping);
+  for (const value of ["false", 0, null])
+    assert.throws(() => readSettings(JSON.stringify({ ...defaults, codeLineWrapping: value })));
+});
 test("note editor preferences migrate and persist independently of file and terminal fonts", () => {
   const { noteFontSize, noteFontFamily, noteLineWrapping, ...old } = defaults;
   const migrated = readSettings(JSON.stringify({ ...old, fileFontSize: 19 }));

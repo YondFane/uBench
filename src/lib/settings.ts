@@ -66,6 +66,7 @@ export interface Settings {
   fontThicken: boolean;
   fontSize: number;
   fileFontSize: number;
+  codeLineWrapping: boolean;
   gitDiffFontSize: number;
   noteFontSize: number;
   noteFontFamily: string;
@@ -111,6 +112,7 @@ export const defaults: Settings = {
   fontThicken: false,
   fontSize: 14,
   fileFontSize: 14,
+  codeLineWrapping: false,
   gitDiffFontSize: 14,
   noteFontSize: 14,
   noteFontFamily: defaultMonospaceFont,
@@ -216,6 +218,8 @@ export function readSettings(raw: string | null): Settings {
   const v = parsed?.version === 1 && {
     ...parsed,
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
+    codeLineWrapping:
+      parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
     gitDiffFontSize:
       parsed.gitDiffFontSize === undefined ? defaults.gitDiffFontSize : parsed.gitDiffFontSize,
     noteFontSize:
@@ -286,6 +290,7 @@ export function readSettings(raw: string | null): Settings {
     !finite(v.fontSize, 10, 32) ||
     !finite(v.fileFontSize, 10, 32) ||
     !Number.isInteger(v.fileFontSize) ||
+    typeof v.codeLineWrapping !== "boolean" ||
     !finite(v.gitDiffFontSize, 10, 32) ||
     !Number.isInteger(v.gitDiffFontSize) ||
     !finite(v.noteFontSize, 10, 32) ||

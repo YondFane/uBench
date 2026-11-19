@@ -15,6 +15,14 @@ import { openSearchPanel, searchPanelOpen, gotoLine, search } from "@codemirror/
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { isLightInterfaceTheme } from "../lib/interface-themes";
+import {
+  fileCodeAppearance,
+  fileHighlightLimit,
+  fileIndentGuides,
+  fileLanguage,
+  isCodeFile,
+} from "../lib/file-code";
 import { htmlPreview } from "../lib/html-preview";
 import { readMarkdownImage, renderMarkdownPreview } from "../lib/markdown-preview";
 import { isDirty, editorText, documentText, openFilePath } from "../lib/file-document";
@@ -38,6 +46,7 @@ export function CodeEditor({
   fontFamily,
   lightTheme,
   searchAtTop = false,
+  filePresentation = false,
 }: {
   document: Pick<
     OpenFile,
@@ -55,11 +64,25 @@ export function CodeEditor({
   fontFamily?: string;
   lightTheme?: boolean;
   searchAtTop?: boolean;
+  filePresentation?: boolean;
 }) {
   const uiLanguage = useUiLanguage();
 
   const { light, settings } = useSettings();
-  const editorLight = lightTheme ?? light;
+  const editorLight =
+    lightTheme ??
+    (filePresentation ? isLightInterfaceTheme(settings.interfaceTheme, light) : light);
+  const editorAppearance = useMemo(
+    () => (filePresentation ? fileCodeAppearance(editorLight) : editorLight ? [] : oneDark),
+    [filePresentation, editorLight],
+  );
+  const mode = useMemo(
+    () =>
+      filePresentation
+        ? fileLanguage(document.path)
+        : LanguageDescription.matchFilename(languages, document.path),
+    [document.path, filePresentation],
+  );
   const appearance = useRef(new Compartment());
   const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
@@ -70,16 +93,18 @@ export function CodeEditor({
   const language = useRef(new Compartment());
   const [position, setPosition] = useState({ line: 1, column: 1 });
   const [languageError, setLanguageError] = useState("");
+  const [languageState, setLanguageState] = useState<"plain" | "loading" | "large" | "ready">(
+    "plain",
+  );
   useEffect(() => {
     if (!host.current) return;
-    let disposed = false;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
         doc: editorText(document.text),
         extensions: [
           basicSetup,
-          appearance.current.of(editorLight ? [] : oneDark),
+          appearance.current.of(editorAppearance),
           wrapping.current.of(lineWrapping ? EditorView.lineWrapping : []),
           searchAtTop ? search({ top: true }) : [],
           language.current.of(syntax ?? []),
@@ -144,28 +169,48 @@ export function CodeEditor({
       }),
     });
     controls.current = view;
-    if (!syntax && document.text.length < 256 * 1024) {
-      const mode = LanguageDescription.matchFilename(languages, document.path);
-      if (mode)
-        void mode
-          .load()
-          .then((support) => {
-            if (!disposed) view.dispatch({ effects: language.current.reconfigure(support) });
-          })
-          .catch((reason) => {
-            if (!disposed) setLanguageError(tx("语法高亮未加载：{p0}", { p0: String(reason) }));
-          });
-    }
     if (autoFocus) view.focus();
     return () => {
-      disposed = true;
       controls.current = null;
       view.destroy();
     };
   }, [document.id]);
   useEffect(() => {
-    if (syntax) controls.current?.dispatch({ effects: language.current.reconfigure(syntax) });
-  }, [syntax, document.id]);
+    const view = controls.current;
+    if (!view) return;
+    let disposed = false;
+    setLanguageError("");
+    view.dispatch({ effects: language.current.reconfigure(syntax ?? []) });
+    if (syntax || !mode) {
+      setLanguageState(syntax ? "ready" : "plain");
+      return;
+    }
+    if (document.text.length >= fileHighlightLimit) {
+      setLanguageState("large");
+      return;
+    }
+    setLanguageState("loading");
+    void mode.load().then(
+      (support) => {
+        if (disposed) return;
+        view.dispatch({
+          effects: language.current.reconfigure([
+            support,
+            filePresentation && isCodeFile(document.path) ? fileIndentGuides : [],
+          ]),
+        });
+        setLanguageState("ready");
+      },
+      (reason) => {
+        if (disposed) return;
+        setLanguageState("plain");
+        setLanguageError(tx("语法高亮未加载：{p0}", { p0: String(reason) }));
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [syntax, document.id, document.path, mode, filePresentation]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: locale.current.reconfigure([
@@ -179,9 +224,9 @@ export function CodeEditor({
   }, [uiLanguage, document.path]);
   useEffect(() => {
     controls.current?.dispatch({
-      effects: appearance.current.reconfigure(editorLight ? [] : oneDark),
+      effects: appearance.current.reconfigure(editorAppearance),
     });
-  }, [editorLight]);
+  }, [editorAppearance]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: wrapping.current.reconfigure(lineWrapping ? EditorView.lineWrapping : []),
@@ -223,6 +268,19 @@ export function CodeEditor({
       {languageError && <p role="alert">{localizeMessage(languageError)}</p>}
       <footer className="editor-status">
         <span>{tx("行 {p0}，列 {p1}", { p0: position.line, p1: position.column })}</span>
+        {filePresentation && (
+          <span role="status" aria-label={tx("文件语言")}>
+            {languageState === "loading"
+              ? tx("正在加载语法高亮…")
+              : languageState === "large"
+                ? tx("纯文本（大文件，已关闭语法高亮）")
+                : languageState === "ready"
+                  ? mode?.name === "Properties files"
+                    ? "Properties"
+                    : (mode?.name ?? tx("纯文本"))
+                  : tx("纯文本")}
+          </span>
+        )}
         <span>
           {document.line_ending === "\r\n" ? "CRLF" : document.line_ending === "\r" ? "CR" : "LF"} ·
           UTF-8{document.bom ? " BOM" : ""}
@@ -287,8 +345,9 @@ function StaticHtmlPreview({ file }: { file: OpenFile }) {
 
 export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocument> }) {
   const uiLanguage = useUiLanguage();
-  const { settings, resizeFont: adjustFontSize } = useSettings();
+  const { settings, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
   const [fontError, setFontError] = useState("");
+  const [wrappingError, setWrappingError] = useState("");
 
   function resizeFont(delta: number) {
     try {
@@ -307,6 +366,7 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
   const previewSource = document?.text ?? "";
   const isMarkdown = !!document && /\.(md|markdown|mdown)$/i.test(document.path);
   const isHtml = !!document && /\.html?$/i.test(document.path);
+  const codeFile = !!document && isCodeFile(document.path);
   useEffect(() => {
     setPreview((isMarkdown || isHtml) && !document?.line);
     setPreviewError("");
@@ -398,6 +458,25 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
         )}
         {document.kind === "text" && (
           <>
+            {codeFile && (
+              <button
+                aria-pressed={settings.codeLineWrapping}
+                disabled={preview}
+                onClick={() => {
+                  try {
+                    saveSettings(
+                      { ...settings, codeLineWrapping: !settings.codeLineWrapping },
+                      navigator.platform.startsWith("Mac"),
+                    );
+                    setWrappingError("");
+                  } catch (reason) {
+                    setWrappingError(tx("无法保存代码换行设置：{p0}", { p0: String(reason) }));
+                  }
+                }}
+              >
+                {tx("自动换行")}
+              </button>
+            )}
             <button
               disabled={preview}
               onClick={() => {
@@ -431,6 +510,11 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
       {fontError && (
         <p className="editor-error" role="alert">
           {localizeMessage(fontError)}
+        </p>
+      )}
+      {wrappingError && (
+        <p className="editor-error" role="alert">
+          {localizeMessage(wrappingError)}
         </p>
       )}
       {document.notice && <p className="editor-notice">{localizeMessage(document.notice)}</p>}
@@ -467,6 +551,8 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
               save={() => void editor.save()}
               close={() => void editor.close()}
               controls={view}
+              filePresentation
+              lineWrapping={codeFile ? settings.codeLineWrapping : true}
             />
           </div>
           {preview && isHtml && <StaticHtmlPreview key={document.id} file={document} />}

@@ -1262,6 +1262,39 @@ Connected, busy or dirty profiles cannot be edited or removed.
 
 ## Files and source control
 
+### Code and configuration files
+
+Open a code or configuration file from the file tree or quick open to read and edit it in the center
+pane. YAML (`.yml`/`.yaml`), Properties, TypeScript (`.ts`/`.tsx`) and the other registered
+languages load syntax highlighting on demand. Extension matching accepts uppercase names and both
+local path separators. Keys, values, comments, keywords and types use distinct syntax styles; colors
+follow the actual interface appearance, including Paper and Clear Sky.
+
+The editor shows line numbers, the current line, indentation guides in leading whitespace and the
+detected language. Code and configuration files default to horizontal scrolling. Choose **Word
+wrap** in the file toolbar to wrap long lines; this preference is shared across code files and
+survives restart. Changing wrapping, appearance or font size preserves the current editor,
+selection, undo history and unsaved text. Markdown source and unknown text files continue to wrap.
+Notepad, Redis and SQL editors retain their independent display behavior.
+
+Unknown files display **Plain text**. At the existing highlighting threshold of 262,144 UTF-16 code
+units, recognized files display a large-file/plain-text status and remain editable without syntax
+highlighting. A failed language load shows an error and keeps plain-text editing available. Reading
+limits, read-only access, BOM/line endings and save/conflict protection still apply.
+
+#### Validation and limits
+
+- Linux regressions exercise real YAML, Properties and TypeScript parsers, uppercase and Windows
+  paths, old-setting migration, failed preference saves, stale language loads, large-file fallback,
+  read-only state, CRLF/BOM preservation and retained drafts, selection and undo history. The full
+  frontend suite passes 363 checks with ten optional checks skipped. TypeScript, production/Linux
+  desktop builds, formatting, localization and documentation checks pass.
+- Chromium inspection uses the actual file editor and document hook with simulated file IPC. It
+  covers syntax colors, interface themes, wrapping persistence, English/Chinese controls and a 640 ×
+  420 layout with horizontal scrolling and wrapping. Native Windows/macOS acceptance is pending.
+  Native Linux startup remains blocked by system WebKit availability; browser checks do not
+  establish native file-system or WebView acceptance.
+
 ### Git change colors in the file tree
 
 **Files → File tree** colors changed files and their parent folders in local Git projects, including

@@ -2446,6 +2446,10 @@ select:focus-visible {
   font-size: 10px;
   border-top: 1px solid var(--ui-hover);
 }
+.file-editor .editor-status {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
 .editor-error,
 .editor-notice {
   padding: 8px 12px;
