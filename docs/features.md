@@ -1829,8 +1829,10 @@ and files, including hidden entries and entries beyond the list's display limit.
 initially. Cancel or Escape closes the dialog and returns focus to the selected row.
 
 - Deletion is permanent and cannot be undone. The selected project or remote root cannot be deleted.
-  The existing editor save guard runs before deletion; save conflicts block the operation until
-  resolved or explicitly discarded.
+  The editor save guard runs before deletion; save conflicts block the operation until resolved or
+  explicitly discarded. Deleting a file or directory keeps all open center-pane tabs, the selected
+  tab and its displayed content, including a tab for a deleted file. A failed deletion also keeps
+  tabs open. Retaining a tab does not restore the deleted file.
 - Selecting a symbolic link or a path through a link remains read-only. Deleting a containing
   directory removes its nested links without following their targets.
 - The confirmation closes before editor save protection runs, allowing its own conflict dialog to
@@ -1841,12 +1843,15 @@ initially. Cancel or Escape closes the dialog and returns focus to the selected 
 
 #### Deletion checks
 
+- Linux component checks cover tab IDs, selected content and save protection through the actual
+  local and SSH panels, using simulated filesystem/SSH commands. They verify successful deletion,
+  permission failures, save conflicts, cancellation and discarding edits without closing tabs. Five
+  focused checks pass. Native desktop and live SSH verification of tab retention remain unexecuted.
 - Component regression checks cover Simplified Chinese and English confirmation, cancellation, modal
   placement and initial Cancel focus, root/link restrictions, deferred editor protection, unmount
   cancellation, duplicate requests, visible failures and list refresh for local and remote commands.
-  All 287 frontend/build-helper tests pass, with ten optional checks skipped. TypeScript,
-  localization, formatting, documentation checks, the production build and the debug desktop build
-  pass.
+  All 360 frontend/build-helper tests pass, with ten optional checks skipped. TypeScript,
+  localization, changed-file formatting, documentation checks and the production build pass.
 - All 117 regular backend tests pass, with nine optional checks ignored. Temporary filesystem and
   real system SFTP-server fixtures cover nested/empty directories, hidden files, root/traversal
   rejection, missing targets, preserved siblings and external, cyclic and broken links. The SFTP

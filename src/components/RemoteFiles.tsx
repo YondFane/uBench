@@ -34,6 +34,7 @@ export function RemoteFiles({
   lastError,
   open,
   beforeMutation,
+  beforeDelete,
   resizeHandle,
   headerActions,
   newTerminal,
@@ -46,6 +47,7 @@ export function RemoteFiles({
   lastError?: string;
   open: (directory: string, path: string) => void;
   beforeMutation: (directory: string, action: () => void) => void;
+  beforeDelete: (action: () => void) => void;
   resizeHandle: ReactNode;
   headerActions: ReactNode;
   newTerminal: () => void;
@@ -199,6 +201,7 @@ export function RemoteFiles({
           headerActions={null}
           open={(path) => open(key, path)}
           beforeMutation={(action) => beforeMutation(key, action)}
+          beforeDelete={beforeDelete}
           transfer={(path, direction) => {
             const start = () => {
               void startRemoteTransfer(root, path, direction, overwrite).then((success) => {

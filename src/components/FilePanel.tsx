@@ -218,6 +218,7 @@ export function FilePanel({
   setMode,
   open,
   beforeMutation,
+  beforeDelete,
   importRevision = 0,
   dropEnabled = false,
   dropActive = false,
@@ -231,6 +232,7 @@ export function FilePanel({
   setMode: (mode: FileMode) => void;
   open: (path: string, line?: number) => void;
   beforeMutation: (action: () => void) => void;
+  beforeDelete?: (action: () => void) => void;
   importRevision?: number;
   dropEnabled?: boolean;
   dropActive?: boolean;
@@ -550,6 +552,7 @@ export function FilePanel({
         // Creation cannot overwrite an open file. Opening the new tab uses the editor's save guard.
         // 新建操作不会覆盖已打开的文件，打开新标签时会经过编辑器的保存保护。
         if (action === "file" || action === "directory") mutate();
+        else if (action === "delete") (beforeDelete ?? beforeMutation)(mutate);
         else beforeMutation(mutate);
       }}
     >

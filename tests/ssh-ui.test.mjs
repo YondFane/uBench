@@ -102,6 +102,9 @@ test("remote file panels reject stale roots and editor save guards use only SFTP
     beforeMutation(_directory, action) {
       if (allowMutation) action();
     },
+    beforeDelete(action) {
+      if (allowMutation) action();
+    },
     resizeHandle: null,
     headerActions: null,
     newTerminal() {},

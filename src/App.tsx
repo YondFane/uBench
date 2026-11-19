@@ -3558,6 +3558,7 @@ export function App() {
           }
           open={(directory, path) => void editor.open(directory, path)}
           beforeMutation={(directory, action) => void editor.closeDirectory(directory, action)}
+          beforeDelete={(action) => void editor.guardMutation(action)}
           resizeHandle={resizeHandle}
           headerActions={inspectorActions}
           newTerminal={() => {
@@ -3579,6 +3580,7 @@ export function App() {
           setMode={setFileMode}
           open={(path, line) => void editor.open(fileDirectory, path, line)}
           beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
+          beforeDelete={(action) => void editor.guardMutation(action)}
         />
       )}
       {inspectorVisible && githubOpen && selected && (

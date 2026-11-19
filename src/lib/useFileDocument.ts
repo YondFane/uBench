@@ -256,6 +256,11 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       await after?.();
     });
   }
+  async function guardMutation(action: () => void | Promise<void>) {
+    await request(async () => {
+      await action();
+    });
+  }
   async function reload() {
     const snapshot = current.current;
     if (!snapshot) return;
@@ -288,6 +293,12 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       const value = current.current;
       await action();
       if (value && isDirty(value)) {
+        if (current.current?.id === value.id) {
+          setDocument({ ...current.current, text: current.current.saved });
+          setRecovered(false);
+          setError("");
+          setConflict(false);
+        }
         setDocuments(
           retained.current.map((item) =>
             item.id === value.id ? { ...item, text: item.saved } : item,
@@ -402,6 +413,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     closeFiles,
     hide,
     closeDirectory,
+    guardMutation,
     save,
     reload,
     discard,
