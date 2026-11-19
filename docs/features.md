@@ -1569,6 +1569,54 @@ force or automatic tag pushing.
   screen-reader status text and enables the control on completion. This does not validate live
   remote operations or credentials; macOS/Linux runtime acceptance remains pending.
 
+### Git changes list and directory tree
+
+Open **Git → Changes**. The icon at the right of the tab row switches between a list and a directory
+tree. The list is the default; restarting the app restores the last view choice. Switching views
+keeps the selected file, its staged/working group and the center-pane diff.
+
+File names and status letters use the file sidebar's dark/light colors:
+
+| Letter | Status    | Color |
+| ------ | --------- | ----- |
+| M      | Modified  | Amber |
+| A      | Added     | Green |
+| U      | Untracked | Green |
+| D      | Deleted   | Red   |
+| !      | Conflict  | Red   |
+| R      | Renamed   | Blue  |
+
+The list preserves snapshot order, with the file name before its muted directory. Long text is
+truncated; hovering shows the complete path. Renames show both old and new paths. A file with staged
+and unstaged edits appears in both groups, using each group's own status.
+
+Staged and Working directory have separate trees and loaded-file counts. Folders appear before files
+at each level and show their changed-file count with a neutral name and icon. Folders start
+collapsed; the selected file's ancestors expand when entering tree view or navigating to it. Counts
+use only loaded entries, retaining the existing 2,000-change snapshot limit and its notice.
+
+Both views share file actions: left-click for a diff, middle-click to open an editor tab and
+right-click for the existing menu. Folder buttons support click, Enter/Space and arrow-key
+expansion; Up/Down and Home/End move focus. Previous/next diff follows the current list or complete
+tree order, including targets inside collapsed folders. Narrow panels keep the view icon beside the
+Changes tab, with a tooltip and no wrapped tab labels. Preference-save failures remain visible.
+
+#### Changes-view validation
+
+Linux x86_64, Debian 13, runs the isolated Tauri app `sh.uterm.desktop.qa.gitchanges` against a real
+temporary Git repository. Real-window checks cover all six colors in dark and light themes,
+Chinese/English controls, different staged/working statuses for the same file, same-name files,
+hidden/Chinese directories, rename/conflict/deletion, three mouse buttons, keyboard folders,
+retained diffs, cross-group tree navigation and a 640px window. A 2,100-file fixture verifies the
+actual 2,000-entry limit and loaded group/folder counts. A distinct relaunched app process restores
+tree view; eight original window captures are retained locally. This does not establish macOS or
+Windows runtime acceptance.
+
+Focused model/component checks also cover 2,000 leaves, list/tree order, identity, selection,
+remount restoration, failed preference writes and narrow layout bounds. The frontend suite passes
+366 checks, with ten conditional skips. Type checking, production build, localization and
+changed-file format/documentation checks pass.
+
 ### Git commit history
 
 Open Git → History and hover over a commit to see its full message, complete hash, author and

@@ -1,7 +1,7 @@
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx, getUiLanguage } from "../lib/i18n";
-import type { ReactNode } from "react";
+import type { ReactNode, KeyboardEvent } from "react";
 import { HistoryPager, commitGraph, formatCommitTimestamp } from "../lib/git-history";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +12,17 @@ import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot"
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitBranchTree } from "./GitBranchTree";
 import { referenceView, type GitReference } from "../lib/git-references";
+import {
+  changeParents,
+  changeStatus,
+  changesTree,
+  groupChanges,
+  treeChanges,
+  readChangesView,
+  gitChangesViewKey,
+  type ChangeDirectory,
+  type GitChangesView,
+} from "../lib/git-changes";
 type Change = GitChange;
 type Snapshot = GitSnapshot;
 interface Commit {
@@ -55,6 +66,9 @@ export function GitPanel({
 }) {
   useUiLanguage();
 
+  const [changesView, setChangesView] = useState<GitChangesView>(readChangesView);
+  const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
+  useEffect(() => setOpenDirectories(new Set()), [directory]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [tab, setTab] = useState<"changes" | "compare" | "history" | "working">("changes");
   const [preview, setPreview] = useState<{ full_name: string; name: string; oid?: string | null }>(
@@ -78,6 +92,30 @@ export function GitPanel({
   useEffect(() => setCommit(null), [directory]);
   const [files, setFiles] = useState<Change[]>([]);
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
+  useEffect(() => {
+    if (changesView !== "tree" || !selection) return;
+    setOpenDirectories(
+      (previous) =>
+        new Set([
+          ...previous,
+          ...changeParents(selection.path).map((path) => `${selection.mode}:${path}`),
+        ]),
+    );
+  }, [directory, changesView, selection?.path, selection?.mode]);
+  useEffect(() => {
+    if (changesView !== "tree" || !selection) return;
+    const row = [...document.querySelectorAll<HTMLElement>(".git-changes-tree .git-file")].find(
+      (item) => item.dataset.path === selection.path && item.dataset.mode === selection.mode,
+    );
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [changesView, selection?.path, selection?.mode, openDirectories]);
+  const stagedChanges = useMemo(() => groupChanges(snapshot?.changes ?? [], "staged"), [snapshot]);
+  const workingChanges = useMemo(
+    () => groupChanges(snapshot?.changes ?? [], "working"),
+    [snapshot],
+  );
+  const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
+  const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
   const [sideBySide, setSideBySide] = useState(false);
   const diffRows = useMemo(
@@ -87,6 +125,7 @@ export function GitPanel({
   const [diffFocused, setDiffFocused] = useState(false);
   const [error, setError] = useState("");
   const [mutationError, setMutationError] = useState("");
+  const [viewError, setViewError] = useState("");
   const [mutating, setMutating] = useState(false);
   const [menu, setMenu] = useState<{
     change: Change;
@@ -384,12 +423,14 @@ export function GitPanel({
   const navigableFiles =
     tab === "changes"
       ? [
-          ...(snapshot?.changes ?? [])
-            .filter((change) => change.index !== " " && change.index !== "?")
-            .map((change) => ({ path: change.path, mode: "staged" })),
-          ...(snapshot?.changes ?? [])
-            .filter((change) => change.working !== " ")
-            .map((change) => ({ path: change.path, mode: "working" })),
+          ...(changesView === "tree" ? treeChanges(stagedTree) : stagedChanges).map((change) => ({
+            path: change.path,
+            mode: "staged",
+          })),
+          ...(changesView === "tree" ? treeChanges(workingTree) : workingChanges).map((change) => ({
+            path: change.path,
+            mode: "working",
+          })),
         ]
       : files.map((change) => ({
           path: change.path,
@@ -412,60 +453,198 @@ export function GitPanel({
     setDiff(null);
     setSelection(next);
   }
-  function fileList(changes: Change[], mode: string) {
+  function fileRow(change: Change, mode: string, depth?: number) {
+    const status = changeStatus(change, mode);
+    const name = change.path.replace(/\/$/, "").split("/").at(-1) ?? change.path;
+    const parent = change.path.includes("/")
+      ? change.path.slice(0, change.path.lastIndexOf("/"))
+      : "";
+    const description = {
+      modified: tx("已修改"),
+      added: tx("已新增"),
+      untracked: tx("未跟踪"),
+      deleted: tx("已删除"),
+      conflict: tx("冲突"),
+      renamed: tx("已重命名"),
+    }[status.state];
     return (
-      <div className="git-files">
-        {changes.map((change) => (
-          <button
-            key={change.path}
-            className={`git-file${selection?.path === change.path && selection.mode === mode ? " selected" : ""}`}
-            title={change.original ? `${change.original} → ${change.path}` : change.path}
-            aria-haspopup={tab === "changes" ? "menu" : undefined}
-            disabled={mutating || branchBusy}
-            onMouseDown={(event) => {
-              if (tab === "changes" && event.button === 1) event.preventDefault();
-            }}
-            onAuxClick={(event) => {
-              if (tab !== "changes" || event.button !== 1) return;
-              event.preventDefault();
-              if (disabled || changing.current || branchBusy || confirmation || !snapshot) return;
-              const path = gitFilePath(directory, snapshot.root, change.path);
-              if (path === null || !onOpenFile) return;
-              closeMenu();
-              onOpenFile(path);
-            }}
-            onContextMenu={(event) => {
-              if (tab !== "changes") return;
-              event.preventDefault();
-              openMenu(change, event.currentTarget, event.clientX, event.clientY);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-                event.preventDefault();
-                const rect = event.currentTarget.getBoundingClientRect();
-                openMenu(change, event.currentTarget, rect.left, rect.bottom);
-              }
-            }}
-            onClick={() => {
-              setDiff(null);
-              setSelection({ path: change.path, mode });
-              onExpandedChange(true);
-            }}
-          >
-            <span
-              className={`git-status status-${change.index === "?" ? "A" : mode === "working" ? change.working.trim() || change.index : change.index}`}
-            >
-              {change.index === "?"
-                ? "U"
-                : mode === "working"
-                  ? change.working.trim() || change.index
-                  : change.index}
+      <button
+        key={change.path}
+        role={depth ? "treeitem" : undefined}
+        aria-level={depth}
+        aria-selected={
+          depth ? selection?.path === change.path && selection.mode === mode : undefined
+        }
+        data-path={change.path}
+        data-mode={mode}
+        tabIndex={depth ? -1 : undefined}
+        data-git-status={tab === "changes" ? status.state : undefined}
+        style={depth ? { paddingLeft: 8 + (depth - 1) * 16 } : undefined}
+        className={`git-file${selection?.path === change.path && selection.mode === mode ? " selected" : ""}`}
+        title={change.original ? `${change.original} → ${change.path}` : change.path}
+        aria-haspopup={tab === "changes" ? "menu" : undefined}
+        disabled={mutating || branchBusy}
+        onMouseDown={(event) => {
+          if (tab === "changes" && event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (tab !== "changes" || event.button !== 1) return;
+          event.preventDefault();
+          if (disabled || changing.current || branchBusy || confirmation || !snapshot) return;
+          const path = gitFilePath(directory, snapshot.root, change.path);
+          if (path === null || !onOpenFile) return;
+          closeMenu();
+          onOpenFile(path);
+        }}
+        onContextMenu={(event) => {
+          if (tab !== "changes") return;
+          event.preventDefault();
+          openMenu(change, event.currentTarget, event.clientX, event.clientY);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            openMenu(change, event.currentTarget, rect.left, rect.bottom);
+          }
+        }}
+        onClick={() => {
+          setDiff(null);
+          setSelection({ path: change.path, mode });
+          onExpandedChange(true);
+        }}
+      >
+        <span
+          className={`git-status status-${status.letter}`}
+          title={description}
+          aria-label={description}
+        >
+          {status.letter}
+        </span>
+        <span className="git-file-label">
+          <span className="git-file-name">{name}</span>
+          {(change.original || (!depth && parent)) && (
+            <span className="git-file-directory">
+              {change.original ? `${change.original} → ${change.path}` : parent}
             </span>
-            <span>{change.path}</span>
-          </button>
-        ))}
-      </div>
+          )}
+        </span>
+      </button>
     );
+  }
+  function toggleDirectory(key: string, expand?: boolean) {
+    setOpenDirectories((previous) => {
+      const next = new Set(previous);
+      if (expand ?? !next.has(key)) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+  function treeKeyboard(event: KeyboardEvent<HTMLUListElement>, mode: string) {
+    const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[role="treeitem"]');
+    if (
+      !target ||
+      !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')];
+    const index = items.indexOf(target);
+    const folder = target.dataset.folder;
+    if (event.key === "ArrowRight") {
+      if (folder && target.getAttribute("aria-expanded") === "false")
+        toggleDirectory(`${mode}:${folder}`, true);
+      else if (folder) items[index + 1]?.focus();
+    } else if (event.key === "ArrowLeft") {
+      if (folder && target.getAttribute("aria-expanded") === "true")
+        toggleDirectory(`${mode}:${folder}`, false);
+      else {
+        const path = folder ?? target.dataset.path ?? "";
+        const parent = changeParents(path).at(-1);
+        items.find((item) => item.dataset.folder === parent)?.focus();
+      }
+    } else
+      items[
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? items.length - 1
+            : index + (event.key === "ArrowUp" ? -1 : 1)
+      ]?.focus();
+  }
+  function directoryRows(node: ChangeDirectory, mode: string, depth = 1): ReactNode {
+    return (
+      <>
+        {node.directories.map((child) => {
+          const opened = openDirectories.has(`${mode}:${child.path}`);
+          return (
+            <li key={child.path} role="none">
+              <button
+                className="git-change-directory"
+                role="treeitem"
+                tabIndex={-1}
+                aria-level={depth}
+                aria-expanded={opened}
+                data-folder={child.path}
+                title={child.path}
+                style={{ paddingLeft: 8 + (depth - 1) * 16 }}
+                onClick={() => toggleDirectory(`${mode}:${child.path}`)}
+              >
+                <span className="git-change-chevron" aria-hidden="true">
+                  {opened ? "▾" : "▸"}
+                </span>
+                <ToolbarIcon name="folder" />
+                <span className="git-directory-name">{child.name}</span>
+                <span className="git-change-count">{child.count}</span>
+              </button>
+              {opened && <ul role="group">{directoryRows(child, mode, depth + 1)}</ul>}
+            </li>
+          );
+        })}
+        {node.files.map((change) => (
+          <li role="none" key={change.path}>
+            {fileRow(change, mode, depth)}
+          </li>
+        ))}
+      </>
+    );
+  }
+  function fileList(changes: Change[], mode: string) {
+    if (tab === "changes" && changesView === "tree")
+      return (
+        <ul
+          className="git-changes-tree"
+          role="tree"
+          ref={(node) => {
+            if (node && !node.querySelector('[tabindex="0"]'))
+              node.querySelector<HTMLElement>('[role="treeitem"]')?.setAttribute("tabindex", "0");
+          }}
+          onFocus={(event) => {
+            const target = (event.target as HTMLElement).closest('[role="treeitem"]');
+            for (const item of event.currentTarget.querySelectorAll<HTMLElement>(
+              '[role="treeitem"]',
+            ))
+              item.tabIndex = item === target ? 0 : -1;
+          }}
+          aria-label={mode === "staged" ? tx("已暂存") : tx("工作目录")}
+          onKeyDown={(event) => treeKeyboard(event, mode)}
+        >
+          {directoryRows(mode === "staged" ? stagedTree : workingTree, mode)}
+        </ul>
+      );
+    return <div className="git-files">{changes.map((change) => fileRow(change, mode))}</div>;
+  }
+  function switchChangesView() {
+    const next = changesView === "list" ? "tree" : "list";
+    setChangesView(next);
+    closeMenu();
+    try {
+      localStorage.setItem(gitChangesViewKey, next);
+      setViewError("");
+    } catch (reason) {
+      setViewError(tx("无法保存 Git 视图：{p0}", { p0: String(reason) }));
+    }
   }
   const diffView = selection && (
     <section className="git-diff" aria-label={tx("{p0} 的差异", { p0: selection.path })}>
@@ -673,6 +852,17 @@ export function GitPanel({
                 </button>
               )}
             </div>
+            {tab === "changes" && (
+              <button
+                className="git-changes-view"
+                title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
+                aria-label={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
+                aria-pressed={changesView === "tree"}
+                onClick={switchChangesView}
+              >
+                <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
+              </button>
+            )}
             {tab === "history" && !commit && (
               <button
                 className="icon-button"
@@ -685,9 +875,12 @@ export function GitPanel({
               </button>
             )}
           </div>
-          {(mutationError || error || (tab === "history" && gitReadError(history.error))) && (
+          {(mutationError ||
+            viewError ||
+            error ||
+            (tab === "history" && gitReadError(history.error))) && (
             <p role="alert" className="inspector-message">
-              {localizeMessage(mutationError || error || gitReadError(history.error))}
+              {localizeMessage(mutationError || viewError || error || gitReadError(history.error))}
             </p>
           )}
           {mutating && (
@@ -714,22 +907,20 @@ export function GitPanel({
                     (change) => change.index !== " " && change.index !== "?",
                   ) && (
                     <>
-                      <h3>{tx("已暂存")}</h3>
-                      {fileList(
-                        snapshot.changes.filter(
-                          (change) => change.index !== " " && change.index !== "?",
-                        ),
-                        "staged",
-                      )}
+                      <h3>
+                        {tx("已暂存")}{" "}
+                        <span className="git-change-count">{stagedChanges.length}</span>
+                      </h3>
+                      {fileList(stagedChanges, "staged")}
                     </>
                   )}
                   {snapshot.changes.some((change) => change.working !== " ") && (
                     <>
-                      <h3>{tx("工作目录")}</h3>
-                      {fileList(
-                        snapshot.changes.filter((change) => change.working !== " "),
-                        "working",
-                      )}
+                      <h3>
+                        {tx("工作目录")}{" "}
+                        <span className="git-change-count">{workingChanges.length}</span>
+                      </h3>
+                      {fileList(workingChanges, "working")}
                     </>
                   )}
                 </>
