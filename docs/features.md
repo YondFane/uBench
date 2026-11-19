@@ -20,6 +20,7 @@ updated: 2026-11-19
 - [SSH and remote files](#ssh-and-remote-files)
 - [Redis connections and workbench](#redis-connections-and-workbench)
 - [Files and source control](#files-and-source-control)
+- [Notepad](#notepad)
 - [Frontend scripts and run tabs](#frontend-scripts-and-run-tabs)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
@@ -2107,6 +2108,49 @@ visible.
   and visible error when the directory is not a Git repository.
 
 - Authenticated GitLab access and Windows runtime acceptance remain unverified.
+
+## Notepad
+
+Select the notebook icon below Databases in the left navigation rail. The sidebar shows notes shared
+by all workspaces. Open a note to edit it in the center pane. Switch back through the rail to
+continue with your project tabs and sessions.
+
+### Create and edit notes
+
+1. Open **New note** and choose **Plain text** or **Markdown**.
+2. Enter a title and press Enter to start editing the body.
+3. For Markdown, use **Edit**, **Side by side**, or **Preview**. Side by side is available when the
+   center pane is at least 720 pixels wide.
+
+The editor saves after a short pause in typing. Press Cmd+S on macOS or Ctrl+S on Windows to save
+immediately. Switching notes and closing the window wait for pending edits. The app keeps notes in
+its local data directory and reselects the last note when you reopen Notepad. If the saved note
+changed while a draft was open, choose **Keep a copy** or **Reload**.
+
+The Markdown preview renders headings, task lists, tables, and code blocks. Embedded images show
+their labels. Click an HTTP or HTTPS link to open it in your browser.
+
+### Find, import and organize notes
+
+- Search titles and contents. Pin a note from its action menu to keep it above recently edited
+  notes.
+- Choose **Import file…** from **New note** to copy a UTF-8 `.txt` or `.md` file into Notepad.
+  Choose **Export note** in the note's action menu to save a separate file. Each note supports up to
+  2 MB.
+- **Move to Trash** removes a note from the active list. Open **Trash** from **List actions** to
+  restore it or permanently delete it after confirmation.
+
+### Validation
+
+Linux automated checks cover reopening and searching the store, pinning and restoring notes, copying
+UTF-8 imports, preserving content after failed saves, and rejecting stale writes. Markdown tests
+exercise the read-only checklist rendering.
+
+An isolated Linux desktop run verified editing after naming a note, autosave on window close,
+selection after restart, recovering an interrupted draft as a copy, search, pinning, and Trash
+restore. It also checked live Markdown preview at wide and narrow widths and compared a native
+import and export byte for byte. A running terminal retained its shell state while Notepad was open.
+Native macOS and Windows acceptance is pending.
 
 ## Frontend scripts and run tabs
 

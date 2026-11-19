@@ -351,6 +351,9 @@ pub async fn update_install(
     {
         return Err("请先保存或放弃文件修改，再安装更新。".into());
     }
+    if app.state::<crate::notes::NotesGuard>().active() {
+        return Err("请先保存笔记，再安装更新。".into());
+    }
     if app.state::<crate::database::DatabaseState>().busy()
         || app.state::<crate::database::DatabaseState>().dirty()
         || app

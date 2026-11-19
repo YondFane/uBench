@@ -14,6 +14,7 @@ mod git;
 mod github;
 mod java;
 mod java_components;
+mod notes;
 mod projects;
 mod python;
 mod redis;
@@ -360,8 +361,8 @@ fn main() {
             }
             if event.id().as_ref() == "desktop-window-close" {
                 if let Some(window) = app.get_webview_window("main") {
-                    if let Err(error) = window.hide() {
-                        eprintln!("Hide window: {error}");
+                    if let Err(error) = window.close() {
+                        eprintln!("Close window: {error}");
                     }
                 }
             }
@@ -384,6 +385,7 @@ fn main() {
         })
         .manage(std::sync::Arc::new(sessions::Sessions::default()))
         .manage(files::EditorGuard::default())
+        .manage(notes::NotesGuard::default())
         .manage(files::DroppedFiles::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -495,6 +497,15 @@ fn main() {
             files::files_search,
             files::editor_guard,
             files::editor_exit,
+            notes::notes_guard,
+            notes::notes_hide_window,
+            notes::notes_list,
+            notes::note_read,
+            notes::note_create,
+            notes::note_save,
+            notes::note_update,
+            notes::note_import,
+            notes::note_export,
             github::github_repositories,
             github::github_read,
             github::github_prepare_pr,
@@ -535,7 +546,11 @@ fn main() {
                     ..
                 } => {
                     api.prevent_close();
-                    if let Some(window) = handle.get_webview_window("main") {
+                    if handle.state::<notes::NotesGuard>().active() {
+                        if let Err(error) = handle.emit("notes-window-close-request", ()) {
+                            eprintln!("Notes close request: {error}");
+                        }
+                    } else if let Some(window) = handle.get_webview_window("main") {
                         if let Err(error) = window.hide() {
                             eprintln!("Hide window: {error}");
                         }
@@ -593,9 +608,11 @@ fn main() {
                     if handle
                         .state::<files::EditorGuard>()
                         .0
-                        .load(std::sync::atomic::Ordering::SeqCst) =>
+                        .load(std::sync::atomic::Ordering::SeqCst)
+                        || handle.state::<notes::NotesGuard>().active() =>
                 {
                     api.prevent_exit();
+                    let _ = show_main_window(handle);
                     if let Err(error) = handle.emit("editor-close-request", ()) {
                         eprintln!("Editor close request: {error}");
                     }

@@ -20,7 +20,7 @@ function readDropped(directory: string, source: string) {
   });
 }
 
-export function useFileDocument(fileTabLimit = 10) {
+export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<boolean>) {
   const [document, render] = useState<OpenFile | null>(null);
   const current = useRef<OpenFile | null>(null);
   const [documents, renderDocuments] = useState<OpenFile[]>([]);
@@ -309,6 +309,7 @@ export function useFileDocument(fileTabLimit = 10) {
     if (current.current && !transition.current) setDocument({ ...current.current, text });
   }
   async function exit() {
+    if (beforeExit && !(await beforeExit())) return;
     const draft = localStorage.getItem(draftKey);
     localStorage.removeItem(draftKey);
     try {

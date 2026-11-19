@@ -2,6 +2,7 @@
 import { messages } from "./i18n-messages.ts";
 import { backendMessages } from "./i18n-backend.ts";
 import { javaMessages } from "./i18n-java.ts";
+import { noteMessages } from "./i18n-notes.ts";
 import { pythonMessages } from "./i18n-python.ts";
 export const supportedLanguages = ["zh-Hans", "en"] as const;
 
@@ -41,6 +42,7 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     ...backendMessages,
     ...javaMessages,
     ...pythonMessages,
+    ...noteMessages,
     "无法识别项目类型，返回窗口后重试。":
       "Could not identify the project. Return to the window to retry.",
     "正在识别项目类型…": "Identifying project type…",

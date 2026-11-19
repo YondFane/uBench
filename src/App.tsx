@@ -32,6 +32,8 @@ import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
 import { activeLanguage, getUiLanguage, localizeMessage, translate, tx } from "./lib/i18n";
 import { useUiLanguage } from "./lib/useUiLanguage";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -78,6 +80,7 @@ import type { FileMode } from "./components/FilePanel";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import { DeferredFileEditor } from "./components/DeferredFileEditor";
 import { useFileDocument } from "./lib/useFileDocument";
+import { useNotes } from "./lib/useNotes";
 import { useDesktopFileDrop } from "./lib/useDesktopFileDrop";
 import { Sidebar } from "./components/Sidebar";
 import type { SidebarMenu } from "./components/Sidebar";
@@ -148,6 +151,8 @@ const javaPanelNavigationCommands = new Set<CommandId>([
 function javaPanelHasFocus() {
   return !!document.activeElement?.closest(".java-build-panel");
 }
+
+const NotesEditor = lazy(() => import("./components/NotesEditor"));
 
 export function App() {
   useUiLanguage();
@@ -627,7 +632,8 @@ export function App() {
   const [filesOpen, setFilesOpen] = useState(true);
   const [fileMode, setFileMode] = useState<FileMode>("tree");
   const [fileRequest, setFileRequest] = useState(0);
-  const editor = useFileDocument(settings.fileTabLimit);
+  const notes = useNotes();
+  const editor = useFileDocument(settings.fileTabLimit, notes.beforeExit);
   useEffect(() => {
     if (editor.document) {
       setActiveRun(null);
@@ -635,8 +641,17 @@ export function App() {
     }
   }, [editor.document?.id]);
   const updates = useUpdates(
-    editor.prepareUpdate,
-    editor.restoreUpdateGuard,
+    async () => {
+      await notes.prepareUpdate();
+      await editor.prepareUpdate();
+    },
+    async () => {
+      try {
+        await editor.restoreUpdateGuard();
+      } finally {
+        await notes.restoreUpdateGuard();
+      }
+    },
     settings.automaticUpdates,
   );
   const [error, setError] = useState("");
@@ -1474,7 +1489,7 @@ export function App() {
           runtime?.home ??
           "");
   const [fileImportRevision, setFileImportRevision] = useState(0);
-  const localDropDirectory = workspace && !activeSsh ? fileDirectory : "";
+  const localDropDirectory = workspace && !activeSsh && !notes.active ? fileDirectory : "";
   const importDirectory =
     localDropDirectory && localDropDirectory === selectedRunDirectory ? localDropDirectory : "";
   const fileDropTarget = useDesktopFileDrop(
@@ -1553,6 +1568,10 @@ export function App() {
   }
   function commandAvailable(id: CommandId): boolean {
     if (!runtime || !workspace || editor.transitioning || editor.pending) return false;
+    if (notes.active)
+      return (
+        !notes.busy && ["palette", "settings", "agents", "close", "toggleSidebar"].includes(id)
+      );
     if (javaPanelHasFocus()) {
       if (id === "close" || id === "terminalSearch") return true;
       // The Java output owns its focus; navigation must not change an ordinary terminal behind it.
@@ -1595,6 +1614,10 @@ export function App() {
   }
   function runCommand(id: CommandId) {
     if (!commandAvailable(id)) return;
+    if (notes.active && id === "close") {
+      void notes.setVisible(false);
+      return;
+    }
     if (javaPanelHasFocus()) {
       if (id === "close") {
         if (activeRun) void closeRun(activeRun);
@@ -1971,6 +1994,7 @@ export function App() {
     setMenu(null);
   }
   const inspectorVisible =
+    !notes.active &&
     !activeRedis &&
     !activeDatabase &&
     ((!!activeSsh && filesOpen) ||
@@ -2366,6 +2390,7 @@ export function App() {
     >
       <BreakReminder />
       <Sidebar
+        notes={notes}
         resizeHandle={sidebarResizeHandle}
         closeSession={(id) =>
           setCloseRequest((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }))
@@ -2820,19 +2845,21 @@ export function App() {
                 <SidebarIcon name="sidebar" />
               </button>
             )}
-            {inspectorOnLeft && inspectorToggle}
+            {!notes.active && inspectorOnLeft && inspectorToggle}
             <h1 data-tauri-drag-region>
-              {activeDatabase
-                ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
-                : activeRedis
-                  ? activeRedis.name
-                  : selectedWorktree
-                    ? `${selected?.name} / ${selectedWorktree.name}`
-                    : (activeSsh?.name ??
-                      selected?.name ??
-                      (roster?.kind === "chats" ? tx("聊天") : tx("终端")))}
+              {notes.active
+                ? tx("记事本")
+                : activeDatabase
+                  ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
+                  : activeRedis
+                    ? activeRedis.name
+                    : selectedWorktree
+                      ? `${selected?.name} / ${selectedWorktree.name}`
+                      : (activeSsh?.name ??
+                        selected?.name ??
+                        (roster?.kind === "chats" ? tx("聊天") : tx("终端")))}
             </h1>
-            {runtime && fileDirectory && !activeSsh && (
+            {!notes.active && runtime && fileDirectory && !activeSsh && (
               <BranchSelector
                 key={fileDirectory}
                 directory={fileDirectory}
@@ -2845,7 +2872,7 @@ export function App() {
               />
             )}
           </div>
-          <div className="toolbar-actions">
+          <div className="toolbar-actions" hidden={notes.active}>
             {runtime &&
               selected &&
               fileDirectory &&
@@ -2980,7 +3007,18 @@ export function App() {
         )}
         {workspaceError && <TransientError key={workspaceError} message={workspaceError} />}
         {!workspace && error && <button onClick={() => void load()}>{tx("重试读取")}</button>}
-        {activeSsh && activeSshConnection && (
+        {notes.active && (
+          <Suspense
+            fallback={
+              <p className="editor-notice" role="status">
+                {tx("正在读取笔记…")}
+              </p>
+            }
+          >
+            <NotesEditor notes={notes} />
+          </Suspense>
+        )}
+        {!notes.active && activeSsh && activeSshConnection && (
           <SshConnectionHeader
             target={activeSsh}
             terminalStatus={activeSession ? terminalStatuses[activeSession.id] : undefined}
@@ -3019,7 +3057,7 @@ export function App() {
             }}
           />
         )}
-        {activeSsh && activeSshConnection && tunnelsOpen && (
+        {!notes.active && activeSsh && activeSshConnection && tunnelsOpen && (
           <SshTunnels
             key={activeSshConnection.id}
             rules={activeSshConnection.forwards ?? []}
@@ -3088,40 +3126,42 @@ export function App() {
             }}
           />
         )}
-        <WorkspaceTabs
-          runTabs={visibleRunTabs}
-          activeRun={activeRun}
-          runTasks={runTasks.tasks}
-          selectRun={(tab) =>
-            void openRun(tab.language, tab.directory, undefined, undefined, tab.taskId)
-          }
-          closeRun={(key) => void closeRun(key)}
-          sessions={roster?.sessions ?? []}
-          documents={editor.documents.filter((item) => item.directory === fileDirectory)}
-          activeFile={editor.document?.id ?? null}
-          activeSession={workspace?.selectedSession ?? null}
-          detectedAgents={detectedAgents}
-          disabled={editor.transitioning || editor.pending}
-          selectSession={revealTaskbarSession}
-          selectFile={(file) =>
-            void editor.open(file.directory, file.path, undefined, file.external)
-          }
-          diff={
-            gitOpen && gitExpanded && gitDiffPath
-              ? { path: gitDiffPath, active: gitDiffActive }
-              : undefined
-          }
-          selectDiff={() =>
-            void editor.hide(() => {
-              setActiveRun(null);
-              setGitDiffActive(true);
-            })
-          }
-          closeDiff={() => changeGitExpanded(false)}
-          closeFile={(id) => void editor.close(undefined, id)}
-          closeFiles={(ids, keepId) => void editor.closeFiles(ids, keepId)}
-        />
-        {activeDatabase && selectedDatabaseId === "components" && (
+        {!notes.active && (
+          <WorkspaceTabs
+            runTabs={visibleRunTabs}
+            activeRun={activeRun}
+            runTasks={runTasks.tasks}
+            selectRun={(tab) =>
+              void openRun(tab.language, tab.directory, undefined, undefined, tab.taskId)
+            }
+            closeRun={(key) => void closeRun(key)}
+            sessions={roster?.sessions ?? []}
+            documents={editor.documents.filter((item) => item.directory === fileDirectory)}
+            activeFile={editor.document?.id ?? null}
+            activeSession={workspace?.selectedSession ?? null}
+            detectedAgents={detectedAgents}
+            disabled={editor.transitioning || editor.pending}
+            selectSession={revealTaskbarSession}
+            selectFile={(file) =>
+              void editor.open(file.directory, file.path, undefined, file.external)
+            }
+            diff={
+              gitOpen && gitExpanded && gitDiffPath
+                ? { path: gitDiffPath, active: gitDiffActive }
+                : undefined
+            }
+            selectDiff={() =>
+              void editor.hide(() => {
+                setActiveRun(null);
+                setGitDiffActive(true);
+              })
+            }
+            closeDiff={() => changeGitExpanded(false)}
+            closeFile={(id) => void editor.close(undefined, id)}
+            closeFiles={(ids, keepId) => void editor.closeFiles(ids, keepId)}
+          />
+        )}
+        {!notes.active && activeDatabase && selectedDatabaseId === "components" && (
           <div className="database-component-workspace">
             <DatabaseComponents />
           </div>
@@ -3130,7 +3170,7 @@ export function App() {
           <DatabaseWorkspace
             key={JSON.stringify(connection)}
             config={connection}
-            active={activeDatabaseConfig?.id === connection.id}
+            active={!notes.active && activeDatabaseConfig?.id === connection.id}
             password={databasePasswords[connection.id] ?? ""}
           />
         ))}
@@ -3138,13 +3178,13 @@ export function App() {
           <RedisWorkspace
             key={JSON.stringify(connection)}
             config={connection}
-            active={activeRedis?.id === connection.id}
+            active={!notes.active && activeRedis?.id === connection.id}
             password={redisPasswords[connection.id] ?? ""}
             consumed={() => setRedisPasswords((previous) => ({ ...previous, [connection.id]: "" }))}
           />
         ))}
         <div
-          hidden={!!activeRedis || activeDatabase || !!activeRun}
+          hidden={notes.active || !!activeRedis || activeDatabase || !!activeRun}
           className="terminal-container"
           id="workspace-content"
           role="tabpanel"
@@ -3322,7 +3362,7 @@ export function App() {
             )}
             {runtime && workspace && (
               <TerminalWorkspace
-                contentVisible={!activeRun}
+                contentVisible={!notes.active && !activeRun}
                 onTerminalStatus={onTerminalStatus}
                 sshLaunches={sshLaunches}
                 onSshRestart={(id) => {
@@ -3461,7 +3501,7 @@ export function App() {
             </p>
           )}
         </div>
-        {runTasks.error && (
+        {!notes.active && runTasks.error && (
           <p className="java-help" role="status">
             {tx("运行状态暂不可用")}
           </p>
@@ -3470,7 +3510,7 @@ export function App() {
           <RunPanel
             key={tab.key}
             tab={tab}
-            visible={activeRun === tab.key}
+            visible={!notes.active && activeRun === tab.key}
             register={registerRunClose}
             onSelectTask={selectRunTask}
           />

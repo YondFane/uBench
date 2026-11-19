@@ -1,3 +1,5 @@
+import { NotesList } from "./NotesList";
+import type { Notes } from "../lib/useNotes";
 import { taskLanguage, runLabel as languageLabel, type RunLanguage } from "../lib/run-tabs";
 import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
@@ -56,6 +58,7 @@ type ConnectionRemoval = { workspaceId: string } & (
 type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
 export function Sidebar({
   resizeHandle,
+  notes,
   visible,
   toggleVisibility,
   closeSession,
@@ -104,6 +107,7 @@ export function Sidebar({
   onRemoveRun,
   projectRuns,
 }: {
+  notes?: Notes;
   runTasks?: JavaTask[];
   activeRunTask?: string;
   onOpenRun?: (task: JavaTask) => void;
@@ -1116,18 +1120,20 @@ export function Sidebar({
     setPopover(null);
     action();
   }
-  function navigationButton(view: SidebarView, name: string, icon: ReactNode) {
+  function navigationButton(view: SidebarView | "notes", name: string, icon: ReactNode) {
     return (
       <button
         className="sidebar-rail-button"
         aria-label={name}
         title={name}
-        aria-pressed={shownView === view}
+        aria-pressed={notes?.active ? view === "notes" : shownView === view}
         aria-controls="sidebar-sections"
-        onClick={() => {
+        disabled={(view === "notes" && !runtime) || notes?.busy}
+        onClick={async () => {
+          if (notes && !(await notes.setVisible(view === "notes"))) return;
           setPopover(null);
           setConnectionMenu(null);
-          setSidebarView(view);
+          if (view !== "notes") setSidebarView(view);
           if (!visible) toggleVisibility();
         }}
       >
@@ -1167,6 +1173,7 @@ export function Sidebar({
             navigationButton("redis", tx("Redis 连接"), <SidebarIcon name="database" />)}
           {viewAvailable.database &&
             navigationButton("database", tx("数据库连接"), <SidebarIcon name="sqlDatabase" />)}
+          {notes && navigationButton("notes", tx("记事本"), <SidebarIcon name="notebook" />)}
         </div>
         <div className="sidebar-rail-footer">
           {addButton}
@@ -1202,7 +1209,17 @@ export function Sidebar({
             <SidebarIcon name="sidebar" />
           </button>
         </header>
-        <nav id="sidebar-sections" className="project-list" aria-label={tx("项目与会话")}>
+        {notes?.active ? (
+          <div id="sidebar-sections" className="notes-sidebar-container">
+            {visible && <NotesList notes={notes} />}
+          </div>
+        ) : null}
+        <nav
+          id={notes?.active ? undefined : "sidebar-sections"}
+          hidden={notes?.active}
+          className="project-list"
+          aria-label={tx("项目与会话")}
+        >
           {showing("projects") && activeProjects.length > 0 && (
             <section className="sidebar-section" aria-label={tx("活动")}>
               {sectionHeader(

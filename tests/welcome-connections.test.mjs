@@ -159,7 +159,10 @@ test("welcome connection actions follow visibility and open the existing dialogs
       buttons().map((button) => button.textContent),
       names,
     );
-    assert.equal(document.querySelectorAll(".sidebar-rail-items button").length, 5);
+    const rail = Array.from(document.querySelectorAll(".sidebar-rail-items button"));
+    assert.equal(rail.length, 6);
+    assert.equal(rail.at(-1).querySelector(".icon-notebook")?.localName, "svg");
+    assert.equal(rail.at(-2).querySelector(".icon-sqlDatabase")?.localName, "svg");
     for (const [name, value] of Object.entries(hiddenConnections))
       assert.equal(settings.settings[name], value);
     const saved = localStorage.getItem(workspaceKey);

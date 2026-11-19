@@ -34,6 +34,21 @@ test("Markdown images use bounded local and SSH reads while retaining sanitized 
     assert.equal(parsed.querySelector("h1").textContent, "Heading");
     assert.match(parsed.querySelector('[data-preview-image="0"]').textContent, /AI classroom/);
     assert.equal(parsed.querySelector("img,[onerror]"), null);
+    const tasks = "- [x] Completed\n- [ ] Pending\n- Normal";
+    const notePreview = renderMarkdownPreview(tasks, { tasks: true });
+    const checklist = new dom.window.DOMParser().parseFromString(
+      notePreview.markup.__html,
+      "text/html",
+    );
+    assert.deepEqual(
+      [...checklist.querySelectorAll("li input")].map((input) => [input.checked, input.disabled]),
+      [
+        [true, true],
+        [false, true],
+      ],
+    );
+    assert.equal(checklist.querySelector("li").textContent.trim(), "Completed");
+    assert.doesNotMatch(renderMarkdownPreview(tasks).markup.__html, /checkbox/);
     assert.equal(await readMarkdownImage("/fixture", "docs/page.md", images[0].source), raster);
     assert.deepEqual(calls.pop(), {
       command: "file_read",

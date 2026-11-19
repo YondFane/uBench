@@ -6422,3 +6422,276 @@ button:hover:not(:disabled) > .close-icon > circle {
 .run-status[data-running="false"] {
   color: var(--ui-muted);
 }
+
+.toolbar-actions[hidden],
+.sidebar .project-list[hidden] {
+  display: none;
+}
+.notes-sidebar-container,
+.notes-sidebar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.notes-list-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 6px;
+}
+.notes-list-header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.notes-list-header .toolbar-icon-button,
+.notes-row-menu {
+  width: 26px;
+  height: 26px;
+}
+.notes-search {
+  min-width: 0;
+  margin: 0 12px 8px;
+  padding: 6px 8px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--ui-text);
+}
+.notes-search:focus {
+  border-color: var(--ui-accent);
+}
+.notes-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 6px 12px;
+}
+.notes-list-group h3 {
+  padding: 10px 8px 5px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+.notes-list-row {
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.notes-list-row:hover {
+  background: var(--ui-hover);
+}
+.notes-list-row[data-selected] {
+  border-color: var(--ui-border);
+  background: var(--ui-selected);
+}
+.notes-list-row > .notes-list-item {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 6px 4px 7px 7px;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+  color: var(--ui-text);
+  text-align: left;
+}
+.notes-row-menu {
+  flex: 0 0 auto;
+  margin: 2px 2px 0 0;
+}
+.notes-item-top,
+.notes-item-bottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.notes-item-top strong,
+.notes-item-bottom > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-item-top strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.notes-type {
+  flex: 0 0 auto;
+  min-width: 24px;
+  padding: 2px 3px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  color: var(--ui-muted);
+  font:
+    10px/1.2 ui-monospace,
+    monospace;
+  text-align: center;
+}
+.notes-item-bottom {
+  justify-content: space-between;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+.notes-item-bottom time {
+  flex: 0 0 auto;
+}
+.notes-list-notice {
+  margin: 8px 6px;
+  color: var(--ui-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.notes-list-notice button {
+  display: block;
+  margin-top: 8px;
+}
+.notes-menu {
+  position: fixed;
+  min-width: 140px;
+}
+.notes-workbench {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-canvas);
+}
+.notes-editor-header,
+.notes-modes {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.notes-editor-header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+}
+.notes-editor-header h2 > * {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-editor-header h2 > button {
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 5px;
+  text-align: left;
+  font-weight: 600;
+}
+.notes-editor-header h2 > button:hover {
+  background: var(--ui-hover);
+}
+.notes-title-form {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+.notes-title-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.notes-save-state {
+  font-size: 11px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+.notes-save-state[data-error] {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+.notes-modes {
+  gap: 4px;
+  padding: 5px 14px;
+}
+.notes-modes button {
+  padding: 3px 8px;
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+}
+.notes-modes button[aria-pressed="true"] {
+  border-color: var(--ui-border);
+  background: var(--ui-selected);
+}
+.notes-edit-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.notes-edit-area > * {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.notes-edit-area > .editor-code:not(.concealed) + .markdown-preview {
+  border-left: 1px solid var(--ui-border);
+}
+.notes-edit-area :is(.cm-editor, .cm-gutters) {
+  background-color: var(--ui-canvas);
+}
+.notes-edit-area :is(.cm-activeLine, .cm-activeLineGutter) {
+  background-color: var(--ui-selected);
+}
+.notes-edit-area .note-task-item {
+  list-style: none;
+}
+.notes-edit-area .note-task-item input {
+  margin-inline: -1.15em 0.25em;
+  vertical-align: middle;
+}
+.notes-edit-area pre {
+  overflow-x: auto;
+}
+.notes-empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+.notes-empty > svg {
+  width: 30px;
+  height: 30px;
+  color: var(--ui-muted);
+}
+.notes-empty p {
+  margin: 0;
+}
+.notes-empty p {
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+.notes-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.notes-save-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

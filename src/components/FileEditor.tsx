@@ -30,14 +30,19 @@ export function CodeEditor({
   close,
   controls,
   syntax,
+  autoFocus = true,
 }: {
-  document: OpenFile;
+  document: Pick<
+    OpenFile,
+    "id" | "text" | "path" | "readonly" | "line_ending" | "bom" | "line" | "jump"
+  >;
   blocked: boolean;
   change: (text: string) => void;
   save: () => void;
-  close: () => void;
+  close?: () => void;
   controls: React.RefObject<EditorView | null>;
   syntax?: Extension;
+  autoFocus?: boolean;
 }) {
   const uiLanguage = useUiLanguage();
 
@@ -86,7 +91,7 @@ export function CodeEditor({
             {
               key: "Escape",
               run: (view) => {
-                if (searchPanelOpen(view.state)) return false;
+                if (searchPanelOpen(view.state) || !latest.current.close) return false;
                 latest.current.close();
                 return true;
               },
@@ -136,7 +141,7 @@ export function CodeEditor({
             if (!disposed) setLanguageError(tx("语法高亮未加载：{p0}", { p0: String(reason) }));
           });
     }
-    view.focus();
+    if (autoFocus) view.focus();
     return () => {
       disposed = true;
       controls.current = null;

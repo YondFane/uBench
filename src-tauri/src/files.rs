@@ -13,7 +13,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
-const TEXT_LIMIT: usize = 2 * 1024 * 1024;
+pub(crate) const TEXT_LIMIT: usize = 2 * 1024 * 1024;
 const PREVIEW_LIMIT: usize = 8 * 1024 * 1024;
 static WRITES: Mutex<()> = Mutex::new(());
 #[derive(Default)]
@@ -43,6 +43,7 @@ pub fn editor_guard(app: tauri::AppHandle, active: bool) {
 }
 #[tauri::command]
 pub fn editor_exit(app: tauri::AppHandle) {
+    crate::notes::notes_guard(app.clone(), false);
     app.state::<EditorGuard>().0.store(false, Ordering::SeqCst);
     app.exit(0);
 }
@@ -123,7 +124,7 @@ fn resolve(directory: &str, relative: &str) -> Result<(PathBuf, PathBuf), String
     }
     Ok((root, path))
 }
-fn read_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn read_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
@@ -395,7 +396,7 @@ pub async fn file_reveal(
     .await
     .map_err(|error| error.to_string())?
 }
-fn version(bytes: &[u8]) -> String {
+pub(crate) fn version(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore::Walk {
