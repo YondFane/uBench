@@ -151,6 +151,10 @@ test("App isolates Database views from inspectors, restores the selected tool an
     const inspector = () => document.querySelector(".app-shell > :is(.file-panel, .git-panel)");
     const project = () =>
       document.querySelector('.folder-row[data-project-id="project"] > .row-label');
+    const profile = [...document.querySelectorAll("button")].find(
+      (button) =>
+        button.className === "row-label" && button.textContent.endsWith("Database App QA"),
+    );
     for (const position of ["left", "right"]) {
       await act(async () =>
         preferences.save({ ...preferences.settings, inspectorPosition: position }),
@@ -162,17 +166,18 @@ test("App isolates Database views from inspectors, restores the selected tool an
         const panelLabel = inspector().getAttribute("aria-label");
         assert.ok(shell().classList.contains("with-inspector"));
         assert.equal(shell().dataset.inspectorPosition, position);
-        const beforeComponents = calls.length;
-        await act(async () =>
-          document.querySelector('.sidebar-section button[title="Database components"]').click(),
+        const beforeDatabase = calls.length;
+        await act(async () => profile.click());
+        assert.equal(
+          document.querySelector('section[aria-label="Database workbench"]').hidden,
+          false,
         );
-        assert.ok(document.querySelector(".database-component-workspace"));
         assert.equal(shell().classList.contains("with-inspector"), false);
         assert.ok(!inspector(), `${tool} must hide with its grid column (${position})`);
         assert.ok(document.querySelector(".sidebar-rail-footer"));
         assert.equal(
           calls
-            .slice(beforeComponents)
+            .slice(beforeDatabase)
             .some((call) =>
               ["git_snapshot", "github_repositories", "files_list", "directory_tools"].includes(
                 call.command,
@@ -181,15 +186,17 @@ test("App isolates Database views from inspectors, restores the selected tool an
           false,
         );
         await act(async () => project().click());
-        assert.equal(document.querySelector(".database-component-workspace"), null);
+        assert.equal(
+          document.querySelector('section[aria-label="Database workbench"]').hidden,
+          true,
+        );
         assert.ok(shell().classList.contains("with-inspector"));
-        assert.equal(inspector().getAttribute("aria-label"), panelLabel);
+        assert.equal(
+          inspector().getAttribute("aria-label"),
+          tool === "GitHub" ? "Files panel" : panelLabel,
+        );
       }
     }
-    const profile = [...document.querySelectorAll("button")].find(
-      (button) =>
-        button.className === "row-label" && button.textContent.endsWith("Database App QA"),
-    );
     const before = calls.length;
     await act(async () => profile.click());
     assert.equal(document.querySelectorAll("main").length, 1);

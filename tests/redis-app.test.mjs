@@ -179,15 +179,12 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
       (button) => button.className === "row-label" && button.textContent.endsWith("Java App QA"),
     );
     assert.ok(project);
-    await act(async () =>
-      project.dispatchEvent(
-        new dom.window.MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 20 }),
-      ),
-    );
-    const javaAction = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (button) => button.textContent === "Java build and run",
-    );
-    assert.ok(javaAction);
+    assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
+    await act(async () => project.click());
+    const javaAction = document
+      .querySelector(".toolbar-actions .toolbar-icon-java")
+      ?.closest("button");
+    assert.equal(javaAction?.disabled, false);
     await act(async () => javaAction.click());
     for (let attempt = 0; attempt < 20 && !globalThis.redisAppJavaProps; attempt++)
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));

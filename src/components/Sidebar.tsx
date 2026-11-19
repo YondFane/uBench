@@ -94,7 +94,6 @@ export function Sidebar({
   editDatabase,
   selectDatabase,
   removeDatabase,
-  manageDatabase,
   databaseStatuses = {},
   selectedDatabaseId,
   runTasks = [],
@@ -116,7 +115,6 @@ export function Sidebar({
   editDatabase?: (connection: DatabaseConfig) => void;
   selectDatabase?: (connection: DatabaseConfig) => void;
   removeDatabase?: (connection: DatabaseConfig) => void;
-  manageDatabase?: () => void;
   databaseStatuses?: Record<string, DatabaseStatus>;
   selectedDatabaseId?: string | null;
   addRedis?: () => void;
@@ -1393,26 +1391,15 @@ export function Sidebar({
                 !!collapsed.database,
                 () => setCollapsed((value) => ({ ...value, database: !value.database })),
                 undefined,
-                <>
-                  <button
-                    className="icon-button"
-                    aria-label={tx("数据库组件")}
-                    title={tx("数据库组件")}
-                    disabled={!runtime}
-                    onClick={manageDatabase}
-                  >
-                    <ToolbarIcon name="sliders" />
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label={tx("添加数据库连接")}
-                    title={tx("添加数据库连接")}
-                    disabled={!runtime}
-                    onClick={addDatabase}
-                  >
-                    <SidebarIcon name="plus" />
-                  </button>
-                </>,
+                <button
+                  className="icon-button"
+                  aria-label={tx("添加数据库连接")}
+                  title={tx("添加数据库连接")}
+                  disabled={!runtime}
+                  onClick={addDatabase}
+                >
+                  <SidebarIcon name="plus" />
+                </button>,
               )}
               {!collapsed.database &&
                 (group?.databaseConnections ?? []).map((connection) => {

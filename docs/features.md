@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-18
+updated: 2026-11-19
 ---
 
 # uTerm feature guide
@@ -388,16 +388,16 @@ Sidebar section headings, including Active, Pinned, SSH, Redis, Databases and Pr
 click the name, arrow or remaining blank space across the full heading height to expand or collapse
 the section independently. Enter/Space on the focused heading performs the same action.
 
-- Right-side Add, database-component and bulk expand/collapse buttons act independently without
-  toggling the section. Sections start expanded; folding is kept for the current app run and
-  retained when the footer hides and shows a section.
+- Right-side Add and bulk expand/collapse buttons act independently without toggling the section.
+  Sections start expanded; folding is kept for the current app run and retained when the footer
+  hides and shows a section.
 
 - Folding only hides the sidebar entries, preserving SSH sessions, connected workbenches, selection,
-  drafts and transactions. Add buttons and database-component management remain available while
-  folded.
+  drafts and transactions. Add buttons remain available while folded.
 
 - The bulk expand/collapse button appears only when its section contains project or Worktree
-  folders; an empty Projects section retains its heading and Add project entry.
+  folders. Its tree icon has a minus sign for collapsing sessions and a plus sign for expanding
+  them. An empty Projects section retains its heading and Add project entry.
 
 #### Bulk-action visibility checks
 
@@ -406,7 +406,8 @@ the section independently. Enter/Space on the focused heading performs the same 
   disappears after the last project is removed. Five sidebar tests, TypeScript and changed-source
   formatting pass.
 
-- Native visual acceptance of this visibility rule remains pending.
+- Isolated Linux desktop checks verify both tree icons in dark and light themes and fold a temporary
+  project with a Worktree. Native visibility checks for an empty section remain pending.
 
 #### Section-heading checks on Windows
 
@@ -1948,14 +1949,22 @@ targets the project root.
 HTML and HTM files open in static preview, with an Edit/Preview toggle that previews unsaved text
 without saving. Full-document head styles, inline CSS and embedded data images are preserved.
 
-The isolated frame blocks scripts, external/local linked resources, forms and navigation; pages
-needing JavaScript (including Vite/React entry HTML) must use their development server. Such
-dependencies display a limitation notice rather than an unexplained blank panel.
+The preview loads relative paths to `.css` stylesheets and PNG, JPEG, GIF, WebP and SVG images
+within the selected project or SSH file root. Image URLs in a linked stylesheet resolve from that
+stylesheet. The preview shows a notice when a resource is missing, unreadable or outside the root.
+
+The isolated frame blocks scripts, network resources, forms and navigation. Pages that build their
+content with JavaScript show a notice. Use a browser or the project development server for those
+pages. CSS imports and linked fonts require a browser preview.
 
 #### Validation and limits
 
-- Regression tests cover style preservation and active-content removal. Native WebView acceptance
-  remains pending.
+- Regression tests cover linked styles, image paths and caching, missing or out-of-root resources,
+  and script and navigation isolation.
+
+- An isolated Linux desktop build verifies a previously blank fixture with a linked stylesheet, a
+  CSS background image and an SVG image. It also verifies the JavaScript notice in a separate tab.
+  Native macOS and Windows acceptance remains pending.
 
 ### Open in File Manager
 
@@ -2102,10 +2111,13 @@ visible.
 ## Frontend scripts and run tabs
 
 Java, Python and Frontend share one toolbar row. Open a local project or Worktree and select an
-entry to create a tab in the main tab bar. Each panel fills the main content area while retaining
-the project sidebar. Reopening the same language/root focuses its existing tab; switching projects
-shows only the destination's run tabs. Returning to a project or Worktree restores its open tabs and
-drafts. Configurations can be collapsed to give logs more space.
+entry to open its run tab in the center pane. Reopening the same language and directory focuses the
+existing tab. Switching projects shows the destination's run tabs, and returning restores open tabs
+and drafts. Collapse the configuration to give logs more space.
+
+The inspector keeps its current tool and visibility while switching run tabs. Use the toolbar toggle
+or its keyboard shortcut to show or hide the inspector while a run tab is active. Items such as
+files or Git diffs open in the center pane and leave the run tab available.
 
 Toolbar run buttons are enabled by the selected project/Worktree: a root `pom.xml` enables Java, a
 root `package.json` enables Frontend, and Python manifests or `.py` sources enable Python. Mixed
@@ -2161,17 +2173,24 @@ closing, sidebar task navigation, frontend launch arguments, pending-operation g
 extraction and restart. Host tests cover package metadata, package-manager precedence, escaped
 package paths and task concurrency. A Linux regression test uses a simulated Homebrew layout and
 starts an npm shim that resolves Node.js through the task's PATH. Browser checks use the real React
-application with simulated desktop commands; they do not establish native Windows/macOS process,
-package-manager or service acceptance. Full Linux desktop compilation requires GTK/WebKit
-development libraries unavailable in this environment.
+application with simulated desktop commands. Native Windows and macOS process, package-manager and
+service verification remains pending.
+
+Inspector regression checks cover retaining the existing tool, hiding and reopening it in all three
+run tabs, and switching the center pane to a file or Git diff. An isolated Linux desktop run
+verifies the three run tabs alongside the file tree, the toolbar toggle, and opening a file from the
+tree. Native Windows and macOS inspector checks remain pending.
+
+The project menu regression checks its project actions. An isolated Linux desktop run verifies the
+menu and opens Java, Python and Frontend from the workspace toolbar in a temporary mixed project.
 
 ## Java and Maven builds
 
 ### Build and run a project
 
-Open a local project and choose **Java build and run** from its project menu or the toolbar (Spring
-Boot hexagon/power icon). The configuration and task output open in a full main-area tab. Closing
-the tab saves its configuration and leaves tasks running on the background host.
+Open a local project and choose **Java build and run** from the workspace toolbar (Spring Boot
+hexagon/power icon). The configuration and task output open in a center-pane tab. Closing the tab
+saves its configuration and leaves tasks running on the background host.
 
 The toolbar summarizes running projects across all local projects and Worktrees managed by this
 app's background host. The Java icon turns Spring green while any Development run or JAR run task is
@@ -2490,9 +2509,9 @@ support is reported without stopping existing sessions.
 
 ### Configure and run a project
 
-Open a local project or Worktree, then choose **Python run** from its project menu or the workspace
-toolbar. A full main-area tab holds its configuration and live logs. Switching tabs preserves the
-draft; closing the tab saves its configuration and leaves the task running.
+Open a local project or Worktree, then choose **Python run** from the workspace toolbar. A
+center-pane tab holds its configuration and live logs. Switching tabs preserves the draft; closing
+the tab saves its configuration and leaves the task running.
 
 The toolbar's Python icon is blue/yellow while any managed Python project or Worktree has a live
 script, module, FastAPI, Flask or Django task. It stays colored across project and panel changes,
@@ -3806,27 +3825,17 @@ visible, and action tooltips and accessible names are retained.
 
 ### Inspector visibility in workbenches
 
-Opening Database components from the sidebar temporarily hides the inspector together with its
-layout column. Files, Git, GitHub and Working directory controls stay out of the sidebar footer;
-returning to the project restores the selected tool and its left/right position.
-
-Database and Redis workbenches also hide project inspectors.
+Database and Redis workbenches hide the project inspector and its layout column. Returning to a
+project restores the inspector and its left/right position. GitHub falls back to Files when the
+workbench clears project selection.
 
 #### Inspector visibility checks
 
-- Inspector visibility validation: 192 frontend/build-helper tests pass, with eight optional
-  Java/database or macOS-only checks skipped. Component coverage exercises all four local tools on
-  both sides, absence of inspector requests while components are open, tool restoration and retained
-  local sessions.
+- Component tests cover all four local tools on both sides, pausing inspector requests while a
+  database workbench is open, restoring the tool, and retaining local sessions.
 
-- An isolated Windows app (`sh.uterm.desktop.qa.dbtoolbar`) verifies opening components from Git at
-  the default 248 px sidebar width, the footer remaining at the bottom without a stray Git
-  toolbar/error area, and Git restoration on returning to the project. Narrow-sidebar and left-side
-  native interaction, and macOS runtime acceptance of this layout remain pending.
-
-- Locked dependency installation, localization/documentation checks, changed
-  source/test/feature-guide formatting, both Cargo formatting checks, TypeScript/production build
-  and the isolated Windows desktop build pass. The production build retains its large-chunk warning.
+- An isolated Linux desktop run verifies the database section's Add button and access to Database
+  components in Settings → Development tools using a temporary workspace.
 
 ### Application context menus
 
@@ -4624,7 +4633,7 @@ publication; native platform acceptance remains as recorded below.
 - HTML preview validation: 122 frontend tests, production build and localization checks pass. A
   browser run of the real file editor verifies full-document styles and content.
 
-- Native WebView acceptance is not covered by this preview.
+- See the static HTML preview section for native checks. [Static HTML preview](#static-html-preview)
 
 ### Performance measurements
 
@@ -4737,9 +4746,6 @@ document workbench. Add a profile with the section's plus button, select it and 
   transactions. Connected, busy or dirty profiles cannot be edited or removed; referenced SSH
   profiles and workspaces are protected.
 
-- Opening Database components from the sidebar temporarily hides the project inspector and returning
-  restores its selected tool and position.
-
 ### Database credentials
 
 Profiles retain endpoint, database/service, username, verified TLS/PEM CA, optional system OpenSSH
@@ -4762,8 +4768,8 @@ atomically.
 
 - The app validates an explicitly selected Java first, then detects working Java 17+ from JAVA_HOME,
   PATH and platform locations, then uses a managed runtime. Manage components in **Settings →
-  Development tools → Database components**, the sidebar section or the connection dialog. The SQL
-  editor remains available when a component is missing.
+  Development tools → Database components** or the connection dialog. The SQL editor remains
+  available when a component is missing.
 
 - Install required components displays the missing download size and installs only selected
   dependencies. No automatic downloads or system Java changes occur.

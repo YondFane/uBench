@@ -44,7 +44,7 @@ Privacy & Security**. On Windows, follow the installation wizard.
    Right-click a session and choose **Group with …** to work in split panes. Each Agent CLI uses its
    own authentication.
 3. **Run and review.** Open **Java build and run**, **Python run** or **Frontend run** from the
-   project menu or toolbar. Review output in the run tab and inspect your changes in **Git**.
+   workspace toolbar. Review output in the run tab and inspect your changes in **Git**.
 
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
@@ -55,7 +55,8 @@ supported Agent to view its usage below the configuration controls. See
 [notifications without Hooks](docs/features.md#notifications-without-hooks).
 
 Open **Settings → Development tools** for the Database components, Maven settings and Java
-development tools tabs. The Maven tab opens the system-wide form directly.
+development tools tabs. The Maven tab opens the system-wide form directly. Use the plus button
+beside **Databases** to add a connection.
 
 ## What you can do
 
@@ -69,9 +70,9 @@ development tools tabs. The Maven tab opens the system-wide form directly.
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. The file-tab context menu can close all, other, left or right file tabs.
 
-**Run tasks stay with their projects.** Java, Python and frontend panels open as full main-area tabs
-for the current project or Worktree, ahead of file tabs. Started tasks appear beside terminal and
-Agent sessions in the sidebar. Closing a tab leaves the process running.
+**Run tasks stay with their projects.** Java, Python and frontend panels open in the center pane for
+the current project or Worktree, ahead of file tabs. The inspector remains available. Started tasks
+appear beside terminal and Agent sessions in the sidebar. Closing a tab leaves the process running.
 [Frontend and run tabs](docs/features.md#frontend-scripts-and-run-tabs).
 
 - **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and

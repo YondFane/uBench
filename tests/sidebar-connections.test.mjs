@@ -104,7 +104,6 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
               addSsh: () => actions.push("add SSH"),
               selectSsh: record,
               addDatabase: () => actions.push("add database"),
-              manageDatabase: record,
               selectDatabase: record,
               addRedis: () => actions.push("add Redis"),
               selectRedis: record,
@@ -134,8 +133,8 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
       );
     }
     assert.equal(
-      section("Database").querySelector('button[aria-label="Database components"]').disabled,
-      false,
+      section("Database").querySelector('button[aria-label="Database components"]'),
+      null,
     );
     assert.equal(
       document

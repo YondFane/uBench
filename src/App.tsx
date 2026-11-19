@@ -202,6 +202,7 @@ export function App() {
   const changeGitExpanded = useCallback((expanded: boolean) => {
     setGitExpanded(expanded);
     setGitDiffActive(expanded);
+    if (expanded) setActiveRun(null);
   }, []);
   const [gitDiffTarget, setGitDiffTarget] = useState<HTMLDivElement | null>(null);
   const shellElement = useRef<HTMLDivElement>(null);
@@ -628,7 +629,10 @@ export function App() {
   const [fileRequest, setFileRequest] = useState(0);
   const editor = useFileDocument(settings.fileTabLimit);
   useEffect(() => {
-    if (editor.document) setGitDiffActive(false);
+    if (editor.document) {
+      setActiveRun(null);
+      setGitDiffActive(false);
+    }
   }, [editor.document?.id]);
   const updates = useUpdates(
     editor.prepareUpdate,
@@ -1513,8 +1517,6 @@ export function App() {
       : [];
   const activeRunTab = visibleRunTabs.find((tab) => tab.key === activeRunKey);
   const activeRun = activeRunTab?.key ?? null;
-  const javaDirectory = activeRunTab?.language === "java" ? activeRunTab.directory : null;
-  const pythonDirectory = activeRunTab?.language === "python" ? activeRunTab.directory : null;
   useEffect(() => {
     if (activeRunKey && !activeRun) setActiveRun(null);
   }, [activeRun, activeRunKey]);
@@ -1595,8 +1597,7 @@ export function App() {
     if (!commandAvailable(id)) return;
     if (javaPanelHasFocus()) {
       if (id === "close") {
-        if (pythonDirectory) void changePythonDirectory(null);
-        else void changeJavaDirectory(null);
+        if (activeRun) void closeRun(activeRun);
         return;
       }
       if (id === "terminalSearch") {
@@ -1970,7 +1971,6 @@ export function App() {
     setMenu(null);
   }
   const inspectorVisible =
-    !activeRun &&
     !activeRedis &&
     !activeDatabase &&
     ((!!activeSsh && filesOpen) ||
@@ -2178,22 +2178,6 @@ export function App() {
     if (editor.document) await editor.hide(reveal);
     else reveal();
   }
-  async function changeJavaDirectory(
-    directory: string | null,
-    project?: Project,
-    worktree?: string,
-  ) {
-    if (directory) await openRun("java", directory, project, worktree);
-    else if (activeRun) await closeRun(activeRun);
-  }
-  async function changePythonDirectory(
-    directory: string | null,
-    project?: Project,
-    worktree?: string,
-  ) {
-    if (directory) await openRun("python", directory, project, worktree);
-    else if (activeRun) await closeRun(activeRun);
-  }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
     const target = state && findRunProject(state, task.task.root);
@@ -2216,12 +2200,6 @@ export function App() {
     setSelectedDatabaseId(null);
     if (editor.document) void editor.hide();
     else setFocusRequest((value) => value + 1);
-  }
-  function showDatabaseComponents() {
-    revealWithEditorGuard(() => {
-      setSelectedRedisId(null);
-      setSelectedDatabaseId("components");
-    });
   }
   function selectDatabaseConnection(connection: DatabaseConfig) {
     revealWithEditorGuard(() => {
@@ -2365,6 +2343,7 @@ export function App() {
       </button>
     </div>
   );
+  const workspaceError = error || sessionSyncError || (activeRun ? editor.error : "");
   return (
     <div
       ref={shellElement}
@@ -2420,7 +2399,6 @@ export function App() {
         editDatabase={(connection) => setDatabaseDialog({ connection })}
         databaseStatuses={databaseStatuses}
         selectedDatabaseId={activeDatabaseConfig?.id ?? null}
-        manageDatabase={showDatabaseComponents}
         selectDatabase={selectDatabaseConnection}
         removeDatabase={(connection) => {
           const remove = async () => {
@@ -2881,8 +2859,8 @@ export function App() {
                     disabledReason={runCapabilities.reason("java")}
                     title={javaRunTitle}
                     running={!!projectRuns.summary?.java}
-                    pressed={javaDirectory === fileDirectory}
-                    onClick={() => void changeJavaDirectory(fileDirectory)}
+                    pressed={activeRunTab?.language === "java"}
+                    onClick={() => void openRun("java", fileDirectory)}
                     onSelect={(task) => revealProjectRun("java", task)}
                   />
                   <ProjectRunButton
@@ -2891,8 +2869,8 @@ export function App() {
                     disabledReason={runCapabilities.reason("python")}
                     title={pythonRunTitle}
                     running={!!projectRuns.summary?.python}
-                    pressed={pythonDirectory === fileDirectory}
-                    onClick={() => void changePythonDirectory(fileDirectory)}
+                    pressed={activeRunTab?.language === "python"}
+                    onClick={() => void openRun("python", fileDirectory)}
                     onSelect={(task) => revealProjectRun("python", task)}
                   />
                   <ProjectRunButton
@@ -3000,9 +2978,7 @@ export function App() {
             <button onClick={() => setSettingsOpen(true)}>{tx("前往设置更新")}</button>
           </div>
         )}
-        {(error || sessionSyncError) && (
-          <TransientError key={error || sessionSyncError} message={error || sessionSyncError} />
-        )}
+        {workspaceError && <TransientError key={workspaceError} message={workspaceError} />}
         {!workspace && error && <button onClick={() => void load()}>{tx("重试读取")}</button>}
         {activeSsh && activeSshConnection && (
           <SshConnectionHeader
@@ -3127,10 +3103,9 @@ export function App() {
           detectedAgents={detectedAgents}
           disabled={editor.transitioning || editor.pending}
           selectSession={revealTaskbarSession}
-          selectFile={(file) => {
-            setActiveRun(null);
-            void editor.open(file.directory, file.path, undefined, file.external);
-          }}
+          selectFile={(file) =>
+            void editor.open(file.directory, file.path, undefined, file.external)
+          }
           diff={
             gitOpen && gitExpanded && gitDiffPath
               ? { path: gitDiffPath, active: gitDiffActive }
@@ -3885,9 +3860,6 @@ export function App() {
               move={(target) => update((previous) => moveProject(previous, menu.id, target))}
               close={() => setMenu(null)}
               onError={setError}
-              javaBuild={() => void changeJavaDirectory(menuProject.directory, menuProject)}
-              pythonRun={() => void changePythonDirectory(menuProject.directory, menuProject)}
-              frontendRun={() => void openRun("frontend", menuProject.directory, menuProject)}
             />
           )}
         </div>

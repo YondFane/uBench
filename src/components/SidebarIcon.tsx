@@ -157,8 +157,8 @@ const toolbarPaths = {
   compare: "M12 3v18M3 7h6L6 4m3 3-3 3m15 7h-6l3-3m-3 3 3 3",
   previous: "m14 6-6 6 6 6",
   next: "m10 6 6 6-6 6",
-  expandAll: "m7 6 5 5 5-5m-10 7 5 5 5-5",
-  collapseAll: "m7 11 5-5 5 5m-10 7 5-5 5 5",
+  expandAll: "M4 5v14h5M4 8h5M13 12h8M17 8v8",
+  collapseAll: "M4 5v14h5M4 8h5M13 12h8",
   info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10v.01",
   command: "M5 7l4 5-4 5m7 0h7",
   settings:

@@ -196,6 +196,59 @@ export function CodeEditor({
     </>
   );
 }
+function StaticHtmlPreview({ file }: { file: OpenFile }) {
+  const { directory, path, text, external } = file;
+  const [state, setState] = useState<
+    { text: string; result: Awaited<ReturnType<typeof htmlPreview>> | null } | undefined
+  >();
+  useEffect(() => {
+    const controller = new AbortController();
+    void htmlPreview(text, external ? undefined : { directory, path }, controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setState({ text, result });
+      },
+      () => {
+        if (!controller.signal.aborted) setState({ text, result: null });
+      },
+    );
+    return () => controller.abort();
+  }, [directory, path, text, external]);
+
+  if (state?.text !== text)
+    return (
+      <p className="editor-notice" role="status">
+        {tx("正在加载 HTML 预览…")}
+      </p>
+    );
+  if (!state.result)
+    return (
+      <p className="editor-error" role="alert">
+        {tx("无法加载 HTML 预览，可切换到编辑查看源码。")}
+      </p>
+    );
+  return (
+    <>
+      {state.result.scripts && (
+        <p className="editor-notice" role="status">
+          {tx("此页面包含 JavaScript。脚本生成的内容可通过浏览器或项目开发服务器查看。")}
+        </p>
+      )}
+      {state.result.limited && (
+        <p className="editor-notice" role="status">
+          {tx("部分样式或图片无法加载，请检查资源是否可在当前项目根目录内读取。")}
+        </p>
+      )}
+      <iframe
+        className="html-preview"
+        title={tx("HTML 预览 {p0}", { p0: path })}
+        sandbox=""
+        referrerPolicy="no-referrer"
+        srcDoc={state.result.html}
+      />
+    </>
+  );
+}
+
 export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocument> }) {
   const uiLanguage = useUiLanguage();
   const { settings, resizeFont: adjustFontSize } = useSettings();
@@ -218,10 +271,6 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
   const previewSource = document?.text ?? "";
   const isMarkdown = !!document && /\.(md|markdown|mdown)$/i.test(document.path);
   const isHtml = !!document && /\.html?$/i.test(document.path);
-  const htmlDocument = useMemo(
-    () => (isHtml && preview ? htmlPreview(previewSource) : null),
-    [isHtml, preview, previewSource],
-  );
   useEffect(() => {
     setPreview((isMarkdown || isHtml) && !document?.line);
     setPreviewError("");
@@ -384,24 +433,7 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
               controls={view}
             />
           </div>
-          {preview && isHtml && (
-            <>
-              {htmlDocument?.limited && (
-                <p className="editor-notice" role="status">
-                  {tx(
-                    "HTML 静态预览不运行脚本或加载外部资源。若页面空白，请通过项目开发服务器预览。",
-                  )}
-                </p>
-              )}
-              <iframe
-                className="html-preview"
-                title={tx("HTML 预览 {p0}", { p0: document.path })}
-                sandbox=""
-                referrerPolicy="no-referrer"
-                srcDoc={htmlDocument?.html}
-              />
-            </>
-          )}
+          {preview && isHtml && <StaticHtmlPreview key={document.id} file={document} />}
           {markdownPreview && (
             <article
               key={document.id}
