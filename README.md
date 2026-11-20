@@ -30,11 +30,15 @@ _An actual Windows workspace with a disposable sample project and real local she
 | macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=en#download)         |
 
 The website finds the matching installers from the latest stable release. You can also choose an
-installer on [GitHub Releases](https://github.com/YondFane/uTerm/releases/latest). Desktop
+installer on [GitHub Releases](https://github.com/YondFane/uterm-release/releases/latest). Desktop
 installers need no Node.js or Rust; downloads require GitHub access.
 
 macOS builds are not Apple-notarized. First launch may require approval in **System Settings →
 Privacy & Security**. On Windows, follow the installation wizard.
+
+Public installers and in-app updates are hosted in `YondFane/uterm-release` and require no GitHub
+account. If an older build only knows the private source address, install the public version
+manually once. Remote installation scripts still require access to the source repository.
 
 ## Quick start
 
@@ -75,14 +79,14 @@ In a local Git project, the file editor shows the author, time and subject for t
 [File editor guide](docs/features.md#view-the-current-lines-git-commit).
 
 Select **All** in the sidebar and right-click a project to assign it to a color group. Color groups
-appear above Pinned, Active, Git changes and the collapsible workspace groups. Use the SSH, Redis
-or Database category to browse its connections across all workspaces.
+appear above Pinned, Active, Git changes and the collapsible workspace groups. Use the SSH, Redis or
+Database category to browse its connections across all workspaces.
 
 In Notepad, use the right-hand contents pane to jump between Markdown headings.
 [Notepad guide](docs/features.md#navigate-markdown-headings).
 
-Open **Global configuration** below **Notepad** to browse Claude Code and Codex skills and rules
-in a compact resource list beside the editor.
+Open **Global configuration** below **Notepad** to browse Claude Code and Codex skills and rules in
+a compact resource list beside the editor.
 [Global configuration guide](docs/features.md#global-agent-configuration).
 
 **Run tasks stay with their projects.** Java, Python and frontend panels open in the center pane for

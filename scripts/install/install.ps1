@@ -86,7 +86,7 @@
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     if ($architecture -ne 'AMD64') { throw 'Windows x64 only. / 仅支持 Windows x64。' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $base = 'https://github.com/YondFane/uTerm/releases/download'
+    $base = 'https://github.com/YondFane/uterm-release/releases/download'
     $work = Join-Path ([IO.Path]::GetTempPath()) ('uterm-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     $cacheLock = $null
@@ -123,7 +123,7 @@
         Write-Host 'Installer completed. / 安装程序已完成。'
     }
     catch {
-        Write-Host 'Manual download / 手动下载: https://github.com/YondFane/uTerm/releases/latest'
+        Write-Host 'Manual download / 手动下载: https://github.com/YondFane/uterm-release/releases/latest'
         throw
     }
     finally {

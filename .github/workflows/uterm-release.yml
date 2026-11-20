@@ -24,11 +24,16 @@ jobs:
   validate-source:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Require a version tag from release
+        id: source
         shell: bash
         run: |
           [[ "$RELEASE_TAG" =~ ^uTerm-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release tag.'; exit 1; }
@@ -38,8 +43,23 @@ jobs:
             echo 'Release tag must point to a commit on origin/release.'
             exit 1
           }
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          git checkout --detach "$COMMIT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare source draft and validate public publishing access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UTERM_RELEASE_TOKEN: ${{ secrets.UTERM_RELEASE_TOKEN }}
+          RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: node scripts/publish-release.mjs prepare "$RELEASE_TAG"
   build:
     needs: validate-source
+    permissions:
+      contents: write
+    env:
+      RELEASE_COMMIT: ${{ needs.validate-source.outputs.commit }}
     strategy:
       fail-fast: false
       matrix:
@@ -126,125 +146,29 @@ jobs:
           test -n "$TAURI_SIGNING_PRIVATE_KEY"
           node node_modules/@tauri-apps/cli/tauri.js build --ci --target '${{ matrix.rust }}' --bundles '${{ matrix.bundles }}' --config "$RUNNER_TEMP/desktop-release.json" -- --locked
           node scripts/release.mjs collect "$RELEASE_TAG" '${{ matrix.platform }}' 'src-tauri/target/${{ matrix.rust }}/release/bundle' "$RUNNER_TEMP/release"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: uterm-${{ matrix.platform }}
-          path: ${{ runner.temp }}/release/*
-          if-no-files-found: error
+      - name: Stage signed bundles in the source draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-release.mjs stage "$RELEASE_TAG" '${{ matrix.platform }}' "$RUNNER_TEMP/release"
 
   publish:
-    needs: build
+    needs: [validate-source, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: uterm-*
-          merge-multiple: true
-          path: release
-      - name: Validate release and existing feed
+      - name: Publish and verify both release repositories
         env:
-          EVENT_REPOSITORY_PRIVATE: ${{ github.event.repository.private && 'true' || 'false' }}
-        run: |
-          REPOSITORY_PRIVATE=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
-          case "$REPOSITORY_PRIVATE" in true|false) ;; *) exit 1 ;; esac
-          test "$REPOSITORY_PRIVATE" = "$EVENT_REPOSITORY_PRIVATE" || {
-            echo 'Repository visibility changed after this workflow was triggered.'
-            exit 1
-          }
-          echo "REPOSITORY_PRIVATE=$REPOSITORY_PRIVATE" >> "$GITHUB_ENV"
-          VERSION="${RELEASE_TAG#uTerm-v}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          # Distinguish a missing release from authentication and network failures.
-          STATUS=$(curl --silent --show-error --retry 3 --output existing.json --write-out '%{http_code}' \
-            -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
-          test "$STATUS" = 404 || { echo "Release already exists or lookup failed (HTTP $STATUS). Use a new version tag if it exists."; exit 1; }
-          STATUS=$(curl --silent --show-error --retry 3 --output channel.json --write-out '%{http_code}' \
-            -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/uTerm-updates")
-          if [ "$STATUS" = 200 ]; then
-            echo 'CHANNEL_EXISTS=true' >> "$GITHUB_ENV"
-          elif [ "$STATUS" = 404 ]; then
-            echo 'CHANNEL_EXISTS=false' >> "$GITHUB_ENV"
-          else
-            echo "Update channel lookup failed (HTTP $STATUS)."
-            exit 1
-          fi
-      - name: Generate platform update feeds
-        run: |
-          for TARGET in windows-x86_64 darwin-aarch64 darwin-x86_64; do
-            FEED=$(node --input-type=module -e 'import { feedFilename } from "./scripts/release.mjs"; console.log(feedFilename(process.argv[1]));' "$TARGET")
-            PREVIOUS=-
-            if [ "$CHANNEL_EXISTS" = true ] && jq -e --arg name "$FEED" '.assets | any(.name == $name)' channel.json > /dev/null; then
-              PREVIOUS="previous-$TARGET.json"
-              gh release download uTerm-updates --pattern "$FEED" --output "$PREVIOUS"
-            fi
-            node scripts/release.mjs manifest "$RELEASE_TAG" release "$PREVIOUS" "$TARGET"
-          done
-      - name: Publish version installers and update archives
-        run: |
-          node --input-type=module - <<'JS'
-          import { writeFileSync } from 'node:fs';
-          import { releaseBase, releaseNotes } from './scripts/release.mjs';
-          const version = process.env.VERSION;
-          const root = `${releaseBase()}/${process.env.RELEASE_TAG}/uTerm-${version}`;
-          const access = process.env.REPOSITORY_PRIVATE === 'true'
-            ? '\n\n此版本需登录有仓库访问权限的 GitHub 账号下载。仓库私有期间请手动安装。\n\nSign in to GitHub with repository access to download this release. Install manually while the repository is private.'
-            : '';
-          writeFileSync('release-notes.md', `${releaseNotes(process.env.RELEASE_TAG)}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}-windows-x86_64-setup.exe)\n- [macOS Apple Silicon](${root}-darwin-aarch64.dmg)\n- [macOS Intel](${root}-darwin-x86_64.dmg)${access}\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`);
-          JS
-          gh release create "$RELEASE_TAG" release/uTerm-* release/latest*.json \
-            --verify-tag --draft --latest=false --title "uTerm $VERSION" --notes-file release-notes.md
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > draft-releases.json
-          RELEASE_ID=$(node --input-type=module - <<'JS'
-          import { readFileSync } from 'node:fs';
-          const matches = JSON.parse(readFileSync('draft-releases.json', 'utf8')).filter(value => value.tag_name === process.env.RELEASE_TAG && value.draft);
-          if (matches.length !== 1 || !Number.isSafeInteger(matches[0].id)) throw new Error('Expected exactly one matching draft release');
-          console.log(matches[0].id);
-          JS
-          )
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = "$REPOSITORY_PRIVATE" || {
-            echo 'Repository visibility changed while building this release.'
-            exit 1
-          }
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=false
-      - name: Verify release downloads
-        run: |
-          if [ "$REPOSITORY_PRIVATE" = true ]; then
-            gh release download "$RELEASE_TAG" --dir verified
-            node scripts/release.mjs verify-downloaded "$RELEASE_TAG" release verified
-          else
-            for TARGET in windows-x86_64 darwin-aarch64 darwin-x86_64; do
-              node scripts/release.mjs verify "$RELEASE_TAG" release "$TARGET"
-            done
-          fi
-      - name: Publish stable update feed
-        run: |
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = "$REPOSITORY_PRIVATE" || {
-            echo 'Repository visibility changed before publishing the update feed.'
-            exit 1
-          }
-          if [ "$CHANNEL_EXISTS" = true ]; then
-            gh release upload uTerm-updates release/latest*.json --clobber
-          else
-            printf '%s\n' '## 中文' '' 'uTerm 稳定更新清单。请从对应版本的 uTerm Release 下载安装包。' '' '## English' '' 'Stable uTerm update manifest. Download installers from the matching versioned uTerm release.' > channel-notes.md
-            gh release create uTerm-updates release/latest*.json --target "$(git rev-parse HEAD)" \
-              --prerelease --latest=false --title 'uTerm update channel' --notes-file channel-notes.md
-          fi
-      - name: Verify stable update feed
-        run: |
-          gh release download uTerm-updates --pattern 'latest*.json' --dir verified-feed
-          for FEED in release/latest*.json; do
-            cmp "$FEED" "verified-feed/${FEED##*/}"
-          done
-      - name: Mark stable version as latest
-        run: gh release edit "$RELEASE_TAG" --latest=true
+          GH_TOKEN: ${{ github.token }}
+          UTERM_RELEASE_TOKEN: ${{ secrets.UTERM_RELEASE_TOKEN }}
+          DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
+          RELEASE_COMMIT: ${{ needs.validate-source.outputs.commit }}
+        run: node scripts/publish-release.mjs publish "$RELEASE_TAG" "$RUNNER_TEMP/release"

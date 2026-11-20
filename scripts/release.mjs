@@ -6,7 +6,7 @@ import {
   readdirSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify as verifySignature } from "node:crypto";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,6 +15,8 @@ export function releaseBase(repository = process.env.GITHUB_REPOSITORY) {
     throw new Error("GITHUB_REPOSITORY must name the owner/repository hosting releases.");
   return `https://github.com/${repository}/releases/download`;
 }
+export const sourceRepository = "YondFane/uTerm";
+export const publicRepository = "YondFane/uterm-release";
 export const targets = ["windows-x86_64"];
 export const supportedTargets = ["windows-x86_64", "darwin-aarch64", "darwin-x86_64"];
 export function feedFilename(target) {
@@ -27,17 +29,28 @@ export function releaseVersion(tag) {
     throw new Error("Expected a stable uTerm-vMAJOR.MINOR.PATCH tag (components <= 65535).");
   return match[1];
 }
-export function releaseNotes(tag, directory = new URL("../release-notes/", import.meta.url)) {
+export function validateReleaseNotes(tag, notes) {
   const version = releaseVersion(tag);
+  if (!notes?.trim().startsWith(`# uTerm ${version}\n`))
+    throw new Error(`Release notes must start with # uTerm ${version}.`);
+  const sections = /^# uTerm [^\n]+\n+## 中文\n+([\s\S]+?)\n+## English\n+([\s\S]+)$/u.exec(
+    notes.trim(),
+  );
+  if (!sections || sections.slice(1).some((section) => !section.trim()))
+    throw new Error(`Release notes for ${tag} must include ## 中文 and ## English content.`);
+  if (
+    sections
+      .slice(1)
+      .some((section) => /^(?:uTerm [\d.]+ (?:发布。|release\.)|TODO|TBD)$/i.test(section.trim()))
+  )
+    throw new Error(`Release notes for ${tag} must describe the released changes.`);
+  return notes.trim();
+}
+export function releaseNotes(tag, directory = new URL("../release-notes/", import.meta.url)) {
+  releaseVersion(tag);
   const file = new URL(`${tag}.md`, directory);
-  const notes = existsSync(file)
-    ? readFileSync(file, "utf8").trim()
-    : `## 中文\n\nuTerm ${version} 发布。\n\n## English\n\nuTerm ${version} release.`;
-  // Release pages must be useful to both supported uTerm languages.
-  // 发版页面必须同时服务 uTerm 支持的两种语言。
-  if (!notes.includes("## 中文") || !notes.includes("## English"))
-    throw new Error(`Release notes for ${tag} must include ## 中文 and ## English.`);
-  return notes;
+  if (!existsSync(file)) throw new Error(`Missing release notes for ${tag}.`);
+  return validateReleaseNotes(tag, readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
 }
 export function releaseConfig(tag, publicKey, platform, thumbprint) {
   const decoded = Buffer.from(publicKey ?? "", "base64")
@@ -70,9 +83,10 @@ export function releaseConfig(tag, publicKey, platform, thumbprint) {
     plugins: {
       updater: {
         pubkey: publicKey.trim(),
-        endpoints: [
-          `${releaseBase()}/uTerm-updates/${platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json"}`,
-        ],
+        endpoints: [publicRepository, sourceRepository].map(
+          (repository) =>
+            `${releaseBase(repository)}/uTerm-updates/${platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json"}`,
+        ),
         windows: { installMode: "passive" },
       },
     },
@@ -121,7 +135,7 @@ export function collect(tag, target, bundle, output) {
     ),
   );
 }
-export function manifest(tag, directory, previous, selectedTargets = targets) {
+export function manifest(tag, directory, previous, selectedTargets = targets, options = {}) {
   if (
     !selectedTargets.length ||
     selectedTargets.some((target) => !supportedTargets.includes(target))
@@ -152,8 +166,10 @@ export function manifest(tag, directory, previous, selectedTargets = targets) {
     )
       throw new Error(`Release artifact changed: ${target}`);
     platforms[target] = {
-      url: `${releaseBase()}/${tag}/${entry.filename}`,
+      url: `${releaseBase(options.repository)}/${tag}/${entry.filename}`,
       signature: entry.signature,
+      sha256: entry.sha256,
+      size: readFileSync(path).length,
     };
     const installer = entry.installer;
     if (
@@ -165,15 +181,60 @@ export function manifest(tag, directory, previous, selectedTargets = targets) {
       sha256(join(directory, installer.filename)) !== installer.sha256
     )
       throw new Error(`Installer changed: ${target}`);
-    installers[target] = { ...installer, url: `${releaseBase()}/${tag}/${installer.filename}` };
+    installers[target] = {
+      ...installer,
+      url: `${releaseBase(options.repository)}/${tag}/${installer.filename}`,
+    };
   }
   return {
     version,
-    notes: process.env.DESKTOP_RELEASE_NOTES || releaseNotes(tag),
-    pub_date: new Date().toISOString(),
+    notes: validateReleaseNotes(
+      tag,
+      options.notes || process.env.DESKTOP_RELEASE_NOTES || releaseNotes(tag),
+    ),
+    pub_date: options.pubDate || new Date().toISOString(),
     platforms,
     installers,
   };
+}
+export function verifyArtifactSignature(tag, bytes, signature, publicKey) {
+  const keyLines = Buffer.from(publicKey, "base64").toString("utf8").trim().split(/\r?\n/);
+  const lines = Buffer.from(signature, "base64").toString("utf8").trim().split(/\r?\n/);
+  const key = Buffer.from(keyLines[1] || "", "base64");
+  const signed = Buffer.from(lines[1] || "", "base64");
+  const algorithm = signed.subarray(0, 2).toString();
+  if (
+    key.length !== 42 ||
+    signed.length !== 74 ||
+    !["ED", "Ed"].includes(algorithm) ||
+    !key.subarray(2, 10).equals(signed.subarray(2, 10)) ||
+    !lines[2]?.startsWith("trusted comment: ")
+  )
+    throw new Error("Invalid updater key or signature.");
+  const verifier = createPublicKey({
+    key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key.subarray(10)]),
+    format: "der",
+    type: "spki",
+  });
+  const comment = lines[2].slice("trusted comment: ".length);
+  const payload = algorithm === "ED" ? createHash("blake2b512").update(bytes).digest() : bytes;
+  if (
+    !verifySignature(null, payload, verifier, signed.subarray(10)) ||
+    !verifySignature(
+      null,
+      Buffer.concat([signed.subarray(10), Buffer.from(comment)]),
+      verifier,
+      Buffer.from(lines[3] || "", "base64"),
+    )
+  )
+    throw new Error("Updater signature verification failed.");
+  const signedVersion = comment
+    .split("\t")
+    .find((field) => field.startsWith("version:"))
+    ?.slice(8)
+    .replace(/^v/, "");
+  if (signedVersion && signedVersion !== releaseVersion(tag))
+    throw new Error("Signed update version differs.");
 }
 function bundleAssetNames(entry) {
   return [

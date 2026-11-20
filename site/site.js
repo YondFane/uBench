@@ -276,7 +276,7 @@
   let copied = false;
   let copyFeedback = "";
   let copyTimer;
-  const releasePage = "https://github.com/YondFane/uTerm/releases/latest";
+  const releasePage = "https://github.com/YondFane/uterm-release/releases/latest";
   const text = (key) => copy[language][key];
 
   function updateInstallNote() {
@@ -445,10 +445,13 @@
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 6000);
     try {
-      const response = await fetch("https://api.github.com/repos/YondFane/uTerm/releases/latest", {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        "https://api.github.com/repos/YondFane/uterm-release/releases/latest",
+        {
+          headers: { Accept: "application/vnd.github+json" },
+          signal: controller.signal,
+        },
+      );
       if (!response.ok) return;
       const release = await response.json();
       const match = /^uTerm-v(\d+\.\d+\.\d+)$/.exec(release.tag_name);
@@ -461,7 +464,7 @@
       };
       for (const link of document.querySelectorAll("[data-download]")) {
         const name = names[link.dataset.download];
-        const expected = `https://github.com/YondFane/uTerm/releases/download/${release.tag_name}/${name}`;
+        const expected = `https://github.com/YondFane/uterm-release/releases/download/${release.tag_name}/${name}`;
         const asset = release.assets.find(
           (entry) => entry.name === name && entry.browser_download_url === expected,
         );

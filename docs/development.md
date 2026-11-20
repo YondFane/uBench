@@ -3,7 +3,7 @@ title: uTerm development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-10-21
+updated: 2026-11-20
 ---
 
 # uTerm development guide
@@ -171,7 +171,8 @@ pruning inactive files older than seven days on subsequent use. After forcibly t
 script, confirm no installer is running before removing its cached `installer.lock` directory.
 
 Scripts live in `scripts/install/`; the remote commands read scripts from the `release` branch. You
-can also download installers manually from [Releases](https://github.com/YondFane/uTerm/releases).
+can also download installers manually from
+[Releases](https://github.com/YondFane/uterm-release/releases).
 
 ## Project website
 
@@ -244,6 +245,26 @@ The release workflow builds Windows x64 and macOS ARM64/x64. Create reviewed
 Configure `DESKTOP_UPDATER_PUBLIC_KEY`, `DESKTOP_UPDATER_PRIVATE_KEY` and
 `DESKTOP_UPDATER_KEY_PASSWORD` in CI. Windows certificate signing additionally uses
 `DESKTOP_WINDOWS_CERT_P12` and `DESKTOP_WINDOWS_CERT_PASSWORD`.
+
+The source workflow uses its own `GITHUB_TOKEN`. Set the source repository's `UTERM_RELEASE_TOKEN`
+Actions Secret to a fine-grained token restricted to `YondFane/uterm-release`, with Contents
+read/write and Metadata read-only. A GitHub App installation token with the same repository scope
+and permissions is also suitable. Renew expiring credentials before the next release; never put
+either token in client builds.
+
+`scripts/publish-release.mjs prepare TAG` validates both repositories and opens a source draft.
+`stage TAG TARGET DIRECTORY` transfers each platform's already signed bundles through that draft,
+without Actions artifact storage. `publish TAG DIRECTORY` reads them back, validates minisign
+signatures, generates repository-specific feeds and publishes both copies. The workflow supplies
+`RELEASE_COMMIT`, `GH_TOKEN`, `UTERM_RELEASE_TOKEN` and `DESKTOP_UPDATER_PUBLIC_KEY`; platform
+staging uses only the source token. The public tag points to the public repository's own
+default-branch commit. No source commits or signing keys are copied there.
+
+Both versioned asset sets must pass acceptance before stable feeds advance; both feeds must pass
+before marking Latest. `SHA256SUMS` covers the shared bundles and detached signatures. The source
+may be private; the public release repository must remain public. Private-source checks
+authenticate, and public checks send no publishing credential. Inspect partial drafts/releases after
+a failure; use a new version for an already published tag.
 
 Never commit signing keys.
 

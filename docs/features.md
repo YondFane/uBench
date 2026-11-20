@@ -126,21 +126,41 @@ establish hosted Pages deployment or desktop runtime acceptance.
 
 ### Stable releases
 
-The repository sidebar’s Latest entry points to the stable installer release. The release workflow
-marks a version Latest after verifying installer downloads and the stable update feed. In a private
-repository, these checks use GitHub authentication. Sign in with repository access to download and
-install packages manually. Installed builds keep the signed update configuration, so automatic
-updates can resume if the repository and its release assets become public.
+Signed Windows x64, macOS Apple Silicon and macOS Intel installers are published to
+[YondFane/uterm-release](https://github.com/YondFane/uterm-release/releases/latest) and the source
+repository from one build per platform. The public repository contains release assets and release
+information; its tags point to its own commits, without copying source history.
 
-The prerelease update channel is never marked Latest.
+Stable builds check the public `uterm-release` feed first and try the original `uTerm` feed if the
+check fails. Both repositories retain `uTerm-updates/latest.json`, `latest-darwin-aarch64.json` and
+`latest-darwin-x86_64.json`. Each feed points to assets in its own repository. The signed bytes,
+signatures, versions and SHA-256 checksums match across repositories. The application identifier and
+updater public key remain unchanged.
+
+Public downloads and updates require no GitHub account even while the source repository is private.
+The source fallback is anonymously accessible only while that repository is public; repository
+access is required for its authenticated downloads. The client does not store a GitHub token. Manual
+download in Settings → Software update opens the public release page.
+
+An older installation that only knows the source address cannot anonymously find updates after that
+repository becomes private. Install a public build manually once to enable the public update source.
+Keep a public source repository public until clients have received the transition build; visibility
+is never changed by the publishing workflow.
+
+Publication stages the signed bundles in a source Release draft, verifies signatures, uploads the
+same bundles to both repositories and checks their downloads before advancing either stable feed.
+Private-source downloads use authentication; public downloads are checked anonymously. Both feeds
+must pass verification before either version is marked Latest. The prerelease update channel is
+never marked Latest. A failed publication may leave a draft or a version that is not Latest; inspect
+that state before retrying, and never move a published version tag.
 
 The release skill requires notes to start with `# uTerm MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
 heading matches the application version, notes filename and release tag; publication verification
 also checks the heading in the release body and stable update feed.
 
-After an authorized stable release passes CI, download, stable-feed and Latest verification,
-the release skill requires merging its published commit into `main` and pushing it. The workflow
+After an authorized stable release passes CI, download, stable-feed and Latest verification, the
+release skill requires merging its published commit into `main` and pushing it. The workflow
 preserves both histories, excludes later unpublished commits and checks remote ancestry. Branch
 protection or unresolved conflicts leave synchronization explicitly incomplete.
 
@@ -161,37 +181,31 @@ between different tags. Prewarming consumes additional CI runner time and does n
 release.
 
 Cache hits never skip frozen dependency installation, formatting, documentation checks, tests,
-source/tag validation, signing or download/update-feed checks. A missing or expired cache
-falls back to a normal build; first runs and compiler changes can still require cold compilation.
+source/tag validation, signing or download/update-feed checks. A missing or expired cache falls back
+to a normal build; first runs and compiler changes can still require cold compilation.
 
 #### Stable-release checks
 
-- Cache configuration validation on macOS passes actionlint, workflow/Markdown and repository
-  formatting, documentation metadata/index checks and 284 frontend/build-helper tests (ten skipped).
-  Parsed workflow comparisons confirm that all existing CI/release checks, triggers and permissions
-  remain unchanged, and prewarming uses matching cache settings and release platforms. Remote cache
-  restore/save and timing improvements await a workflow run; Windows cache-path execution has not
-  been tested locally.
-
-- Release preparation on macOS passes frozen dependency installation, 284 frontend/build-helper
-  tests (ten skipped), 114 backend tests (nine ignored) and 46 host tests (two native CLI tests
-  ignored). TypeScript/production build, desktop compilation, repository formatting, localization
-  and documentation checks pass. This does not establish Windows/Linux runtime acceptance.
-
-- Latest validation: six release-helper tests, workflow formatting, step-order and shell syntax
-  checks, and documentation checks pass. The live latest-release API resolves to a published stable
-  release, with its name, notes and all 11 uploaded asset records intact.
-
-- Release skill structure, Markdown formatting and documentation checks pass. Version-heading
-  matching is reviewed during release preparation and publication verification.
+- Windows focused checks pass 12 release-helper and publication tests. Fixtures cover matching
+  signed assets in both repositories, separate feed URLs, minisign and signed-version verification,
+  corrupt downloads, authenticated private downloads, anonymous public downloads, occupied tags and
+  preventing feed/Latest changes after failed acceptance. These use local fixtures, not published
+  installers.
+- Frozen dependency installation, formatting, documentation, localization, TypeScript/production
+  build and desktop compilation pass on Windows. Host checks pass 59 tests (three ignored); backend
+  checks pass 157 tests (ten ignored). Complete frontend validation remains pending. Remote three-platform
+  builds, anonymous public downloads, live signatures, consecutive-version updates and native
+  installation acceptance are pending. Build and download checks alone do not establish native
+  installation or restart acceptance.
 
 ### One-line installation
 
 The [README](../README.md#one-line-installation) provides one-line Terminal and PowerShell commands
 backed by `scripts/install/install.sh` and `scripts/install/install.ps1`. They read the platform
-stable update feed and download the matching versioned installer over HTTPS from this repository.
-macOS selects Apple Silicon or Intel, including Rosetta detection, mounts the DMG read-only and
-installs to `~/Applications/uTerm.app` without sudo or launching the app.
+stable update feed and download the matching versioned installer over HTTPS from the public
+`uterm-release` repository. macOS selects Apple Silicon or Intel, including Rosetta detection,
+mounts the DMG read-only and installs to `~/Applications/uTerm.app` without sudo or launching the
+app.
 
 Existing user/system installations are preserved; use in-app updates. Windows x64 opens the
 installation wizard and reports unsuccessful exit codes.
@@ -210,7 +224,9 @@ termination. Failures print the official manual-download page.
 GitHub access is required; no development toolchain is needed. Apple notarization is unavailable,
 and first launch may require Privacy & Security approval.
 
-The commands require the scripts to be published on `release`.
+The remote commands require access to the source scripts on `release`; a private source repository
+does not expose those raw scripts anonymously. Use the public installer page in that case. The
+already-published npm 0.1.0 installer still uses the original source feed.
 
 ### npm installation command
 
@@ -546,10 +562,9 @@ Sessions remain running. Storage failures show an error and retain the current w
 
 - Linux x86-64 desktop QA with temporary projects verifies Ctrl+1 through Ctrl+3, including an empty
   workspace and switching with the menu open. A file modified on disk prompts for confirmation both
-  when using a shortcut and when clicking another workspace's project. Choosing Keep Editing
-  retains the saved workspace selection and draft.
-  Automated tests exercise Cmd+number, the native menu command and custom-binding precedence.
-  Native macOS and Windows number-key checks remain pending.
+  when using a shortcut and when clicking another workspace's project. Choosing Keep Editing retains
+  the saved workspace selection and draft. Automated tests exercise Cmd+number, the native menu
+  command and custom-binding precedence. Native macOS and Windows number-key checks remain pending.
 
 ### Closing a session in another workspace
 
@@ -717,7 +732,9 @@ workspace changes or the sidebar/connection section is hidden.
 
 ### Connection setup
 
-The sidebar lists SSH connections from all workspaces. Selecting a connection or remote session keeps the current workspace selected. Add a connection with a host address, port (default 22), username, remote system (Linux/macOS or Windows) and optional file root.
+The sidebar lists SSH connections from all workspaces. Selecting a connection or remote session
+keeps the current workspace selected. Add a connection with a host address, port (default 22),
+username, remote system (Linux/macOS or Windows) and optional file root.
 
 - Choose Host address or OpenSSH configuration. Authentication defaults to OpenSSH automatic
   selection. More settings contains the optional connection name, remote system and file root; a
@@ -752,7 +769,8 @@ session removes a temporary connection after file channels, file tabs, transfers
 been released. **Save connection** keeps the profile without changing existing sessions. Save it
 before selecting it for a Redis or database tunnel.
 
-**Search SSH hosts** filters all connections by name, host and username, ignoring case. Clear the search to show every host.
+**Search SSH hosts** filters all connections by name, host and username, ignoring case. Clear the
+search to show every host.
 
 ### Jump hosts
 
@@ -977,7 +995,9 @@ not an installer-size estimate.
 
 ### Redis connection setup
 
-The Redis sidebar lists connections from all workspaces. Open a profile while keeping the current workspace selected. Add a name, host, port, database number and optional ACL username and password from the sidebar.
+The Redis sidebar lists connections from all workspaces. Open a profile while keeping the current
+workspace selected. Add a name, host, port, database number and optional ACL username and password
+from the sidebar.
 
 - Test connection performs authentication and PING, then releases its temporary connection. Profiles
   are restored without connecting automatically.
@@ -1686,10 +1706,10 @@ changed-file format/documentation checks pass.
 Open Git → History to see the current checkout's commits directly. Selecting a named branch or tag
 in the branch tree displays its name above the list.
 
-Hover over a commit to see its full message, complete hash, author and
-timestamp. Clicking the commit opens its details in the inspector: the message retains paragraphs
-and line breaks, followed by the changed-file count and file list. Long messages scroll within the
-details area, and text remains selectable.
+Hover over a commit to see its full message, complete hash, author and timestamp. Clicking the
+commit opens its details in the inspector: the message retains paragraphs and line breaks, followed
+by the changed-file count and file list. Long messages scroll within the details area, and text
+remains selectable.
 
 - In commit details, use the view button at the right of the Git tabs to switch between list and
   directory tree. History and Changes share the saved view preference. Switching preserves the
@@ -1707,11 +1727,11 @@ details area, and text remains selectable.
 
 #### Commit-history checks
 
-- On Windows, eleven focused Git/history/diff/refresh and content-font tests pass. Coverage
-  includes full multiline and bilingual messages, plain-text rendering, metadata, file counts, diff references,
-  empty commits, failed reads/retry, stale responses and repository switching. Backend checks report
-  108 passed and nine ignored tests; Git regressions use temporary local repositories and cover
-  message preservation, pagination, root commits and the output-size limit.
+- On Windows, eleven focused Git/history/diff/refresh and content-font tests pass. Coverage includes
+  full multiline and bilingual messages, plain-text rendering, metadata, file counts, diff
+  references, empty commits, failed reads/retry, stale responses and repository switching. Backend
+  checks report 108 passed and nine ignored tests; Git regressions use temporary local repositories
+  and cover message preservation, pagination, root commits and the output-size limit.
 - An isolated Windows Tauri/WebView2 app (`sh.uterm.desktop.qa.gitdetails`) runs the real Git panel
   and Git read commands against a temporary repository. Checks cover tooltip contents, native
   commit/file clicks, keyboard activation, empty/root commits, real diffs and expanded diffs with
@@ -1720,10 +1740,10 @@ details area, and text remains selectable.
 - Production and desktop builds, TypeScript, localization, documentation, changed-file formatting
   and Cargo formatting pass. Production builds retain the large-chunk warning.
 - The isolated Linux desktop app verifies that the current checkout opens directly to the commit
-  list, commit details open and return correctly, and a named branch preview displays its title.
-  A temporary Git repository also verifies the commit-file tree, diff retention, tree navigation,
-  and the shared view preference after reopening the app view. Ten focused Git tests pass.
-  Native Windows and macOS checks for the heading and commit-file tree remain pending.
+  list, commit details open and return correctly, and a named branch preview displays its title. A
+  temporary Git repository also verifies the commit-file tree, diff retention, tree navigation, and
+  the shared view preference after reopening the app view. Ten focused Git tests pass. Native
+  Windows and macOS checks for the heading and commit-file tree remain pending.
 
 ### Git comparison tabs
 
@@ -2401,8 +2421,8 @@ macOS and Windows acceptance is pending.
 ## Global agent configuration
 
 Select **Global configuration** immediately below **Notepad** in the left rail. Choose Claude Code,
-Codex, or both, then filter by Skills or Rules. Search by name or path. **Resource details** shows the
-location on disk.
+Codex, or both, then filter by Skills or Rules. Search by name or path. **Resource details** shows
+the location on disk.
 
 The resource list shows the most recently modified files first, including in filtered results.
 Skills use the modification time of `SKILL.md`. Rules use their own file time. Files with the same
@@ -2413,24 +2433,24 @@ In the two-column view, the resource list uses 24% of the available width, betwe
 pixels. The editor fills the remaining space. On narrow windows, select a resource to open the
 editor and use **Back to resources** to return to the list.
 
-| Tool | Global locations |
-| --- | --- |
-| Claude Code | `CLAUDE_CONFIG_DIR` when set to an absolute path, otherwise `~/.claude`. Includes `CLAUDE.md`, `rules/**/*.md`, and `skills/<name>/SKILL.md`. |
-| Codex | `CODEX_HOME` when set to an absolute path, otherwise `~/.codex`, for `AGENTS.md` and `AGENTS.override.md`. User skills live in `~/.agents/skills/<name>/SKILL.md`. |
+| Tool        | Global locations                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code | `CLAUDE_CONFIG_DIR` when set to an absolute path, otherwise `~/.claude`. Includes `CLAUDE.md`, `rules/**/*.md`, and `skills/<name>/SKILL.md`.                      |
+| Codex       | `CODEX_HOME` when set to an absolute path, otherwise `~/.codex`, for `AGENTS.md` and `AGENTS.override.md`. User skills live in `~/.agents/skills/<name>/SKILL.md`. |
 
 The Claude `skills/synced` and Codex legacy `$CODEX_HOME/skills` entries are read-only. Entries
 containing symbolic links or Windows reparse points show a warning and cannot be edited. The
 **Create** dialog opens an existing global instruction file if it is already present.
 
-Each resource keeps its own draft across resource and workspace switches in the running app.
-Open a skill's UTF-8 companion files with **Resource file**. **Save**, Cmd+S on macOS, or Ctrl+S on
-Windows and Linux saves the whole resource. Binary files are kept byte for byte. **Compare** shows
-the baseline, the current disk contents, and your draft. If the resource changed externally,
-review the difference before reloading the disk version. Closing or updating the app prompts you
-to save all drafts, discard drafts, or cancel.
+Each resource keeps its own draft across resource and workspace switches in the running app. Open a
+skill's UTF-8 companion files with **Resource file**. **Save**, Cmd+S on macOS, or Ctrl+S on Windows
+and Linux saves the whole resource. Binary files are kept byte for byte. **Compare** shows the
+baseline, the current disk contents, and your draft. If the resource changed externally, review the
+difference before reloading the disk version. Closing or updating the app prompts you to save all
+drafts, discard drafts, or cancel.
 
-**History** opens previews for restores and creation reversals. Deletion also opens a preview.
-uTerm checks the current version when applying each operation. Backups are kept under
+**History** opens previews for restores and creation reversals. Deletion also opens a preview. uTerm
+checks the current version when applying each operation. Backups are kept under
 `agent-config/history` in the application's local data directory. Skill files are treated as data
 throughout the workflow. Editable files can be up to 2 MiB, and a whole skill can contain up to
 5,000 entries and 200 MiB.
@@ -4287,24 +4307,23 @@ settings and restored defaults use the same navigation layout.
 - The rail offers All, Projects and sessions, SSH connections, Redis connections and Database
   connections. Connection categories, lists, Add actions and welcome actions stay available
   regardless of saved connection-visibility preferences.
-- **All** groups projects by workspace, in workspace menu order. Each group starts expanded and keeps
-  its collapse state during this run. Select a project's row or session to open its workspace, with
-  the usual editor save and conflict checks. **Projects and sessions** shows the current workspace.
-  Standalone terminals and chats follow the current workspace in both views.
+- **All** groups projects by workspace, in workspace menu order. Each group starts expanded and
+  keeps its collapse state during this run. Select a project's row or session to open its workspace,
+  with the usual editor save and conflict checks. **Projects and sessions** shows the current
+  workspace. Standalone terminals and chats follow the current workspace in both views.
 
 - Right-click a project in **All** and choose **Temporary color group**. The presets appear in this
   order: red, orange, yellow, green, cyan, blue, purple and gray. A project has one color at a time.
   Choose a different color to replace it, or choose **Clear color** to remove the mark.
 
-- Color groups appear first, in preset order. Each can be collapsed independently and appears
-  while it contains projects. A project can also appear in its workspace, **Pinned**, **Active**
-  and **Git changes**. The color persists across restarts, renaming and moving to another
-  workspace.
+- Color groups appear first, in preset order. Each can be collapsed independently and appears while
+  it contains projects. A project can also appear in its workspace, **Pinned**, **Active** and **Git
+  changes**. The color persists across restarts, renaming and moving to another workspace.
 
 - **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
-  Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects and
-  Worktrees across workspaces, plus pinned standalone sessions in the current workspace. **Active**
-  includes projects with open sessions or running tasks.
+  Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects
+  and Worktrees across workspaces, plus pinned standalone sessions in the current workspace.
+  **Active** includes projects with open sessions or running tasks.
 
 - **Git changes** lists local project directories and Worktrees with staged, unstaged or untracked
   changes. It refreshes while **All** is visible, including when the app regains focus. Select a row
@@ -4312,9 +4331,9 @@ settings and restored defaults use the same navigation layout.
   and can appear in more than one list.
 
 - Use the dedicated SSH, Redis and Database categories to browse profiles from all workspaces.
-  Opening a connection keeps the current workspace selected. Add stores a profile in the
-  workspace selected when the dialog opens. Edit and Remove act on the original profile with its
-  session and credential references.
+  Opening a connection keeps the current workspace selected. Add stores a profile in the workspace
+  selected when the dialog opens. Edit and Remove act on the original profile with its session and
+  credential references.
 
 - The app remembers the sidebar category during the current run and starts at **All** after restart.
 - Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 48 px rail
@@ -4330,22 +4349,22 @@ settings and restored defaults use the same navigation layout.
 - An isolated Linux x86-64 app verifies the color menu with mouse and keyboard, the dark and Paper
   themes, and the submenu in a 780 px window. A marked project appears in the color group, its
   workspace, Pinned, Active and Git changes. Recoloring and clearing hide empty groups. Moving the
-  project and reopening the app preserve its color. Opening it from the color group keeps the
-  file editor's unsaved-change protection.
+  project and reopening the app preserve its color. Opening it from the color group keeps the file
+  editor's unsaved-change protection.
 
-- The isolated Linux x86-64 app verifies the order and empty-state behavior of the three lists.
-  A temporary repository and linked Worktree verify staged and untracked changes, navigation to
-  a Worktree in another workspace, and removal from **Git changes** after the directories are clean.
+- The isolated Linux x86-64 app verifies the order and empty-state behavior of the three lists. A
+  temporary repository and linked Worktree verify staged and untracked changes, navigation to a
+  Worktree in another workspace, and removal from **Git changes** after the directories are clean.
   The automated sidebar check also covers focus refresh and pausing reads in other categories.
 
 - Linux x86-64 desktop QA uses two temporary projects with the same name and a third, empty
-  workspace. It verifies independent collapse and cross-workspace project selection in **All**.
-  Each connection list appears only in its dedicated category. Profiles from another workspace
-  open without changing the current workspace. Editing a Redis profile shows SSH options from its
-  owning workspace. Saving and removing that profile updates its owner.
-  Automated coverage includes global activity indicators and selection and creation of SSH sessions
-  under the owning workspace. The connection checks use fixture profiles. Live server login and the
-  new sidebar behavior on macOS and Windows remain unverified.
+  workspace. It verifies independent collapse and cross-workspace project selection in **All**. Each
+  connection list appears only in its dedicated category. Profiles from another workspace open
+  without changing the current workspace. Editing a Redis profile shows SSH options from its owning
+  workspace. Saving and removing that profile updates its owner. Automated coverage includes global
+  activity indicators and selection and creation of SSH sessions under the owning workspace. The
+  connection checks use fixture profiles. Live server login and the new sidebar behavior on macOS
+  and Windows remain unverified.
 
 - On Linux x86-64 with Node.js 24, `pnpm test` passes 374 tests and skips 10 optional or
   platform-specific checks. Coverage includes legacy layout normalization, settings reload/reset,
@@ -4360,8 +4379,7 @@ settings and restored defaults use the same navigation layout.
 - Chromium with mocked desktop commands verifies the visible gear and confirms that clicking it or
   pressing Enter while it is focused opens Settings, including when the rail is collapsed.
 - Native restart persistence of sidebar settings remains pending. Existing Vite WebSocket-port and
-  production large-chunk
-  warnings remain.
+  production large-chunk warnings remain.
 
 ### Workspace header and sidebar width
 
@@ -4408,8 +4426,8 @@ compact 44 px height, with their controls vertically centered.
 
 - Linux x86-64 QA uses an isolated desktop app and a temporary Git repository. It verifies the
   project and Worktree titles, complete tooltip path, and the branch button at 1280 px and 810 px.
-  Fifteen focused checks pass, including Windows path formatting. Native macOS and Windows
-  checks for the path title remain pending.
+  Fifteen focused checks pass, including Windows path formatting. Native macOS and Windows checks
+  for the path title remain pending.
 
 - Compact-header validation on macOS: 11 focused sidebar, inspector and pane-swap checks, repository
   formatting, TypeScript/production frontend build and an isolated desktop build pass. The
@@ -5138,8 +5156,10 @@ runtime acceptance recorded for each feature.
 
 ### Database setup and visibility
 
-The Databases section lists connections from all workspaces. It supports MySQL, PostgreSQL, Oracle service-name, Elasticsearch and MongoDB. SQL databases open the SQL workbench; Elasticsearch and MongoDB open the
-document workbench. Add a profile with the section's plus button, select it and click Connect.
+The Databases section lists connections from all workspaces. It supports MySQL, PostgreSQL, Oracle
+service-name, Elasticsearch and MongoDB. SQL databases open the SQL workbench; Elasticsearch and
+MongoDB open the document workbench. Add a profile with the section's plus button, select it and
+click Connect.
 
 - The footer database icon independently shows/hides the section, retaining its connections, SQL and
   transactions. Connected, busy or dirty profiles cannot be edited or removed; referenced SSH
