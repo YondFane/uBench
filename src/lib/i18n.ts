@@ -1,5 +1,6 @@
 // uTerm ships Simplified Chinese and English only. / uTerm 仅提供简体中文与英文。
 import { messages } from "./i18n-messages.ts";
+import { agentConfigMessages } from "./i18n-agent-config.ts";
 import { backendMessages } from "./i18n-backend.ts";
 import { javaMessages } from "./i18n-java.ts";
 import { noteMessages } from "./i18n-notes.ts";
@@ -43,6 +44,7 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     ...javaMessages,
     ...pythonMessages,
     ...noteMessages,
+    ...agentConfigMessages,
     "无法识别项目类型，返回窗口后重试。":
       "Could not identify the project. Return to the window to retry.",
     "正在识别项目类型…": "Identifying project type…",

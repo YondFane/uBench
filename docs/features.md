@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-19
+updated: 2026-11-20
 ---
 
 # uTerm feature guide
@@ -21,6 +21,7 @@ updated: 2026-11-19
 - [Redis connections and workbench](#redis-connections-and-workbench)
 - [Files and source control](#files-and-source-control)
 - [Notepad](#notepad)
+- [Global agent configuration](#global-agent-configuration)
 - [Frontend scripts and run tabs](#frontend-scripts-and-run-tabs)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
@@ -2303,6 +2304,41 @@ light and dark interface themes. Desktop testing also covered the scrollable con
 narrow window, keyboard insertion and undo, expanding a block in side-by-side preview, and creating
 and opening a linked page. The linked page and its edits remained available after restart. Native
 macOS and Windows acceptance is pending.
+
+## Global agent configuration
+
+Select **Global configuration** immediately below **Notepad** in the left rail. Choose Claude Code,
+Codex, or both, then filter by Skills or Rules. Search by name or path. **Resource details** shows the
+location on disk. On narrow windows, use **Back to resources** to return to the list.
+
+| Tool | Global locations |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` when set to an absolute path, otherwise `~/.claude`. Includes `CLAUDE.md`, `rules/**/*.md`, and `skills/<name>/SKILL.md`. |
+| Codex | `CODEX_HOME` when set to an absolute path, otherwise `~/.codex`, for `AGENTS.md` and `AGENTS.override.md`. User skills live in `~/.agents/skills/<name>/SKILL.md`. |
+
+The Claude `skills/synced` and Codex legacy `$CODEX_HOME/skills` entries are read-only. Entries
+containing symbolic links or Windows reparse points show a warning and cannot be edited. The
+**Create** dialog opens an existing global instruction file if it is already present.
+
+Each resource keeps its own draft across resource and workspace switches in the running app.
+Open a skill's UTF-8 companion files with **Resource file**. **Save**, Cmd+S on macOS, or Ctrl+S on
+Windows and Linux saves the whole resource. Binary files are kept byte for byte. **Compare** shows
+the baseline, the current disk contents, and your draft. If the resource changed externally,
+review the difference before reloading the disk version. Closing or updating the app prompts you
+to save all drafts, discard drafts, or cancel.
+
+**History** opens previews for restores and creation reversals. Deletion also opens a preview.
+uTerm checks the current version when applying each operation. Backups are kept under
+`agent-config/history` in the application's local data directory. Skill files are treated as data
+throughout the workflow. Editable files can be up to 2 MiB, and a whole skill can contain up to
+5,000 entries and 200 MiB.
+
+### Global configuration checks
+
+On 2026-11-20, an isolated Linux x64 Tauri window verified global path discovery, file filters,
+read-only entries, multi-file saves, external conflicts, history restores, and window-close actions.
+It also verified both languages, dark and light themes, and the 640-pixel narrow layout. Windows
+and macOS interactive checks remain pending.
 
 ## Frontend scripts and run tabs
 

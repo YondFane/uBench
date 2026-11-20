@@ -12,6 +12,7 @@ mod files;
 mod frontend;
 mod git;
 mod github;
+mod global_agent_config;
 mod java;
 mod java_components;
 mod notes;
@@ -300,6 +301,7 @@ fn main() {
         .manage(taskbar::Taskbar::default())
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
+            global_agent_config::recover_at_startup(app.handle().clone());
             #[cfg(windows)]
             {
                 let window = app.get_webview_window("main").ok_or("找不到应用窗口。")?;
@@ -386,6 +388,7 @@ fn main() {
         .manage(std::sync::Arc::new(sessions::Sessions::default()))
         .manage(files::EditorGuard::default())
         .manage(notes::NotesGuard::default())
+        .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -497,6 +500,12 @@ fn main() {
             files::files_search,
             files::editor_guard,
             files::editor_exit,
+            global_agent_config::agent_config_guard,
+            global_agent_config::agent_config_list,
+            global_agent_config::agent_config_read,
+            global_agent_config::agent_config_history,
+            global_agent_config::agent_config_review,
+            global_agent_config::agent_config_mutate,
             notes::notes_guard,
             notes::notes_hide_window,
             notes::notes_list,
@@ -548,7 +557,12 @@ fn main() {
                     ..
                 } => {
                     api.prevent_close();
-                    if handle.state::<notes::NotesGuard>().active() {
+                    if handle
+                        .state::<global_agent_config::AgentConfigState>()
+                        .active()
+                    {
+                        let _ = handle.emit("agent-config-window-close-request", ());
+                    } else if handle.state::<notes::NotesGuard>().active() {
                         if let Err(error) = handle.emit("notes-window-close-request", ()) {
                             eprintln!("Notes close request: {error}");
                         }
@@ -611,7 +625,10 @@ fn main() {
                         .state::<files::EditorGuard>()
                         .0
                         .load(std::sync::atomic::Ordering::SeqCst)
-                        || handle.state::<notes::NotesGuard>().active() =>
+                        || handle.state::<notes::NotesGuard>().active()
+                        || handle
+                            .state::<global_agent_config::AgentConfigState>()
+                            .active() =>
                 {
                     api.prevent_exit();
                     let _ = show_main_window(handle);

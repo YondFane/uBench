@@ -1,4 +1,5 @@
 import { NotesList } from "./NotesList";
+import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
 import { taskLanguage, runLabel as languageLabel, type RunLanguage } from "../lib/run-tabs";
 import { RunTaskRow } from "./RunTaskRow";
@@ -59,6 +60,7 @@ type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
 export function Sidebar({
   resizeHandle,
   notes,
+  agentConfig,
   visible,
   toggleVisibility,
   closeSession,
@@ -108,6 +110,7 @@ export function Sidebar({
   projectRuns,
 }: {
   notes?: Notes;
+  agentConfig?: Pick<AgentConfig, "active" | "setVisible" | "busy">;
   runTasks?: JavaTask[];
   activeRunTask?: string;
   onOpenRun?: (task: JavaTask) => void;
@@ -1120,21 +1123,47 @@ export function Sidebar({
     setPopover(null);
     action();
   }
-  function navigationButton(view: SidebarView | "notes", name: string, icon: ReactNode) {
+  function navigationButton(
+    view: SidebarView | "notes" | "agent-config",
+    name: string,
+    icon: ReactNode,
+  ) {
     return (
       <button
         className="sidebar-rail-button"
         aria-label={name}
         title={name}
-        aria-pressed={notes?.active ? view === "notes" : shownView === view}
-        aria-controls="sidebar-sections"
-        disabled={(view === "notes" && !runtime) || notes?.busy}
+        aria-pressed={
+          agentConfig?.active
+            ? view === "agent-config"
+            : notes?.active
+              ? view === "notes"
+              : shownView === view
+        }
+        aria-controls={
+          view === "agent-config"
+            ? agentConfig?.active
+              ? "agent-config"
+              : undefined
+            : "sidebar-sections"
+        }
+        disabled={
+          ((view === "notes" || view === "agent-config") && !runtime) ||
+          notes?.busy ||
+          agentConfig?.busy
+        }
         onClick={async () => {
           if (notes && !(await notes.setVisible(view === "notes"))) return;
           setPopover(null);
           setConnectionMenu(null);
+          if (view === "agent-config") {
+            await agentConfig?.setVisible(true);
+            return;
+          }
+          const leavingConfig = agentConfig?.active;
+          if (leavingConfig) await agentConfig.setVisible(false);
           if (view !== "notes") setSidebarView(view);
-          if (!visible) toggleVisibility();
+          if (!visible && !leavingConfig) toggleVisibility();
         }}
       >
         {icon}
@@ -1174,6 +1203,8 @@ export function Sidebar({
           {viewAvailable.database &&
             navigationButton("database", tx("数据库连接"), <SidebarIcon name="sqlDatabase" />)}
           {notes && navigationButton("notes", tx("记事本"), <SidebarIcon name="notebook" />)}
+          {agentConfig &&
+            navigationButton("agent-config", tx("全局配置"), <SidebarIcon name="agentConfig" />)}
         </div>
         <div className="sidebar-rail-footer">
           {addButton}

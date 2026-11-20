@@ -60,6 +60,9 @@ type IconName =
   | "database"
   | "sqlDatabase"
   | "notebook"
+  | "agentConfig"
+  | "file"
+  | "refresh"
   | "sidebarRight"
   | "sidebar"
   | "chevron"
@@ -78,6 +81,9 @@ export function SidebarIcon({ name }: { name: IconName }) {
       "M20 5c0 1.7-3.6 3-8 3S4 6.7 4 5s3.6-3 8-3 8 1.3 8 3ZM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
     database: "m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5",
     notebook: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6V4ZM3 8h5M3 12h5M3 16h5M11 9h5m-5 4h5",
+    agentConfig: "M9 5H5v4m10-4h4v4m0 6v4h-4m-6 0H5v-4m4-1 3-5 3 5m-5-1h4",
+    file: "M6 3h8l4 4v14H6Zm8 0v5h4M9 12h6m-6 4h6",
+    refresh: "M20 6v5h-5m4-1a7 7 0 1 0 0 5",
     sidebarRight: "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5Zm7 0v18",
     sidebar: "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5Zm1 0v18M5.5 7h1m-1 3h1",
     chevron: "m8 5 7 7-7 7",

@@ -44,6 +44,7 @@ pub fn editor_guard(app: tauri::AppHandle, active: bool) {
 #[tauri::command]
 pub fn editor_exit(app: tauri::AppHandle) {
     crate::notes::notes_guard(app.clone(), false);
+    crate::global_agent_config::agent_config_guard(app.clone(), false);
     app.state::<EditorGuard>().0.store(false, Ordering::SeqCst);
     app.exit(0);
 }

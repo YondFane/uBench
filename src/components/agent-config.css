@@ -1,0 +1,313 @@
+.agent-config {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  background: var(--ui-canvas);
+}
+
+.agent-config-toolbar,
+.agent-config-filters,
+.agent-config-actions,
+.agent-config-file,
+.agent-config-detail > header,
+.agent-config-detail > footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-config-toolbar,
+.agent-config-file,
+.agent-config-detail > header,
+.agent-config-detail > footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.agent-config button,
+.agent-config-dialog button {
+  min-height: 28px;
+  padding: 4px 8px;
+}
+
+.agent-config button .sidebar-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.agent-config-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-config-filters {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.agent-config-filters button[aria-pressed="true"],
+.agent-config-resource[aria-current="true"] {
+  background: var(--ui-hover);
+  border-color: var(--ui-border);
+  box-shadow: inset 2px 0 var(--ui-accent);
+}
+
+.agent-config-panes {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.9fr) minmax(0, 2fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.agent-config-list,
+.agent-config-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-sidebar);
+}
+
+.agent-config-list > input,
+.agent-config-list > .agent-config-filters,
+.agent-config-list > p {
+  margin: 8px 8px 0;
+}
+
+.agent-config-list .agent-config-filters > span {
+  margin-left: auto;
+}
+
+.agent-config-list ul,
+.agent-config-history {
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.agent-config-list > ul {
+  flex: 1;
+}
+
+.agent-config-list > footer,
+.agent-config-detail > footer,
+.agent-config-detail > header,
+.agent-config-file,
+.agent-config-detail > .agent-config-path {
+  padding: 9px 10px;
+}
+
+.agent-config-list > footer,
+.agent-config-detail > footer {
+  border-top: 1px solid var(--ui-border);
+}
+
+.agent-config .agent-config-resource {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: calc(100% - 8px);
+  margin: 1px 4px;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+
+.agent-config-resource > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-config-resource strong,
+.agent-config small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-config small,
+.agent-config-list > footer,
+.agent-config-empty {
+  color: var(--ui-muted);
+}
+
+.agent-config-dirty {
+  color: var(--ui-accent);
+  font-size: 0.8em;
+}
+
+.agent-config-detail > header {
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.agent-config-detail h2,
+.agent-config-comparison h3 {
+  margin: 0;
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+
+.agent-config-detail header > div:first-of-type {
+  min-width: 0;
+}
+
+.agent-config-message {
+  padding: 8px 10px;
+  margin: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-hover);
+  overflow-wrap: anywhere;
+}
+
+.agent-config-message > button {
+  margin-left: 8px;
+}
+
+.agent-config-path,
+.agent-config-path > code {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.agent-config-path code {
+  display: block;
+  margin-top: 5px;
+}
+
+.agent-config-path summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.agent-config-path summary::before {
+  content: "›";
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.agent-config-path[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.agent-config-file {
+  border-block: 1px solid var(--ui-border);
+}
+
+.agent-config-file label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.agent-config-file select {
+  max-width: min(52cqi, 320px);
+  min-width: 0;
+}
+
+.agent-config-editor {
+  display: grid;
+  flex: 1;
+  min-height: 150px;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.agent-config-editor > p,
+.agent-config-empty {
+  padding: 12px;
+}
+
+.agent-config .agent-config-back {
+  display: none;
+}
+
+.agent-config-dialog {
+  max-width: min(92vw, 900px);
+  width: max-content;
+  max-height: 86vh;
+  overflow: auto;
+}
+
+.agent-config-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.agent-config-dialog .agent-config-actions {
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.agent-config-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--ui-border);
+  padding: 8px;
+}
+
+.agent-config-history small {
+  display: block;
+}
+
+.agent-config-comparison {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: min(74vw, 650px);
+}
+
+.agent-config-comparison section {
+  min-width: 0;
+  background: var(--ui-sidebar);
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.agent-config-comparison pre {
+  max-height: 34vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@container (max-width: 650px) {
+  .agent-config-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-config-panes[data-show-editor="true"] > .agent-config-list,
+  .agent-config-panes[data-show-editor="false"] > .agent-config-detail {
+    display: none;
+  }
+
+  .agent-config .agent-config-back {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 620px) {
+  .agent-config-comparison {
+    grid-auto-flow: row;
+  }
+}
