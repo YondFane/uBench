@@ -147,6 +147,27 @@ fn check_error(error: tauri_plugin_updater::Error) -> anyhow::Error {
         _ => anyhow::anyhow!("DOWNLOAD_METADATA"),
     }
 }
+async fn check_sources<T, F, Fut>(sources: &[reqwest::Url], mut check: F) -> Result<Option<T>>
+where
+    F: FnMut(reqwest::Url) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<T>>>,
+{
+    let mut last_error = anyhow::anyhow!("DOWNLOAD_METADATA");
+    for source in sources {
+        match check(source.clone()).await {
+            Ok(update) => return Ok(update),
+            Err(error) => {
+                // Keep bounded retries when a temporary primary error is followed by a private fallback.
+                // 主源临时故障后备用源需要权限时，仍保留有限重试。
+                if !crate::downloads::retryable(&last_error) || crate::downloads::retryable(&error)
+                {
+                    last_error = error;
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
 #[derive(Serialize)]
 pub struct Availability {
     enabled: bool,
@@ -197,22 +218,30 @@ pub async fn update_check(
 ) -> Result<Availability, String> {
     require_enabled(&app)?;
     let mut pending = state.0.try_lock().map_err(|_| "更新操作正在进行。")?;
+    let config = configuration(&app)?;
     let mut update = None;
     for attempt in 0..crate::downloads::ATTEMPTS {
-        match app
-            .updater_builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|_| "DOWNLOAD_METADATA")?
-            .check()
-            .await
-        {
+        let result = check_sources(&config.endpoints, |source| {
+            let app = &app;
+            async move {
+                app.updater_builder()
+                    .endpoints(vec![source])
+                    .map_err(check_error)?
+                    .timeout(std::time::Duration::from_secs(30))
+                    .build()
+                    .map_err(check_error)?
+                    .check()
+                    .await
+                    .map_err(check_error)
+            }
+        })
+        .await;
+        match result {
             Ok(found) => {
                 update = found;
                 break;
             }
             Err(error) => {
-                let error = check_error(error);
                 if !crate::downloads::retryable(&error) || attempt + 1 == crate::downloads::ATTEMPTS
                 {
                     return Err(error.to_string());
@@ -378,6 +407,84 @@ pub async fn update_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn update_sources_fall_back_on_http_and_metadata_errors() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for body in [
+                "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\ninvalid",
+                "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{\"version\":\"1.0.14\"}",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buffer = [0; 4096];
+                stream.read(&mut buffer).unwrap();
+                stream.write_all(body.as_bytes()).unwrap();
+            }
+        });
+        let sources = ["primary", "malformed", "backup"]
+            .map(|path| format!("http://{address}/{path}").parse().unwrap());
+        let found = check_sources(&sources, |source| async move {
+            let value: serde_json::Value = reqwest::Client::new()
+                .get(source)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            Ok(Some(value["version"].as_str().unwrap().to_string()))
+        })
+        .await
+        .unwrap();
+        assert_eq!(found.as_deref(), Some("1.0.14"));
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_update_success_does_not_contact_private_backup() {
+        let sources = [
+            "https://example.invalid/public",
+            "https://example.invalid/private",
+        ]
+        .map(|value| value.parse().unwrap());
+        let calls = std::cell::Cell::new(0);
+        for result in [Some("1.0.14"), None] {
+            let found = check_sources(&sources, |_| {
+                calls.set(calls.get() + 1);
+                std::future::ready(Ok(result))
+            })
+            .await
+            .unwrap();
+            assert_eq!(found, result);
+        }
+        assert_eq!(calls.get(), 2);
+        let failed = check_sources::<(), _, _>(&sources, |_| {
+            std::future::ready(Err(anyhow::anyhow!("DOWNLOAD_METADATA")))
+        })
+        .await;
+        assert_eq!(failed.unwrap_err().to_string(), "DOWNLOAD_METADATA");
+    }
+
+    #[tokio::test]
+    async fn private_fallback_does_not_suppress_temporary_primary_retries() {
+        let sources = [
+            "https://example.invalid/public",
+            "https://example.invalid/private",
+        ]
+        .map(|value| value.parse().unwrap());
+        let result = check_sources::<(), _, _>(&sources, |source| {
+            std::future::ready(Err(anyhow::anyhow!(if source.path() == "/public" {
+                "DOWNLOAD_NETWORK"
+            } else {
+                "DOWNLOAD_METADATA"
+            })))
+        })
+        .await;
+        assert_eq!(result.unwrap_err().to_string(), "DOWNLOAD_NETWORK");
+    }
 
     #[test]
     #[ignore = "requires an explicitly generated signed resource fixture"]

@@ -137,6 +137,11 @@ check fails. Both repositories retain `uTerm-updates/latest.json`, `latest-darwi
 signatures, versions and SHA-256 checksums match across repositories. The application identifier and
 updater public key remain unchanged.
 
+Connection failures, HTTP errors and invalid JSON/update metadata from the primary source all try
+the fallback. A valid no-update response does not trigger a fallback request. A temporary primary
+failure retains the existing maximum of three attempts even when the fallback requires access. A
+successful public check never contacts the private fallback.
+
 Public downloads and updates require no GitHub account even while the source repository is private.
 The source fallback is anonymously accessible only while that repository is public; repository
 access is required for its authenticated downloads. The client does not store a GitHub token. Manual
@@ -194,10 +199,13 @@ to a normal build; first runs and compiler changes can still require cold compil
   installers.
 - Frozen dependency installation, formatting, documentation, localization, TypeScript/production
   build and desktop compilation pass on Windows. All 14 publication fixture checks and four focused
-  checks for the merged Notepad changes pass; backend checks pass 157 tests (ten ignored). Complete
-  frontend CI, remote three-platform builds, public downloads, live signatures, consecutive-version
-  updates and native installation acceptance remain pending. Build and download checks alone do not
-  establish native installation or restart acceptance.
+  checks for the merged Notepad changes pass; backend checks pass 160 tests (ten ignored), including
+  four updater checks for real loopback HTTP failures, invalid JSON, stopping after public success
+  and retaining retries when the fallback needs access. Complete frontend suites pass in
+  Windows/macOS PR CI, and GitHub Actions passes actual draft-write preflight in both repositories.
+  Three-platform CI for routing, public downloads, live signatures, consecutive-version updates and
+  native installation acceptance remain pending. Build and download checks alone do not establish
+  native installation or restart acceptance.
 
 ### One-line installation
 
