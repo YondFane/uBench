@@ -39,10 +39,13 @@ class Repository {
         private: this.private,
         visibility: this.private ? "private" : "public",
         default_branch: "main",
-        permissions: { push: true },
+        permissions: { push: false },
       };
     if (path.startsWith("/commits/")) return { sha: this.commit };
-    if (path.startsWith("/git/ref/tags/")) return this.tags.get(path.split("/").at(-1)) || null;
+    if (path.startsWith("/git/ref/tags/"))
+      return this.tags.has(path.split("/").at(-1))
+        ? { object: { sha: this.tags.get(path.split("/").at(-1)) } }
+        : null;
     if (path === "/git/refs") {
       this.tags.set(body.ref.split("/").at(-1), body.sha);
       return {};
@@ -79,6 +82,10 @@ class Repository {
   async download(release, name, authenticated) {
     this.events.push([this.repository, "download", release.tag_name, name, authenticated]);
     if (this.failPublicDownload && !authenticated) throw new Error("Public verification failed");
+    if (!authenticated && this.staleDownloads > 0) {
+      this.staleDownloads--;
+      return Buffer.from("stale cached download");
+    }
     const asset = release.assets.find((value) => value.name === name);
     assert.ok(asset, `Missing ${name}`);
     return asset.bytes;
@@ -216,6 +223,30 @@ test("failed anonymous acceptance cannot advance either stable feed or Latest", 
   );
 });
 
+test("transient stale downloads are rechecked before either feed advances", async (t) => {
+  const { tag, root, context } = await fixture(t);
+  context.mirror.staleDownloads = 2;
+  await publishRelease(tag, join(root, "publish"), context);
+  assert.equal(context.mirror.staleDownloads, 0);
+  assert.ok((await context.mirror.findRelease(tag)).latest);
+});
+
+test("preflight validates token writes even when repository role metadata is read-only", async (t) => {
+  const { tag, context } = await fixture(t);
+  context.source.releases = [];
+  context.mirror.releases = [];
+  context.mirror.tags.clear();
+  const api = context.mirror.api.bind(context.mirror);
+  context.mirror.api = (path = "", options = {}) => {
+    if (options.method === "POST") throw new Error("GitHub public write: HTTP 403");
+    return api(path, options);
+  };
+  await assert.rejects(prepareRelease(tag, context), /HTTP 403/);
+  assert.equal(context.mirror.releases.length, 0);
+  assert.equal(context.source.releases[0].assets.length, 0);
+  assert.ok(context.source.releases[0].draft);
+});
+
 test("corrupt signed artifacts and an occupied public tag stop publication", async (t) => {
   const { tag, root, context } = await fixture(t);
   const draft = await context.source.findRelease(tag);
@@ -224,8 +255,8 @@ test("corrupt signed artifacts and an occupied public tag stop publication", asy
     publishRelease(tag, join(root, "publish"), context),
     /signature verification failed/,
   );
-  assert.equal(context.mirror.releases.length, 0);
-  context.mirror.tags.set(tag, "b".repeat(40));
+  assert.equal(context.mirror.releases.filter((value) => !value.draft).length, 0);
+  context.mirror.tags.set(tag, "c".repeat(40));
   await assert.rejects(prepareRelease(tag, context), /already exists/);
   context.mirror.tags.clear();
   context.mirror.private = true;
