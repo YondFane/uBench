@@ -65,7 +65,7 @@ test(
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const fixture = join(root, "installer.ps1");
     const source = readFileSync(resolve("scripts/install/install.ps1"), "utf8").replace(
-      "https://github.com/YondFane/uTerm/releases/download",
+      "https://github.com/YondFane/uterm-release/releases/download",
       `http://127.0.0.1:${server.address().port}`,
     );
     writeFileSync(

@@ -29,10 +29,13 @@ _真实 Windows 工作区，使用临时示例项目和真实本地 Shell 会话
 | macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=zh-CN#download)         |
 
 官网会查找最新稳定版中匹配的安装包，也可以在
-[GitHub Releases](https://github.com/YondFane/uTerm/releases/latest)
+[GitHub Releases](https://github.com/YondFane/uterm-release/releases/latest)
 手动选择。桌面安装包无需 Node.js 或 Rust；下载需要访问 GitHub。
 
 macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 → 隐私与安全**中批准。Windows 按安装向导提示操作。
+
+公开安装包与应用内更新由 `YondFane/uterm-release`
+提供，无需 GitHub 账号。仅认识私有源码地址的旧版，请先手动安装一次公开新版。远程安装脚本仍需要源码仓库访问权限。
 
 ## 快速开始
 
@@ -66,8 +69,7 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 本地 Git 项目的文件编辑器会显示光标所在行的提交作者、时间和标题。通过工具栏的「Git 行提交」开启或关闭。
 [文件编辑器指南](docs/features.zh-CN.md#查看当前行的-git-提交)。
 
-在左侧「全部」中右键点击项目，可为它设置颜色组。颜色组位于已固定、活动、Git 改动和可折叠的工作区分组上方。所有工作区的
-SSH、Redis 和数据库连接在各自的分类中查看。
+在左侧「全部」中右键点击项目，可为它设置颜色组。颜色组位于已固定、活动、Git 改动和可折叠的工作区分组上方。所有工作区的 SSH、Redis 和数据库连接在各自的分类中查看。
 
 在记事本中，通过右侧目录跳转到 Markdown 标题。[记事本指南](docs/features.zh-CN.md#使用-markdown-目录)。
 

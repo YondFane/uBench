@@ -6,7 +6,7 @@ import { JSDOM } from "jsdom";
 const source = readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
 const script = readFileSync(new URL("../site/site.js", import.meta.url), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-const releasePage = "https://github.com/YondFane/uTerm/releases/latest";
+const releasePage = "https://github.com/YondFane/uterm-release/releases/latest";
 
 function setup(t, options = {}) {
   const dom = new JSDOM(source, {
@@ -168,7 +168,7 @@ test("copy completion cannot label a different install tab as copied", async (t)
 
 test("release resolution accepts only matching stable repository assets and retains safe fallbacks", async (t) => {
   const name = "uTerm-0.1.21-windows-x86_64-setup.exe";
-  const url = `https://github.com/YondFane/uTerm/releases/download/uTerm-v0.1.21/${name}`;
+  const url = `https://github.com/YondFane/uterm-release/releases/download/uTerm-v0.1.21/${name}`;
   const { document } = setup(t, {
     fetch: async () => ({
       ok: true,

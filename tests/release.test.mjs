@@ -24,9 +24,13 @@ import {
   supportedTargets,
   feedFilename,
   verifyDownloadedRelease,
+  verifyArtifactSignature,
+  validateReleaseNotes,
 } from "../scripts/release.mjs";
 
 process.env.GITHUB_REPOSITORY = "test-owner/uterm";
+process.env.DESKTOP_RELEASE_NOTES =
+  "# uTerm 1.2.3\n\n## 中文\n\n修复会话重连。\n\n## English\n\nFix session reconnection.";
 
 function windowsGitBash(gitPaths, exists = existsSync) {
   for (const gitPath of gitPaths) {
@@ -69,7 +73,7 @@ test("release workflow accepts only version tags on the release branch", () => {
   assert.ok(block, "source validation step is required");
   const script = block
     .split("        run: |\n")[1]
-    .split("\n  build:")[0]
+    .split("\n      - uses:")[0]
     .split("\n")
     .map((line) => line.slice(10))
     .join("\n");
@@ -85,7 +89,7 @@ test("release workflow accepts only version tags on the release branch", () => {
     execFileSync(bash, ["-e", "-c", script], {
       cwd: root,
       stdio: "pipe",
-      env: { ...process.env, RELEASE_TAG: tag },
+      env: { ...process.env, RELEASE_TAG: tag, GITHUB_OUTPUT: join(root, "output") },
     });
   try {
     git("init", "-b", "release");
@@ -123,7 +127,8 @@ test("release channels reject native tags, prereleases, and invalid Windows vers
   ).toString("base64");
   assert.equal(releaseConfig("uTerm-v1.2.3", key, "darwin").identifier, "sh.uterm.desktop");
   assert.deepEqual(releaseConfig("uTerm-v1.2.3", key, "darwin").plugins.updater.endpoints, [
-    "https://github.com/test-owner/uterm/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
+    "https://github.com/YondFane/uterm-release/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
+    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
   ]);
   for (const repository of ["", "owner", "owner/repo/other", "../repo", "owner/repo?query"])
     assert.throws(() => releaseBase(repository));
@@ -146,16 +151,47 @@ test("release notes load the selected version and reject a missing translation",
   const directory = mkdtempSync(join(tmpdir(), "uterm-notes-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const root = pathToFileURL(directory + "/");
-  const notes = "## 中文\n\n修复会话重连。\n\n## English\n\nFix session reconnection.";
+  const notes = process.env.DESKTOP_RELEASE_NOTES;
   writeFileSync(join(directory, "uTerm-v1.2.3.md"), notes);
   assert.equal(releaseNotes("uTerm-v1.2.3", root), notes);
-  assert.equal(
-    releaseNotes("uTerm-v1.2.4", root),
-    "## 中文\n\nuTerm 1.2.4 发布。\n\n## English\n\nuTerm 1.2.4 release.",
-  );
-  writeFileSync(join(directory, "uTerm-v1.2.3.md"), "## 中文\n\n修复会话重连。");
+  assert.throws(() => releaseNotes("uTerm-v1.2.4", root), /Missing release notes/);
+  writeFileSync(join(directory, "uTerm-v1.2.3.md"), "# uTerm 1.2.3\n\n## 中文\n\n修复会话重连。");
   assert.throws(() => releaseNotes("uTerm-v1.2.3", root), /## English/);
   assert.throws(() => releaseNotes("../uTerm-v1.2.3", root), /Expected a stable/);
+  assert.throws(() => validateReleaseNotes("uTerm-v1.2.4", notes), /start with/);
+  assert.throws(
+    () =>
+      validateReleaseNotes(
+        "uTerm-v1.2.3",
+        "# uTerm 1.2.3\n\n## 中文\n\nuTerm 1.2.3 发布。\n\n## English\n\nuTerm 1.2.3 release.",
+      ),
+    /describe/,
+  );
+});
+
+test("release signature validation matches the client's minisign verifier", () => {
+  const key =
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQzMDRCMDg1NDI5RDlENkEKUldScW5aMUNoYkFFUTB5SlFDN2s1S3ptNy9BeHo2bGVYVFJreGV1b1N1cHNHdlc3MzFaZHZPSkUK";
+  const signature =
+    "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScW5aMUNoYkFFUS9qRWRuOFNicStaMGFoeTZ3NHR5enVnWjhpdWg0V1N0UHhpOXBMeVRyQ2NDWWNzeWNRVHNLVkwxa3lVUUxqWXhPVTdRTWNVVytoWEVwRFJCdlk5R3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMTYzODQyCWZpbGU6cGF5bG9hZAl2ZXJzaW9uOjEuMi4zCnFrTmltSWpocFhkVnZZaE5HMXRuWjNDYTF6dHQrRG5aOE9WRW55eExYYU5EcUFTc2xYZ1c0SUVRbThyYjZ3U3VkaFg5M0xIYnhkMnJrcWh6SmJseEJBPT0K";
+  const bytes = Buffer.from("uTerm download verification fixture");
+  verifyArtifactSignature("uTerm-v1.2.3", bytes, signature, key);
+  assert.throws(
+    () => verifyArtifactSignature("uTerm-v1.2.3", Buffer.from("corrupt"), signature, key),
+    /verification failed/,
+  );
+  assert.throws(
+    () => verifyArtifactSignature("uTerm-v1.2.4", bytes, signature, key),
+    /version differs/,
+  );
+  assert.throws(() => verifyArtifactSignature("uTerm-v1.2.3", bytes, signature, "invalid"));
+  const altered = Buffer.from(
+    Buffer.from(signature, "base64").toString().replace("version:1.2.3", "version:1.2.4"),
+  ).toString("base64");
+  assert.throws(
+    () => verifyArtifactSignature("uTerm-v1.2.4", bytes, altered, key),
+    /verification failed/,
+  );
 });
 test("a feed requires every target, matching signatures, unchanged bytes, and a newer version", () => {
   const root = mkdtempSync(join(tmpdir(), "uterm-release-"));
