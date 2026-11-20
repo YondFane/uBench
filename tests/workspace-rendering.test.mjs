@@ -341,6 +341,8 @@ test("sidebar lookup work is linear and activity updates reuse ordering without 
   assert.deepEqual(names().slice(0, 3), ["Perf 000", "Perf 119", "Perf 118"]);
   workspace = { ...workspace, selectedWorkspace: "other" };
   await render();
+  assert.equal(names().length, count);
+  await act(async () => document.querySelector('[aria-label="Projects and sessions"]').click());
   assert.deepEqual(names(), []);
 
   const source = emptyWorkspace();

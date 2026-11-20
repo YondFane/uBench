@@ -75,6 +75,16 @@ test("code wrapping defaults migrate, persist and reject non-boolean preferences
   for (const value of ["false", 0, null])
     assert.throws(() => readSettings(JSON.stringify({ ...defaults, codeLineWrapping: value })));
 });
+test("Git line history is enabled for old settings and preserves an explicit disable", () => {
+  const { gitLineBlame, ...old } = defaults;
+  assert.equal(gitLineBlame, true);
+  assert.equal(readSettings(JSON.stringify(old)).gitLineBlame, true);
+  assert.equal(
+    readSettings(JSON.stringify({ ...defaults, gitLineBlame: false })).gitLineBlame,
+    false,
+  );
+  assert.throws(() => readSettings(JSON.stringify({ ...defaults, gitLineBlame: "true" })));
+});
 test("note editor preferences migrate and persist independently of file and terminal fonts", () => {
   const { noteFontSize, noteFontFamily, noteLineWrapping, ...old } = defaults;
   const migrated = readSettings(JSON.stringify({ ...old, fileFontSize: 19 }));

@@ -16,6 +16,10 @@ import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { isLightInterfaceTheme } from "../lib/interface-themes";
+import { isDesktop } from "../lib/desktop";
+import { isRemoteDirectory } from "../lib/file-target";
+import { lineLabel, useGitLineBlame, useGitLinePlacement } from "../lib/git-line-blame";
+import type { LineBlame } from "../lib/git-line-blame";
 import {
   fileCodeAppearance,
   fileHighlightLimit,
@@ -47,6 +51,8 @@ export function CodeEditor({
   lightTheme,
   searchAtTop = false,
   filePresentation = false,
+  gitBlame = null,
+  gitBlameError = "",
 }: {
   document: Pick<
     OpenFile,
@@ -65,6 +71,8 @@ export function CodeEditor({
   lightTheme?: boolean;
   searchAtTop?: boolean;
   filePresentation?: boolean;
+  gitBlame?: LineBlame | null;
+  gitBlameError?: string;
 }) {
   const uiLanguage = useUiLanguage();
 
@@ -91,7 +99,9 @@ export function CodeEditor({
   latest.current = { change, save, close };
   const editable = useRef(new Compartment());
   const language = useRef(new Compartment());
-  const [position, setPosition] = useState({ line: 1, column: 1 });
+  const [selection, setSelection] = useState({ documentId: document.id, line: 1, column: 1 });
+  const position = selection.documentId === document.id ? selection : { line: 1, column: 1 };
+  const attribution = lineLabel(gitBlame, position.line, uiLanguage);
   const [languageError, setLanguageError] = useState("");
   const [languageState, setLanguageState] = useState<"plain" | "loading" | "large" | "ready">(
     "plain",
@@ -145,10 +155,14 @@ export function CodeEditor({
               );
             if (update.selectionSet || update.docChanged) {
               const line = update.state.doc.lineAt(update.state.selection.main.head);
-              setPosition({
+              setSelection({
+                documentId: document.id,
                 line: line.number,
                 column: update.state.selection.main.head - line.from + 1,
               });
+            }
+            if (update.geometryChanged || update.viewportChanged || update.docChanged) {
+              measureGitLine.current?.();
             }
           }),
           EditorView.theme({
@@ -161,7 +175,10 @@ export function CodeEditor({
               overflow: "auto",
               fontFamily: `var(--code-editor-font-family, ${defaultMonospaceFont})`,
             },
-            ".cm-gutters": { backgroundColor: "transparent", borderRight: "1px solid #8884" },
+            ".cm-gutters": {
+              backgroundColor: filePresentation ? "var(--ui-canvas)" : "transparent",
+              borderRight: "1px solid #8884",
+            },
             ".cm-content": { padding: "12px 0" },
             ".cm-line": { padding: "0 12px" },
           }),
@@ -253,6 +270,16 @@ export function CodeEditor({
     });
     view.focus();
   }, [document.id, document.line, document.jump]);
+  const {
+    placement: gitLinePlacement,
+    measured: gitLineMeasured,
+    measure: measureGitLine,
+  } = useGitLinePlacement(
+    controls,
+    host,
+    position.line,
+    attribution ? JSON.stringify([document.id, position.line, attribution.title]) : null,
+  );
   return (
     <>
       <div
@@ -264,7 +291,21 @@ export function CodeEditor({
             "--code-editor-font-family": fontFamily,
           } as CSSProperties
         }
-      />
+      >
+        {attribution && gitLinePlacement && (
+          <span
+            className="editor-git-line editor-git-line-inline"
+            style={{
+              left: gitLinePlacement.left,
+              top: gitLinePlacement.center,
+              maxWidth: gitLinePlacement.width,
+            }}
+            title={attribution.title}
+          >
+            {attribution.text}
+          </span>
+        )}
+      </div>
       {languageError && <p role="alert">{localizeMessage(languageError)}</p>}
       <footer className="editor-status">
         <span>{tx("行 {p0}，列 {p1}", { p0: position.line, p1: position.column })}</span>
@@ -279,6 +320,19 @@ export function CodeEditor({
                     ? "Properties"
                     : (mode?.name ?? tx("纯文本"))
                   : tx("纯文本")}
+          </span>
+        )}
+        {attribution && gitLineMeasured && !gitLinePlacement && (
+          <span className="editor-git-line editor-git-line-status" title={attribution.title}>
+            {attribution.text}
+          </span>
+        )}
+        {gitBlameError && (
+          <span
+            className="editor-git-line editor-git-line-status"
+            title={localizeMessage(gitBlameError)}
+          >
+            {tx("无法读取 Git 行提交信息")}
           </span>
         )}
         <span>
@@ -343,11 +397,19 @@ function StaticHtmlPreview({ file }: { file: OpenFile }) {
   );
 }
 
-export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocument> }) {
+export function FileEditor({
+  editor,
+  projectDirectory = null,
+  repositoryRevision = 0,
+}: {
+  editor: ReturnType<typeof useFileDocument>;
+  projectDirectory?: string | null;
+  repositoryRevision?: number;
+}) {
   const uiLanguage = useUiLanguage();
   const { settings, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
   const [fontError, setFontError] = useState("");
-  const [wrappingError, setWrappingError] = useState("");
+  const [filePreferenceError, setFilePreferenceError] = useState("");
 
   function resizeFont(delta: number) {
     try {
@@ -367,6 +429,17 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
   const isMarkdown = !!document && /\.(md|markdown|mdown)$/i.test(document.path);
   const isHtml = !!document && /\.html?$/i.test(document.path);
   const codeFile = !!document && isCodeFile(document.path);
+  const canShowBlame =
+    document?.kind === "text" &&
+    !document.external &&
+    document.directory === projectDirectory &&
+    !isRemoteDirectory(document.directory) &&
+    isDesktop();
+  const { blame, error: gitBlameError } = useGitLineBlame(
+    document,
+    canShowBlame && settings.gitLineBlame && !preview && !editor.pending && !editor.transitioning,
+    repositoryRevision,
+  );
   useEffect(() => {
     setPreview((isMarkdown || isHtml) && !document?.line);
     setPreviewError("");
@@ -468,13 +541,38 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
                       { ...settings, codeLineWrapping: !settings.codeLineWrapping },
                       navigator.platform.startsWith("Mac"),
                     );
-                    setWrappingError("");
+                    setFilePreferenceError("");
                   } catch (reason) {
-                    setWrappingError(tx("无法保存代码换行设置：{p0}", { p0: String(reason) }));
+                    setFilePreferenceError(
+                      tx("无法保存代码换行设置：{p0}", { p0: String(reason) }),
+                    );
                   }
                 }}
               >
                 {tx("自动换行")}
+              </button>
+            )}
+            {canShowBlame && (
+              <button
+                type="button"
+                className="editor-git-line-toggle"
+                aria-pressed={settings.gitLineBlame}
+                disabled={preview}
+                onClick={() => {
+                  try {
+                    saveSettings(
+                      { ...settings, gitLineBlame: !settings.gitLineBlame },
+                      navigator.platform.startsWith("Mac"),
+                    );
+                    setFilePreferenceError("");
+                  } catch (reason) {
+                    setFilePreferenceError(
+                      tx("无法保存 Git 行提交设置：{p0}", { p0: String(reason) }),
+                    );
+                  }
+                }}
+              >
+                {tx("Git 行提交")}
               </button>
             )}
             <button
@@ -512,9 +610,9 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
           {localizeMessage(fontError)}
         </p>
       )}
-      {wrappingError && (
+      {filePreferenceError && (
         <p className="editor-error" role="alert">
-          {localizeMessage(wrappingError)}
+          {localizeMessage(filePreferenceError)}
         </p>
       )}
       {document.notice && <p className="editor-notice">{localizeMessage(document.notice)}</p>}
@@ -553,6 +651,8 @@ export function FileEditor({ editor }: { editor: ReturnType<typeof useFileDocume
               controls={view}
               filePresentation
               lineWrapping={codeFile ? settings.codeLineWrapping : true}
+              gitBlame={blame}
+              gitBlameError={gitBlameError}
             />
           </div>
           {preview && isHtml && <StaticHtmlPreview key={document.id} file={document} />}

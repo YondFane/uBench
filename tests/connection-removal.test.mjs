@@ -104,6 +104,13 @@ test("connection removal requires confirmation, preserves cancellation and reche
         button.focus();
         button.click();
       });
+    const navigate = (kind) => {
+      const labels =
+        preferences.settings.language === "en"
+          ? { ssh: "SSH connections", redis: "Redis connections", database: "Database connections" }
+          : { ssh: "SSH 连接", redis: "Redis 连接", database: "数据库连接" };
+      return click(document.querySelector(`.sidebar-rail [aria-label="${labels[kind]}"]`));
+    };
     const removeButton = (kind) => {
       const label =
         preferences.settings.language === "en"
@@ -122,6 +129,7 @@ test("connection removal requires confirmation, preserves cancellation and reche
     for (const language of ["en", "zh-Hans"]) {
       await act(async () => preferences.save({ ...preferences.settings, language }));
       for (const kind of ["ssh", "redis", "database"]) {
+        await navigate(kind);
         const count = removals.length;
         const trigger = removeButton(kind);
         await click(trigger);
@@ -156,6 +164,7 @@ test("connection removal requires confirmation, preserves cancellation and reche
     }
     const confirmed = removals.length;
     for (const kind of ["ssh", "redis", "database"]) {
+      await navigate(kind);
       const protections =
         kind === "ssh"
           ? ["inUse"]
@@ -183,6 +192,7 @@ test("connection removal requires confirmation, preserves cancellation and reche
         await render();
       }
     }
+    await navigate("ssh");
     await click(removeButton("ssh"));
     workspace.selectedWorkspace = "other";
     await render();
@@ -195,6 +205,7 @@ test("connection removal requires confirmation, preserves cancellation and reche
     assert.equal(dialog(), null, "An edited profile invalidates its pending confirmation");
     group.sshConnections = [connections.ssh];
     await render();
+    await navigate("redis");
     await click(removeButton("redis"));
     await act(async () =>
       preferences.save({ ...preferences.settings, showRedisConnections: false }),
@@ -205,6 +216,7 @@ test("connection removal requires confirmation, preserves cancellation and reche
     assert.equal(dialog(), null, "Hiding the sidebar cancels removal");
     props.visible = true;
     await render();
+    await navigate("database");
     await click(removeButton("database"));
     group.databaseConnections = [];
     await render();

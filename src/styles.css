@@ -844,12 +844,50 @@ select:focus-visible {
 }
 .workspace-submenu {
   z-index: 21;
+  max-width: calc(100vw - 16px);
   max-height: min(300px, calc(100vh - 16px));
 }
 .workspace-submenu button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.context-menu .project-color-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-color-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--project-color);
+}
+.project-color-dot[data-color="red"] {
+  --project-color: #e05252;
+}
+.project-color-dot[data-color="orange"] {
+  --project-color: #d47b38;
+}
+.project-color-dot[data-color="yellow"] {
+  --project-color: #c79a15;
+}
+.project-color-dot[data-color="green"] {
+  --project-color: #419668;
+}
+.project-color-dot[data-color="cyan"] {
+  --project-color: #2b9aa1;
+}
+.project-color-dot[data-color="blue"] {
+  --project-color: #4f88db;
+}
+.project-color-dot[data-color="purple"] {
+  --project-color: #956cc7;
+}
+.project-color-dot[data-color="gray"] {
+  --project-color: #828a96;
 }
 .dialog-backdrop {
   position: fixed;
@@ -1352,6 +1390,21 @@ select:focus-visible {
 .menu-check {
   width: 15px;
   flex-shrink: 0;
+}
+.workspace-menu-name {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+}
+.workspace-menu-shortcut {
+  flex-shrink: 0;
+  color: var(--ui-muted);
+  font: inherit;
+}
+.sidebar-workspace-empty {
+  margin: 4px 12px 8px;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 @media (hover: none) {
   .row-actions {
@@ -2462,6 +2515,27 @@ select:focus-visible {
   flex-wrap: wrap;
   gap: 4px 12px;
 }
+.file-editor .code-editor-host {
+  position: relative;
+}
+.editor-git-line {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-muted);
+  opacity: 0.85;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.editor-git-line-inline {
+  position: absolute;
+  z-index: 1;
+  transform: translateY(-50%);
+  font: italic 12px / 1.25 var(--code-editor-font-family, monospace);
+}
+.editor-git-line-status {
+  flex: 1 1 100px;
+  text-align: end;
+}
 .editor-error,
 .editor-notice {
   padding: 8px 12px;
@@ -3182,8 +3256,10 @@ select:focus-visible {
 .workspace-branch {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 5px;
   min-width: 0;
+  max-width: 50%;
   color: var(--ui-text);
   font-size: 12px;
 }
@@ -4161,7 +4237,7 @@ textarea:focus-visible {
     gap: 6px;
   }
   .workspace-branch {
-    max-width: 140px;
+    max-width: min(50%, 140px);
   }
   .welcome {
     padding: 20px;

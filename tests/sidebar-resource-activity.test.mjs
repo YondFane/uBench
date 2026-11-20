@@ -137,6 +137,8 @@ test("sidebar activity rings follow open sessions and successful connections ins
         })
         .querySelector(".sidebar-resource-icon");
     const active = (element) => element.hasAttribute("data-resource-active");
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
     const original = JSON.stringify(workspace);
     await render();
     assert.equal(active(folder("Active project")), true);
@@ -147,17 +149,21 @@ test("sidebar activity rings follow open sessions and successful connections ins
       folder("Open tree").parentElement.getAttribute("aria-description"),
       "Has open sessions",
     );
+    await navigate("SSH connections");
     assert.equal(active(connection("Open SSH")), true);
     assert.equal(active(connection("Idle SSH")), false);
+    await navigate("Redis connections");
     assert.equal(active(connection("Redis connected")), true);
     assert.equal(active(connection("Redis opening")), false);
     assert.equal(active(connection("Redis selected")), false);
+    await navigate("Database connections");
     assert.equal(active(connection("Database connected")), true);
     assert.equal(active(connection("Database selected")), false);
     assert.equal(
       connection("Database connected").parentElement.getAttribute("aria-description"),
       "Connected",
     );
+    await navigate("All");
     await act(async () => folder("Active project").parentElement.click());
     assert.equal(active(folder("Active project")), true);
     assert.equal(JSON.stringify(workspace), original);
@@ -169,13 +175,17 @@ test("sidebar activity rings follow open sessions and successful connections ins
     await render();
     assert.equal(active(folder("Active project")), true);
     assert.equal(active(folder("Open tree")), false);
+    await navigate("SSH connections");
     assert.equal(active(connection("Open SSH")), false);
+    await navigate("Redis connections");
     assert.equal(active(connection("Redis connected")), false);
+    await navigate("Database connections");
     assert.equal(active(connection("Database connected")), false);
     assert.equal(
       connection("Database connected").parentElement.hasAttribute("aria-description"),
       false,
     );
+    await navigate("All");
     await act(async () => setUiLanguage("zh-Hans"));
     assert.equal(
       folder("Active project").parentElement.getAttribute("aria-description"),
@@ -193,7 +203,17 @@ test("sidebar activity rings follow open sessions and successful connections ins
       selectedSession: null,
     });
     await render();
+    assert.equal(active(folder("Active project")), true);
+    await navigate("项目与会话");
     assert.equal(document.querySelector("[data-resource-active]"), null);
+    for (const [label, name] of [
+      ["SSH 连接", "Open SSH"],
+      ["Redis 连接", "Redis connected"],
+      ["数据库连接", "Database connected"],
+    ]) {
+      await navigate(label);
+      assert.ok(connection(name));
+    }
   } finally {
     await act(async () => root.unmount());
     await server.close();

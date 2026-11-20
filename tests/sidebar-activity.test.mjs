@@ -157,6 +157,7 @@ test("active project trees move between sections without duplicating pinned chil
         (button) => button.textContent === name,
       );
     await render();
+    await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
     for (const name of ["shell", "agent", "wt", "loose", "chat"]) {
       const label = [...document.querySelectorAll(".session-row > .row-label")].find(
         (button) => button.textContent.trim() === name || button.title.endsWith(` / ${name}`),
@@ -379,6 +380,7 @@ test("active project trees move between sections without duplicating pinned chil
     );
     providerKey++;
     await render();
+    await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
     assert.deepEqual(names(), ["Alpha", "Zulu"]);
     await click(toggle("Zulu"));
     await render();

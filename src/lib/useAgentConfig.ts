@@ -309,7 +309,12 @@ export function useAgentConfig(beforeHide: () => Promise<boolean>) {
     refresh: () => run(loadList),
     openFile: (file: string) => selected && run(() => load(selected, file)),
     reload: () => selected && run(() => load(selected, draft?.document.selectedFile, true)),
-    save: () => draft?.edits.size && run(() => saveDraft(draft)),
+    save: () =>
+      draft?.edits.size &&
+      run(async () => {
+        await saveDraft(draft);
+        await refreshAfterWrite();
+      }),
     create: (key: ResourceKey, content: string) =>
       run(async () => {
         const value = await apply(key, { action: "create", content });

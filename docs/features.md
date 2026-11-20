@@ -507,7 +507,13 @@ Up/Down selects a destination and Left Arrow/Escape returns to the parent menu.
 - Terminal creation remains available through the toolbar, welcome page and shortcuts, and Worktrees
   are discovered automatically when projects load. Clipboard failures remain visible.
 
-### Next and Previous workspace
+<a id="next-and-previous-workspace"></a>
+
+### Workspace shortcuts
+
+The first nine entries in the workspace menu use Cmd+1 through Cmd+9 on macOS or Ctrl+1 through
+Ctrl+9 on Windows and Linux. The menu shows the shortcuts in list order. A custom command keeps
+priority over a number shortcut assigned to the same key.
 
 Use Next workspace and Previous workspace in the command palette or Settings → Keyboard shortcuts.
 The defaults are Cmd+Option+] / Cmd+Option+[ on macOS and Ctrl+Alt+] / Ctrl+Alt+[ on Windows. macOS
@@ -536,8 +542,14 @@ Sessions remain running. Storage failures show an error and retain the current w
 
 - Native QA (`sh.uterm.desktop.qa.workspaceshortcuts`) verifies both shortcuts and wrapping between
   two empty workspaces, disabled menu commands with one workspace, the Chinese shortcut settings
-  layout and settings-dialog blocking. Windows/Linux runtime and native file-save/Redis/database
-  switching remain unverified.
+  layout and settings-dialog blocking.
+
+- Linux x86-64 desktop QA with temporary projects verifies Ctrl+1 through Ctrl+3, including an empty
+  workspace and switching with the menu open. A file modified on disk prompts for confirmation both
+  when using a shortcut and when clicking another workspace's project. Choosing Keep Editing
+  retains the saved workspace selection and draft.
+  Automated tests exercise Cmd+number, the native menu command and custom-binding precedence.
+  Native macOS and Windows number-key checks remain pending.
 
 ### Closing a session in another workspace
 
@@ -705,8 +717,7 @@ workspace changes or the sidebar/connection section is hidden.
 
 ### Connection setup
 
-The sidebar’s SSH connections belong to the current workspace. Add a connection using a host
-address, port (default 22), username, remote system (Linux/macOS or Windows) and optional file root.
+The sidebar lists SSH connections from all workspaces. Selecting a connection or remote session keeps the current workspace selected. Add a connection with a host address, port (default 22), username, remote system (Linux/macOS or Windows) and optional file root.
 
 - Choose Host address or OpenSSH configuration. Authentication defaults to OpenSSH automatic
   selection. More settings contains the optional connection name, remote system and file root; a
@@ -741,8 +752,7 @@ session removes a temporary connection after file channels, file tabs, transfers
 been released. **Save connection** keeps the profile without changing existing sessions. Save it
 before selecting it for a Redis or database tunnel.
 
-**Search SSH hosts** filters the current workspace by connection name, host and username, ignoring
-case. Clearing the search restores all hosts; filtering preserves sessions and connections.
+**Search SSH hosts** filters all connections by name, host and username, ignoring case. Clear the search to show every host.
 
 ### Jump hosts
 
@@ -967,8 +977,7 @@ not an installer-size estimate.
 
 ### Redis connection setup
 
-Redis connections belong to a workspace. Add a name, host, port, database number and optional ACL
-username/password from the sidebar.
+The Redis sidebar lists connections from all workspaces. Open a profile while keeping the current workspace selected. Add a name, host, port, database number and optional ACL username and password from the sidebar.
 
 - Test connection performs authentication and PING, then releases its temporary connection. Profiles
   are restored without connecting automatically.
@@ -1274,11 +1283,12 @@ local path separators. Keys, values, comments, keywords and types use distinct s
 follow the actual interface appearance, including Paper and Clear Sky.
 
 The editor shows line numbers, the current line, indentation guides in leading whitespace and the
-detected language. Code and configuration files default to horizontal scrolling. Choose **Word
-wrap** in the file toolbar to wrap long lines; this preference is shared across code files and
-survives restart. Changing wrapping, appearance or font size preserves the current editor,
-selection, undo history and unsaved text. Markdown source and unknown text files continue to wrap.
-Notepad, Redis and SQL editors retain their independent display behavior.
+detected language. Code and configuration files default to horizontal scrolling. Line numbers and
+fold arrows stay visible at the left edge as code scrolls horizontally. Choose **Word wrap** in the
+file toolbar to wrap long lines. The preference is shared across code files and survives restart.
+Changing wrapping, appearance or font size preserves the current editor, selection, undo history and
+unsaved text. Markdown source and unknown text files continue to wrap. Notepad, Redis and SQL
+editors retain their independent display behavior.
 
 Unknown files display **Plain text**. At the existing highlighting threshold of 262,144 UTF-16 code
 units, recognized files display a large-file/plain-text status and remain editable without syntax
@@ -1294,9 +1304,27 @@ limits, read-only access, BOM/line endings and save/conflict protection still ap
   desktop builds, formatting, localization and documentation checks pass.
 - Chromium inspection uses the actual file editor and document hook with simulated file IPC. It
   covers syntax colors, interface themes, wrapping persistence, English/Chinese controls and a 640 ×
-  420 layout with horizontal scrolling and wrapping. Native Windows/macOS acceptance is pending.
-  Native Linux startup remains blocked by system WebKit availability; browser checks do not
-  establish native file-system or WebView acceptance.
+  420 layout with horizontal scrolling and wrapping.
+- An isolated Linux x64 Tauri window opened a local Java fixture. It verified that the line number
+  gutter stays opaque, fixed horizontally and aligned vertically in Black and Paper themes. It also
+  verified word wrap in a 640-pixel window. Windows and macOS interactive checks remain pending.
+
+### View the current line's Git commit
+
+Open a tracked text file in a local Git project or Worktree and move the cursor to a line. The
+editor shows the author, time and commit subject beside that line. Hover over the annotation for the
+full subject and commit hash. When space is limited, look in the bottom status bar.
+
+Use **Git line history** in the file toolbar to turn the annotation off or on. It is on by default
+and the choice survives restart. Saved changes awaiting a commit show **Uncommitted**. Unsaved
+drafts pause the annotation until you save or undo the edits. New files without history and SSH
+files open without line annotations.
+
+Git fixtures cover multiple commits by the same author, CRLF, Unicode paths, Worktrees and local
+changes. Frontend tests cover stale responses on tab switches and refresh after saving or refocusing
+the window. An isolated Linux x64 Tauri window verified both themes, a 640-pixel window, wrapping,
+horizontal scrolling, draft suspension, and preference persistence. Windows and macOS interactive
+checks remain pending.
 
 ### Git change colors in the file tree
 
@@ -2330,6 +2358,11 @@ Select **Global configuration** immediately below **Notepad** in the left rail. 
 Codex, or both, then filter by Skills or Rules. Search by name or path. **Resource details** shows the
 location on disk.
 
+The resource list shows the most recently modified files first, including in filtered results.
+Skills use the modification time of `SKILL.md`. Rules use their own file time. Files with the same
+time are ordered by name. Entries without a modification time appear last. Saving a resource
+refreshes the list. Use **Refresh** to pick up external changes.
+
 In the two-column view, the resource list uses 24% of the available width, between 200 and 260
 pixels. The editor fills the remaining space. On narrow windows, select a resource to open the
 editor and use **Back to resources** to return to the list.
@@ -2363,6 +2396,11 @@ read-only entries, multi-file saves, external conflicts, history restores, and w
 It also verified both languages and dark and light themes. Layout checks measured resource list
 widths of 200, 238 and 260 pixels in 760-, 1062- and 1920-pixel windows, respectively. In a
 640-pixel window, searching, opening a resource and returning to the list kept the selection.
+
+An isolated Linux desktop run verified newest-first ordering with tool, type and search filters.
+Refreshing picked up an external timestamp change. A draft kept its position until saving moved the
+resource to the top and retained its selection.
+
 Windows and macOS interactive checks remain pending.
 
 ## Frontend scripts and run tabs
@@ -4203,9 +4241,36 @@ settings and restored defaults use the same navigation layout.
 - The rail offers All, Projects and sessions, SSH connections, Redis connections and Database
   connections. Connection categories, lists, Add actions and welcome actions stay available
   regardless of saved connection-visibility preferences.
-- Selecting a category filters only the sidebar list, preserving the current project, session,
-  workbench and connections. The current category is retained during this app run and starts at All
-  after restart.
+- **All** groups projects by workspace, in workspace menu order. Each group starts expanded and keeps
+  its collapse state during this run. Select a project's row or session to open its workspace, with
+  the usual editor save and conflict checks. **Projects and sessions** shows the current workspace.
+  Standalone terminals and chats follow the current workspace in both views.
+
+- Right-click a project in **All** and choose **Temporary color group**. The presets appear in this
+  order: red, orange, yellow, green, cyan, blue, purple and gray. A project has one color at a time.
+  Choose a different color to replace it, or choose **Clear color** to remove the mark.
+
+- Color groups appear first, in preset order. Each can be collapsed independently and appears
+  while it contains projects. A project can also appear in its workspace, **Pinned**, **Active**
+  and **Git changes**. The color persists across restarts, renaming and moving to another
+  workspace.
+
+- **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
+  Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects and
+  Worktrees across workspaces, plus pinned standalone sessions in the current workspace. **Active**
+  includes projects with open sessions or running tasks.
+
+- **Git changes** lists local project directories and Worktrees with staged, unstaged or untracked
+  changes. It refreshes while **All** is visible, including when the app regains focus. Select a row
+  to open the corresponding project or Worktree. Projects remain available in their workspace group
+  and can appear in more than one list.
+
+- Use the dedicated SSH, Redis and Database categories to browse profiles from all workspaces.
+  Opening a connection keeps the current workspace selected. Add stores a profile in the
+  workspace selected when the dialog opens. Edit and Remove act on the original profile with its
+  session and credential references.
+
+- The app remembers the sidebar category during the current run and starts at **All** after restart.
 - Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 48 px rail
   stays visible with its category and footer buttons. Click a category or Show sidebar to restore
   the list at its previous width, or drag the rail's right edge to expand it.
@@ -4216,11 +4281,31 @@ settings and restored defaults use the same navigation layout.
 
 #### Sidebar checks and limits
 
-- On macOS, the frontend/build-helper suite passes with 292 tests and 10 optional/platform checks
-  skipped. Coverage includes legacy layout normalization, settings reload/reset, all connection
-  categories, bilingual menus/dialogs, retained session data and rail collapse/resize/restore.
-  Repository formatting, localization, documentation, TypeScript/production frontend build and
-  isolated desktop compilation pass.
+- An isolated Linux x86-64 app verifies the color menu with mouse and keyboard, the dark and Paper
+  themes, and the submenu in a 780 px window. A marked project appears in the color group, its
+  workspace, Pinned, Active and Git changes. Recoloring and clearing hide empty groups. Moving the
+  project and reopening the app preserve its color. Opening it from the color group keeps the
+  file editor's unsaved-change protection.
+
+- The isolated Linux x86-64 app verifies the order and empty-state behavior of the three lists.
+  A temporary repository and linked Worktree verify staged and untracked changes, navigation to
+  a Worktree in another workspace, and removal from **Git changes** after the directories are clean.
+  The automated sidebar check also covers focus refresh and pausing reads in other categories.
+
+- Linux x86-64 desktop QA uses two temporary projects with the same name and a third, empty
+  workspace. It verifies independent collapse and cross-workspace project selection in **All**.
+  Each connection list appears only in its dedicated category. Profiles from another workspace
+  open without changing the current workspace. Editing a Redis profile shows SSH options from its
+  owning workspace. Saving and removing that profile updates its owner.
+  Automated coverage includes global activity indicators and selection and creation of SSH sessions
+  under the owning workspace. The connection checks use fixture profiles. Live server login and the
+  new sidebar behavior on macOS and Windows remain unverified.
+
+- On Linux x86-64 with Node.js 24, `pnpm test` passes 374 tests and skips 10 optional or
+  platform-specific checks. Coverage includes legacy layout normalization, settings reload/reset,
+  connection categories, bilingual menus and dialogs, retained session data and rail
+  collapse/resize/restore. Formatting, localization, documentation, TypeScript, production frontend
+  build and the isolated desktop build pass.
 - Native inspection uses `sh.uterm.desktop.qa.sidebarremoval` with temporary legacy settings and
   mocked desktop commands. Chinese/dark Appearance starts at Interface theme with no style picker.
   Paper appearance preserves the 48 px rail when collapsed, the complete Add menu with Escape
@@ -4228,8 +4313,8 @@ settings and restored defaults use the same navigation layout.
   actions remain available with all saved visibility switches off.
 - Chromium with mocked desktop commands verifies the visible gear and confirms that clicking it or
   pressing Enter while it is focused opens Settings, including when the rail is collapsed.
-- No real sessions or server connections are used. Windows/Linux runtime acceptance and native
-  restart persistence remain pending. Existing Vite WebSocket-port and production large-chunk
+- Native restart persistence of sidebar settings remains pending. Existing Vite WebSocket-port and
+  production large-chunk
   warnings remain.
 
 ### Workspace header and sidebar width
@@ -4238,6 +4323,10 @@ At normal widths, the sidebar header places the workspace name and hide button o
 vertically centered with the main toolbar and to the right of the window controls on macOS. There is
 no separate uTerm/Local brand row. The sidebar header, main toolbar and tool-panel header use a
 compact 44 px height, with their controls vertically centered.
+
+- The main toolbar shows up to the last three directories of the selected local project or Worktree.
+  Hover over the title to see the complete path. In a narrow window, the title can shorten further
+  to leave room for the branch button.
 
 - The workspace name appears as text without a field border or dropdown arrow. Clicking it opens a
   compact 180 px menu below the header, with smaller item padding; keyboard activation and menu
@@ -4270,6 +4359,11 @@ compact 44 px height, with their controls vertically centered.
   restores the complete layout while preserving selection, sessions and connection settings.
 
 #### Validation and limits
+
+- Linux x86-64 QA uses an isolated desktop app and a temporary Git repository. It verifies the
+  project and Worktree titles, complete tooltip path, and the branch button at 1280 px and 810 px.
+  Fifteen focused checks pass, including Windows path formatting. Native macOS and Windows
+  checks for the path title remain pending.
 
 - Compact-header validation on macOS: 11 focused sidebar, inspector and pane-swap checks, repository
   formatting, TypeScript/production frontend build and an isolated desktop build pass. The
@@ -4998,8 +5092,7 @@ runtime acceptance recorded for each feature.
 
 ### Database setup and visibility
 
-The workspace's Databases section supports MySQL, PostgreSQL, Oracle service-name, Elasticsearch and
-MongoDB connections. SQL databases open the SQL workbench; Elasticsearch and MongoDB open the
+The Databases section lists connections from all workspaces. It supports MySQL, PostgreSQL, Oracle service-name, Elasticsearch and MongoDB. SQL databases open the SQL workbench; Elasticsearch and MongoDB open the
 document workbench. Add a profile with the section's plus button, select it and click Connect.
 
 - The footer database icon independently shows/hides the section, retaining its connections, SQL and

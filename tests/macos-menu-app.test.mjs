@@ -184,6 +184,16 @@ test("native App actions retain session identity, guard dialogs and synchronize 
         window.dispatchEvent(event);
       });
     assert.equal(item("app-menu:command:nextWorkspace").accelerator, "Cmd+Alt+BracketRight");
+    assert.equal(item("app-menu:workspace:other").accelerator, "Cmd+Digit2");
+    await key("Digit2", { altKey: false, isComposing: true });
+    assert.equal(state().selectedWorkspace, "local");
+    await key("Digit2", { altKey: false });
+    assert.equal(state().selectedWorkspace, "other");
+    await action("workspace:local");
+    assert.equal(state().selectedWorkspace, "local");
+    await save({ shortcuts: { previousWorkspace: "Mod+Digit2" } });
+    assert.equal(item("app-menu:workspace:other").accelerator, undefined);
+    await save({ shortcuts: {} });
     await key("BracketRight");
     assert.equal(state().selectedWorkspace, "other");
     await key("BracketLeft");

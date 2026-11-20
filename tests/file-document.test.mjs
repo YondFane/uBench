@@ -9,12 +9,33 @@ import {
   documentText,
   clipboardPath,
 } from "../src/lib/file-document.ts";
-import { displayDirectory } from "../src/lib/file-target.ts";
+import { displayDirectory, displayProjectPath } from "../src/lib/file-target.ts";
 test("displayed directories remove Windows prefixes without changing POSIX paths", () => {
   assert.equal(displayDirectory(String.raw`\\?\D:\work\project`), String.raw`D:\work\project`);
   assert.equal(displayDirectory("//?/D:/资料/project"), String.raw`D:\资料\project`);
   assert.equal(displayDirectory(String.raw`\\?\UNC\server\share`), String.raw`\\server\share`);
   assert.equal(displayDirectory("/home/user/project"), "/home/user/project");
+});
+test("project titles show the last three directory components", () => {
+  assert.equal(
+    displayProjectPath("/Users/tester/IDEA_WORKSPACE/AgentMigratory/evaluation"),
+    "/IDEA_WORKSPACE/AgentMigratory/evaluation",
+  );
+  assert.equal(displayProjectPath("/work/项目/evaluation"), "/work/项目/evaluation");
+  assert.equal(displayProjectPath("/evaluation"), "/evaluation");
+  assert.equal(displayProjectPath("/"), "/");
+  assert.equal(
+    displayProjectPath("//?/D:/Users/tester/资料/project/worktree/"),
+    String.raw`\资料\project\worktree`,
+  );
+  assert.equal(
+    displayProjectPath("D:/work/project/worktree"),
+    String.raw`D:\work\project\worktree`,
+  );
+  assert.equal(
+    displayProjectPath(String.raw`\\?\UNC\server\share\a\b\project`),
+    String.raw`\a\b\project`,
+  );
 });
 test("copied Windows paths omit extended prefixes and preserve UNC shares", () => {
   assert.equal(clipboardPath(String.raw`\\?\D:\a\a-stock-data/1`), String.raw`D:\a\a-stock-data\1`);

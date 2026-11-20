@@ -16,6 +16,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Mutex,
     },
+    time::SystemTime,
 };
 use store::{Action, Record, Store};
 use tauri::{AppHandle, Manager};
@@ -147,6 +148,14 @@ struct Resource {
     read_only: Option<&'static str>,
 }
 
+fn file_modified(info: &fs::Metadata) -> Option<SystemTime> {
+    if info.is_file() && !linked(info) {
+        info.modified().ok()
+    } else {
+        None
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct Inventory {
     resources: Vec<Resource>,
@@ -197,6 +206,7 @@ impl Roots {
     }
 
     fn list(&self, warnings: Vec<Error>) -> Inventory {
+        let mut resources = Vec::new();
         let mut list = Inventory {
             resources: Vec::new(),
             warnings,
@@ -212,22 +222,30 @@ impl Roots {
                     base.clone()
                 },
             });
-            if let Err(mut reason) = self.discover(area, &base, &mut list.resources) {
+            if let Err(mut reason) = self.discover(area, &base, &mut resources) {
                 reason.detail = Some(base.to_string_lossy().into_owned());
                 list.warnings.push(reason);
             }
         }
-        list.resources.sort_by(|a, b| {
-            a.key
-                .name
-                .to_lowercase()
-                .cmp(&b.key.name.to_lowercase())
+        resources.sort_by(|(a_time, a), (b_time, b)| {
+            b_time
+                .cmp(a_time)
+                .then_with(|| a.key.name.to_lowercase().cmp(&b.key.name.to_lowercase()))
                 .then_with(|| a.path.cmp(&b.path))
         });
+        list.resources = resources
+            .into_iter()
+            .map(|(_, resource)| resource)
+            .collect();
         list
     }
 
-    fn discover(&self, area: Area, base: &Path, output: &mut Vec<Resource>) -> Result<()> {
+    fn discover(
+        &self,
+        area: Area,
+        base: &Path,
+        output: &mut Vec<(Option<SystemTime>, Resource)>,
+    ) -> Result<()> {
         safe_path(base)?;
         if let Some(name) = area.built_in() {
             let key = Key {
@@ -237,11 +255,14 @@ impl Roots {
             let path = self.resolve(&key)?;
             if let Some(info) = metadata(&path)? {
                 if info.is_file() || linked(&info) {
-                    output.push(Resource {
-                        key,
-                        path,
-                        read_only: linked(&info).then_some("linked"),
-                    });
+                    output.push((
+                        file_modified(&info),
+                        Resource {
+                            key,
+                            path,
+                            read_only: linked(&info).then_some("linked"),
+                        },
+                    ));
                 }
             }
             return Ok(());
@@ -266,11 +287,21 @@ impl Roots {
                 let path = item.path();
                 let info = fs::symlink_metadata(&path)?;
                 let is_link = linked(&info);
-                let candidate = if area.skill() {
+                let modified = if area.skill() {
                     if area == Area::ClaudeSkill && name.eq_ignore_ascii_case("synced") {
                         continue;
                     }
-                    is_link || (info.is_dir() && metadata(&path.join("SKILL.md"))?.is_some())
+                    if is_link {
+                        None
+                    } else {
+                        if !info.is_dir() {
+                            continue;
+                        }
+                        let Some(manifest) = metadata(&path.join("SKILL.md"))? else {
+                            continue;
+                        };
+                        file_modified(&manifest)
+                    }
                 } else {
                     if !is_link && info.is_dir() {
                         if depth < 30 {
@@ -278,13 +309,18 @@ impl Roots {
                         }
                         continue;
                     }
-                    (is_link || info.is_file())
-                        && Path::new(name)
+                    if !(is_link || info.is_file())
+                        || !Path::new(name)
                             .extension()
                             .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+                    {
+                        continue;
+                    }
+                    file_modified(&info)
                 };
-                if candidate {
-                    output.push(Resource {
+                output.push((
+                    modified,
+                    Resource {
                         key: Key {
                             area,
                             name: format!("{prefix}{name}"),
@@ -295,8 +331,8 @@ impl Roots {
                         } else {
                             area.read_only()
                         },
-                    });
-                }
+                    },
+                ));
             }
         }
         Ok(())

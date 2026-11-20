@@ -93,6 +93,59 @@ fn global_discovery_and_readonly_locations() {
 }
 
 #[test]
+fn inventory_lists_most_recent_skill_manifests_and_rules_first() {
+    use std::{fs::FileTimes, time::Duration};
+
+    let temp = TempDir::new().unwrap();
+    let store = fixture(temp.path());
+    let roots = &store.roots;
+    let skill = roots.resolve(&key(Area::CodexSkill, "zulu")).unwrap();
+    let manifest_path = skill.join("SKILL.md");
+    let companion = skill.join("notes.txt");
+    let rule = roots.resolve(&key(Area::ClaudeRule, "alpha.md")).unwrap();
+    let instructions = roots
+        .resolve(&key(Area::CodexInstructions, "AGENTS.md"))
+        .unwrap();
+    let write_at = |path: &Path, text: &str, seconds: u64| {
+        put(path, text);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(
+                SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + seconds),
+            ))
+            .unwrap();
+    };
+
+    write_at(&manifest_path, &manifest("zulu"), 1);
+    write_at(&companion, "more recent companion", 10);
+    write_at(&rule, "same time as the skill", 1);
+    write_at(&instructions, "most recent", 5);
+    let keys = || {
+        roots
+            .list(Vec::new())
+            .resources
+            .into_iter()
+            .map(|item| item.key)
+            .collect::<Vec<_>>()
+    };
+    let skill_key = key(Area::CodexSkill, "zulu");
+    let rule_key = key(Area::ClaudeRule, "alpha.md");
+    let instructions_key = key(Area::CodexInstructions, "AGENTS.md");
+    assert_eq!(
+        keys(),
+        [
+            instructions_key.clone(),
+            rule_key.clone(),
+            skill_key.clone()
+        ]
+    );
+    write_at(&manifest_path, &manifest("zulu"), 6);
+    assert_eq!(keys(), [skill_key, instructions_key, rule_key]);
+}
+
+#[test]
 fn edit_all_files_and_restore_byte_for_byte() {
     let temp = TempDir::new().unwrap();
     let store = fixture(temp.path());

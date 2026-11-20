@@ -26,7 +26,7 @@ import { SshQuickConnect } from "./components/SshQuickConnect";
 import { SshTunnels } from "./components/SshTunnels";
 import type { SshFileStatus, TerminalStatus, SshTunnelStatus } from "./lib/ssh";
 import { RemoteFiles, RemoteTransferShelf } from "./components/RemoteFiles";
-import { fileTarget, sshError } from "./lib/file-target";
+import { displayLocalPath, displayProjectPath, fileTarget, sshError } from "./lib/file-target";
 import { subscribeTransfers, transferSnapshot } from "./lib/remote-transfers";
 import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
 import { activeLanguage, getUiLanguage, localizeMessage, translate, tx } from "./lib/i18n";
@@ -63,6 +63,8 @@ import {
   sessionFromLink,
   shortcutLabel,
   shortcutCommand,
+  chord,
+  workspaceNumberBinding,
 } from "./lib/settings";
 import type { CommandId, FontSizeSetting } from "./lib/settings";
 import { isDirty } from "./lib/file-document";
@@ -74,7 +76,7 @@ import { GitHubPanel } from "./components/GitHubPanel";
 import { DirectoryPanel } from "./components/DirectoryPanel";
 import { GitPanel } from "./components/GitPanel";
 import { BranchSelector } from "./components/BranchSelector";
-import { ProjectMenuActions } from "./components/ProjectMenuActions";
+import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
 import { FilePanel } from "./components/FilePanel";
 import type { FileMode } from "./components/FilePanel";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
@@ -102,6 +104,7 @@ import {
   selectProject,
   workspaceKey,
   switchWorkspace,
+  connectionOwner,
   reorder,
   moveProject,
   removeProject,
@@ -493,9 +496,10 @@ export function App() {
   const transfers = useSyncExternalStore(subscribeTransfers, transferSnapshot);
   const redisStatuses = useSyncExternalStore(subscribeRedis, redisSnapshot);
   const databaseStatuses = useSyncExternalStore(subscribeDatabase, databaseSnapshot);
-  const [databaseDialog, setDatabaseDialog] = useState<{ connection?: DatabaseConfig } | null>(
-    null,
-  );
+  const [databaseDialog, setDatabaseDialog] = useState<{
+    workspaceId: string;
+    connection?: DatabaseConfig;
+  } | null>(null);
   const [databaseViews, setDatabaseViews] = useState<DatabaseConfig[]>([]);
   const [selectedDatabaseId, setSelectedDatabaseId] = useState<string | null>(null);
   const [databasePasswords, setDatabasePasswords] = useState<Record<string, string>>({});
@@ -516,12 +520,8 @@ export function App() {
         group.databaseConnections?.some((connection) => connection.id === id),
       );
       if (owner && id) {
-        update((previous) => ({
-          ...switchWorkspace(previous, owner.id),
-          selectedProject: null,
-          selectedSession: null,
-          selectedWorktree: null,
-        }));
+        setForeignSsh(null);
+        setSelectedSshId(null);
         setSelectedRedisId(null);
         setSelectedDatabaseId(id);
       } else setSelectedDatabaseId("components");
@@ -537,11 +537,17 @@ export function App() {
       stop?.();
     };
   }, []);
-  const [redisDialog, setRedisDialog] = useState<{ connection?: RedisConfig } | null>(null);
+  const [redisDialog, setRedisDialog] = useState<{
+    workspaceId: string;
+    connection?: RedisConfig;
+  } | null>(null);
   const [redisViews, setRedisViews] = useState<RedisConfig[]>([]);
   const [selectedRedisId, setSelectedRedisId] = useState<string | null>(null);
   const [redisPasswords, setRedisPasswords] = useState<Record<string, string>>({});
-  const [sshDialog, setSshDialog] = useState<{ connection?: SshConnection } | null>(null);
+  const [sshDialog, setSshDialog] = useState<{
+    workspaceId: string;
+    connection?: SshConnection;
+  } | null>(null);
   const [quickSshOpen, setQuickSshOpen] = useState(false);
   const [tunnelsOpen, setTunnelsOpen] = useState(false);
   const [tunnelStatuses, setTunnelStatuses] = useState<SshTunnelStatus[]>([]);
@@ -549,6 +555,10 @@ export function App() {
   const tunnelRevision = useRef(0);
   const tunnelRequests = useRef(0);
   const [selectedSshId, setSelectedSshId] = useState<string | null>(null);
+  const [foreignSsh, setForeignSsh] = useState<{
+    connectionId: string;
+    sessionId: string | null;
+  } | null>(null);
   const [remoteDirectories, setRemoteDirectories] = useState<Record<string, string>>({});
   const [remoteFileStates, setRemoteFileStates] = useState<
     Record<string, { connectionId: string; status: SshFileStatus; error: string }>
@@ -777,6 +787,9 @@ export function App() {
     if (!previous) return false;
     try {
       const next = change(previous);
+      // Synchronous persistence prevents an older asynchronous save from winning.
+      // 同步保存可防止较早的异步写入覆盖当前工作区。
+      localStorage.setItem(workspaceKey, JSON.stringify(next));
       if (
         next.selectedWorkspace !== previous.selectedWorkspace ||
         next.selectedProject !== previous.selectedProject ||
@@ -784,9 +797,9 @@ export function App() {
       ) {
         setSelectedRedisId(null);
         setSelectedDatabaseId(null);
+        setSelectedSshId(null);
+        setForeignSsh(null);
       }
-      // Synchronous persistence prevents an older asynchronous save from winning.
-      localStorage.setItem(workspaceKey, JSON.stringify(next));
       currentWorkspace.current = next;
       setWorkspace(next);
       setError("");
@@ -795,6 +808,48 @@ export function App() {
       setError(tx("无法保存工作区：{p0}", { p0: String(reason) }));
       return false;
     }
+  }
+
+  function projectTerminalWorkspace(state: Workspace) {
+    const owner = connectionOwner(state, "sshConnections", foreignSsh?.connectionId);
+    const connection = owner?.sshConnections?.find((item) => item.id === foreignSsh?.connectionId);
+    if (!owner || !connection || owner.id === state.selectedWorkspace) return state;
+    return {
+      ...state,
+      selectedWorkspace: owner.id,
+      selectedProject: null,
+      selectedWorktree: null,
+      selectedSession:
+        connection.sessions.find((item) => item.id === foreignSsh?.sessionId)?.id ??
+        connection.sessions[0]?.id ??
+        null,
+    };
+  }
+
+  function updateTerminalWorkspace(change: (state: Workspace) => Workspace) {
+    let selection: string | null | undefined;
+    const saved = update((previous) => {
+      const displayed = projectTerminalWorkspace(previous);
+      const next = change(displayed);
+      if (displayed === previous) return next;
+      selection = next.selectedSession;
+      // Keep the remote pane's selection out of the saved local workspace.
+      // 远程窗格的选择独立于保存的本地工作区。
+      return {
+        ...next,
+        selectedWorkspace: previous.selectedWorkspace,
+        selectedProject: previous.selectedProject,
+        selectedWorktree: previous.selectedWorktree,
+        selectedSession: previous.selectedSession,
+      };
+    });
+    if (saved && selection !== undefined)
+      setForeignSsh((current) =>
+        current && current.sessionId !== selection
+          ? { ...current, sessionId: selection ?? null }
+          : current,
+      );
+    return saved;
   }
 
   useEffect(() => {
@@ -867,7 +922,15 @@ export function App() {
         setError(tx("找不到此会话；它可能已被关闭。"));
         return;
       }
-      update((previous) => selectSession(switchWorkspace(previous, target.workspaceId), id));
+      if (target.connection) showSsh(target.connection, target.workspaceId, id);
+      else if (
+        update((previous) => selectSession(switchWorkspace(previous, target.workspaceId), id))
+      ) {
+        setForeignSsh(null);
+        setSelectedSshId(null);
+        setSelectedRedisId(null);
+        setSelectedDatabaseId(null);
+      }
       setFocusRequest((value) => value + 1);
       acknowledgeCompletedSession(id);
     };
@@ -1104,10 +1167,22 @@ export function App() {
     axis?: SplitAxis,
     target?: { project: string; worktree?: string; agent?: SessionConfig["agent"] },
   ) {
+    if (!target && activeSshConnection && !activeRedis && !activeDatabase) {
+      newSshTerminal(activeSshConnection, axis);
+      return;
+    }
     const start = () => {
       setZoomedGroup(null);
       update((state) => {
-        const previous = target ? selectProject(state, target.project, target.worktree) : state;
+        const targetProject = target && state.projects.find((item) => item.id === target.project);
+        const previous =
+          targetProject && target
+            ? selectProject(
+                switchWorkspace(state, targetProject.workspaceId ?? "local"),
+                targetProject.id,
+                target.worktree,
+              )
+            : state;
         const roster = selectedRoster(previous);
         if (!roster) return previous;
         if (roster.kind === "ssh" && roster.connection) {
@@ -1222,16 +1297,18 @@ export function App() {
     setEditing(null);
   }
 
-  const selected = workspace?.projects.find((project) => project.id === workspace.selectedProject);
-  const roster = workspace ? selectedRoster(workspace) : undefined;
+  const terminalWorkspace = workspace ? projectTerminalWorkspace(workspace) : null;
+  const activeSessionId = terminalWorkspace?.selectedSession ?? null;
+  const selected = terminalWorkspace?.projects.find(
+    (project) => project.id === terminalWorkspace.selectedProject,
+  );
+  const roster = terminalWorkspace ? selectedRoster(terminalWorkspace) : undefined;
   const selectedWorktree = selected?.worktrees?.find(
-    (item) => item.id === workspace?.selectedWorktree,
+    (item) => item.id === terminalWorkspace?.selectedWorktree,
   );
   const selectedRunDirectory = selectedWorktree?.path ?? selected?.directory ?? null;
   const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
-  const selectedSession = roster?.sessions.find(
-    (session) => session.id === workspace?.selectedSession,
-  );
+  const activeSession = roster?.sessions.find((session) => session.id === activeSessionId);
   const [chatUsageWindows, setChatUsage] = useState<UsageWindow[] | null>(null);
   const [chatUsageDetailsOpen, setChatUsageDetailsOpen] = useState(false);
   const chatUsageDetailsRef = useRef<HTMLDivElement>(null);
@@ -1240,7 +1317,7 @@ export function App() {
     if (!chatUsage) setChatUsageDetailsOpen(false);
   }, [chatUsage]);
   useEffect(() => {
-    const agent = quotaAgent(selectedSession?.agent);
+    const agent = quotaAgent(activeSession?.agent);
     setChatUsageDetailsOpen(false);
     if (!agent) {
       setChatUsage(null);
@@ -1263,7 +1340,7 @@ export function App() {
       active = false;
       stop();
     };
-  }, [selectedSession?.agent, selectedSession?.id, settings.usageRefreshInterval]);
+  }, [activeSession?.agent, activeSession?.id, settings.usageRefreshInterval]);
   useEffect(() => {
     if (!chatUsageDetailsOpen) return;
     const closeOutside = (event: PointerEvent) => {
@@ -1379,47 +1456,75 @@ export function App() {
     editor.documents,
     redisStatuses,
   ]);
-  function newSshTerminal(connection: SshConnection) {
-    const start = () => {
-      const id = crypto.randomUUID();
-      setSshLaunches((previous) => new Set(previous).add(id));
-      setSelectedSshId(connection.id);
-      update((previous) =>
-        selectSession(
-          updateRoster(previous, `ssh:${connection.id}`, (roster) => ({
-            ...roster,
-            sessions: [
-              ...roster.sessions,
-              {
-                id,
-                name: connection.name,
-                shell: "default",
-                directory: runtime?.home ?? "",
-                ssh: sshTarget(connection, roster.workspaceId),
-              },
-            ],
-          })),
-          id,
-        ),
-      );
-    };
-    if (editor.document) void editor.hide(start);
-    else start();
+  function showSsh(connection: SshConnection, ownerId: string, sessionId: string | null) {
+    const state = currentWorkspace.current;
+    if (!state || !connectionOwner(state, "sshConnections", connection.id)) return;
+    const isForeign = ownerId !== state.selectedWorkspace;
+    if (
+      !isForeign &&
+      (sessionId !== state.selectedSession || state.selectedProject) &&
+      !update((previous) =>
+        sessionId
+          ? selectSession(previous, sessionId)
+          : { ...previous, selectedProject: null, selectedSession: null, selectedWorktree: null },
+      )
+    )
+      return;
+    setSelectedRedisId(null);
+    setSelectedDatabaseId(null);
+    setSelectedSshId(connection.id);
+    setForeignSsh(isForeign ? { connectionId: connection.id, sessionId } : null);
+    setGitOpen(false);
+    setGithubOpen(false);
+    setDirectoryOpen(false);
   }
-  const activeSession = roster?.sessions.find(
-    (session) => session.id === workspace?.selectedSession,
-  );
+
+  function newSshTerminal(connection: SshConnection, axis?: SplitAxis) {
+    revealWithEditorGuard(() => {
+      const owner = connectionOwner(currentWorkspace.current, "sshConnections", connection.id);
+      const savedConnection = owner?.sshConnections?.find((item) => item.id === connection.id);
+      if (!owner || !savedConnection) return;
+      const id = crypto.randomUUID();
+      const source = savedConnection.sessions.find((item) => item.id === activeSessionId);
+      const saved = update((previous) => {
+        const next = updateRoster(previous, `ssh:${connection.id}`, (item) => ({
+          ...item,
+          sessions: [
+            ...item.sessions,
+            {
+              id,
+              name: savedConnection.name,
+              shell: "default",
+              directory: runtime?.home ?? "",
+              ssh: sshTarget(savedConnection, owner.id),
+            },
+          ],
+        }));
+        const layout = axis && source ? groupSessions(next, id, source.id, axis) : next;
+        return owner.id === previous.selectedWorkspace ? selectSession(layout, id) : layout;
+      });
+      if (saved) {
+        setSshLaunches((previous) => new Set(previous).add(id));
+        showSsh(savedConnection, owner.id, id);
+        setFocusRequest((value) => value + 1);
+      }
+    });
+  }
   useEffect(() => {
     if (activeSession?.ssh)
       lastSshSessions.current[activeSession.ssh.connection_id] = activeSession.id;
   }, [activeSession?.id]);
-  const activeDatabaseConfig = workspace?.groups
-    ?.find((group) => group.id === workspace.selectedWorkspace)
-    ?.databaseConnections?.find((connection) => connection.id === selectedDatabaseId);
+  const activeDatabaseConfig = connectionOwner(
+    workspace,
+    "databaseConnections",
+    selectedDatabaseId,
+  )?.databaseConnections?.find((connection) => connection.id === selectedDatabaseId);
   const activeDatabase = selectedDatabaseId === "components" || !!activeDatabaseConfig;
-  const activeRedis = workspace?.groups
-    ?.find((group) => group.id === workspace.selectedWorkspace)
-    ?.redisConnections?.find((connection) => connection.id === selectedRedisId);
+  const activeRedis = connectionOwner(
+    workspace,
+    "redisConnections",
+    selectedRedisId,
+  )?.redisConnections?.find((connection) => connection.id === selectedRedisId);
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
@@ -1430,12 +1535,8 @@ export function App() {
       );
       if (view && group) {
         const reveal = () => {
-          update((previous) => ({
-            ...switchWorkspace(previous, group.id),
-            selectedProject: null,
-            selectedSession: null,
-            selectedWorktree: null,
-          }));
+          setForeignSsh(null);
+          setSelectedSshId(null);
           setSelectedDatabaseId(null);
           setSelectedRedisId(view.id);
         };
@@ -1469,20 +1570,20 @@ export function App() {
       stop?.();
     };
   }, []);
-  const activeSshConnection = workspace?.groups
-    ?.find((group) => group.id === workspace.selectedWorkspace)
-    ?.sshConnections?.find(
-      (connection) =>
-        connection.id ===
-        (activeSession?.ssh?.connection_id ??
-          (!workspace?.selectedProject && !workspace?.selectedSession ? selectedSshId : null)),
-    );
+  const activeSshId =
+    activeSession?.ssh?.connection_id ??
+    foreignSsh?.connectionId ??
+    (!selected && !activeSessionId ? selectedSshId : null);
+  const activeSshOwner = connectionOwner(workspace, "sshConnections", activeSshId);
+  const activeSshConnection = activeSshOwner?.sshConnections?.find(
+    (connection) => connection.id === activeSshId,
+  );
   const activeSsh =
     activeRedis || activeDatabase
       ? null
       : (activeSession?.ssh ??
-        (activeSshConnection
-          ? sshTarget(activeSshConnection, workspace?.selectedWorkspace ?? "local")
+        (activeSshConnection && activeSshOwner
+          ? sshTarget(activeSshConnection, activeSshOwner.id)
           : null));
   useEffect(() => {
     if (activeSsh) {
@@ -1500,11 +1601,12 @@ export function App() {
         ? (remoteDirectories[sshTargetKey] ?? "")
         : (selectedWorktree?.path ??
           selected?.directory ??
-          roster?.sessions.find((session) => session.id === workspace?.selectedSession)
-            ?.directory ??
+          activeSession?.directory ??
           runtime?.home ??
           "");
   const [fileImportRevision, setFileImportRevision] = useState(0);
+  const projectTitlePath =
+    !documentMode && !activeRedis && !activeDatabase && !activeSsh ? selectedRunDirectory : null;
   const localDropDirectory = workspace && !activeSsh && !documentMode ? fileDirectory : "";
   const importDirectory =
     localDropDirectory && localDropDirectory === selectedRunDirectory ? localDropDirectory : "";
@@ -1554,10 +1656,7 @@ export function App() {
   useEffect(() => {
     if (!editor.document) setFocusRequest((value) => value + 1);
   }, [editor.document?.id]);
-  const activeGroup =
-    roster && workspace?.selectedSession
-      ? splitGroup(roster, workspace.selectedSession)
-      : undefined;
+  const activeGroup = roster && activeSessionId ? splitGroup(roster, activeSessionId) : undefined;
   const activeGroupId = activeGroup?.kind === "split" ? activeGroup.id : null;
   const zoomed = activeGroupId !== null && activeGroupId === zoomedGroup;
   useEffect(() => {
@@ -1582,8 +1681,40 @@ export function App() {
       return editor.document.kind === "text" && !document.querySelector(".html-preview")
         ? "fileFontSize"
         : null;
-    return workspace?.selectedSession && !activeRedis && !activeDatabase ? "fontSize" : null;
+    return activeSessionId && !activeRedis && !activeDatabase ? "fontSize" : null;
   }
+  function switchToWorkspace(id: string) {
+    const state = currentWorkspace.current;
+    if (state?.selectedWorkspace === id || editor.pending || editor.transitioning) return;
+    const select = () => {
+      if (!currentWorkspace.current?.groups?.some((group) => group.id === id)) return;
+      if (update((previous) => switchWorkspace(previous, id))) {
+        setActiveRun(null);
+        setGitDiffActive(false);
+        setFocusRequest((value) => value + 1);
+      }
+    };
+    if (editor.document) void editor.hide(select);
+    else select();
+  }
+
+  function selectSidebarProject(id: string, worktree?: string) {
+    revealWithEditorGuard(() => {
+      const project = currentWorkspace.current?.projects.find((item) => item.id === id);
+      if (!project || (worktree && !project.worktrees?.some((item) => item.id === worktree)))
+        return;
+      if (
+        update((previous) =>
+          selectProject(switchWorkspace(previous, project.workspaceId ?? "local"), id, worktree),
+        )
+      ) {
+        setGitDiffActive(false);
+        clearConnectionSelection();
+        setFocusRequest((value) => value + 1);
+      }
+    });
+  }
+
   function commandAvailable(id: CommandId): boolean {
     if (!runtime || !workspace || editor.transitioning || editor.pending) return false;
     if (agentConfig.active)
@@ -1623,11 +1754,11 @@ export function App() {
         !editor.document && sessionRosters(workspace).some((roster) => roster.sessions.length > 0)
       );
     if (["splitRight", "splitDown", "terminalSearch"].includes(id))
-      return !!workspace.selectedSession && !editor.document;
+      return !!activeSessionId && !editor.document;
     if (["zoom", "ungroup", "left", "right", "up", "down"].includes(id))
       return !!activeGroup && !editor.document;
-    if (id === "close") return !!editor.document || !!nextSessionToClose(workspace);
-    if (id === "link") return !!workspace.selectedSession && !editor.document;
+    if (id === "close") return !!editor.document || !!activeSsh || !!nextSessionToClose(workspace);
+    if (id === "link") return !!activeSessionId && !editor.document;
     if (["git", "github", "quick", "search", "chat"].includes(id) && activeSsh) return false;
     if (id === "github") return !!selected;
     if (id === "toggleInspector") return !!fileDirectory || !!activeSsh;
@@ -1668,12 +1799,10 @@ export function App() {
       }
     }
     if (id === "nextWorkspace" || id === "previousWorkspace") {
-      const change = () => {
-        if (update((previous) => cycleWorkspace(previous, id === "nextWorkspace" ? 1 : -1)))
-          setFocusRequest((value) => value + 1);
-      };
-      if (editor.document) void editor.hide(change);
-      else change();
+      const state = currentWorkspace.current;
+      const target =
+        state && cycleWorkspace(state, id === "nextWorkspace" ? 1 : -1).selectedWorkspace;
+      if (target) switchToWorkspace(target);
       return;
     }
     if (activeDatabase && id === "close") {
@@ -1741,26 +1870,27 @@ export function App() {
     } else if (id === "splitRight" || id === "splitDown")
       addSession(id === "splitRight" ? "horizontal" : "vertical");
     else if (id === "zoom") toggleZoom();
-    else if (id === "ungroup" && workspace?.selectedSession)
-      update((previous) => ungroupSession(previous, previous.selectedSession ?? ""));
+    else if (id === "ungroup" && activeSessionId)
+      updateTerminalWorkspace((previous) => ungroupSession(previous, activeSessionId));
     else if (["left", "right", "up", "down"].includes(id) && activeGroup) {
-      const neighbor = neighborPane(
-        activeGroup,
-        workspace?.selectedSession ?? "",
-        id as PaneDirection,
-      );
-      if (neighbor) update((previous) => selectSession(previous, neighbor));
+      const neighbor = neighborPane(activeGroup, activeSessionId ?? "", id as PaneDirection);
+      if (neighbor) updateTerminalWorkspace((previous) => selectSession(previous, neighbor));
     } else if ((id === "next" || id === "previous") && workspace) {
-      update((previous) => cycleSession(previous, id === "next" ? 1 : -1));
+      const state = currentWorkspace.current;
+      const target =
+        state &&
+        cycleSession(projectTerminalWorkspace(state), id === "next" ? 1 : -1).selectedSession;
+      if (target && target !== activeSessionId) revealTaskbarSession(target);
     } else if (id === "terminalSearch") window.dispatchEvent(new Event("uterm-search"));
     else if (id === "close" && editor.document) void editor.close();
+    else if (id === "close" && activeSsh && !activeSessionId) focusWorkspaceContent();
     else if (id === "close" && workspace) {
-      const target = nextSessionToClose(workspace);
+      const target = foreignSsh ? activeSessionId : nextSessionToClose(workspace);
       if (target) {
         const targetRoster = sessionRosters(workspace).find((item) =>
           item.sessions.some((session) => session.id === target),
         );
-        if (targetRoster)
+        if (targetRoster && !foreignSsh)
           update((previous) =>
             selectSession(switchWorkspace(previous, targetRoster.workspaceId), target),
           );
@@ -1769,9 +1899,9 @@ export function App() {
           sequence: (previous?.sequence ?? 0) + 1,
         }));
       }
-    } else if (id === "link" && workspace?.selectedSession)
+    } else if (id === "link" && activeSessionId)
       void navigator.clipboard
-        .writeText(sessionLink(workspace.selectedSession))
+        .writeText(sessionLink(activeSessionId))
         .catch((reason) => setError(String(reason)));
   }
   useEffect(() => {
@@ -1784,8 +1914,26 @@ export function App() {
         !runtime
       )
         return;
-      const command = shortcutCommand(settings, event, runtime.platform === "macos");
+      const mac = runtime.platform === "macos";
+      const command = shortcutCommand(settings, event, mac);
       const contextMenu = document.querySelector(".context-menu");
+      const key = chord(event, mac);
+      const digit = /^Mod\+Digit([1-9])$/.exec(key);
+      if (
+        !command &&
+        digit &&
+        commandAvailable("nextWorkspace") &&
+        (!contextMenu || contextMenu.matches(".sidebar-popover.workspace"))
+      ) {
+        const index = Number(digit[1]) - 1;
+        const target = currentWorkspace.current?.groups?.[index];
+        if (target && workspaceNumberBinding(settings, index, mac) === key) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          switchToWorkspace(target.id);
+          return;
+        }
+      }
       if (contextMenu && (command !== "toggleSidebar" || !contextMenu.matches(".sidebar-popover")))
         return;
       if (command && commandAvailable(command)) {
@@ -2011,8 +2159,10 @@ export function App() {
               : project,
           ),
         };
+      const ownerId = previous.projects.find((project) => project.id === menu.id)?.workspaceId;
+      if (!ownerId) return previous;
       const peers = reorder(
-        previous.projects.filter((project) => project.workspaceId === previous.selectedWorkspace),
+        previous.projects.filter((project) => project.workspaceId === ownerId),
         menu.id,
         direction,
       );
@@ -2020,7 +2170,7 @@ export function App() {
       return {
         ...previous,
         projects: previous.projects.map((project) =>
-          project.workspaceId === previous.selectedWorkspace ? peers[index++] : project,
+          project.workspaceId === ownerId ? peers[index++] : project,
         ),
       };
     });
@@ -2102,16 +2252,9 @@ export function App() {
         if (command) runCommand(command[0]);
       } else if (action.startsWith("session:"))
         revealTaskbarSession(action.slice("session:".length));
-      else if (action.startsWith("workspace:")) {
-        const id = action.slice("workspace:".length);
-        const change = () => {
-          if (!currentWorkspace.current?.groups?.some((group) => group.id === id)) return;
-          update((previous) => switchWorkspace(previous, id));
-          setFocusRequest((value) => value + 1);
-        };
-        if (editor.document) void editor.hide(change);
-        else change();
-      } else if (action === "new-workspace") setEditing({ kind: "new", id: "", name: "" });
+      else if (action.startsWith("workspace:"))
+        switchToWorkspace(action.slice("workspace:".length));
+      else if (action === "new-workspace") setEditing({ kind: "new", id: "", name: "" });
     },
     setError,
   );
@@ -2202,9 +2345,7 @@ export function App() {
         )
       )
         return;
-      setSelectedRedisId(null);
-      setSelectedDatabaseId(null);
-      setSelectedSshId(null);
+      clearConnectionSelection();
       setGitDiffActive(false);
       const key = runTabKey(language, directory);
       setRunTabs((previous) =>
@@ -2252,21 +2393,25 @@ export function App() {
       restart,
     );
   }
-  function focusWorkspaceContent() {
-    setActiveRun(null);
+  function clearConnectionSelection() {
+    setForeignSsh(null);
+    setSelectedSshId(null);
     setSelectedRedisId(null);
     setSelectedDatabaseId(null);
+  }
+  function focusWorkspaceContent() {
+    setActiveRun(null);
+    clearConnectionSelection();
     if (editor.document) void editor.hide();
     else setFocusRequest((value) => value + 1);
   }
   function selectDatabaseConnection(connection: DatabaseConfig) {
     revealWithEditorGuard(() => {
-      update((previous) => ({
-        ...previous,
-        selectedProject: null,
-        selectedSession: null,
-        selectedWorktree: null,
-      }));
+      setForeignSsh(null);
+      if (githubOpen) {
+        setGithubOpen(false);
+        setFilesOpen(true);
+      }
       setSelectedRedisId(null);
       setSelectedSshId(null);
       setSelectedDatabaseId(connection.id);
@@ -2281,12 +2426,7 @@ export function App() {
     );
     if (owner) connection = resolveRedisSsh(connection, owner.sshConnections ?? [], owner.id);
     revealWithEditorGuard(() => {
-      update((previous) => ({
-        ...previous,
-        selectedProject: null,
-        selectedSession: null,
-        selectedWorktree: null,
-      }));
+      setForeignSsh(null);
       setSelectedSshId(null);
       setGitOpen(false);
       setGithubOpen(false);
@@ -2300,28 +2440,15 @@ export function App() {
   }
   function selectSshConnection(connection: SshConnection) {
     revealWithEditorGuard(() => {
-      setSelectedRedisId(null);
-      setSelectedDatabaseId(null);
-      setSelectedSshId(connection.id);
-      setGitOpen(false);
-      setGithubOpen(false);
-      setDirectoryOpen(false);
+      const owner = connectionOwner(currentWorkspace.current, "sshConnections", connection.id);
+      const current = owner?.sshConnections?.find((item) => item.id === connection.id);
+      if (!owner || !current) return;
+      const session =
+        current.sessions.find((item) => item.id === lastSshSessions.current[current.id]) ??
+        current.sessions[0];
+      showSsh(current, owner.id, session?.id ?? null);
       setFilesOpen(false);
-      update((previous) =>
-        connection.sessions.length
-          ? selectSession(
-              previous,
-              connection.sessions.find(
-                (session) => session.id === lastSshSessions.current[connection.id],
-              )?.id ?? connection.sessions[0].id,
-            )
-          : {
-              ...previous,
-              selectedProject: null,
-              selectedSession: null,
-              selectedWorktree: null,
-            },
-      );
+      setFocusRequest((value) => value + 1);
     });
   }
   const inspectorToggle = (
@@ -2443,6 +2570,7 @@ export function App() {
         workspace={workspace}
         runtime={runtime}
         projectRuns={projectRuns}
+        repositoryRevision={repositoryRevision}
         runTasks={sidebarRunTasks}
         activeRunTask={activeRunTab?.taskId}
         onOpenRun={(task) => revealProjectRun(taskLanguage(task), task)}
@@ -2460,8 +2588,13 @@ export function App() {
         update={update}
         focus={focusWorkspaceContent}
         menu={setMenu}
-        addDatabase={() => setDatabaseDialog({})}
-        editDatabase={(connection) => setDatabaseDialog({ connection })}
+        addDatabase={() =>
+          setDatabaseDialog({ workspaceId: workspace?.selectedWorkspace ?? "local" })
+        }
+        editDatabase={(connection) => {
+          const owner = connectionOwner(workspace, "databaseConnections", connection.id);
+          if (owner) setDatabaseDialog({ workspaceId: owner.id, connection });
+        }}
         databaseStatuses={databaseStatuses}
         selectedDatabaseId={activeDatabaseConfig?.id ?? null}
         selectDatabase={selectDatabaseConnection}
@@ -2512,8 +2645,11 @@ export function App() {
           };
           void remove().catch((reason) => setError(databaseError(reason)));
         }}
-        addRedis={() => setRedisDialog({})}
-        editRedis={(connection) => setRedisDialog({ connection })}
+        addRedis={() => setRedisDialog({ workspaceId: workspace?.selectedWorkspace ?? "local" })}
+        editRedis={(connection) => {
+          const owner = connectionOwner(workspace, "redisConnections", connection.id);
+          if (owner) setRedisDialog({ workspaceId: owner.id, connection });
+        }}
         redisStatuses={redisStatuses}
         selectedRedisId={activeRedis?.id ?? null}
         selectRedis={selectRedisConnection}
@@ -2559,9 +2695,12 @@ export function App() {
           };
           void remove().catch((error) => setError(redisError(error)));
         }}
-        addSsh={() => setSshDialog({})}
+        addSsh={() => setSshDialog({ workspaceId: workspace?.selectedWorkspace ?? "local" })}
         quickSsh={() => revealWithEditorGuard(() => setQuickSshOpen(true))}
-        editSsh={(connection) => setSshDialog({ connection })}
+        editSsh={(connection) => {
+          const owner = connectionOwner(workspace, "sshConnections", connection.id);
+          if (owner) setSshDialog({ workspaceId: owner.id, connection });
+        }}
         selectSsh={selectSshConnection}
         newSshTerminal={newSshTerminal}
         canEditSsh={canEditSsh}
@@ -2646,6 +2785,9 @@ export function App() {
         unreadCompletedSessions={unreadCompletedSessions}
         onSessionViewed={acknowledgeCompletedSession}
         activityDisabled={editor.transitioning || editor.pending}
+        onSelectProject={selectSidebarProject}
+        onSwitchWorkspace={switchToWorkspace}
+        activeSessionId={activeSessionId}
         onActivitySession={(id) => {
           if (!editor.transitioning && !editor.pending) revealTaskbarSession(id);
         }}
@@ -2673,17 +2815,26 @@ export function App() {
         <DatabaseConnectionDialog
           report={setError}
           connection={databaseDialog.connection}
-          workspaceId={workspace?.selectedWorkspace ?? "local"}
+          workspaceId={databaseDialog.workspaceId}
           ssh={
-            workspace?.groups?.find((group) => group.id === workspace.selectedWorkspace)
+            workspace?.groups?.find((group) => group.id === databaseDialog.workspaceId)
               ?.sshConnections ?? []
           }
           close={() => setDatabaseDialog(null)}
           save={(connection, password) => {
+            const owner = currentWorkspace.current?.groups?.find(
+              (group) => group.id === databaseDialog.workspaceId,
+            );
+            if (
+              !owner ||
+              (databaseDialog.connection &&
+                !owner.databaseConnections?.some((item) => item.id === connection.id))
+            )
+              return false;
             const saved = update((previous) => ({
               ...previous,
               groups: previous.groups?.map((group) =>
-                group.id !== previous.selectedWorkspace
+                group.id !== databaseDialog.workspaceId
                   ? group
                   : {
                       ...group,
@@ -2731,18 +2882,27 @@ export function App() {
       </dialog>
       {redisDialog && (
         <RedisConnectionDialog
-          workspaceId={workspace?.selectedWorkspace ?? "local"}
+          workspaceId={redisDialog.workspaceId}
           connection={redisDialog.connection}
           ssh={
-            workspace?.groups?.find((group) => group.id === workspace.selectedWorkspace)
+            workspace?.groups?.find((group) => group.id === redisDialog.workspaceId)
               ?.sshConnections ?? []
           }
           close={() => setRedisDialog(null)}
           save={(connection, password) => {
+            const owner = currentWorkspace.current?.groups?.find(
+              (group) => group.id === redisDialog.workspaceId,
+            );
+            if (
+              !owner ||
+              (redisDialog.connection &&
+                !owner.redisConnections?.some((item) => item.id === connection.id))
+            )
+              return false;
             const saved = update((previous) => ({
               ...previous,
               groups: previous.groups?.map((group) =>
-                group.id === previous.selectedWorkspace
+                group.id === redisDialog.workspaceId
                   ? {
                       ...group,
                       redisConnections: group.redisConnections?.some(
@@ -2811,11 +2971,20 @@ export function App() {
       )}
       {sshDialog && (
         <SshConnectionDialog
-          workspaceId={workspace?.selectedWorkspace ?? "local"}
+          workspaceId={sshDialog.workspaceId}
           connection={sshDialog.connection}
           close={() => setSshDialog(null)}
           connect={newSshTerminal}
           save={(connection) => {
+            const owner = currentWorkspace.current?.groups?.find(
+              (group) => group.id === sshDialog.workspaceId,
+            );
+            if (
+              !owner ||
+              (sshDialog.connection &&
+                !owner.sshConnections?.some((item) => item.id === connection.id))
+            )
+              return false;
             const updateRedis = (value: RedisConfig): RedisConfig =>
               value.ssh_target?.connection_id === connection.id
                 ? {
@@ -2829,7 +2998,7 @@ export function App() {
               groups: previous.groups?.map((group) => ({
                 ...group,
                 redisConnections: group.redisConnections?.map(updateRedis),
-                ...(group.id === previous.selectedWorkspace
+                ...(group.id === sshDialog.workspaceId
                   ? {
                       sshConnections: group.sshConnections?.some(
                         (item) => item.id === connection.id,
@@ -2850,16 +3019,8 @@ export function App() {
             }));
             if (saved) {
               setRedisViews((previous) => previous.map(updateRedis));
-              setSelectedRedisId(null);
-              setSelectedDatabaseId(null);
-              setSelectedSshId(connection.id);
+              showSsh(connection, owner.id, null);
               setFilesOpen(false);
-              update((previous) => ({
-                ...previous,
-                selectedProject: null,
-                selectedSession: null,
-                selectedWorktree: null,
-              }));
             }
             return saved;
           }}
@@ -2891,7 +3052,10 @@ export function App() {
               </button>
             )}
             {!documentMode && inspectorOnLeft && inspectorToggle}
-            <h1 data-tauri-drag-region>
+            <h1
+              title={projectTitlePath ? displayLocalPath(projectTitlePath) : undefined}
+              data-tauri-drag-region
+            >
               {agentConfig.active
                 ? tx("全局配置")
                 : notes.active
@@ -2900,8 +3064,8 @@ export function App() {
                     ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
                     : activeRedis
                       ? activeRedis.name
-                      : selectedWorktree
-                        ? `${selected?.name} / ${selectedWorktree.name}`
+                      : projectTitlePath
+                        ? displayProjectPath(projectTitlePath)
                         : (activeSsh?.name ??
                           selected?.name ??
                           (roster?.kind === "chats" ? tx("聊天") : tx("终端")))}
@@ -2985,16 +3149,16 @@ export function App() {
                         role="region"
                         aria-label={tx("{p0} 用量详情", {
                           p0:
-                            agentNames[quotaAgent(selectedSession?.agent) ?? ""] ??
-                            selectedSession?.agent ??
+                            agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
+                            activeSession?.agent ??
                             "Agent",
                         })}
                       >
                         <strong>
                           {tx("{p0} 用量详情", {
                             p0:
-                              agentNames[quotaAgent(selectedSession?.agent) ?? ""] ??
-                              selectedSession?.agent ??
+                              agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
+                              activeSession?.agent ??
                               "Agent",
                           })}
                         </strong>
@@ -3034,7 +3198,7 @@ export function App() {
                     <option value="cmd">{tx("命令提示符")}</option>
                   </select>
                 )}
-                {workspace?.selectedSession && activeGroup && (
+                {activeSessionId && activeGroup && (
                   <button
                     className="toolbar-icon-button"
                     onClick={toggleZoom}
@@ -3096,7 +3260,10 @@ export function App() {
               setGithubOpen(false);
               setDirectoryOpen(false);
             }}
-            edit={() => setSshDialog({ connection: activeSshConnection })}
+            edit={() =>
+              activeSshOwner &&
+              setSshDialog({ workspaceId: activeSshOwner.id, connection: activeSshConnection })
+            }
             temporary={activeSshConnection.temporary}
             promote={() =>
               update((previous) => ({
@@ -3199,7 +3366,7 @@ export function App() {
             sessions={roster?.sessions ?? []}
             documents={editor.documents.filter((item) => item.directory === fileDirectory)}
             activeFile={editor.document?.id ?? null}
-            activeSession={workspace?.selectedSession ?? null}
+            activeSession={activeSessionId}
             detectedAgents={detectedAgents}
             disabled={editor.transitioning || editor.pending}
             selectSession={revealTaskbarSession}
@@ -3254,8 +3421,8 @@ export function App() {
               ? "workspace-git-diff"
               : editor.document
                 ? `workspace-file-${editor.document.id}`
-                : workspace?.selectedSession
-                  ? `workspace-session-${workspace.selectedSession}`
+                : activeSessionId
+                  ? `workspace-session-${activeSessionId}`
                   : undefined
           }
         >
@@ -3267,7 +3434,7 @@ export function App() {
                 : undefined
             }
           >
-            {!workspace?.selectedSession && activeSsh && activeSshConnection && (
+            {!activeSessionId && activeSsh && activeSshConnection && (
               <section className="welcome" aria-label={tx("SSH 连接")}>
                 <div className="welcome-content">
                   <h2>{activeSsh.name}</h2>
@@ -3305,7 +3472,7 @@ export function App() {
                 </div>
               </section>
             )}
-            {!workspace?.selectedSession && !activeSsh && (
+            {!activeSessionId && !activeSsh && (
               <section className="welcome" aria-label={t("开始工作")}>
                 <div className="welcome-content">
                   <div className="welcome-eyebrow">uTerm / {tx("工作区")}</div>
@@ -3383,7 +3550,9 @@ export function App() {
                       <button
                         className="welcome-action"
                         disabled={!runtime || !workspace}
-                        onClick={() => setSshDialog({})}
+                        onClick={() =>
+                          setSshDialog({ workspaceId: workspace?.selectedWorkspace ?? "local" })
+                        }
                       >
                         <SidebarIcon name="terminal" />
                         <span>
@@ -3393,7 +3562,9 @@ export function App() {
                       <button
                         className="welcome-action"
                         disabled={!runtime || !workspace}
-                        onClick={() => setRedisDialog({})}
+                        onClick={() =>
+                          setRedisDialog({ workspaceId: workspace?.selectedWorkspace ?? "local" })
+                        }
                       >
                         <SidebarIcon name="database" />
                         <span>
@@ -3403,7 +3574,11 @@ export function App() {
                       <button
                         className="welcome-action"
                         disabled={!runtime || !workspace}
-                        onClick={() => setDatabaseDialog({})}
+                        onClick={() =>
+                          setDatabaseDialog({
+                            workspaceId: workspace?.selectedWorkspace ?? "local",
+                          })
+                        }
                       >
                         <SidebarIcon name="sqlDatabase" />
                         <span>
@@ -3421,7 +3596,7 @@ export function App() {
                 </div>
               </section>
             )}
-            {runtime && workspace && (
+            {runtime && terminalWorkspace && (
               <TerminalWorkspace
                 contentVisible={!documentMode && !activeRun}
                 onTerminalStatus={onTerminalStatus}
@@ -3445,11 +3620,11 @@ export function App() {
                     return { ...previous, [id]: agent };
                   });
                 }}
-                workspace={workspace}
+                workspace={terminalWorkspace}
                 zoomed={zoomed}
                 focusRequest={focusRequest}
                 closeRequest={closeRequest}
-                update={update}
+                update={updateTerminalWorkspace}
                 onAgentState={(id, state, initial, eventDriven) => {
                   if (agentStateValues.current[id] === state) return;
                   pendingAgentNotifications.current.delete(id);
@@ -3543,7 +3718,11 @@ export function App() {
             inert={gitOpen && gitExpanded && gitDiffActive}
             hidden={gitOpen && gitExpanded && gitDiffActive}
           >
-            <DeferredFileEditor editor={editor} />
+            <DeferredFileEditor
+              editor={editor}
+              projectDirectory={selectedRunDirectory}
+              repositoryRevision={repositoryRevision}
+            />
           </div>
           <div
             ref={setGitDiffTarget}
@@ -3820,6 +3999,24 @@ export function App() {
           >
             {menuItem.pinned ? tx("取消置顶") : tx("置顶")}
           </button>
+          {menu.kind === "project" && menu.allowColorGroup && menuProject && (
+            <ProjectColorMenu
+              key={`color-group:${menuProject.id}`}
+              color={menuProject.colorGroup}
+              select={(colorGroup) => {
+                if (
+                  menuProject.colorGroup === colorGroup ||
+                  update((previous) => ({
+                    ...previous,
+                    projects: previous.projects.map((project) =>
+                      project.id === menuProject.id ? { ...project, colorGroup } : project,
+                    ),
+                  }))
+                )
+                  setMenu(null);
+              }}
+            />
+          )}
           {menu.kind !== "project" && (
             <>
               <button role="menuitem" onClick={() => moveMenuItem(-1)}>
@@ -3928,8 +4125,7 @@ export function App() {
                 role="menuitem"
                 disabled={menuWorktree?.missing}
                 onClick={() => {
-                  update((previous) => selectProject(previous, menu.project, menu.id));
-                  addSession();
+                  addSession(undefined, { project: menu.project, worktree: menu.id });
                   setMenu(null);
                 }}
               >

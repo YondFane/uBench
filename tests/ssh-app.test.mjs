@@ -86,6 +86,36 @@ test("App restores SSH sessions without authorizing new logins or running local 
     },
   ];
   state.selectedSession = "existing";
+  const foreignTarget = {
+    ...target,
+    connection_id: "foreign",
+    workspace_id: "other",
+    name: "Foreign SSH",
+  };
+  state.groups.push({
+    id: "other",
+    name: "Other",
+    selectedProject: null,
+    selectedSession: null,
+    sshConnections: [
+      {
+        id: "foreign",
+        name: foreignTarget.name,
+        host: foreignTarget.host,
+        os: foreignTarget.os,
+        root: foreignTarget.root,
+        sessions: [
+          {
+            id: "foreign-existing",
+            name: "Remote shell",
+            shell: "default",
+            directory: "/local",
+            ssh: foreignTarget,
+          },
+        ],
+      },
+    ],
+  });
   localStorage.setItem(workspaceKey, JSON.stringify(state));
   localStorage.setItem(settingsKey, JSON.stringify({ ...defaults, language: "en" }));
   const calls = [];
@@ -137,6 +167,9 @@ test("App restores SSH sessions without authorizing new logins or running local 
           call.command,
         ),
       ),
+    );
+    await act(async () =>
+      document.querySelector('.sidebar-rail [aria-label="SSH connections"]').click(),
     );
     const connectionRow = [...document.querySelectorAll(".ssh-connection .row-label")].find(
       (button) => button.textContent === "Remote QA",
@@ -228,6 +261,21 @@ test("App restores SSH sessions without authorizing new logins or running local 
       ).temporary,
       false,
     );
+    await click("Foreign SSH");
+    assert.equal(globalThis.sshWorkspaceProps.workspace.selectedSession, "foreign-existing");
+    assert.equal(JSON.parse(localStorage.getItem(workspaceKey)).selectedWorkspace, "local");
+    assert.notEqual(
+      JSON.parse(localStorage.getItem(workspaceKey)).selectedSession,
+      "foreign-existing",
+    );
+    await click("New SSH terminal");
+    const crossWorkspace = JSON.parse(localStorage.getItem(workspaceKey));
+    const newRemoteSession = crossWorkspace.groups
+      .find((group) => group.id === "other")
+      .sshConnections[0].sessions.at(-1);
+    assert.equal(crossWorkspace.selectedWorkspace, "local");
+    assert.equal(newRemoteSession.ssh.workspace_id, "other");
+    assert.equal(globalThis.sshWorkspaceProps.workspace.selectedSession, newRemoteSession.id);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

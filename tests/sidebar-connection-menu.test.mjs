@@ -112,11 +112,20 @@ test("connection context menus target their row, retain edit guards and dismiss 
         if (type === "contextmenu") assert.equal(event.defaultPrevented, true);
       });
     const open = (name) => send(row(name), "contextmenu", { clientX: 1010, clientY: 760 });
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
     await render();
-    for (const name of ["SSH first", "SSH second", "Redis QA", "Database QA"]) {
+    for (const [category, name] of [
+      ["SSH", "SSH first"],
+      ["SSH", "SSH second"],
+      ["Redis", "Redis QA"],
+      ["Database", "Database QA"],
+    ]) {
+      await navigate(`${category} connections`);
       assert.equal(row(name).querySelectorAll("button").length, 2);
       assert.match(row(name).querySelector(".icon-button").getAttribute("aria-label"), /^Remove/);
     }
+    await navigate("SSH connections");
     assert.equal(document.querySelector('button[title="New SSH terminal"]'), null);
     await open("SSH second");
     assert.deepEqual(actions, []);
@@ -136,14 +145,16 @@ test("connection context menus target their row, retain edit guards and dismiss 
     await open("SSH first");
     await act(async () => items()[0].click());
     assert.deepEqual(actions.pop(), ["new-ssh", "first"]);
-    for (const [name, action] of [
-      ["Redis QA", "edit-redis"],
-      ["Database QA", "edit-database"],
+    for (const [category, action] of [
+      ["Redis", "edit-redis"],
+      ["Database", "edit-database"],
     ]) {
-      await open(name);
+      await navigate(`${category} connections`);
+      await open(`${category} QA`);
       await act(async () => items()[0].click());
       assert.deepEqual(actions.pop(), [action, action === "edit-redis" ? "redis" : "database"]);
     }
+    await navigate("SSH connections");
     props.canEditSsh = () => false;
     props.activityDisabled = true;
     await render();
@@ -163,6 +174,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
       ["redis", "Redis QA", ["connected", "opening", "dirty"]],
       ["database", "Database QA", ["connected", "busy", "dirty"]],
     ]) {
+      await navigate(`${name.split(" ")[0]} connections`);
       for (const field of fields) {
         props[`${type}Statuses`] = { [type]: { [field]: true } };
         await render();
@@ -176,6 +188,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
       assert.equal(items()[0].disabled, false);
     }
     await send(popup(), "keydown", { key: "Escape" });
+    await navigate("SSH connections");
     const sshLabel = row("SSH first").querySelector(".row-label");
     await send(sshLabel, "keydown", { key: "F10", shiftKey: true });
     assert.equal(items().length, 2);
@@ -185,6 +198,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
     assert.equal(items().length, 2);
     await send(document.body, "pointerdown");
     assert.equal(popup(), null);
+    await navigate("Redis connections");
     for (const event of ["scroll", "resize", "blur"]) {
       await open("Redis QA");
       await act(async () =>
@@ -199,16 +213,15 @@ test("connection context menus target their row, retain edit guards and dismiss 
       settings.save({ ...settings.settings, showRedisConnections: false }, false),
     );
     assert.ok(popup(), "Legacy visibility settings keep the connection menu available");
-    await act(async () =>
-      document.querySelector('.sidebar-rail [aria-label="项目与会话"]').click(),
-    );
+    await navigate("全部");
     assert.equal(popup(), null);
-    await act(async () => document.querySelector('.sidebar-rail [aria-label="全部"]').click());
+    await navigate("数据库连接");
     await open("Database QA");
     await act(async () =>
       document.querySelector('section[aria-label="数据库"] .section-toggle').click(),
     );
     assert.equal(popup(), null);
+    await navigate("SSH 连接");
     await open("SSH first");
     group.sshConnections = group.sshConnections.filter((connection) => connection.id !== "first");
     await render();
@@ -220,7 +233,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
     props.visible = true;
     await render();
     await open("SSH second");
-    workspace.groups.push({ id: "other", name: "Other", sshConnections: group.sshConnections });
+    workspace.groups.push({ id: "other", name: "Other" });
     workspace.selectedWorkspace = "other";
     await render();
     assert.equal(popup(), null);

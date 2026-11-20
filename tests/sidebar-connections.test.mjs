@@ -118,9 +118,14 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
     const section = (name) =>
       document.querySelector(`section[aria-label="${name === "Database" ? "Databases" : name}"]`);
     const heading = (name) => section(name).querySelector(".section-header .section-toggle");
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
+    const categories = ["SSH", "Redis", "Database"];
     await render();
     const originalSettings = localStorage.getItem(settingsKey);
-    for (const name of ["SSH", "Redis", "Database"]) {
+    for (const name of categories) assert.equal(section(name), null);
+    for (const name of categories) {
+      await navigate(`${name} connections`);
       assert.equal(heading(name).textContent, name === "Database" ? "Databases" : name);
       assert.equal(heading(name).getAttribute("aria-expanded"), "true");
       assert.ok(section(name).querySelector(".row-label"));
@@ -136,9 +141,11 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
       section("Database").querySelector('button[aria-label="Database components"]'),
       null,
     );
+    await navigate("All");
+    for (const name of categories) assert.equal(section(name), null);
     assert.equal(
       document
-        .querySelector('section[aria-label="Projects"] .section-toggle')
+        .querySelector('[data-workspace-group="local"] .section-toggle')
         .getAttribute("aria-expanded"),
       "true",
     );
@@ -192,21 +199,21 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
       assert.deepEqual(actions.splice(0), [["add SSH", "add Redis", "add database"][index]]);
     }
     assert.equal(localStorage.getItem(settingsKey), allVisibleSettings);
-    assert.equal(heading("SSH").getAttribute("aria-expanded"), "false");
-    for (const name of ["SSH", "Redis", "Database"]) {
+    for (const name of categories) {
+      await navigate(`${name} connections`);
+      assert.equal(heading(name).getAttribute("aria-expanded"), "false");
       await act(async () => heading(name).click());
       assert.equal(heading(name).getAttribute("aria-expanded"), "true");
       assert.ok(section(name).querySelector(".row-label"));
+      if (name === "SSH") assert.match(section(name).textContent, /Remote shell/);
+      else {
+        assert.ok(section(name).textContent.includes(`${name} QA *`));
+        assert.ok(section(name).querySelector(".sidebar-row.selected"));
+      }
     }
-    assert.match(section("SSH").textContent, /Remote shell/);
-    assert.match(section("Redis").textContent, /Redis QA \*/);
-    assert.match(section("Database").textContent, /Database QA \*/);
-    assert.ok(section("Redis").querySelector(".sidebar-row.selected"));
-    assert.ok(section("Database").querySelector(".sidebar-row.selected"));
-    assert.ok(section("Database"));
     providerKey++;
     await render();
-    for (const name of ["SSH", "Redis", "Database"]) assert.ok(section(name));
+    for (const name of categories) assert.equal(section(name), null);
     assert.equal(JSON.stringify(workspace), originalWorkspace);
     assert.deepEqual(actions, []);
     await act(async () => settings.save({ ...settings.settings, language: "zh-Hans" }, true));
@@ -216,11 +223,13 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
       ["新建终端", "添加项目…", "添加 SSH 连接", "添加 Redis 连接", "添加数据库连接"],
     );
     await act(async () => addTrigger().click());
+    await navigate("数据库连接");
     const chineseDatabase = document.querySelector('section[aria-label="数据库"] .section-toggle');
     assert.equal(chineseDatabase.textContent, "数据库");
     await act(async () => chineseDatabase.click());
     assert.equal(chineseDatabase.getAttribute("aria-expanded"), "false");
     assert.equal(document.querySelector('section[aria-label="数据库"] .row-label'), null);
+    await navigate("Redis 连接");
     assert.equal(
       document.querySelector('section[aria-label="Redis"] .section-toggle').textContent,
       "Redis",

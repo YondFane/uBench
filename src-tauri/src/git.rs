@@ -1,11 +1,17 @@
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 const LIMIT: usize = 2 * 1024 * 1024;
 
+pub(crate) mod blame;
+
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
+    run_command(git_command(directory, arguments))
+}
+
+fn git_command(directory: &str, arguments: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .args([
@@ -38,9 +44,16 @@ pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    run_command(command)
+    command
 }
-pub(crate) fn run_command(mut command: Command) -> Result<Vec<u8>, String> {
+pub(crate) fn run_command(command: Command) -> Result<Vec<u8>, String> {
+    run_command_with_input(command, None)
+}
+
+fn run_command_with_input(mut command: Command, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("无法运行本地工具：{error}"))?;
@@ -59,6 +72,9 @@ pub(crate) fn run_command(mut command: Command) -> Result<Vec<u8>, String> {
     }
     let stdout = child.stdout.take().ok_or("无法读取命令输出。")?;
     let stderr = child.stderr.take().ok_or("无法读取命令错误。")?;
+    let input = input
+        .zip(child.stdin.take())
+        .map(|(bytes, mut stdin)| std::thread::spawn(move || stdin.write_all(&bytes)));
     let output = std::thread::spawn(move || capture(stdout));
     let errors = std::thread::spawn(move || capture(stderr));
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -84,8 +100,14 @@ pub(crate) fn run_command(mut command: Command) -> Result<Vec<u8>, String> {
         .join()
         .map_err(|_| "命令错误线程退出。")?
         .map_err(|error| error.to_string())?;
+    let input_result = input.map(|input| input.join());
     if !status?.success() {
         return Err(String::from_utf8_lossy(&errors).trim().into());
+    }
+    if let Some(result) = input_result {
+        result
+            .map_err(|_| "命令输入线程退出。")?
+            .map_err(|error| error.to_string())?;
     }
     Ok(output)
 }

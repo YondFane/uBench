@@ -152,12 +152,15 @@ test("App isolates Database views from inspectors, restores the selected tool an
     assert.equal(localStorage.getItem(`${workspaceKey}.v6-backup`), original);
     const shell = () => document.querySelector(".app-shell");
     const inspector = () => document.querySelector(".app-shell > :is(.file-panel, .git-panel)");
-    const project = () =>
-      document.querySelector('.folder-row[data-project-id="project"] > .row-label');
-    const profile = [...document.querySelectorAll("button")].find(
-      (button) =>
-        button.className === "row-label" && button.textContent.endsWith("Database App QA"),
-    );
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
+    const openDatabase = async () => {
+      await navigate("Database connections");
+      const profile = [...document.querySelectorAll(".row-label")].find((button) =>
+        button.textContent.endsWith("Database App QA"),
+      );
+      await act(async () => profile.click());
+    };
     for (const position of ["left", "right"]) {
       await act(async () =>
         preferences.save({ ...preferences.settings, inspectorPosition: position }),
@@ -179,7 +182,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
           );
         }
         const beforeDatabase = calls.length;
-        await act(async () => profile.click());
+        await openDatabase();
         assert.equal(
           document.querySelector('section[aria-label="Database workbench"]').hidden,
           false,
@@ -203,7 +206,10 @@ test("App isolates Database views from inspectors, restores the selected tool an
           [],
           `${tool} must stop reading when Database is visible (${position})`,
         );
-        await act(async () => project().click());
+        await navigate("All");
+        await act(async () =>
+          document.querySelector('.folder-row[data-project-id="project"] > .row-label').click(),
+        );
         assert.equal(
           document.querySelector('section[aria-label="Database workbench"]').hidden,
           true,
@@ -216,7 +222,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
       }
     }
     const before = calls.length;
-    await act(async () => profile.click());
+    await openDatabase();
     assert.equal(document.querySelectorAll("main").length, 1);
     assert.equal(document.querySelector("main > header h1").textContent, "Database App QA");
     assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, false);

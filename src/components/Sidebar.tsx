@@ -6,12 +6,14 @@ import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
 import type { DatabaseConfig, DatabaseStatus } from "../lib/database";
 import type { RedisConfig, RedisStatus } from "../lib/redis";
-import { availableAgents } from "../lib/settings";
+import { availableAgents, shortcutLabel, workspaceNumberBinding } from "../lib/settings";
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
 import { matchesSsh } from "../lib/ssh";
 import { displayLocalPath } from "../lib/file-target";
+import { projectColorLabel, projectColors, type ProjectColor } from "../lib/project-colors";
+import { useProjectGitChanges } from "../lib/useProjectGitChanges";
 import { projectRunRootKey, runningProjectRoots } from "../lib/useProjectRunSummary";
 import type { ProjectRunStatus } from "../lib/useProjectRunSummary";
 import { useSettings } from "../lib/SettingsContext";
@@ -50,6 +52,7 @@ export interface SidebarMenu {
   project: string;
   x: number;
   y: number;
+  allowColorGroup?: boolean;
 }
 type ConnectionRemoval = { workspaceId: string } & (
   | { kind: "ssh"; connection: SshConnection }
@@ -79,6 +82,9 @@ export function Sidebar({
   unreadCompletedSessions,
   onSessionViewed,
   onActivitySession,
+  onSelectProject,
+  onSwitchWorkspace,
+  activeSessionId,
   activityDisabled = false,
   footerActions,
   addSsh,
@@ -108,6 +114,7 @@ export function Sidebar({
   onRestartRun,
   onRemoveRun,
   projectRuns,
+  repositoryRevision = 0,
 }: {
   notes?: Notes;
   agentConfig?: Pick<AgentConfig, "active" | "setVisible" | "busy">;
@@ -118,6 +125,7 @@ export function Sidebar({
   onRestartRun?: (task: JavaTask) => void;
   onRemoveRun?: (task: JavaTask) => void;
   projectRuns?: ProjectRunStatus;
+  repositoryRevision?: number;
   addDatabase?: () => void;
   editDatabase?: (connection: DatabaseConfig) => void;
   selectDatabase?: (connection: DatabaseConfig) => void;
@@ -148,6 +156,9 @@ export function Sidebar({
   unreadCompletedSessions: ReadonlySet<string>;
   onSessionViewed: (id: string) => void;
   onActivitySession: (id: string) => void;
+  onSelectProject?: (id: string, worktreeId?: string) => void;
+  onSwitchWorkspace?: (id: string) => void;
+  activeSessionId?: string | null;
   activityDisabled?: boolean;
   workspace: Workspace | null;
   runtime: RuntimeInfo | null;
@@ -185,7 +196,7 @@ export function Sidebar({
   useEffect(() => {
     setSidebarView(shownView);
   }, [shownView]);
-  const showing = (view: SidebarView) => shownView === "all" || shownView === view;
+  const showProjects = shownView === "all" || shownView === "projects";
   const draggedProject = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
   const suppressProjectClick = useRef(false);
   const [projectDrop, setProjectDrop] = useState<{ id: string; after: boolean } | null>(null);
@@ -202,6 +213,7 @@ export function Sidebar({
   const connectionMenuRef = useRef<HTMLDivElement>(null);
   const [activeFolded, setActiveFolded] = useState<Record<string, boolean>>({});
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [foldedWorkspaces, setFoldedWorkspaces] = useState<ReadonlySet<string>>(new Set());
   const [removal, setRemoval] = useState<ConnectionRemoval | null>(null);
   const removalDialog = useRef<HTMLDialogElement>(null);
   const cancelRemoval = useRef<HTMLButtonElement>(null);
@@ -262,6 +274,13 @@ export function Sidebar({
   useEffect(() => {
     if (!visible && popover === "workspace") setPopover(null);
   }, [visible, popover]);
+  useEffect(() => {
+    setPopover((value) => (value === "workspace" ? null : value));
+  }, [workspace?.selectedWorkspace, activityDisabled]);
+  useEffect(() => {
+    setConnectionMenu(null);
+    setRemoval(null);
+  }, [workspace?.selectedWorkspace]);
   useLayoutEffect(() => {
     if (!popover || !popoverRef.current || !triggerRef.current) return;
     const popup = popoverRef.current;
@@ -330,23 +349,33 @@ export function Sidebar({
     );
   }
   const group = workspace?.groups?.find((group) => group.id === workspace.selectedWorkspace);
+  const sshConnections = (workspace?.groups ?? []).flatMap((owner) =>
+    (owner.sshConnections ?? []).map((connection) => ({ connection, workspaceId: owner.id })),
+  );
+  const redisConnections = (workspace?.groups ?? []).flatMap((owner) =>
+    (owner.redisConnections ?? []).map((connection) => ({ connection, workspaceId: owner.id })),
+  );
+  const databaseConnections = (workspace?.groups ?? []).flatMap((owner) =>
+    (owner.databaseConnections ?? []).map((connection) => ({ connection, workspaceId: owner.id })),
+  );
+  const menuOwner = workspace?.groups?.find((item) => item.id === connectionMenu?.workspaceId);
   const menuSsh =
     connectionMenu?.kind === "ssh"
-      ? group?.sshConnections?.find((connection) => connection.id === connectionMenu.id)
+      ? menuOwner?.sshConnections?.find((connection) => connection.id === connectionMenu.id)
       : undefined;
   const menuRedis =
     connectionMenu?.kind === "redis"
-      ? group?.redisConnections?.find((connection) => connection.id === connectionMenu.id)
+      ? menuOwner?.redisConnections?.find((connection) => connection.id === connectionMenu.id)
       : undefined;
   const menuDatabase =
     connectionMenu?.kind === "database"
-      ? group?.databaseConnections?.find((connection) => connection.id === connectionMenu.id)
+      ? menuOwner?.databaseConnections?.find((connection) => connection.id === connectionMenu.id)
       : undefined;
   const quickProject =
     connectionMenu?.kind === "project" || connectionMenu?.kind === "worktree"
       ? workspace?.projects.find(
           (project) =>
-            project.workspaceId === group?.id &&
+            project.workspaceId === connectionMenu.workspaceId &&
             (connectionMenu.kind === "project"
               ? project.id === connectionMenu.id
               : project.worktrees?.some((worktree) => worktree.id === connectionMenu.id)),
@@ -358,11 +387,13 @@ export function Sidebar({
       : undefined;
   const connectionMenuVisible = !!(
     visible &&
-    group?.id === connectionMenu?.workspaceId &&
-    ((menuSsh && !collapsed.ssh) ||
-      (menuRedis && !collapsed.redis) ||
-      (menuDatabase && !collapsed.database) ||
-      quickProject)
+    ((menuSsh && shownView === "ssh" && !collapsed.ssh) ||
+      (menuRedis && shownView === "redis" && !collapsed.redis) ||
+      (menuDatabase && shownView === "database" && !collapsed.database) ||
+      (quickProject &&
+        (shownView === "all"
+          ? !foldedWorkspaces.has(quickProject.workspaceId ?? "local")
+          : shownView === "projects" && quickProject.workspaceId === group?.id)))
   );
   const redisRetained = menuRedis && redisStatuses[menuRedis.id];
   const databaseRetained = menuDatabase && databaseStatuses[menuDatabase.id];
@@ -465,13 +496,14 @@ export function Sidebar({
   }, [connectionMenu, connectionMenuVisible]);
   function openConnectionMenu(
     event: MouseEvent<HTMLDivElement> | ReactKeyboardEvent<HTMLDivElement>,
-    kind: "ssh" | "redis" | "database",
+    kind: "ssh" | "redis" | "database" | "project" | "worktree",
     id: string,
+    workspaceId: string,
   ) {
     if ("key" in event && event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
       return;
     const trigger = event.currentTarget.querySelector<HTMLButtonElement>(".row-label");
-    if (!group || !trigger) return;
+    if (!trigger) return;
     event.preventDefault();
     event.stopPropagation();
     const bounds = trigger.getBoundingClientRect();
@@ -479,27 +511,28 @@ export function Sidebar({
     setConnectionMenu({
       kind,
       id,
-      workspaceId: group.id,
+      workspaceId,
       trigger,
       x: "key" in event ? bounds.left : event.clientX,
       y: "key" in event ? bounds.bottom : event.clientY,
     });
   }
+  const removalOwner = workspace?.groups?.find((item) => item.id === removal?.workspaceId);
   const removalAllowed =
     !!removal &&
     visible &&
-    removal.workspaceId === group?.id &&
+    !!removalOwner &&
     (removal.kind === "ssh"
-      ? group.sshConnections?.includes(removal.connection) &&
+      ? removalOwner.sshConnections?.includes(removal.connection) &&
         !!removeSsh &&
         !!canRemoveSsh?.(removal.connection)
       : removal.kind === "redis"
-        ? group.redisConnections?.includes(removal.connection) &&
+        ? removalOwner.redisConnections?.includes(removal.connection) &&
           !!removeRedis &&
           !redisStatuses[removal.connection.id]?.connected &&
           !redisStatuses[removal.connection.id]?.opening &&
           !redisStatuses[removal.connection.id]?.dirty
-        : group.databaseConnections?.includes(removal.connection) &&
+        : removalOwner.databaseConnections?.includes(removal.connection) &&
           !!removeDatabase &&
           !databaseStatuses[removal.connection.id]?.connected &&
           !databaseStatuses[removal.connection.id]?.busy &&
@@ -526,38 +559,56 @@ export function Sidebar({
     else if (removal.kind === "redis") removeRedis?.(removal.connection);
     else removeDatabase?.(removal.connection);
   }
-  const projects = useMemo(() => {
-    const projects = ordered(
-      workspace?.projects.filter(
-        (project) => project.workspaceId === workspace.selectedWorkspace,
-      ) ?? [],
-    );
+  const allProjects = useMemo(() => {
+    const projects = ordered(workspace?.projects ?? []);
     if (settings.projectOrder === "name")
       projects.sort(
         (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || a.name.localeCompare(b.name),
       );
     return projects;
-  }, [workspace?.projects, workspace?.selectedWorkspace, settings.projectOrder]);
-  const projectById = useMemo(
-    () => new Map(projects.map((project) => [project.id, project])),
-    [projects],
+  }, [workspace?.projects, settings.projectOrder]);
+  const projectsByWorkspace = useMemo(() => {
+    const result = new Map<string, Project[]>();
+    for (const project of allProjects) {
+      const id = project.workspaceId ?? "local";
+      const projects = result.get(id);
+      if (projects) projects.push(project);
+      else result.set(id, [project]);
+    }
+    return result;
+  }, [allProjects]);
+  const projects = projectsByWorkspace.get(workspace?.selectedWorkspace ?? "local") ?? [];
+  const gitChanges = useProjectGitChanges(
+    allProjects,
+    !!runtime && visible && shownView === "all" && !notes?.active && !agentConfig?.active,
+    repositoryRevision,
   );
-  const rosters = workspace
-    ? sessionRosters(workspace).filter(
-        (roster) => roster.workspaceId === workspace.selectedWorkspace,
-      )
-    : [];
+  const projectById = useMemo(
+    () => new Map(allProjects.map((project) => [project.id, project])),
+    [allProjects],
+  );
+  const allRosters = workspace ? sessionRosters(workspace) : [];
+  const rosters = allRosters.filter(
+    (roster) => roster.workspaceId === workspace?.selectedWorkspace,
+  );
   const rosterById = new Map<string, SessionRoster>();
   // Project IDs may share names with generated rosters; retain the original first-match precedence.
   // 项目标识可能与自动生成的会话分组重名，保留原来首项优先的查找顺序。
-  for (const roster of rosters) {
+  for (const roster of allRosters) {
     if (!rosterById.has(roster.id)) rosterById.set(roster.id, roster);
   }
   const openMenu = (event: MouseEvent, kind: SidebarMenu["kind"], id: string, project: string) => {
     event.preventDefault();
     setPopover(null);
     setConnectionMenu(null);
-    menu({ kind, id, project, x: event.clientX, y: event.clientY });
+    menu({
+      kind,
+      id,
+      project,
+      x: event.clientX,
+      y: event.clientY,
+      ...(kind === "project" && shownView === "all" ? { allowColorGroup: true } : {}),
+    });
   };
   function quickActions(project: Project, worktree?: Worktree) {
     return (
@@ -631,10 +682,12 @@ export function Sidebar({
     active = false,
   ) {
     const completedUnread = unreadCompletedSessions.has(session.id);
+    const selectedId = activeSessionId === undefined ? workspace?.selectedSession : activeSessionId;
+    const selected = session.id === selectedId;
     return (
       <div
         key={session.id}
-        className={`sidebar-row session-row${session.id === workspace?.selectedSession ? " selected" : ""}${completedUnread ? " completion-unread" : ""}`}
+        className={`sidebar-row session-row${selected ? " selected" : ""}${completedUnread ? " completion-unread" : ""}`}
         style={{ "--depth": depth } as React.CSSProperties}
         onMouseDown={(event) => {
           if (event.button === 1) event.preventDefault();
@@ -652,7 +705,7 @@ export function Sidebar({
           disabled={active && activityDisabled}
           data-pane-drag-session={session.id}
           title={breadcrumb ? `${breadcrumb} / ${session.name}` : session.name}
-          aria-current={session.id === workspace?.selectedSession ? "true" : undefined}
+          aria-current={selected ? "true" : undefined}
           onClick={() => {
             if (active) {
               onActivitySession(session.id);
@@ -702,6 +755,7 @@ export function Sidebar({
       if (
         target &&
         target.id !== sourceId &&
+        target.workspaceId === source.workspaceId &&
         !!target.pinned === !!source.pinned &&
         target.sessions.length > 0 === source.sessions.length > 0 &&
         x >= box.left &&
@@ -712,6 +766,40 @@ export function Sidebar({
         return { id: target.id, after: y > box.top + box.height / 2 };
     }
     return null;
+  }
+  function selectFolder(project: Project, worktree?: Worktree) {
+    if (onSelectProject) onSelectProject(project.id, worktree?.id);
+    else {
+      update((previous) =>
+        selectProject(
+          switchWorkspace(previous, project.workspaceId ?? "local"),
+          project.id,
+          worktree?.id,
+        ),
+      );
+      focus();
+    }
+  }
+  function openActiveProject(project: Project, worktree?: Worktree) {
+    const sessions = worktree
+      ? project.sessions.filter((session) => session.worktreeId === worktree.id)
+      : project.sessions;
+    const session = sessions.find((item) => item.id === workspace?.selectedSession) ?? sessions[0];
+    if (session) onActivitySession(session.id);
+    else selectFolder(project, worktree);
+  }
+  function projectColorMark(project: Project, worktree?: Worktree) {
+    if (shownView !== "all" || worktree || !project.colorGroup) return null;
+    const label = tx("项目颜色：{color}", { color: projectColorLabel(project.colorGroup) });
+    return (
+      <span
+        className="project-color-dot"
+        data-color={project.colorGroup}
+        role="img"
+        aria-label={label}
+        title={label}
+      />
+    );
   }
   function folderRow(project: Project, depth: number, worktree?: Worktree) {
     const item = worktree ?? project;
@@ -754,7 +842,7 @@ export function Sidebar({
       >
         <button
           className="row-label"
-          disabled={active && activityDisabled}
+          disabled={activityDisabled}
           aria-expanded={!folded}
           aria-description={hasOpenSessions ? tx("有未关闭的会话") : undefined}
           onPointerDown={
@@ -799,20 +887,28 @@ export function Sidebar({
                     event.currentTarget.releasePointerCapture(event.pointerId);
                   if (!drag || !target) return;
                   try {
-                    // Preserve the visible order when switching from alphabetical to manual sorting.
                     if (settings.projectOrder !== "manual")
                       save({ ...settings, projectOrder: "manual" }, runtime?.platform === "macos");
                     update((previous) => {
-                      const visibleIds = projects.map((item) => item.id);
+                      if (settings.projectOrder === "manual")
+                        return reorderProject(previous, drag.id, target.id, target.after);
+                      // Preserve the visible order when switching from alphabetical to manual sorting.
+                      // 从按名称排序切换为手动排序时保留已显示的顺序。
+                      const owner = projectById.get(drag.id)?.workspaceId;
+                      const visible =
+                        shownView === "all"
+                          ? allProjects
+                          : (projectsByWorkspace.get(owner ?? "local") ?? []);
                       const current = new Map(previous.projects.map((item) => [item.id, item]));
-                      const visible = visibleIds.flatMap((id) =>
-                        current.has(id) ? [current.get(id)!] : [],
+                      const visibleIds = new Set(visible.map((item) => item.id));
+                      const ordered = visible.flatMap((item) =>
+                        current.has(item.id) ? [current.get(item.id)!] : [],
                       );
                       let index = 0;
                       const baseline = {
                         ...previous,
                         projects: previous.projects.map((item) =>
-                          visibleIds.includes(item.id) ? visible[index++] : item,
+                          visibleIds.has(item.id) ? ordered[index++] : item,
                         ),
                       };
                       return reorderProject(baseline, drag.id, target.id, target.after);
@@ -859,19 +955,7 @@ export function Sidebar({
                   : { ...value, collapsed: !folded },
               );
             }
-            if (active) {
-              const sessions = worktree
-                ? project.sessions.filter((session) => session.worktreeId === worktree.id)
-                : project.sessions;
-              const session =
-                sessions.find((item) => item.id === workspace?.selectedSession) ?? sessions[0];
-              if (session) {
-                onActivitySession(session.id);
-                return;
-              }
-            }
-            update((previous) => selectProject(previous, project.id, worktree?.id));
-            focus();
+            openActiveProject(project, worktree);
           }}
         >
           <span
@@ -887,6 +971,7 @@ export function Sidebar({
             )}
           </span>
           <span className="sidebar-row-name">{item.name}</span>
+          {projectColorMark(project, worktree)}
           {worktree && (
             <span className="worktree-mark">
               <SidebarIcon name="branch" />
@@ -958,11 +1043,48 @@ export function Sidebar({
             )}
             {ordered(
               (project.worktrees ?? []).filter(
-                (worktree) => project.sessions.length > 0 || project.pinned || !worktree.pinned,
+                (worktree) =>
+                  shownView === "all" ||
+                  project.sessions.length > 0 ||
+                  project.pinned ||
+                  !worktree.pinned,
               ),
-            ).map((worktree) => worktreeBlock(project, worktree, project.pinned, 1))}
+            ).map((worktree) =>
+              worktreeBlock(project, worktree, project.pinned || shownView === "all", 1),
+            )}
           </>
         )}
+      </div>
+    );
+  }
+  function projectShortcut(project: Project, worktree?: Worktree, activity = false) {
+    const name = worktree ? `${project.name} / ${worktree.name}` : project.name;
+    const path = displayLocalPath(worktree?.path ?? project.directory);
+    return (
+      <div
+        key={worktree?.id ?? project.id}
+        className="sidebar-row"
+        onContextMenu={(event) =>
+          openMenu(event, worktree ? "worktree" : "project", worktree?.id ?? project.id, project.id)
+        }
+      >
+        <button
+          className="row-label"
+          disabled={activityDisabled}
+          title={`${name} — ${path}`}
+          onClick={() => (activity ? openActiveProject(project) : selectFolder(project, worktree))}
+        >
+          <span className="sidebar-resource-icon" data-resource-active={activity || undefined}>
+            <SidebarIcon name={worktree ? "branch" : "folderClosed"} />
+          </span>
+          <span className="sidebar-row-name">{name}</span>
+          {projectColorMark(project, worktree)}
+          {worktree?.missing && (
+            <span className="missing-mark" title={tx("目录不可用")}>
+              !
+            </span>
+          )}
+        </button>
       </div>
     );
   }
@@ -978,6 +1100,7 @@ export function Sidebar({
         .map((worktree) => worktreeBlock(project, worktree)),
     );
   }
+  const pinnedLoose: ReactNode[] = [];
   for (const roster of rosters) {
     const project = roster.projectId === null ? undefined : projectById.get(roster.projectId);
     if (roster.kind === "ssh" || project?.pinned || project?.sessions.length) continue;
@@ -986,7 +1109,7 @@ export function Sidebar({
         session.pinned &&
         !project?.worktrees?.find((worktree) => worktree.id === session.worktreeId)?.pinned,
     )) {
-      pinned.push(
+      (roster.projectId === null ? pinnedLoose : pinned).push(
         sessionRow(
           session,
           roster,
@@ -995,6 +1118,34 @@ export function Sidebar({
         ),
       );
     }
+  }
+  const allPinned: ReactNode[] = [];
+  const allActive: ReactNode[] = [];
+  const allChanged: ReactNode[] = [];
+  const projectsByColor = new Map<ProjectColor, ReactNode[]>();
+  if (shownView === "all") {
+    for (const project of allProjects) {
+      const worktrees = ordered(project.worktrees ?? []);
+      if (project.colorGroup) {
+        const rows = projectsByColor.get(project.colorGroup);
+        if (rows) rows.push(projectShortcut(project));
+        else projectsByColor.set(project.colorGroup, [projectShortcut(project)]);
+      }
+      if (project.pinned) allPinned.push(projectShortcut(project));
+      for (const worktree of worktrees)
+        if (worktree.pinned) allPinned.push(projectShortcut(project, worktree));
+      if (
+        project.sessions.length ||
+        runRoots.has(projectRunRootKey(project.directory)) ||
+        worktrees.some((worktree) => runRoots.has(projectRunRootKey(worktree.path)))
+      )
+        allActive.push(projectShortcut(project, undefined, true));
+      if (gitChanges?.paths.has(project.directory)) allChanged.push(projectShortcut(project));
+      for (const worktree of worktrees)
+        if (gitChanges?.paths.has(worktree.path))
+          allChanged.push(projectShortcut(project, worktree));
+    }
+    allPinned.push(...pinnedLoose);
   }
   function setSectionCollapsed(section: "active" | "pinned" | "projects", folded: boolean) {
     if (section === "active") {
@@ -1052,6 +1203,7 @@ export function Sidebar({
     toggle: () => void,
     section?: "active" | "pinned" | "projects",
     actions?: ReactNode,
+    marker?: ReactNode,
   ) {
     const folders = section ? sectionFolders(section) : [];
     const allFoldersCollapsed = folders.length > 0 && folders.every((folder) => folder.collapsed);
@@ -1063,6 +1215,7 @@ export function Sidebar({
           aria-expanded={!isCollapsed}
           onClick={toggle}
         >
+          {marker}
           <span className="section-name">{name}</span>
           <span className={isCollapsed ? "" : "expanded"}>
             <SidebarIcon name="chevron" />
@@ -1084,6 +1237,27 @@ export function Sidebar({
         )}
         {actions && <div className="section-header-actions">{actions}</div>}
       </div>
+    );
+  }
+  function overviewSection(
+    name: string,
+    section: "pinned" | "active" | "git" | `color-${ProjectColor}`,
+    rows: ReactNode[],
+    color?: ProjectColor,
+  ) {
+    if (!rows.length) return null;
+    return (
+      <section key={section} className="sidebar-section" aria-label={name} data-color-group={color}>
+        {sectionHeader(
+          name,
+          !!collapsed[section],
+          () => setCollapsed((value) => ({ ...value, [section]: !value[section] })),
+          undefined,
+          undefined,
+          color && <span className="project-color-dot" data-color={color} aria-hidden="true" />,
+        )}
+        {!collapsed[section] && rows}
+      </section>
     );
   }
   function looseSection(kind: "terminals" | "chats") {
@@ -1251,7 +1425,22 @@ export function Sidebar({
           className="project-list"
           aria-label={tx("项目与会话")}
         >
-          {showing("projects") && activeProjects.length > 0 && (
+          {shownView === "all" && (
+            <>
+              {projectColors.map((color) =>
+                overviewSection(
+                  projectColorLabel(color),
+                  `color-${color}`,
+                  projectsByColor.get(color) ?? [],
+                  color,
+                ),
+              )}
+              {overviewSection(tx("已固定"), "pinned", allPinned)}
+              {overviewSection(tx("活动"), "active", allActive)}
+              {overviewSection(tx("Git 改动"), "git", allChanged)}
+            </>
+          )}
+          {shownView === "projects" && activeProjects.length > 0 && (
             <section className="sidebar-section" aria-label={tx("活动")}>
               {sectionHeader(
                 tx("活动"),
@@ -1262,7 +1451,7 @@ export function Sidebar({
               {!collapsed.active && activeProjects.map(projectBlock)}
             </section>
           )}
-          {showing("projects") && pinned.length > 0 && (
+          {shownView === "projects" && pinned.length + pinnedLoose.length > 0 && (
             <section className="sidebar-section" aria-label={tx("已固定")}>
               {sectionHeader(
                 tx("已固定"),
@@ -1270,11 +1459,48 @@ export function Sidebar({
                 () => setCollapsed((value) => ({ ...value, pinned: !value.pinned })),
                 "pinned",
               )}
-              {!collapsed.pinned && pinned}
+              {!collapsed.pinned && [...pinned, ...pinnedLoose]}
             </section>
           )}
+          {shownView === "all" &&
+            workspace?.groups?.map((owner) => {
+              const folded = foldedWorkspaces.has(owner.id);
+              const owned = projectsByWorkspace.get(owner.id) ?? [];
+              const orderedProjects = [
+                ...owned.filter((project) => project.sessions.length),
+                ...owned.filter((project) => !project.sessions.length),
+              ];
+              return (
+                <section
+                  key={owner.id}
+                  className="sidebar-section sidebar-workspace-group"
+                  data-workspace-group={owner.id}
+                  aria-label={owner.name}
+                >
+                  {sectionHeader(owner.name, folded, () =>
+                    setFoldedWorkspaces((previous) => {
+                      const next = new Set(previous);
+                      if (next.has(owner.id)) next.delete(owner.id);
+                      else next.add(owner.id);
+                      return next;
+                    }),
+                  )}
+                  {!folded &&
+                    (orderedProjects.length ? (
+                      orderedProjects.map(projectBlock)
+                    ) : (
+                      <p className="sidebar-workspace-empty">{tx("暂无项目")}</p>
+                    ))}
+                </section>
+              );
+            })}
+          {shownView === "all" && !!gitChanges?.failures && (
+            <p className="sidebar-workspace-empty" role="status">
+              {tx("无法读取 {count} 个目录的 Git 状态。", { count: gitChanges.failures })}
+            </p>
+          )}
           {dragError && <p role="alert">{localizeMessage(dragError)}</p>}
-          {showing("ssh") && addSsh && (
+          {shownView === "ssh" && addSsh && (
             <section className="sidebar-section" aria-label={tx("SSH")}>
               {sectionHeader(
                 tx("SSH"),
@@ -1306,22 +1532,26 @@ export function Sidebar({
                     onChange={(event) => setSshQuery(event.target.value)}
                   />
                   {sshQuery.trim() &&
-                    !(group?.sshConnections ?? []).some((item) => matchesSsh(item, sshQuery)) && (
+                    !sshConnections.some(({ connection }) => matchesSsh(connection, sshQuery)) && (
                       <p className="muted">{tx("没有匹配的 SSH 主机")}</p>
                     )}
                 </div>
               )}
               {!collapsed.ssh &&
-                (group?.sshConnections ?? [])
-                  .filter((connection) => matchesSsh(connection, sshQuery))
-                  .map((connection) => {
+                sshConnections
+                  .filter(({ connection }) => matchesSsh(connection, sshQuery))
+                  .map(({ connection, workspaceId }) => {
                     const roster = rosterById.get(`ssh:${connection.id}`)!;
                     return (
                       <div key={connection.id} className="ssh-connection">
                         <div
                           className="sidebar-row"
-                          onContextMenu={(event) => openConnectionMenu(event, "ssh", connection.id)}
-                          onKeyDown={(event) => openConnectionMenu(event, "ssh", connection.id)}
+                          onContextMenu={(event) =>
+                            openConnectionMenu(event, "ssh", connection.id, workspaceId)
+                          }
+                          onKeyDown={(event) =>
+                            openConnectionMenu(event, "ssh", connection.id, workspaceId)
+                          }
                         >
                           <button
                             className="row-label"
@@ -1349,9 +1579,7 @@ export function Sidebar({
                             aria-label={tx("移除 SSH 连接：{p0}", { p0: connection.name })}
                             title={tx("移除 SSH 连接")}
                             disabled={!canRemoveSsh?.(connection)}
-                            onClick={() =>
-                              setRemoval({ kind: "ssh", connection, workspaceId: group!.id })
-                            }
+                            onClick={() => setRemoval({ kind: "ssh", connection, workspaceId })}
                           >
                             <ToolbarIcon name="close" />
                           </button>
@@ -1364,7 +1592,7 @@ export function Sidebar({
                   })}
             </section>
           )}
-          {showing("redis") && addRedis && (
+          {shownView === "redis" && addRedis && (
             <section className="sidebar-section" aria-label={tx("Redis")}>
               {sectionHeader(
                 tx("Redis"),
@@ -1382,15 +1610,19 @@ export function Sidebar({
                 </button>,
               )}
               {!collapsed.redis &&
-                (group?.redisConnections ?? []).map((connection) => {
+                redisConnections.map(({ connection, workspaceId }) => {
                   const status = redisStatuses[connection.id];
                   const retained = status?.connected || status?.dirty || status?.opening;
                   return (
                     <div
                       className={`sidebar-row${selectedRedisId === connection.id ? " selected" : ""}`}
                       key={connection.id}
-                      onContextMenu={(event) => openConnectionMenu(event, "redis", connection.id)}
-                      onKeyDown={(event) => openConnectionMenu(event, "redis", connection.id)}
+                      onContextMenu={(event) =>
+                        openConnectionMenu(event, "redis", connection.id, workspaceId)
+                      }
+                      onKeyDown={(event) =>
+                        openConnectionMenu(event, "redis", connection.id, workspaceId)
+                      }
                     >
                       <button
                         className="row-label"
@@ -1421,9 +1653,7 @@ export function Sidebar({
                         title={tx("移除 Redis 连接")}
                         aria-label={tx("移除 Redis 连接：{name}", { name: connection.name })}
                         disabled={!!retained}
-                        onClick={() =>
-                          setRemoval({ kind: "redis", connection, workspaceId: group!.id })
-                        }
+                        onClick={() => setRemoval({ kind: "redis", connection, workspaceId })}
                       >
                         <ToolbarIcon name="close" />
                       </button>
@@ -1432,7 +1662,7 @@ export function Sidebar({
                 })}
             </section>
           )}
-          {showing("database") && addDatabase && (
+          {shownView === "database" && addDatabase && (
             <section className="sidebar-section" aria-label={tx("数据库")}>
               {sectionHeader(
                 tx("数据库"),
@@ -1450,7 +1680,7 @@ export function Sidebar({
                 </button>,
               )}
               {!collapsed.database &&
-                (group?.databaseConnections ?? []).map((connection) => {
+                databaseConnections.map(({ connection, workspaceId }) => {
                   const status = databaseStatuses[connection.id];
                   const retained = status?.connected || status?.busy || status?.dirty;
                   return (
@@ -1458,9 +1688,11 @@ export function Sidebar({
                       className={`sidebar-row${selectedDatabaseId === connection.id ? " selected" : ""}`}
                       key={connection.id}
                       onContextMenu={(event) =>
-                        openConnectionMenu(event, "database", connection.id)
+                        openConnectionMenu(event, "database", connection.id, workspaceId)
                       }
-                      onKeyDown={(event) => openConnectionMenu(event, "database", connection.id)}
+                      onKeyDown={(event) =>
+                        openConnectionMenu(event, "database", connection.id, workspaceId)
+                      }
                     >
                       <button
                         className="row-label"
@@ -1486,9 +1718,7 @@ export function Sidebar({
                         title={tx("移除数据库连接")}
                         aria-label={tx("移除数据库连接：{name}", { name: connection.name })}
                         disabled={!!retained}
-                        onClick={() =>
-                          setRemoval({ kind: "database", connection, workspaceId: group!.id })
-                        }
+                        onClick={() => setRemoval({ kind: "database", connection, workspaceId })}
                       >
                         <ToolbarIcon name="close" />
                       </button>
@@ -1497,9 +1727,9 @@ export function Sidebar({
                 })}
             </section>
           )}
-          {showing("projects") && looseSection("terminals")}
-          {showing("projects") && looseSection("chats")}
-          {showing("projects") && (
+          {showProjects && looseSection("terminals")}
+          {showProjects && looseSection("chats")}
+          {shownView === "projects" && (
             <section className="sidebar-section" aria-label={tx("项目")}>
               {sectionHeader(
                 tx("项目"),
@@ -1636,19 +1866,35 @@ export function Sidebar({
           >
             {popover === "workspace" ? (
               <>
-                {workspace?.groups?.map((item) => (
-                  <button
-                    key={item.id}
-                    role="menuitemradio"
-                    aria-checked={item.id === group?.id}
-                    onClick={() =>
-                      act(() => update((previous) => switchWorkspace(previous, item.id)))
-                    }
-                  >
-                    <span className="menu-check">{item.id === group?.id ? "✓" : ""}</span>
-                    {item.name}
-                  </button>
-                ))}
+                {workspace?.groups?.map((item, index) => {
+                  const mac = runtime?.platform === "macos";
+                  const shortcut = workspaceNumberBinding(settings, index, mac);
+                  return (
+                    <button
+                      key={item.id}
+                      role="menuitemradio"
+                      aria-checked={item.id === group?.id}
+                      title={item.name}
+                      aria-keyshortcuts={
+                        shortcut ? `${mac ? "Meta" : "Control"}+${index + 1}` : undefined
+                      }
+                      onClick={() =>
+                        act(() => {
+                          if (onSwitchWorkspace) onSwitchWorkspace(item.id);
+                          else update((previous) => switchWorkspace(previous, item.id));
+                        })
+                      }
+                    >
+                      <span className="menu-check">{item.id === group?.id ? "✓" : ""}</span>
+                      <span className="workspace-menu-name">{item.name}</span>
+                      {shortcut && (
+                        <kbd className="workspace-menu-shortcut">
+                          {shortcutLabel(shortcut, mac)}
+                        </kbd>
+                      )}
+                    </button>
+                  );
+                })}
                 <hr />
                 <button role="menuitem" onClick={() => act(newWorkspace)}>
                   {tx("新建工作区…")}

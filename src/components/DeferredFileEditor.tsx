@@ -3,7 +3,15 @@ import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { useFileDocument } from "../lib/useFileDocument";
 
-export function DeferredFileEditor({ editor }: { editor: ReturnType<typeof useFileDocument> }) {
+export function DeferredFileEditor({
+  editor,
+  projectDirectory,
+  repositoryRevision,
+}: {
+  editor: ReturnType<typeof useFileDocument>;
+  projectDirectory: string | null;
+  repositoryRevision: number;
+}) {
   useUiLanguage();
   const [module, setModule] = useState<typeof import("./FileEditor") | null>(null);
   const [error, setError] = useState("");
@@ -39,7 +47,11 @@ export function DeferredFileEditor({ editor }: { editor: ReturnType<typeof useFi
   if (!module) return <p role="status">{tx("正在打开文件…")}</p>;
   return (
     <>
-      <module.FileEditor editor={editor} />
+      <module.FileEditor
+        editor={editor}
+        projectDirectory={projectDirectory}
+        repositoryRevision={repositoryRevision}
+      />
       <module.UnsavedDialog editor={editor} />
     </>
   );

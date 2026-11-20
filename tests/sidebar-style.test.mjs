@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 import React, { act } from "react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 test("sidebar navigation filters existing lists without changing sessions, profiles or selection", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,6 +49,8 @@ test("sidebar navigation filters existing lists without changing sessions, profi
         name: "Project",
         directory: "D:/fixture",
         workspaceId: group.id,
+        colorGroup: "yellow",
+        pinned: true,
         sessions: [{ id: "shell", name: "Shell", shell: "default" }],
       },
     ];
@@ -59,8 +65,45 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     group.databaseConnections = [
       { id: "database", name: "Database fixture", host: "localhost", port: 3306, kind: "mysql" },
     ];
+    workspace.groups.push({
+      ...group,
+      id: "other",
+      name: "Other",
+      sshConnections: [],
+      redisConnections: [],
+      databaseConnections: [],
+    });
+    workspace.groups.push({
+      ...group,
+      id: "empty",
+      name: "Empty",
+      sshConnections: [],
+      redisConnections: [],
+      databaseConnections: [],
+    });
+    workspace.projects.push({
+      id: "other-project",
+      name: "Project",
+      directory: "D:/other",
+      workspaceId: "other",
+      pinned: true,
+      colorGroup: "red",
+      sessions: [],
+      worktrees: [{ id: "review", path: "D:/review", name: "Review", branch: "review" }],
+    });
+    const changed = new Set(["D:/fixture", "D:/review"]);
+    const checked = [];
+    mockIPC((command, { directory }) => {
+      assert.equal(command, "git_file_status");
+      checked.push(directory);
+      return {
+        changes: changed.has(directory) ? [{ path: "README.md", index: "?", working: "?" }] : [],
+      };
+    });
     const original = JSON.stringify(workspace);
     const actions = [];
+    const opened = [];
+    const menus = [];
     const record = () => actions.push("action");
     let context;
     let key = 0;
@@ -74,7 +117,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
         runtime: { platform: "windows", agents: [], agent_definitions: [] },
         update: record,
         focus: record,
-        menu: record,
+        menu: (value) => menus.push(value),
         addProject: record,
         newWorkspace: record,
         renameWorkspace: record,
@@ -84,7 +127,8 @@ test("sidebar navigation filters existing lists without changing sessions, profi
         detectedAgents: {},
         unreadCompletedSessions: new Set(),
         onSessionViewed: record,
-        onActivitySession: record,
+        onActivitySession: (id) => opened.push(id),
+        onSelectProject: (project, worktree) => opened.push([project, worktree]),
         addSsh: record,
         editSsh: record,
         canRemoveSsh: () => true,
@@ -110,6 +154,10 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     const nav = (name) =>
       document.querySelector(`.sidebar-rail [aria-label="${translate("en", name)}"]`);
     const click = (element) => act(async () => element.click());
+    const contextMenu = (element) =>
+      act(async () =>
+        element.dispatchEvent(new dom.window.MouseEvent("contextmenu", { bubbles: true })),
+      );
     const section = (name) =>
       document.querySelector(`#sidebar-sections section[aria-label="${translate("en", name)}"]`);
     localStorage.setItem(
@@ -118,6 +166,55 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     );
     await render();
     assert.ok(document.querySelector(".sidebar-rail"));
+    assert.deepEqual(
+      [...document.querySelectorAll("#sidebar-sections > section")]
+        .slice(0, 5)
+        .map((section) => section.getAttribute("aria-label")),
+      ["Red", "Yellow", "Pinned", "Active", "Git changes"],
+    );
+    const localRow = '.row-label[title$="D:\\\\fixture"]';
+    for (const label of ["黄色", "已固定", "活动", "Git 改动"])
+      assert.ok(section(label)?.querySelector(localRow), label);
+    assert.ok(document.querySelector(`[data-workspace-group="local"] ${localRow}`));
+    assert.equal(document.querySelectorAll("[data-color-group]").length, 2);
+    await contextMenu(section("黄色").querySelector(localRow));
+    assert.equal(menus.at(-1).id, "project");
+    assert.equal(menus.at(-1).allowColorGroup, true);
+    await click(section("黄色").querySelector(".section-toggle"));
+    assert.equal(section("黄色").querySelector(".row-label"), null);
+    assert.ok(section("红色").querySelector(".row-label"));
+    await click(section("黄色").querySelector(".section-toggle"));
+    await click(section("红色").querySelector(".row-label"));
+    await click(section("活动").querySelector(".row-label"));
+    await click(section("Git 改动").querySelector('.row-label[title^="Project / Review"]'));
+    assert.deepEqual(opened, [["other-project", undefined], "shell", ["other-project", "review"]]);
+    changed.clear();
+    await act(async () => window.dispatchEvent(new dom.window.Event("focus")));
+    assert.equal(section("Git 改动"), null);
+    const other = document.querySelector('[data-workspace-group="other"]');
+    assert.ok(other.querySelector('[data-project-id="other-project"]'));
+    assert.match(
+      document.querySelector('[data-workspace-group="empty"]').textContent,
+      /No projects/,
+    );
+    await click(other.querySelector(".section-toggle"));
+    assert.equal(other.querySelector('[data-project-id="other-project"]'), null);
+    assert.ok(document.querySelector('[data-workspace-group="local"] [data-project-id="project"]'));
+    await click(nav("项目与会话"));
+    assert.equal(document.querySelectorAll("[data-color-group]").length, 0);
+    await contextMenu(section("活动").querySelector(localRow));
+    assert.equal(menus.at(-1).allowColorGroup, undefined);
+    assert.equal(document.querySelector('[data-project-id="other-project"]'), null);
+    const reads = checked.length;
+    await act(async () => window.dispatchEvent(new dom.window.Event("focus")));
+    assert.equal(checked.length, reads);
+    await click(nav("全部"));
+    assert.equal(
+      document
+        .querySelector('[data-workspace-group="other"] .section-toggle')
+        .getAttribute("aria-expanded"),
+      "false",
+    );
     assert.equal(context.settings.sidebarStyle, "navigation");
     const hiddenConnections = {
       showSshConnections: false,
@@ -125,7 +222,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
       showDatabaseConnections: false,
     };
     await save(hiddenConnections);
-    for (const name of ["SSH", "Redis", "数据库"]) assert.ok(section(name));
+    for (const name of ["SSH", "Redis", "数据库"]) assert.equal(section(name), null);
     assert.equal(document.querySelectorAll(".sidebar-rail-items button").length, 5);
     assert.equal(nav("全部").getAttribute("aria-pressed"), "true");
     assert.ok(document.querySelector('.sidebar-rail [aria-label="Settings"]'));
@@ -207,7 +304,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     assert.ok(document.querySelector(".sidebar-rail"));
     assert.equal(nav("全部").getAttribute("aria-pressed"), "true");
     assert.equal(context.settings.sidebarStyle, "navigation");
-    for (const name of ["SSH", "Redis", "数据库"]) assert.ok(section(name));
+    for (const name of ["SSH", "Redis", "数据库"]) assert.equal(section(name), null);
     for (const [name, value] of Object.entries(hiddenConnections))
       assert.equal(context.settings[name], value);
     assert.equal(JSON.stringify(workspace), original);
@@ -215,6 +312,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
   } finally {
     dom.window.Storage.prototype.setItem = setItem;
     await act(async () => root.unmount());
+    clearMocks();
     await server.close();
     dom.window.close();
   }

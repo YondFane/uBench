@@ -70,6 +70,14 @@ beside **Databases** to add a connection.
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. The file-tab context menu can close all, other, left or right file tabs.
 
+In a local Git project, the file editor shows the author, time and subject for the cursor line. Use
+**Git line history** in the file toolbar to toggle it.
+[File editor guide](docs/features.md#view-the-current-lines-git-commit).
+
+Select **All** in the sidebar and right-click a project to assign it to a color group. Color groups
+appear above Pinned, Active, Git changes and the collapsible workspace groups. Use the SSH, Redis
+or Database category to browse its connections across all workspaces.
+
 In Notepad, use the right-hand contents pane to jump between Markdown headings.
 [Notepad guide](docs/features.md#navigate-markdown-headings).
 

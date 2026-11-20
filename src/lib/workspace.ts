@@ -1,5 +1,6 @@
 import { validDatabaseConfig, type DatabaseConfig } from "./database.ts";
 import { tx } from "./i18n.ts";
+import { isProjectColor, type ProjectColor } from "./project-colors.ts";
 import { validRedisConfig, type RedisConfig } from "./redis.ts";
 export interface SshOptions {
   mode?: "alias" | "direct";
@@ -183,6 +184,7 @@ export interface Project {
   sessions: SessionConfig[];
   workspaceId?: string;
   pinned?: boolean;
+  colorGroup?: ProjectColor;
   splitGroups?: SplitNode[];
   worktrees?: Worktree[];
   collapsed?: boolean;
@@ -213,6 +215,18 @@ export interface WorkspaceGroup {
   chatsCollapsed?: boolean;
 }
 export const workspaceKey = "uterm.desktop.workspace.v1";
+
+type ConnectionCollection = "sshConnections" | "redisConnections" | "databaseConnections";
+
+export function connectionOwner(
+  workspace: Workspace | null | undefined,
+  collection: ConnectionCollection,
+  id: string | null | undefined,
+) {
+  return id
+    ? workspace?.groups?.find((group) => group[collection]?.some((item) => item.id === id))
+    : undefined;
+}
 
 export interface LocalHostSession {
   id: string;
@@ -537,6 +551,7 @@ export function readWorkspace(serialized: string | null): Workspace {
       directory: project.directory,
       workspaceId: project.workspaceId,
       pinned: project.pinned === true,
+      ...(isProjectColor(project.colorGroup) ? { colorGroup: project.colorGroup } : {}),
       collapsed: project.collapsed === true,
       worktrees,
       sessions,

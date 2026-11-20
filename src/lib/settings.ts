@@ -67,6 +67,7 @@ export interface Settings {
   fontSize: number;
   fileFontSize: number;
   codeLineWrapping: boolean;
+  gitLineBlame: boolean;
   gitDiffFontSize: number;
   noteFontSize: number;
   noteFontFamily: string;
@@ -113,6 +114,7 @@ export const defaults: Settings = {
   fontSize: 14,
   fileFontSize: 14,
   codeLineWrapping: false,
+  gitLineBlame: true,
   gitDiffFontSize: 14,
   noteFontSize: 14,
   noteFontFamily: defaultMonospaceFont,
@@ -200,6 +202,11 @@ export function shortcutLabel(value: string, mac: boolean): string {
     .replace("Equal", "+")
     .replace("Arrow", "");
 }
+export function workspaceNumberBinding(settings: Settings, index: number, mac: boolean): string {
+  if (index < 0 || index >= 9) return "";
+  const key = `Mod+Digit${index + 1}`;
+  return commands.some(([id]) => binding(settings, id, mac) === key) ? "" : key;
+}
 export function shortcutCommand(
   settings: Settings,
   event: Parameters<typeof chord>[0],
@@ -220,6 +227,7 @@ export function readSettings(raw: string | null): Settings {
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
+    gitLineBlame: parsed.gitLineBlame === undefined ? defaults.gitLineBlame : parsed.gitLineBlame,
     gitDiffFontSize:
       parsed.gitDiffFontSize === undefined ? defaults.gitDiffFontSize : parsed.gitDiffFontSize,
     noteFontSize:
@@ -291,6 +299,7 @@ export function readSettings(raw: string | null): Settings {
     !finite(v.fileFontSize, 10, 32) ||
     !Number.isInteger(v.fileFontSize) ||
     typeof v.codeLineWrapping !== "boolean" ||
+    typeof v.gitLineBlame !== "boolean" ||
     !finite(v.gitDiffFontSize, 10, 32) ||
     !Number.isInteger(v.gitDiffFontSize) ||
     !finite(v.noteFontSize, 10, 32) ||

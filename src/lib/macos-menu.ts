@@ -1,6 +1,6 @@
 import type { MenuItemOptions, PredefinedMenuItemOptions } from "@tauri-apps/api/menu";
 import { activeLanguage, translate } from "./i18n.ts";
-import { binding, commands } from "./settings.ts";
+import { binding, commands, workspaceNumberBinding } from "./settings.ts";
 import type { CommandId, Settings } from "./settings.ts";
 import { sessionRosters } from "./workspace.ts";
 import type { Workspace } from "./workspace.ts";
@@ -166,11 +166,13 @@ export function buildMacosMenu(state: MacosMenuState) {
         command("previousWorkspace"),
         command("nextWorkspace"),
         separator(),
-        ...(workspace?.groups ?? []).map((group) => ({
+        ...(workspace?.groups ?? []).map((group, index) => ({
           id: `app-menu:workspace:${group.id}`,
           text: menuText(group.name),
           enabled: navigationEnabled,
           checked: group.id === workspace?.selectedWorkspace,
+          accelerator:
+            workspaceNumberBinding(settings, index, true).replace(/^Mod\+/, "Cmd+") || undefined,
         })),
       ]),
       submenu("app-menu-window", t("窗口"), [

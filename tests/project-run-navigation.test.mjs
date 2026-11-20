@@ -260,6 +260,7 @@ test("project run tabs retain drafts and keep the inspector independently usable
       [
         "Rename",
         "Pin",
+        "Temporary color group",
         "Open in File Manager",
         "Remove project",
         "Copy project path",

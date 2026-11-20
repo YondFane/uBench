@@ -47,6 +47,15 @@ export function displayLocalPath(path: string): string {
   if (/^\\\\\?\\UNC\\/i.test(windows)) return `\\\\${windows.slice(8)}`;
   return /^[a-z]:[\\/]|^\\\\/i.test(path) ? windows : path;
 }
+export function displayProjectPath(path: string): string {
+  const display = displayLocalPath(path);
+  const separator = /^[a-z]:\\|^\\\\/i.test(display) ? "\\" : "/";
+  const directories = display
+    .replace(/^[a-z]:\\/i, "")
+    .split(separator)
+    .filter(Boolean);
+  return directories.length > 3 ? separator + directories.slice(-3).join(separator) : display;
+}
 export function sshError(value: unknown): string {
   const message = value instanceof Error ? value.message : String(value);
   if (message.startsWith("CONFLICT:")) return message;

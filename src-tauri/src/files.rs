@@ -105,7 +105,7 @@ pub fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wr
     Ok(menu)
 }
 
-fn resolve(directory: &str, relative: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn resolve(directory: &str, relative: &str) -> Result<(PathBuf, PathBuf), String> {
     let root = Path::new(directory)
         .canonicalize()
         .map_err(|error| format!("无法打开项目目录：{error}"))?;

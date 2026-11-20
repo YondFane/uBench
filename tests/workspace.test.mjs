@@ -238,6 +238,21 @@ test("moving selected project chooses a remaining local project, preserving sess
   assert.equal(moved.selectedSession, "s3");
   assert.deepEqual(moved.projects[0].sessions, state.projects[0].sessions);
 });
+test("project colors survive reload and moves, with unknown colors ignored", () => {
+  const saved = fixture();
+  saved.projects[0].colorGroup = "yellow";
+  saved.projects[1].colorGroup = "unknown";
+  saved.projects[1].name = saved.projects[0].name;
+  saved.groups.push(createWorkspaceGroup("other", "Other"));
+  const workspace = readWorkspace(JSON.stringify(saved));
+  assert.equal(workspace.projects[0].colorGroup, "yellow");
+  assert.equal(workspace.projects[1].colorGroup, undefined);
+  const moved = readWorkspace(JSON.stringify(moveProject(workspace, "p1", "other")));
+  assert.equal(moved.projects[0].workspaceId, "other");
+  assert.equal(moved.projects[0].colorGroup, "yellow");
+  moved.projects[0].colorGroup = undefined;
+  assert.equal(readWorkspace(JSON.stringify(moved)).projects[0].colorGroup, undefined);
+});
 test("reorder stays within pinned peers and preserves every item", () => {
   const items = [{ id: "a" }, { id: "p", pinned: true }, { id: "b" }];
   assert.deepEqual(

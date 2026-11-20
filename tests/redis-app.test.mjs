@@ -135,11 +135,23 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
       root.render(React.createElement(SettingsProvider, null, React.createElement(App))),
     );
     assert.equal(localStorage.getItem(`${workspaceKey}.v4-backup`), original);
-    const profile = [...document.querySelectorAll("button")].find(
-      (button) => button.className === "row-label" && button.textContent.endsWith("Redis App QA"),
-    );
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
+    const openRedis = async () => {
+      await navigate("Redis connections");
+      const profile = [...document.querySelectorAll(".row-label")].find((button) =>
+        button.textContent.endsWith("Redis App QA"),
+      );
+      await act(async () => profile.click());
+    };
+    const openProject = async () => {
+      await navigate("All");
+      await act(async () =>
+        document.querySelector('.folder-row[data-project-id="java-project"] > .row-label').click(),
+      );
+    };
     const before = calls.length;
-    await act(async () => profile.click());
+    await openRedis();
     assert.equal(document.querySelectorAll("main").length, 1);
     assert.equal(document.querySelector("main > header h1").textContent, "Redis App QA");
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
@@ -174,13 +186,9 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     assert.equal(globalThis.redisAppTerminalProps.closeRequest, null);
     assert.equal(JSON.parse(localStorage.getItem(workspaceKey)).groups[0].terminals.length, 1);
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, true);
-    await act(async () => profile.click());
-    const project = [...document.querySelectorAll("button")].find(
-      (button) => button.className === "row-label" && button.textContent.endsWith("Java App QA"),
-    );
-    assert.ok(project);
+    await openRedis();
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
-    await act(async () => project.click());
+    await openProject();
     const javaAction = document
       .querySelector(".toolbar-actions .toolbar-icon-java")
       ?.closest("button");
@@ -191,10 +199,10 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     assert.equal(JSON.parse(localStorage.getItem(workspaceKey)).selectedProject, "java-project");
     assert.equal(globalThis.redisAppJavaProps.visible, true);
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, true);
-    await act(async () => profile.click());
+    await openRedis();
     assert.equal(globalThis.redisAppJavaProps.visible, false);
     assert.equal(globalThis.redisAppJavaMounts, 1);
-    await act(async () => project.click());
+    await openProject();
     assert.equal(globalThis.redisAppJavaProps.visible, false);
     const javaTab = [...document.querySelectorAll('[role="tab"]')].find((tab) =>
       tab.textContent.includes("Java ·"),

@@ -18,7 +18,7 @@ test("project actions copy paths and expand workspace choices with keyboard and 
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   try {
-    const { ProjectMenuActions } = await server.ssrLoadModule(
+    const { ProjectColorMenu, ProjectMenuActions } = await server.ssrLoadModule(
       "/src/components/ProjectMenuActions.tsx",
     );
     const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
@@ -106,6 +106,34 @@ test("project actions copy paths and expand workspace choices with keyboard and 
     await act(async () => setUiLanguage("en"));
     assert.ok(button("Copy project path"));
     assert.equal(button("Move to workspace").title, "No other workspaces");
+
+    const choices = [];
+    const renderColors = (color) =>
+      act(async () =>
+        root.render(
+          React.createElement(ProjectColorMenu, { color, select: (value) => choices.push(value) }),
+        ),
+      );
+    await renderColors("yellow");
+    const colors = button("Temporary color group");
+    await key(colors, "ArrowRight");
+    assert.deepEqual(
+      [...document.querySelectorAll('[role="menuitemradio"]')].map(
+        (item) => item.querySelector("span:nth-child(2)").textContent,
+      ),
+      ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Gray"],
+    );
+    assert.equal(document.activeElement.getAttribute("aria-checked"), "true");
+    await key(document.activeElement, "ArrowDown");
+    await act(async () => document.activeElement.click());
+    assert.deepEqual(choices, ["green"]);
+    await act(async () => button("Clear color").click());
+    assert.deepEqual(choices, ["green", undefined]);
+    await key(document.activeElement, "Escape");
+    assert.equal(document.activeElement, colors);
+    await renderColors();
+    await key(colors, "ArrowRight");
+    assert.equal(button("Clear color").disabled, true);
   } finally {
     await act(async () => root.unmount());
     await server.close();

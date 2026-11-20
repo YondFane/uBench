@@ -535,6 +535,7 @@ fn main() {
             git::git_rollback_file,
             git::git_diff,
             git::git_history,
+            git::blame::git_line_blame,
             git::git_files,
             agents::agent_definitions,
             agents::save_agents,
