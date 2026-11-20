@@ -30,6 +30,8 @@ export const noteMessages: Record<string, string> = {
   "无法保存笔记编辑器设置：{p0}": "Could not save note editor settings: {p0}",
   选区操作: "Selection actions",
   "Markdown 区块": "Markdown blocks",
+  Markdown: "Markdown",
+  "仅在记事本的可编辑 Markdown 正文中生效。": "Works only in the editable body of a Markdown note.",
   基础区块: "Basic blocks",
   页面与链接: "Pages and links",
   文本: "Text",

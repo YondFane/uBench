@@ -10,6 +10,7 @@ import type { CSSProperties, MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { localizeMessage, tx } from "../lib/i18n";
 import { readMarkdownOutline, renderMarkdownPreview } from "../lib/markdown-preview";
+import { markdownBlock, markdownCommands, markdownCommandTitle } from "../lib/markdown-commands";
 import { checkNoteBlockSize, noteBlockChange } from "../lib/note-blocks";
 import type { NoteBlock } from "../lib/note-blocks";
 import { darkLogHighlighting, noteCodeLanguage } from "../lib/note-code-language";
@@ -18,7 +19,13 @@ import type { NoteSelectionAction } from "../lib/note-selection";
 import type { Notes } from "../lib/useNotes";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { useSettings } from "../lib/SettingsContext";
-import { interfaceFonts, terminalFonts } from "../lib/settings";
+import {
+  interfaceFonts,
+  markdownBinding,
+  markdownShortcutCommand,
+  shortcutLabel,
+  terminalFonts,
+} from "../lib/settings";
 import type { Settings } from "../lib/settings";
 import { isLightInterfaceTheme } from "../lib/interface-themes";
 import { CodeEditor } from "./FileEditor";
@@ -28,7 +35,8 @@ import { NoteOutline } from "./NoteOutline";
 import { SidebarIcon, ToolbarIcon } from "./SidebarIcon";
 
 type Mode = "edit" | "split" | "preview";
-type SelectionMenu = { view: EditorView; state: EditorState; x: number; y: number };
+type EditorTarget = { view: EditorView; state: EditorState };
+type SelectionMenu = EditorTarget & { x: number; y: number };
 const noteFonts = [...terminalFonts, ...interfaceFonts];
 const splitWidth = 720;
 const outlineWidth = 208;
@@ -57,6 +65,7 @@ export default function NotesEditor({
 }) {
   useUiLanguage();
   const { light, settings, save, resizeFont } = useSettings();
+  const mac = navigator.platform.startsWith("Mac");
   const [preferencesError, setPreferencesError] = useState("");
   const { note } = notes;
   const region = useRef<HTMLElement>(null);
@@ -80,7 +89,7 @@ export default function NotesEditor({
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenu | null>(null);
   const [blockDialog, setBlockDialog] = useState<{
     kind: NoteBlockDialogKind;
-    target: SelectionMenu;
+    target: EditorTarget;
   } | null>(null);
   const [selectionError, setSelectionError] = useState("");
   const selectionPopup = useRef<HTMLDivElement>(null);
@@ -324,7 +333,7 @@ export default function NotesEditor({
     showSelectionMenu(view, event.clientX, event.clientY);
   }
 
-  function hasMenuTarget(target: SelectionMenu) {
+  function hasMenuTarget(target: EditorTarget) {
     return (
       body.current === target.view &&
       target.view.state.doc === target.state.doc &&
@@ -332,7 +341,7 @@ export default function NotesEditor({
     );
   }
 
-  function blockEdit(target: SelectionMenu, block: NoteBlock) {
+  function blockEdit(target: EditorTarget, block: NoteBlock) {
     const result = noteBlockChange(target.view.state, block);
     checkNoteBlockSize(target.view.state, result.changes, lineEnding, bom);
     return { ...result, annotations: isolateHistory.of("full"), scrollIntoView: true };
@@ -342,8 +351,7 @@ export default function NotesEditor({
     return reason instanceof RangeError ? tx("笔记大小不能超过 2 MB。") : localizeMessage(reason);
   }
 
-  function applyBlock(block: NoteBlock) {
-    const target = selectionMenu;
+  function applyBlock(block: NoteBlock, target: EditorTarget | null = selectionMenu) {
     setSelectionMenu(null);
     if (!target || !hasMenuTarget(target) || notes.busy || target.view.state.readOnly) return;
     try {
@@ -354,13 +362,12 @@ export default function NotesEditor({
     target.view.focus();
   }
 
-  function promptForBlock(kind: NoteBlockDialogKind) {
-    if (selectionMenu && hasMenuTarget(selectionMenu) && !notes.busy)
-      setBlockDialog({ kind, target: selectionMenu });
+  function promptForBlock(kind: NoteBlockDialogKind, target: EditorTarget | null = selectionMenu) {
+    if (target && hasMenuTarget(target) && !notes.busy) setBlockDialog({ kind, target });
     setSelectionMenu(null);
   }
 
-  async function submitBlock(request: NoteBlockRequest, target: SelectionMenu) {
+  async function submitBlock(request: NoteBlockRequest, target: EditorTarget) {
     if (!note || !hasMenuTarget(target) || notes.busy || target.view.state.readOnly)
       return tx("笔记已切换，请重新打开菜单。");
     try {
@@ -424,7 +431,7 @@ export default function NotesEditor({
     preferences: Partial<Pick<Settings, "noteFontFamily" | "noteLineWrapping">>,
   ) {
     try {
-      save({ ...settings, ...preferences }, navigator.platform.startsWith("Mac"));
+      save({ ...settings, ...preferences }, mac);
       setPreferencesError("");
     } catch (reason) {
       setPreferencesError(tx("无法保存笔记编辑器设置：{p0}", { p0: localizeMessage(reason) }));
@@ -433,7 +440,7 @@ export default function NotesEditor({
 
   function resizeNoteFont(delta: number) {
     try {
-      resizeFont("noteFontSize", delta, navigator.platform.startsWith("Mac"));
+      resizeFont("noteFontSize", delta, mac);
       setPreferencesError("");
     } catch (reason) {
       setPreferencesError(tx("无法保存字号：{p0}", { p0: localizeMessage(reason) }));
@@ -712,12 +719,37 @@ export default function NotesEditor({
               inert={preview && mode === "preview"}
               onContextMenu={openSelectionMenu}
               onKeyDownCapture={(event) => {
-                if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
-                const view = menuView(event.target, false);
-                if (!view) return;
+                if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+                  const view = menuView(event.target, false);
+                  if (!view) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  showSelectionMenu(view);
+                  return;
+                }
+                const view = body.current;
+                if (
+                  event.defaultPrevented ||
+                  !markdown ||
+                  editingTitle ||
+                  notes.busy ||
+                  notes.trashed ||
+                  selectionMenu ||
+                  blockDialog ||
+                  !view ||
+                  view.state.readOnly ||
+                  view.composing ||
+                  !view.hasFocus ||
+                  !view.contentDOM.contains(event.target as Node)
+                )
+                  return;
+                const command = markdownShortcutCommand(settings, event.nativeEvent, mac);
+                if (!command) return;
                 event.preventDefault();
                 event.stopPropagation();
-                showSelectionMenu(view);
+                const target = { view, state: view.state };
+                if (command === "code") promptForBlock(command, target);
+                else applyBlock(markdownBlock(command), target);
               }}
             >
               <CodeEditor
@@ -837,49 +869,25 @@ export default function NotesEditor({
               <>
                 <div role="group" aria-label={tx("基础区块")}>
                   <p aria-hidden="true">{tx("基础区块")}</p>
-                  {(
-                    [
-                      [{ kind: "text" }, tx("文本"), ""],
-                      [{ kind: "h1" }, tx("标题 {p0}", { p0: 1 }), "#"],
-                      [{ kind: "h2" }, tx("标题 {p0}", { p0: 2 }), "##"],
-                      [{ kind: "h3" }, tx("标题 {p0}", { p0: 3 }), "###"],
-                      [{ kind: "h4" }, tx("标题 {p0}", { p0: 4 }), "####"],
-                      [{ kind: "bullet" }, tx("项目符号列表"), "-"],
-                      [{ kind: "ordered" }, tx("有序列表"), "1."],
-                      [{ kind: "task" }, tx("待办事项"), "[ ]"],
-                      [{ kind: "details", title: tx("折叠标题") }, tx("折叠列表"), ""],
-                      [{ kind: "annotation", placeholder: tx("在此输入标注") }, tx("标注"), ""],
-                      [{ kind: "quote" }, tx("引用"), ">"],
-                      [
-                        {
-                          kind: "table",
-                          headers: [tx("列 {p0}", { p0: 1 }), tx("列 {p0}", { p0: 2 })],
-                        },
-                        tx("表格"),
-                        "|",
-                      ],
-                      [{ kind: "divider" }, tx("分隔线"), "---"],
-                    ] satisfies [NoteBlock, string, string][]
-                  ).map(([block, label, hint]) => (
-                    <button
-                      type="button"
-                      key={block.kind}
-                      role="menuitem"
-                      onClick={() => applyBlock(block)}
-                    >
-                      <span>{label}</span>
-                      {hint && <span aria-hidden="true">{hint}</span>}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-haspopup="dialog"
-                    onClick={() => promptForBlock("code")}
-                  >
-                    <span>{tx("代码")}</span>
-                    <span aria-hidden="true">{"```"}</span>
-                  </button>
+                  {markdownCommands.map(([command, title]) => {
+                    const key = markdownBinding(settings, command, mac);
+                    return (
+                      <button
+                        type="button"
+                        key={command}
+                        role="menuitem"
+                        aria-haspopup={command === "code" ? "dialog" : undefined}
+                        onClick={() =>
+                          command === "code"
+                            ? promptForBlock(command)
+                            : applyBlock(markdownBlock(command))
+                        }
+                      >
+                        <span>{markdownCommandTitle(title)}</span>
+                        {key && <kbd>{shortcutLabel(key, mac)}</kbd>}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div role="group" aria-label={tx("页面与链接")}>
                   <p aria-hidden="true">{tx("页面与链接")}</p>

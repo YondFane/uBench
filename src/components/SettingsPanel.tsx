@@ -15,21 +15,14 @@ import { AgentSettings } from "./AgentPanel";
 import { canRemoveWorkspace, createWorkspaceGroup, removeWorkspace } from "../lib/workspace";
 import type { Workspace } from "../lib/workspace";
 import { useSettings } from "../lib/SettingsContext";
-import {
-  availableAgents,
-  binding,
-  chord,
-  commands,
-  interfaceFonts,
-  shortcutLabel,
-  terminalFonts,
-} from "../lib/settings";
-import type { Settings, CommandId } from "../lib/settings";
+import { availableAgents, interfaceFonts, terminalFonts } from "../lib/settings";
+import type { Settings } from "../lib/settings";
 import type { Updates } from "../lib/useUpdates";
 import type { RuntimeInfo } from "../lib/desktop";
 import { themes, importTheme } from "../lib/themes";
 import { activeLanguage, languageOptions, translate } from "../lib/i18n";
 import { ToolbarIcon } from "./SidebarIcon";
+import { ShortcutSettings } from "./ShortcutSettings";
 const releaseMarkdown = new MarkdownIt({ html: false, linkify: false });
 function FontSelect({
   value,
@@ -211,7 +204,6 @@ export function SettingsPanel({
   });
   const themeFile = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState("");
-  const [recording, setRecording] = useState<CommandId | null>(null);
   const [control, setControl] = useState<ControlStatus | null>(null);
   const [launcher, setLauncher] = useState("");
   const [busy, setBusy] = useState(false);
@@ -315,10 +307,7 @@ export function SettingsPanel({
               key={name}
               aria-pressed={tab === name}
               disabled={mavenBusy}
-              onClick={() => {
-                setTab(name);
-                setRecording(null);
-              }}
+              onClick={() => setTab(name)}
             >
               {t(name)}
             </button>
@@ -905,45 +894,7 @@ export function SettingsPanel({
               <p className="muted">{tx("默认 Shell 和 Agent 仅用于新建会话。")}</p>
             </>
           )}
-          {tab === "快捷键" && (
-            <>
-              <p className="muted">{tx("点击快捷键后按下新组合。Escape 取消，Backspace 清除。")}</p>
-              <div className="shortcut-list">
-                {commands.map(([id, title]) => (
-                  <label key={id}>
-                    <span>{tx(title)}</span>
-                    <button
-                      className={recording === id ? "recording" : ""}
-                      onClick={(event) => {
-                        setRecording(id);
-                        event.currentTarget.focus();
-                      }}
-                      onKeyDown={(event) => {
-                        if (recording !== id) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (event.key === "Escape") {
-                          setRecording(null);
-                          return;
-                        }
-                        if (event.nativeEvent.isComposing) return;
-                        const value =
-                          event.key === "Backspace" ? "" : chord(event.nativeEvent, mac);
-                        if (!value && event.key !== "Backspace") return;
-                        change({ shortcuts: { ...settings.shortcuts, [id]: value } });
-                        setRecording(null);
-                      }}
-                    >
-                      {recording === id
-                        ? tx("按下快捷键…")
-                        : shortcutLabel(binding(settings, id, mac), mac) || tx("未设置")}
-                    </button>
-                  </label>
-                ))}
-              </div>
-              <button onClick={() => change({ shortcuts: {} })}>{tx("恢复默认快捷键")}</button>
-            </>
-          )}
+          {tab === "快捷键" && <ShortcutSettings settings={settings} mac={mac} save={save} />}
           {tab === "Agent" && (
             <>
               <p>{tx("配置 Agent 程序、启动参数、Hooks 和任务通知。")}</p>

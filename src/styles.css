@@ -2800,7 +2800,7 @@ select:focus-visible {
   margin: 0 0 18px;
   font-size: 15px;
 }
-.settings-content .development-settings-tabs {
+.settings-content :is(.development-settings-tabs, .settings-shortcut-tabs) {
   flex-wrap: wrap;
   margin-bottom: 12px;
   padding: 0 0 8px;
@@ -6608,6 +6608,9 @@ button:hover:not(:disabled) > .close-icon > circle {
   display: grid;
   gap: 6px;
 }
+.notes-notebook-field + .notes-notebook-field {
+  margin-top: 10px;
+}
 .notes-notebook-field :is(input, select) {
   min-width: 0;
 }
@@ -6749,9 +6752,10 @@ button:hover:not(:disabled) > .close-icon > circle {
 .notes-block-menu button:is(:hover, :focus-visible) {
   background: var(--ui-hover);
 }
-.notes-block-menu button > [aria-hidden] {
+.notes-block-menu kbd {
   color: var(--ui-muted);
   font-family: monospace;
+  white-space: nowrap;
 }
 .note-block-dialog {
   max-height: calc(100vh - 24px);

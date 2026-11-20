@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -31,6 +32,10 @@ impl NoteFormat {
             Self::Txt => "txt",
             Self::Md => "md",
         }
+    }
+
+    fn body_path(self, directory: &Path) -> PathBuf {
+        directory.join(format!("note.{}", self.extension()))
     }
 }
 
@@ -281,7 +286,7 @@ impl Store {
         {
             metadata.notebook_id = None;
         }
-        let path = directory.join(format!("note.{}", metadata.format.extension()));
+        let path = metadata.format.body_path(&directory);
         require_regular_file(&path)?;
         let bytes = read_bytes(&path, TEXT_LIMIT)?;
         let content = checked_text(&bytes)?;
@@ -379,10 +384,7 @@ impl Store {
             &staging.path().join("meta.json"),
             &serde_json::to_vec(&metadata).map_err(|e| e.to_string())?,
         )?;
-        write_atomic(
-            &staging.path().join(format!("note.{}", format.extension())),
-            content.as_bytes(),
-        )?;
+        write_atomic(&format.body_path(staging.path()), content.as_bytes())?;
         fs::rename(staging.path(), folder.join(&id)).map_err(io_error)?;
         self.read_with_notebooks(&id, false, &notebooks)
     }
@@ -394,12 +396,23 @@ impl Store {
             return Err("CONFLICT:笔记已在其他位置修改。".into());
         }
         if note.content != content {
-            let path = self
-                .entry(id, false)?
-                .join(format!("note.{}", note.summary.metadata.format.extension()));
+            let path = note
+                .summary
+                .metadata
+                .format
+                .body_path(&self.entry(id, false)?);
             write_atomic(&path, content.as_bytes())?;
         }
         self.read(id, false)
+    }
+
+    fn reveal_path(&self, id: &str) -> Result<PathBuf, String> {
+        let note = self.read(id, false)?;
+        Ok(note
+            .summary
+            .metadata
+            .format
+            .body_path(&self.entry(id, false)?))
     }
 
     fn update(&self, id: &str, change: NoteChange) -> Result<(), String> {
@@ -516,6 +529,17 @@ pub async fn notebook_remove(app: tauri::AppHandle, id: String) -> Result<(), St
 #[tauri::command]
 pub async fn note_read(app: tauri::AppHandle, id: String, trashed: bool) -> Result<Note, String> {
     with_store(app, move |store| store.read(&id, trashed)).await
+}
+
+#[tauri::command]
+pub async fn note_reveal(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    with_store(app.clone(), move |store| {
+        let path = store.reveal_path(&id)?;
+        app.opener()
+            .reveal_item_in_dir(path)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -684,6 +708,13 @@ mod tests {
         let plain = store
             .save(&plain.summary.id, "pnpm TEST", &plain.revision)
             .unwrap();
+        let markdown_path = store.reveal_path(id).unwrap();
+        assert!(markdown_path.ends_with("note.md"));
+        assert_eq!(fs::read_to_string(markdown_path).unwrap(), markdown.content);
+        let plain_path = store.reveal_path(&plain.summary.id).unwrap();
+        assert!(plain_path.ends_with("note.txt"));
+        assert_eq!(fs::read_to_string(plain_path).unwrap(), "pnpm TEST");
+        assert!(store.reveal_path("../active").is_err());
         store.update(id, NoteChange::Pin { pinned: true }).unwrap();
         store
             .update(
@@ -702,6 +733,7 @@ mod tests {
         );
         assert_eq!(reopened.list(false, "新标题").unwrap().notes[0].id, *id);
         reopened.update(id, NoteChange::Trash).unwrap();
+        assert!(reopened.reveal_path(id).is_err());
         assert!(reopened.read(id, false).is_err());
         assert_eq!(reopened.read(id, true).unwrap().content, markdown.content);
         reopened.update(id, NoteChange::Restore).unwrap();
@@ -859,12 +891,14 @@ mod tests {
             .join("note.txt");
         fs::remove_file(&body).unwrap();
         symlink(&outside, &body).unwrap();
+        assert!(store.reveal_path(&note.summary.id).is_err());
         assert!(store
             .save(&note.summary.id, "new content", &note.revision)
             .is_err());
         assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
         let elsewhere = Uuid::new_v4().to_string();
         symlink(data.path(), store.folder(false).join(&elsewhere)).unwrap();
+        assert!(store.reveal_path(&elsewhere).is_err());
         assert!(store.read(&elsewhere, false).is_err());
     }
 }

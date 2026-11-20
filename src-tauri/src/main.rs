@@ -512,6 +512,7 @@ fn main() {
             notes::notebook_save,
             notes::notebook_remove,
             notes::note_read,
+            notes::note_reveal,
             notes::note_create,
             notes::note_save,
             notes::note_update,

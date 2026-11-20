@@ -4,6 +4,8 @@ import type { Theme } from "./themes.ts";
 import type { LanguagePreference } from "./i18n.ts";
 import { interfaceThemes } from "./interface-themes.ts";
 import type { InterfaceThemeId } from "./interface-themes.ts";
+import { markdownCommands, markdownCommandTitle } from "./markdown-commands.ts";
+import type { MarkdownCommandId } from "./markdown-commands.ts";
 export const settingsKey = "uterm.desktop.settings.v1";
 export const commands = [
   ["palette", "命令面板", "Mod+Shift+KeyP"],
@@ -87,6 +89,7 @@ export interface Settings {
   usageRemote: boolean;
   usageRefreshInterval: number;
   shortcuts: Partial<Record<CommandId, string>>;
+  markdownShortcuts: Partial<Record<MarkdownCommandId, string>>;
 }
 export const defaults: Settings = {
   automaticUpdates: false,
@@ -134,6 +137,7 @@ export const defaults: Settings = {
   usageRemote: true,
   usageRefreshInterval: 60,
   shortcuts: {},
+  markdownShortcuts: {},
 };
 export const interfaceFonts = [
   ["系统默认", defaults.interfaceFont],
@@ -171,17 +175,17 @@ export function binding(settings: Settings, id: CommandId, mac: boolean): string
     return "";
   return fallback;
 }
+const shortcutCode =
+  /^(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Comma|Period|Slash|BracketLeft|BracketRight|Enter|Backslash|Minus|Equal)$/;
+const shortcutShape =
+  /^Mod\+(Alt\+)?(Shift\+)?(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Comma|Period|Slash|BracketLeft|BracketRight|Enter|Backslash|Minus|Equal)$/;
+
 export function chord(
   event: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "code">,
   mac: boolean,
 ): string {
   if (mac ? event.ctrlKey || !event.metaKey : event.metaKey || !event.ctrlKey) return "";
-  if (
-    !/^(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Comma|Period|Slash|BracketLeft|BracketRight|Enter|Backslash|Minus|Equal)$/.test(
-      event.code,
-    )
-  )
-    return "";
+  if (!shortcutCode.test(event.code)) return "";
   return [
     "Mod",
     ...(event.altKey ? ["Alt"] : []),
@@ -196,6 +200,9 @@ export function shortcutLabel(value: string, mac: boolean): string {
     .replace("Shift", mac ? "⇧" : "Shift")
     .replace(/Key|Digit/g, "")
     .replace("Comma", ",")
+    .replace("Period", ".")
+    .replace("Slash", "/")
+    .replace("Backslash", "\\")
     .replace("BracketLeft", "[")
     .replace("BracketRight", "]")
     .replace("Minus", "-")
@@ -214,16 +221,52 @@ export function shortcutCommand(
 ): CommandId | undefined {
   const key = chord(event, mac);
   if (!key) return;
+  return generalCommandForKey(settings, key, mac);
+}
+function generalCommandForKey(
+  settings: Settings,
+  key: string,
+  mac: boolean,
+): CommandId | undefined {
   const exact = commands.find(([id]) => binding(settings, id, mac) === key);
   if (exact) return exact[0];
   if (key === "Mod+Shift+Equal" && binding(settings, "fontIncrease", mac) === "Mod+Equal")
     return "fontIncrease";
 }
+export function markdownBinding(settings: Settings, id: MarkdownCommandId, mac: boolean): string {
+  const custom = settings.markdownShortcuts[id];
+  if (custom !== undefined) return custom;
+  const fallback = markdownCommands.find(([command]) => command === id)?.[2] ?? "";
+  // A new default must never take a key already assigned in an older configuration.
+  // 新增默认键位不能占用旧设置中已分配的快捷键。
+  return generalCommandForKey(settings, fallback, mac) ? "" : fallback;
+}
+export function markdownShortcutCommand(
+  settings: Settings,
+  event: Pick<
+    KeyboardEvent,
+    | "code"
+    | "metaKey"
+    | "ctrlKey"
+    | "altKey"
+    | "shiftKey"
+    | "isComposing"
+    | "repeat"
+    | "getModifierState"
+  >,
+  mac: boolean,
+): MarkdownCommandId | undefined {
+  if (event.isComposing || event.repeat || event.getModifierState("AltGraph")) return;
+  const key = chord(event, mac);
+  if (key && !generalCommandForKey(settings, key, mac))
+    return markdownCommands.find(([id]) => markdownBinding(settings, id, mac) === key)?.[0];
+}
 export function readSettings(raw: string | null): Settings {
-  if (raw === null) return { ...defaults, shortcuts: {} };
+  if (raw === null) return { ...defaults, shortcuts: {}, markdownShortcuts: {} };
   const parsed = JSON.parse(raw);
   const v = parsed?.version === 1 && {
     ...parsed,
+    markdownShortcuts: parsed.markdownShortcuts === undefined ? {} : parsed.markdownShortcuts,
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
@@ -327,7 +370,10 @@ export function readSettings(raw: string | null): Settings {
     !finite(v.usageRefreshInterval, 10, 3600) ||
     !v.shortcuts ||
     typeof v.shortcuts !== "object" ||
-    Array.isArray(v.shortcuts)
+    Array.isArray(v.shortcuts) ||
+    !v.markdownShortcuts ||
+    typeof v.markdownShortcuts !== "object" ||
+    Array.isArray(v.markdownShortcuts)
   )
     throw new Error(tx("设置文件无效，原数据已保留。请恢复默认设置后重试。"));
   if (
@@ -350,27 +396,29 @@ export function readSettings(raw: string | null): Settings {
     !["system", "zh-Hans", "en"].includes(v.language)
   )
     throw new Error(tx("外观设置无效，原数据已保留。"));
-  for (const [key, value] of Object.entries(v.shortcuts)) {
-    if (
-      !commands.some((item) => item[0] === key) ||
-      typeof value !== "string" ||
-      (value &&
-        !/^Mod\+(Alt\+)?(Shift\+)?(Key[A-Z]|Digit[0-9]|Arrow(Left|Right|Up|Down)|Comma|Period|Slash|BracketLeft|BracketRight|Enter|Backslash|Minus|Equal)$/.test(
-          value,
-        ))
-    )
-      throw new Error(tx("快捷键配置无效，原数据已保留。"));
+  for (const [bindings, group] of [
+    [v.shortcuts, commands],
+    [v.markdownShortcuts, markdownCommands],
+  ] as const) {
+    for (const [key, value] of Object.entries(bindings)) {
+      if (
+        !group.some((item) => item[0] === key) ||
+        typeof value !== "string" ||
+        (value && !shortcutShape.test(value))
+      )
+        throw new Error(tx("快捷键配置无效，原数据已保留。"));
+    }
   }
   return {
     ...(Object.fromEntries(Object.keys(defaults).map((key) => [key, v[key]])) as Settings),
     shortcuts: { ...v.shortcuts },
+    markdownShortcuts: { ...v.markdownShortcuts },
   };
 }
 export function validateShortcuts(settings: Settings, mac: boolean): void {
   const used = new Map<string, string>();
-  for (const [id, title] of commands) {
-    const key = binding(settings, id, mac);
-    if (!key) continue;
+  function register(key: string, title: string) {
+    if (!key) return;
     if (
       [
         "Mod+KeyC",
@@ -384,10 +432,24 @@ export function validateShortcuts(settings: Settings, mac: boolean): void {
         "Mod+KeyH",
       ].includes(key)
     )
-      throw new Error(tx("{p0}：此快捷键由系统或编辑器使用。", { p0: tx(title) }));
+      throw new Error(tx("{p0}：此快捷键由系统或编辑器使用。", { p0: title }));
     if (used.has(key))
-      throw new Error(tx("{p0} 与 {p1} 的快捷键重复。", { p0: tx(title), p1: tx(used.get(key)!) }));
+      throw new Error(tx("{p0} 与 {p1} 的快捷键重复。", { p0: title, p1: used.get(key)! }));
     used.set(key, title);
+  }
+  for (const [id, title] of commands) register(binding(settings, id, mac), tx(title));
+  if (generalCommandForKey(settings, "Mod+Shift+Equal", mac) === "fontIncrease")
+    used.set("Mod+Shift+Equal", tx("增大内容字号"));
+  for (let index = 0; index < 9; index += 1) {
+    const key = workspaceNumberBinding(settings, index, mac);
+    if (key) used.set(key, tx("切换工作区"));
+  }
+  for (const [id, label] of markdownCommands) {
+    const key = markdownBinding(settings, id, mac);
+    const title = markdownCommandTitle(label);
+    if (["Mod+KeyF", "Mod+KeyY"].includes(key) && !used.has(key))
+      throw new Error(tx("{p0}：此快捷键由系统或编辑器使用。", { p0: title }));
+    register(key, title);
   }
 }
 export function sessionLink(id: string): string {

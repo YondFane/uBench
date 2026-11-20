@@ -88,7 +88,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const old = localStorage.getItem(settingsKey);
     if (old) localStorage.setItem(`${settingsKey}.backup`, old);
     localStorage.setItem(settingsKey, JSON.stringify(defaults));
-    const checked = { ...defaults, shortcuts: {} };
+    const checked = readSettings(null);
     currentSettings.current = checked;
     setSettings(checked);
     setError("");

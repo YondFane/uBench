@@ -2314,13 +2314,35 @@ Block edits can be undone and are saved automatically. Collapsible lists and cal
 Markdown quote markers `> [!DETAILS] Title` and `> [!NOTE]`. Other readers can display them as
 quotes. Page links refer to local notes in uTerm.
 
+### Markdown keyboard shortcuts
+
+Open **Settings → Keyboard shortcuts → Markdown**. The **General** tab opens first. Click a binding
+and press a new combination, Backspace to clear it, or Esc to cancel. A conflict keeps the current
+binding and names the other command. **Reset keyboard shortcuts** applies to the selected tab.
+Custom and cleared bindings are saved across restarts.
+
+Shortcuts work in the editable Markdown body in Edit and Side by side. The right-click menu shows
+the current bindings. The defaults use Cmd+Option on macOS and Ctrl+Alt on Windows and Linux. If an
+existing General binding already uses a default key, assign a different key in Markdown.
+
+| Key        | Action                                    |
+| ---------- | ----------------------------------------- |
+| 0          | Text                                      |
+| 1–4        | Heading 1–4                               |
+| 5, 6, 7    | Bulleted list, numbered list, task list   |
+| 8, 9       | Quote, code block                         |
+| J, A, T, E | Collapsible list, callout, table, divider |
+
 ### Find, import and organize notes
 
 - Open **+ → New notebook** and enter a name. Choose a notebook above the search box to see its
   notes. New notes and imports go into the selected notebook. **All notes** shows every note, and
   **Unfiled** shows notes without a notebook.
-- Use **Move to notebook…** in a note's menu. The list menu can rename or delete the selected
-  notebook. Deleting a notebook moves its notes to **Unfiled**.
+- Right-click a note and choose **Move to notebook…**. Pick an existing notebook, choose
+  **Unfiled**, or choose **New notebook** and enter a name in the same dialog. The list menu can
+  rename or delete the selected notebook. Deleting a notebook moves its notes to **Unfiled**.
+- **Open in File Manager** saves pending note edits first, then selects the clicked note's stored
+  `.txt` or `.md` file. If saving fails, resolve the error before trying again.
 - Search titles and contents in the current view. Pin a note from its action menu to keep it above
   recently edited notes.
 - Choose **Import file…** from **New note** to copy a UTF-8 `.txt` or `.md` file into Notepad.
@@ -2341,6 +2363,18 @@ invalid input, and case conversion across multiple selections.
 Markdown block checks cover indentation, selection boundaries, single-step undo, the serialized size
 limit, and preview markup. Linked note checks cover creation and save failures, renamed or moved
 targets, and missing targets.
+
+Shortcut tests cover the 14 defaults, saved and cleared bindings, conflicts, and IME and AltGr
+input. File-action tests verify that a save conflict blocks opening the file manager, a failed move
+can retry against its newly created notebook, and the Rust command resolves only active note files
+inside the note store.
+
+The isolated Linux x64 Tauri app verified shortcut recording, conflict feedback, clearing and
+restarting, independent resets, menu hints, and focus in Edit and Side by side. The checks also
+covered Preview, plain text, titles, search, and Trash, and verified the English and Chinese
+settings labels. The desktop app moved a note to a newly created notebook, to an existing one, and
+to Unfiled. Thunar selected both stored file types after the editor saved changes. macOS and Windows
+runtime checks for these actions remain pending.
 
 Markdown outline tests cover source lines, repeated titles and fenced code. An isolated Linux x64
 Tauri window verified jumps in all three view modes, live title updates, long titles, keyboard

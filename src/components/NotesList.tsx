@@ -26,6 +26,7 @@ export function NotesList({ notes }: { notes: Notes }) {
   const [purge, setPurge] = useState<NoteSummary | null>(null);
   const [notebookDialog, setNotebookDialog] = useState<NotebookDialog | null>(null);
   const [notebookSubmitted, setNotebookSubmitted] = useState(false);
+  const [moveDestination, setMoveDestination] = useState("");
   const notebookModal = useRef<HTMLDialogElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
@@ -72,6 +73,7 @@ export function NotesList({ notes }: { notes: Notes }) {
 
   function openNotebookDialog(dialog: NotebookDialog) {
     setNotebookSubmitted(false);
+    if (dialog.kind === "move") setMoveDestination(dialog.note.notebookId ?? "");
     setNotebookDialog(dialog);
   }
 
@@ -348,10 +350,10 @@ export function NotesList({ notes }: { notes: Notes }) {
                   menu.note.pinned ? tx("取消置顶") : tx("置顶"),
                   () => void notes.update(menu.note.id, { kind: "pin", pinned: !menu.note.pinned }),
                 )}
-                {notebooks.length > 0 &&
-                  menuItem(tx("移动到笔记本…"), () =>
-                    openNotebookDialog({ kind: "move", note: menu.note }),
-                  )}
+                {menuItem(tx("移动到笔记本…"), () =>
+                  openNotebookDialog({ kind: "move", note: menu.note }),
+                )}
+                {menuItem(tx("在文件管理器中打开"), () => void notes.revealNote(menu.note.id))}
                 {menuItem(tx("导出笔记"), () => void notes.exportNote(menu.note.id))}
                 {menuItem(
                   tx("移至回收站"),
@@ -389,10 +391,17 @@ export function NotesList({ notes }: { notes: Notes }) {
                 setNotebookSubmitted(true);
                 let ok: boolean;
                 if (notebookDialog.kind === "move") {
-                  const notebookId = String(values.get("notebookId") ?? "") || null;
+                  const id = notebookDialog.note.id;
+                  const notebookId = moveDestination || null;
                   ok =
-                    notebookId === (notebookDialog.note.notebookId ?? null) ||
-                    (await notes.update(notebookDialog.note.id, { kind: "move", notebookId }));
+                    notebookId === "new"
+                      ? await notes.moveToNewNotebook(
+                          id,
+                          String(values.get("title") ?? ""),
+                          setMoveDestination,
+                        )
+                      : notebookId === (notebookDialog.note.notebookId ?? null) ||
+                        (await notes.update(id, { kind: "move", notebookId }));
                 } else if (notebookDialog.kind === "remove") {
                   ok = await notes.removeNotebook(notebookDialog.notebook.id);
                 } else {
@@ -405,22 +414,31 @@ export function NotesList({ notes }: { notes: Notes }) {
               }}
             >
               {notebookDialog.kind === "move" ? (
-                <label className="notes-notebook-field">
-                  {tx("目标笔记本")}
-                  <select
-                    name="notebookId"
-                    defaultValue={notebookDialog.note.notebookId ?? ""}
-                    disabled={notes.busy}
-                    autoFocus
-                  >
-                    <option value="">{tx("未归类")}</option>
-                    {notebooks.map((book) => (
-                      <option key={book.id} value={book.id}>
-                        {book.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <>
+                  <label className="notes-notebook-field">
+                    {tx("目标笔记本")}
+                    <select
+                      value={moveDestination}
+                      onChange={(event) => setMoveDestination(event.currentTarget.value)}
+                      disabled={notes.busy}
+                      autoFocus
+                    >
+                      <option value="">{tx("未归类")}</option>
+                      {notebooks.map((book) => (
+                        <option key={book.id} value={book.id}>
+                          {book.title}
+                        </option>
+                      ))}
+                      <option value="new">{tx("新建笔记本")}</option>
+                    </select>
+                  </label>
+                  {moveDestination === "new" && (
+                    <label className="notes-notebook-field">
+                      {tx("笔记本名称")}
+                      <input name="title" maxLength={320} required disabled={notes.busy} />
+                    </label>
+                  )}
+                </>
               ) : notebookDialog.kind === "remove" ? (
                 <p>
                   {tx("删除笔记本「{p0}」？其中的笔记将移至「未归类」。", {

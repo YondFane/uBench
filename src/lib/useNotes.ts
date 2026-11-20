@@ -279,21 +279,29 @@ export function useNotes() {
     });
   }
 
-  function update(id: string, change: NoteChange) {
+  function revealNote(id: string) {
     return run(async () => {
-      await invoke("note_update", { id, change });
-      const value = current.current;
-      if (value?.id === id) {
-        if (change.kind === "rename") setDocument({ ...value, title: change.title.trim() });
-        else if (change.kind === "pin") setDocument({ ...value, pinned: change.pinned });
-        else if (change.kind === "move") {
-          const moved = { ...value, notebookId: change.notebookId ?? undefined };
-          if (inNotebook(moved, notebookScope)) setDocument(moved);
-          else selectDocument(null);
-        } else selectDocument(null);
-      }
-      refresh();
+      await invoke("note_reveal", { id });
     });
+  }
+
+  async function applyChange(id: string, change: NoteChange) {
+    await invoke("note_update", { id, change });
+    const value = current.current;
+    if (value?.id === id) {
+      if (change.kind === "rename") setDocument({ ...value, title: change.title.trim() });
+      else if (change.kind === "pin") setDocument({ ...value, pinned: change.pinned });
+      else if (change.kind === "move") {
+        const moved = { ...value, notebookId: change.notebookId ?? undefined };
+        if (inNotebook(moved, notebookScope)) setDocument(moved);
+        else selectDocument(null);
+      } else selectDocument(null);
+    }
+    refresh();
+  }
+
+  function update(id: string, change: NoteChange) {
+    return run(() => applyChange(id, change));
   }
 
   function selectNotebook(scope: string) {
@@ -314,22 +322,42 @@ export function useNotes() {
     });
   }
 
+  async function persistNotebook(title: string, id: string | null) {
+    const book = await invoke<Notebook>("notebook_save", { title, id });
+    setListing((value) =>
+      value
+        ? {
+            ...value,
+            notebooks: [...value.notebooks.filter((item) => item.id !== book.id), book],
+          }
+        : value,
+    );
+    return book;
+  }
+
   function saveNotebook(title: string, id: string | null) {
     return run(async () => {
-      const book = await invoke<Notebook>("notebook_save", { title, id });
-      setListing((value) =>
-        value
-          ? {
-              ...value,
-              notebooks: [...value.notebooks.filter((item) => item.id !== book.id), book],
-            }
-          : value,
-      );
+      const book = await persistNotebook(title, id);
       if (!id) {
         selectNotebook(book.id);
         setQuery("");
       }
       refresh();
+    });
+  }
+
+  function moveToNewNotebook(id: string, title: string, selectDestination: (id: string) => void) {
+    return run(async () => {
+      const book = await persistNotebook(title, null);
+      // Keep the created destination selected if the move fails so it can be retried.
+      // 移动失败时保留已创建的目标选中状态，以便重试。
+      selectDestination(book.id);
+      try {
+        await applyChange(id, { kind: "move", notebookId: book.id });
+      } catch (reason) {
+        refresh();
+        throw reason;
+      }
     });
   }
 
@@ -498,6 +526,7 @@ export function useNotes() {
     notebookScope,
     openNotebook,
     saveNotebook,
+    moveToNewNotebook,
     removeNotebook,
     listError,
     refresh,
@@ -517,6 +546,7 @@ export function useNotes() {
     openLinkedNote,
     importNote,
     exportNote,
+    revealNote,
     update,
     change,
     save,

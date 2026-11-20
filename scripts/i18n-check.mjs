@@ -4,6 +4,7 @@ import { sourceFiles, sourceTree, parseSource, walk, hasHan, backendKeys } from 
 
 const catalogData = {
   "src/lib/settings.ts": ["commands", "interfaceFonts", "terminalFonts"],
+  "src/lib/markdown-commands.ts": ["markdownCommands"],
   "src/lib/interface-themes.ts": ["interfaceThemes"],
   "src/components/SettingsPanel.tsx": ["tabs"],
 };
