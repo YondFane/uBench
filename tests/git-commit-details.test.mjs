@@ -7,7 +7,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("Git history shows full messages, metadata and files without stale commit responses", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
-  for (const key of ["window", "document", "navigator", "HTMLElement", "Node"])
+  for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const server = await createServer({
@@ -17,6 +17,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   });
   const { GitPanel } = await server.ssrLoadModule("/src/components/GitPanel.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+  const { gitChangesViewKey } = await server.ssrLoadModule("/src/lib/git-changes.ts");
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const message =
@@ -36,8 +37,8 @@ test("Git history shows full messages, metadata and files without stale commit r
     timestamp: "2026-10-18T12:34:56+08:00",
   }));
   const files = [
-    { path: "src/中文 file.ts", index: "M", working: " " },
     { path: "new.txt", index: "A", working: " " },
+    { path: "src/中文 file.ts", index: "M", working: " " },
   ];
   const calls = [];
   let pending;
@@ -83,6 +84,9 @@ test("Git history shows full messages, metadata and files without stale commit r
     setUiLanguage("en");
     await act(async () => render());
     await click('[role="tab"]:last-child');
+    assert.equal(document.querySelector(".git-history-target"), null);
+    assert.equal(document.querySelector(".git-changes-view"), null);
+    assert.equal(calls.find((call) => call.command === "git_history").args.reference, "HEAD");
     const row = document.querySelector(".git-commit");
     assert.match(row.title, /显示完整提交信息。/);
     assert.match(row.title, new RegExp(commits[0].id));
@@ -102,6 +106,28 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(diff.args.reference, commits[0].id);
     assert.equal(diff.args.mode, "commit");
     assert.equal(diff.args.path, files[0].path);
+    const diffElement = document.querySelector(".git-diff");
+    await click(".git-changes-view");
+    assert.equal(localStorage.getItem(gitChangesViewKey), "tree");
+    assert.equal(document.querySelector(".git-diff"), diffElement);
+    assert.equal(calls.filter((call) => call.command === "git_diff").at(-1), diff);
+    assert.equal(
+      document.querySelector('[data-folder="src"]').getAttribute("aria-expanded"),
+      "false",
+    );
+    await click('button[aria-label="Previous file"]');
+    assert.equal(
+      document.querySelector('[data-folder="src"]').getAttribute("aria-expanded"),
+      "true",
+    );
+    assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
+    assert.equal(
+      calls.filter((call) => call.command === "git_diff").at(-1).args.reference,
+      commits[0].id,
+    );
+    await click(".git-changes-view");
+    assert.equal(localStorage.getItem(gitChangesViewKey), "list");
+    assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
     await act(async () => window.dispatchEvent(new window.Event("focus")));
     assert.equal(document.querySelector(".git-commit-message").textContent, message);
     await click(".history-back");

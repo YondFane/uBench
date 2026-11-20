@@ -1683,10 +1683,18 @@ changed-file format/documentation checks pass.
 
 ### Git commit history
 
-Open Git → History and hover over a commit to see its full message, complete hash, author and
+Open Git → History to see the current checkout's commits directly. Selecting a named branch or tag
+in the branch tree displays its name above the list.
+
+Hover over a commit to see its full message, complete hash, author and
 timestamp. Clicking the commit opens its details in the inspector: the message retains paragraphs
 and line breaks, followed by the changed-file count and file list. Long messages scroll within the
 details area, and text remains selectable.
+
+- In commit details, use the view button at the right of the Git tabs to switch between list and
+  directory tree. History and Changes share the saved view preference. Switching preserves the
+  selected file and its diff. Previous and next follow the displayed order and expand the target
+  file's parent directories in tree view.
 
 - Click a changed file to inspect its diff. Existing unified/side-by-side views, file navigation and
   expansion remain available. Empty commits show an explicit message instead of an empty list.
@@ -1697,10 +1705,10 @@ details area, and text remains selectable.
   exceeding the 2 MB output limit shows an error and directs the user to `git log` in a terminal.
   Messages are displayed as plain text.
 
-#### Commit-history checks on Windows
+#### Commit-history checks
 
-- Eleven focused Git/history/diff/refresh and content-font tests pass. Coverage includes full
-  multiline and bilingual messages, plain-text rendering, metadata, file counts, diff references,
+- On Windows, eleven focused Git/history/diff/refresh and content-font tests pass. Coverage
+  includes full multiline and bilingual messages, plain-text rendering, metadata, file counts, diff references,
   empty commits, failed reads/retry, stale responses and repository switching. Backend checks report
   108 passed and nine ignored tests; Git regressions use temporary local repositories and cover
   message preservation, pagination, root commits and the output-size limit.
@@ -1710,8 +1718,12 @@ details area, and text remains selectable.
   commit details retained. Visual inspection covers Chinese/dark and English/light views and
   wrapping in a 280 px panel.
 - Production and desktop builds, TypeScript, localization, documentation, changed-file formatting
-  and Cargo formatting pass. Production builds retain the large-chunk warning. macOS/Linux runtime
-  acceptance remains pending.
+  and Cargo formatting pass. Production builds retain the large-chunk warning.
+- The isolated Linux desktop app verifies that the current checkout opens directly to the commit
+  list, commit details open and return correctly, and a named branch preview displays its title.
+  A temporary Git repository also verifies the commit-file tree, diff retention, tree navigation,
+  and the shared view preference after reopening the app view. Ten focused Git tests pass.
+  Native Windows and macOS checks for the heading and commit-file tree remain pending.
 
 ### Git comparison tabs
 

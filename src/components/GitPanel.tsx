@@ -90,10 +90,23 @@ export function GitPanel({
   const [selectedCommit, setCommit] = useState<(Commit & { directory: string }) | null>(null);
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
   useEffect(() => setCommit(null), [directory]);
+  useEffect(() => {
+    setOpenDirectories((previous) => {
+      const retained = [...previous].filter((path) => !path.startsWith("commit:"));
+      return retained.length === previous.size ? previous : new Set(retained);
+    });
+  }, [commit?.id]);
+  const showCommitFiles = tab === "history" && commit !== null;
+  const showFileView = tab === "changes" || showCommitFiles;
+  const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
+  const commitTree = useMemo(
+    () => (showCommitFiles && treeView ? changesTree(files) : null),
+    [files, showCommitFiles, treeView],
+  );
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
   useEffect(() => {
-    if (changesView !== "tree" || !selection) return;
+    if (!treeView || !selection) return;
     setOpenDirectories(
       (previous) =>
         new Set([
@@ -101,14 +114,14 @@ export function GitPanel({
           ...changeParents(selection.path).map((path) => `${selection.mode}:${path}`),
         ]),
     );
-  }, [directory, changesView, selection?.path, selection?.mode]);
+  }, [directory, treeView, selection?.path, selection?.mode]);
   useEffect(() => {
-    if (changesView !== "tree" || !selection) return;
+    if (!treeView || !selection) return;
     const row = [...document.querySelectorAll<HTMLElement>(".git-changes-tree .git-file")].find(
       (item) => item.dataset.path === selection.path && item.dataset.mode === selection.mode,
     );
     row?.scrollIntoView?.({ block: "nearest" });
-  }, [changesView, selection?.path, selection?.mode, openDirectories]);
+  }, [treeView, selection?.path, selection?.mode, openDirectories]);
   const stagedChanges = useMemo(() => groupChanges(snapshot?.changes ?? [], "staged"), [snapshot]);
   const workingChanges = useMemo(
     () => groupChanges(snapshot?.changes ?? [], "working"),
@@ -423,16 +436,16 @@ export function GitPanel({
   const navigableFiles =
     tab === "changes"
       ? [
-          ...(changesView === "tree" ? treeChanges(stagedTree) : stagedChanges).map((change) => ({
+          ...(treeView ? treeChanges(stagedTree) : stagedChanges).map((change) => ({
             path: change.path,
             mode: "staged",
           })),
-          ...(changesView === "tree" ? treeChanges(workingTree) : workingChanges).map((change) => ({
+          ...(treeView ? treeChanges(workingTree) : workingChanges).map((change) => ({
             path: change.path,
             mode: "working",
           })),
         ]
-      : files.map((change) => ({
+      : (commitTree ? treeChanges(commitTree) : files).map((change) => ({
           path: change.path,
           mode:
             tab === "compare"
@@ -610,8 +623,8 @@ export function GitPanel({
       </>
     );
   }
-  function fileList(changes: Change[], mode: string) {
-    if (tab === "changes" && changesView === "tree")
+  function fileList(changes: Change[], mode: string, tree?: ChangeDirectory | null) {
+    if (treeView && tree && changes.length)
       return (
         <ul
           className="git-changes-tree"
@@ -627,10 +640,16 @@ export function GitPanel({
             ))
               item.tabIndex = item === target ? 0 : -1;
           }}
-          aria-label={mode === "staged" ? tx("已暂存") : tx("工作目录")}
+          aria-label={
+            mode === "staged"
+              ? tx("已暂存")
+              : mode === "working"
+                ? tx("工作目录")
+                : tx("变动文件（{p0}）", { p0: changes.length })
+          }
           onKeyDown={(event) => treeKeyboard(event, mode)}
         >
-          {directoryRows(mode === "staged" ? stagedTree : workingTree, mode)}
+          {directoryRows(tree, mode)}
         </ul>
       );
     return <div className="git-files">{changes.map((change) => fileRow(change, mode))}</div>;
@@ -852,7 +871,7 @@ export function GitPanel({
                 </button>
               )}
             </div>
-            {tab === "changes" && (
+            {showFileView && (
               <button
                 className="git-changes-view"
                 title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
@@ -888,7 +907,7 @@ export function GitPanel({
               {tx("正在回滚文件…")}
             </p>
           )}
-          {tab === "history" && (
+          {tab === "history" && preview.full_name !== "HEAD" && (
             <h3 className="git-history-target" title={preview.name}>
               {preview.name}
             </h3>
@@ -911,7 +930,7 @@ export function GitPanel({
                         {tx("已暂存")}{" "}
                         <span className="git-change-count">{stagedChanges.length}</span>
                       </h3>
-                      {fileList(stagedChanges, "staged")}
+                      {fileList(stagedChanges, "staged", stagedTree)}
                     </>
                   )}
                   {snapshot.changes.some((change) => change.working !== " ") && (
@@ -920,7 +939,7 @@ export function GitPanel({
                         {tx("工作目录")}{" "}
                         <span className="git-change-count">{workingChanges.length}</span>
                       </h3>
-                      {fileList(workingChanges, "working")}
+                      {fileList(workingChanges, "working", workingTree)}
                     </>
                   )}
                 </>
@@ -1080,7 +1099,7 @@ export function GitPanel({
                       )}
                     </>
                   )}
-                  {commit && fileList(files, "commit")}
+                  {commit && fileList(files, "commit", commitTree)}
                   {commit && !loading && !files.length && !error && (
                     <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
                   )}

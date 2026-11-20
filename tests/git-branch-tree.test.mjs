@@ -246,6 +246,7 @@ test("branch tree previews without switching, isolates late history and applies 
     );
     await click(row("refs/heads/feature/中文/deep"));
     assert.equal(tab("History").getAttribute("aria-selected"), "true");
+    assert.equal(document.querySelector(".git-history-target").textContent, "feature/中文/deep");
     assert.equal(document.querySelector("#diff-target .git-diff"), null);
     await act(async () =>
       row("refs/heads/feature/中文/deep").dispatchEvent(
