@@ -268,7 +268,7 @@ export function GitPanel({
     let disposed = false,
       busy = false;
     async function load() {
-      if (busy || changing.current || branchBusy || document.hidden) return;
+      if (disposed || busy || changing.current || branchBusy || document.hidden) return;
       busy = true;
       try {
         const next = await invoke<Snapshot>("git_snapshot", { directory });
@@ -311,7 +311,7 @@ export function GitPanel({
     document.addEventListener("visibilitychange", visible);
     return () => {
       disposed = true;
-      if (timer !== undefined) clearInterval(timer);
+      if (timer !== undefined) window.clearInterval(timer);
       window.removeEventListener("focus", visible);
       document.removeEventListener("visibilitychange", visible);
     };

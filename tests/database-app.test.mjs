@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("App isolates Database views from inspectors, restores the selected tool and preserves local sessions", async () => {
+test("App isolates Database views from inspectors, restores the selected tool and preserves local sessions", async (context) => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -142,6 +142,9 @@ test("App isolates Database views from inspectors, restores the selected tool an
   }
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
+  // Advance inspector polling explicitly so a slow React commit cannot race a wall-clock timer.
+  // 显式推进检查器轮询，避免 React 提交较慢时与真实计时器产生竞态。
+  context.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   try {
     await act(async () =>
       root.render(React.createElement(SettingsProvider, null, React.createElement(Harness))),
@@ -166,6 +169,15 @@ test("App isolates Database views from inspectors, restores the selected tool an
         const panelLabel = inspector().getAttribute("aria-label");
         assert.ok(shell().classList.contains("with-inspector"));
         assert.equal(shell().dataset.inspectorPosition, position);
+        const pollCommand = { Files: "files_list", Git: "git_snapshot" }[tool];
+        if (pollCommand) {
+          const beforePoll = calls.length;
+          await act(async () => context.mock.timers.tick(5000));
+          assert.ok(
+            calls.slice(beforePoll).some(({ command }) => command === pollCommand),
+            `${tool} must poll while open (${position})`,
+          );
+        }
         const beforeDatabase = calls.length;
         await act(async () => profile.click());
         assert.equal(
@@ -175,15 +187,21 @@ test("App isolates Database views from inspectors, restores the selected tool an
         assert.equal(shell().classList.contains("with-inspector"), false);
         assert.ok(!inspector(), `${tool} must hide with its grid column (${position})`);
         assert.ok(document.querySelector(".sidebar-rail-footer"));
-        assert.equal(
+        await act(async () => {
+          window.dispatchEvent(new window.Event("focus"));
+          context.mock.timers.tick(5000);
+        });
+        assert.deepEqual(
           calls
             .slice(beforeDatabase)
-            .some((call) =>
+            .map(({ command }) => command)
+            .filter((command) =>
               ["git_snapshot", "github_repositories", "files_list", "directory_tools"].includes(
-                call.command,
+                command,
               ),
             ),
-          false,
+          [],
+          `${tool} must stop reading when Database is visible (${position})`,
         );
         await act(async () => project().click());
         assert.equal(
@@ -237,6 +255,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
     assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, true);
   } finally {
     await act(async () => root.unmount());
+    context.mock.timers.reset();
     clearMocks();
     await server.close();
     dom.window.close();

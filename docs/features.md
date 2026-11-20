@@ -4509,7 +4509,7 @@ workspaces.
 
 The Git panel issues one snapshot read when window focus or visibility returns. Selected
 working/staged diffs refresh after that read succeeds, including when Git status is unchanged but
-file contents have changed.
+file contents have changed. Switching away from Git stops its scheduled reads.
 
 - Hidden-window polls skip reads; failures remain visible and keep the current diff available.
   Directory listings cache sort keys while retaining directories-first, case-insensitive name
@@ -4521,6 +4521,9 @@ file contents have changed.
   order, preserving reset decisions, sequence numbers, empty output and exit metadata.
 
 #### Refresh, search and replay checks
+
+- The database app test advances the clock to verify Files and Git polling while open, then checks
+  that polling and window focus trigger no inspector reads in the database workbench.
 
 - Windows validation of these paths: 162 frontend/build-helper tests pass with two platform-specific
   skips, alongside 43 backend and 18 local-service tests. Five focused regressions cover
