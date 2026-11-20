@@ -252,7 +252,8 @@ read/write and Metadata read-only. A GitHub App installation token with the same
 and permissions is also suitable. Renew expiring credentials before the next release; never put
 either token in client builds.
 
-`scripts/publish-release.mjs prepare TAG` validates both repositories and opens a source draft.
+`scripts/publish-release.mjs prepare TAG` validates both repositories and creates a draft in each,
+proving Contents write access through actual API writes rather than repository role metadata.
 `stage TAG TARGET DIRECTORY` transfers each platform's already signed bundles through that draft,
 without Actions artifact storage. `publish TAG DIRECTORY` reads them back, validates minisign
 signatures, generates repository-specific feeds and publishes both copies. The workflow supplies

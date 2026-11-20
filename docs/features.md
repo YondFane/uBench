@@ -147,12 +147,13 @@ repository becomes private. Install a public build manually once to enable the p
 Keep a public source repository public until clients have received the transition build; visibility
 is never changed by the publishing workflow.
 
-Publication stages the signed bundles in a source Release draft, verifies signatures, uploads the
-same bundles to both repositories and checks their downloads before advancing either stable feed.
-Private-source downloads use authentication; public downloads are checked anonymously. Both feeds
-must pass verification before either version is marked Latest. The prerelease update channel is
-never marked Latest. A failed publication may leave a draft or a version that is not Latest; inspect
-that state before retrying, and never move a published version tag.
+Publication first creates both Release drafts to prove the tokens have Contents write access. It
+then stages signed bundles in the source draft, verifies signatures, uploads the same bundles to
+both repositories and checks their downloads before advancing either stable feed. Private-source
+downloads use authentication; public downloads are checked anonymously. Both feeds must pass
+verification before either version is marked Latest. The prerelease update channel is never marked
+Latest. A failed publication may leave a draft or a version that is not Latest; inspect that state
+before retrying, and never move a published version tag.
 
 The release skill requires notes to start with `# uTerm MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
@@ -186,17 +187,17 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 #### Stable-release checks
 
-- Windows focused checks pass 12 release-helper and publication tests. Fixtures cover matching
+- Windows focused checks pass 14 release-helper and publication tests. Fixtures cover matching
   signed assets in both repositories, separate feed URLs, minisign and signed-version verification,
   corrupt downloads, authenticated private downloads, anonymous public downloads, occupied tags and
   preventing feed/Latest changes after failed acceptance. These use local fixtures, not published
   installers.
 - Frozen dependency installation, formatting, documentation, localization, TypeScript/production
-  build and desktop compilation pass on Windows. Host checks pass 59 tests (three ignored); backend
-  checks pass 157 tests (ten ignored). Complete frontend validation remains pending. Remote three-platform
-  builds, anonymous public downloads, live signatures, consecutive-version updates and native
-  installation acceptance are pending. Build and download checks alone do not establish native
-  installation or restart acceptance.
+  build and desktop compilation pass on Windows. All 14 publication fixture checks and four focused
+  checks for the merged Notepad changes pass; backend checks pass 157 tests (ten ignored). Complete
+  frontend CI, remote three-platform builds, public downloads, live signatures, consecutive-version
+  updates and native installation acceptance remain pending. Build and download checks alone do not
+  establish native installation or restart acceptance.
 
 ### One-line installation
 

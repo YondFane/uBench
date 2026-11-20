@@ -19,6 +19,7 @@ import {
 const channelTag = "uTerm-updates";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const marker = (tag, commit) => `<!-- uterm-build: ${tag} ${commit} -->`;
+const mirrorMarker = (tag) => `<!-- uterm-release: ${tag} -->`;
 
 export function assetNames(tag, target) {
   if (!supportedTargets.includes(target)) throw new Error(`Unsupported release target: ${target}`);
@@ -124,10 +125,23 @@ async function repositoryState(context) {
   const mirror = await context.mirror.api();
   if (mirror.private || mirror.visibility !== "public")
     throw new Error("The release repository must be public.");
-  if (source.permissions?.push === false || mirror.permissions?.push === false)
-    throw new Error("Release publishing requires Contents read/write permission.");
   const head = await context.mirror.api(`/commits/${encodeURIComponent(mirror.default_branch)}`);
   return { source, mirrorCommit: head.sha };
+}
+
+async function mirrorDraft(tag, context) {
+  const draft = await context.mirror.findRelease(tag);
+  const ref = await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true });
+  if (
+    !draft?.draft ||
+    !draft.body?.includes(mirrorMarker(tag)) ||
+    ref?.object?.sha !== draft.target_commitish
+  )
+    throw new Error("The public version or tag already exists without a matching managed draft.");
+  const commit = await context.mirror.api(`/commits/${draft.target_commitish}`);
+  if (commit.sha !== draft.target_commitish)
+    throw new Error("Public tag must reference its own repository commit.");
+  return draft;
 }
 
 async function buildDraft(tag, context) {
@@ -142,25 +156,55 @@ export async function prepareRelease(tag, context) {
   validateReleaseNotes(tag, context.notes);
   if (!/^[a-f0-9]{40}$/.test(context.commit))
     throw new Error("Expected an immutable source commit.");
-  await repositoryState(context);
-  if (
-    (await context.mirror.findRelease(tag)) ||
-    (await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true }))
-  )
+  const state = await repositoryState(context);
+  const publicExisting = await context.mirror.findRelease(tag);
+  if (publicExisting) await mirrorDraft(tag, context);
+  else if (await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true }))
     throw new Error("The public version or tag already exists. Choose an unused version.");
   const existing = await context.source.findRelease(tag);
-  if (existing) return buildDraft(tag, context);
-  return context.source.api("/releases", {
-    method: "POST",
-    body: {
-      tag_name: tag,
-      target_commitish: context.commit,
-      name: `uTerm ${releaseVersion(tag)}`,
-      body: `${context.notes}\n\n${marker(tag, context.commit)}`,
-      draft: true,
-      make_latest: "false",
-    },
-  });
+  const sourceDraft = existing
+    ? await buildDraft(tag, context)
+    : await context.source.api("/releases", {
+        method: "POST",
+        body: {
+          tag_name: tag,
+          target_commitish: context.commit,
+          name: `uTerm ${releaseVersion(tag)}`,
+          body: `${context.notes}\n\n${marker(tag, context.commit)}`,
+          draft: true,
+          make_latest: "false",
+        },
+      });
+  if (existing)
+    await context.source.api(`/releases/${sourceDraft.id}`, {
+      method: "PATCH",
+      body: { name: sourceDraft.name },
+    });
+  if (!publicExisting) {
+    // Creating both drafts proves Contents write access without relying on repository role metadata.
+    // 创建两边的草稿以验证 Contents 写权限，不依赖仓库角色元数据。
+    await context.mirror.api("/git/refs", {
+      method: "POST",
+      body: { ref: `refs/tags/${tag}`, sha: state.mirrorCommit },
+    });
+    await context.mirror.api("/releases", {
+      method: "POST",
+      body: {
+        tag_name: tag,
+        target_commitish: state.mirrorCommit,
+        name: `uTerm ${releaseVersion(tag)}`,
+        body: `${context.notes}\n\n${mirrorMarker(tag)}`,
+        draft: true,
+        make_latest: "false",
+      },
+    });
+  } else {
+    await context.mirror.api(`/releases/${publicExisting.id}`, {
+      method: "PATCH",
+      body: { name: publicExisting.name },
+    });
+  }
+  return sourceDraft;
 }
 
 export async function stageRelease(tag, target, directory, context) {
@@ -179,9 +223,17 @@ function releaseBody(tag, repository, notes, privateSource) {
 
 async function verifyAssets(repository, release, assets, authenticated) {
   for (const [name, bytes] of assets) {
-    const downloaded = await repository.download(release, name, authenticated);
-    if (!downloaded.equals(bytes))
-      throw new Error(`Release download differs: ${repository.repository}/${name}`);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const downloaded = await repository.download(release, name, authenticated);
+        if (!downloaded.equals(bytes))
+          throw new Error(`Release download differs: ${repository.repository}/${name}`);
+        break;
+      } catch (error) {
+        if (attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+      }
+    }
   }
 }
 
@@ -189,6 +241,7 @@ export async function publishRelease(tag, directory, context) {
   const notes = validateReleaseNotes(tag, context.notes);
   const state = await repositoryState(context);
   const draft = await buildDraft(tag, context);
+  const publicDraft = await mirrorDraft(tag, context);
   mkdirSync(directory, { recursive: true });
   const assets = new Map();
   for (const target of supportedTargets) {
@@ -216,7 +269,7 @@ export async function publishRelease(tag, directory, context) {
   const plans = [];
   for (const [repository, privateSource, commit] of [
     [context.source, state.source.private, context.commit],
-    [context.mirror, false, state.mirrorCommit],
+    [context.mirror, false, publicDraft.target_commitish],
   ]) {
     const channel = await repository.findRelease(channelTag);
     if (channel && (!channel.prerelease || channel.draft))
@@ -236,34 +289,10 @@ export async function publishRelease(tag, directory, context) {
     }
     plans.push({ repository, privateSource, commit, channel, feeds });
   }
-  if (
-    (await context.mirror.findRelease(tag)) ||
-    (await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true }))
-  )
-    throw new Error("The public version or tag already exists.");
-  // Mirror tags belong to the mirror's own history; source commits never leave the source repository.
-  // 公开标签只指向公开仓库自身的历史，源码提交不进入公开仓库。
-  await context.mirror.api("/git/refs", {
-    method: "POST",
-    body: { ref: `refs/tags/${tag}`, sha: state.mirrorCommit },
-  });
   for (const plan of plans) {
     const { repository, privateSource, feeds } = plan;
     const body = releaseBody(tag, repository.repository, notes, privateSource);
-    let release =
-      repository === context.source
-        ? draft
-        : await repository.api("/releases", {
-            method: "POST",
-            body: {
-              tag_name: tag,
-              target_commitish: plan.commit,
-              name: `uTerm ${releaseVersion(tag)}`,
-              body,
-              draft: true,
-              make_latest: "false",
-            },
-          });
+    let release = repository === context.source ? draft : publicDraft;
     const allAssets = new Map([...assets, ...feeds]);
     for (const [name, bytes] of allAssets) await repository.upload(release, name, bytes);
     await verifyAssets(repository, release, allAssets, true);

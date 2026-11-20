@@ -211,9 +211,10 @@ macOS 上如果 Rust 构建报告过程宏动态库的 `mis-aligned LINKEDIT str
 的细粒度令牌，授予 Contents 读写与 Metadata 只读权限；也可使用同等仓库范围和权限的 GitHub
 App 安装令牌。到期凭证应在下次发布前续期，两类令牌均不得进入客户端构建。
 
-`scripts/publish-release.mjs prepare TAG` 核对两仓库并创建源码草稿； `stage TAG TARGET DIRECTORY`
-通过该草稿传递各平台已签名的文件，不使用 Actions 附件存储； `publish TAG DIRECTORY`
-读回文件、验证 Minisign 签名、分别生成清单并发布两份。工作流提供
+`scripts/publish-release.mjs prepare TAG`
+核对两仓库并分别创建草稿，通过实际 API 写入验证 Contents 写权限，不依赖仓库角色元数据；
+`stage TAG TARGET DIRECTORY` 通过该草稿传递各平台已签名的文件，不使用 Actions 附件存储；
+`publish TAG DIRECTORY` 读回文件、验证 Minisign 签名、分别生成清单并发布两份。工作流提供
 `RELEASE_COMMIT`、`GH_TOKEN`、`UTERM_RELEASE_TOKEN` 和
 `DESKTOP_UPDATER_PUBLIC_KEY`；平台暂存仅使用源码令牌。公开版本标签指向公开仓库默认分支自己的提交，源码提交和签名密钥不复制到公开仓库。
 
