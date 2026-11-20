@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 
 export function releaseBase(repository = process.env.GITHUB_REPOSITORY) {
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repository ?? ""))
-    throw new Error("GITHUB_REPOSITORY must name the public owner/repository hosting releases.");
+    throw new Error("GITHUB_REPOSITORY must name the owner/repository hosting releases.");
   return `https://github.com/${repository}/releases/download`;
 }
 export const targets = ["windows-x86_64"];
@@ -175,6 +175,26 @@ export function manifest(tag, directory, previous, selectedTargets = targets) {
     installers,
   };
 }
+function bundleAssetNames(entry) {
+  return [
+    entry.filename,
+    `${entry.filename}.sig`,
+    ...(entry.installer.filename !== entry.filename ? [entry.installer.filename] : []),
+  ];
+}
+
+export function verifyDownloadedRelease(tag, directory, downloads, selectedTargets = targets) {
+  manifest(tag, directory, undefined, selectedTargets);
+  for (const target of selectedTargets) {
+    const entry = JSON.parse(readFileSync(join(directory, `${target}.json`), "utf8"));
+    for (const name of [...bundleAssetNames(entry), feedFilename(target)]) {
+      const downloaded = join(downloads, name);
+      if (!existsSync(downloaded) || sha256(downloaded) !== sha256(join(directory, name))) {
+        throw new Error(`Authenticated download is missing or differs: ${name}`);
+      }
+    }
+  }
+}
 async function main() {
   const [command, tag, first, second, third] = process.argv.slice(2);
   if (command === "configure") {
@@ -202,14 +222,10 @@ async function main() {
     );
   } else if (command === "verify") {
     const selectedTargets = second ? [second] : targets;
-    const value = manifest(tag, first, undefined, selectedTargets);
+    manifest(tag, first, undefined, selectedTargets);
     for (const target of selectedTargets) {
       const entry = JSON.parse(readFileSync(join(first, `${target}.json`), "utf8"));
-      for (const name of [
-        entry.filename,
-        `${entry.filename}.sig`,
-        ...(target.startsWith("darwin") ? [`uTerm-${value.version}-${target}.dmg`] : []),
-      ]) {
+      for (const name of bundleAssetNames(entry)) {
         const response = await fetch(`${releaseBase()}/${tag}/${name}`, {
           signal: AbortSignal.timeout(120_000),
         });
@@ -220,9 +236,11 @@ async function main() {
           throw new Error(`Public download differs: ${name}`);
       }
     }
-  } else
+  } else if (command === "verify-downloaded")
+    verifyDownloadedRelease(tag, first, second, supportedTargets);
+  else
     throw new Error(
-      "Usage: release.mjs configure TAG CONFIG | collect TAG TARGET BUNDLE OUTPUT | manifest TAG OUTPUT [PREVIOUS|-] [TARGET] | verify TAG OUTPUT [TARGET]",
+      "Usage: release.mjs configure TAG CONFIG | collect TAG TARGET BUNDLE OUTPUT | manifest TAG OUTPUT [PREVIOUS|-] [TARGET] | verify TAG OUTPUT [TARGET] | verify-downloaded TAG OUTPUT DOWNLOADS",
     );
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

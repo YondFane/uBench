@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import test from "node:test";
@@ -15,6 +23,7 @@ import {
   targets,
   supportedTargets,
   feedFilename,
+  verifyDownloadedRelease,
 } from "../scripts/release.mjs";
 
 process.env.GITHUB_REPOSITORY = "test-owner/uterm";
@@ -223,6 +232,21 @@ test("macOS artifacts and feeds remain separate from Windows and other architect
       const written = JSON.parse(readFileSync(join(output, feedFilename(target)), "utf8"));
       assert.deepEqual(written.platforms, feed.platforms);
       assert.equal(readFileSync(join(output, "latest.json"), "utf8"), "existing Windows feed");
+      const downloads = join(root, "downloads");
+      const archive = `uTerm-1.2.3-${target}.app.tar.gz`;
+      cpSync(output, downloads, { recursive: true });
+      verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]);
+      writeFileSync(join(downloads, feedFilename(target)), "wrong signed update feed");
+      assert.throws(
+        () => verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]),
+        /latest-darwin/,
+      );
+      cpSync(output, downloads, { recursive: true });
+      rmSync(join(downloads, `${archive}.sig`));
+      assert.throws(
+        () => verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]),
+        /app.tar.gz.sig/,
+      );
       assert.throws(
         () => manifest("uTerm-v1.2.3", output, { version: "1.2.3" }, [target]),
         /newer/,

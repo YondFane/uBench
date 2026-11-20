@@ -153,8 +153,16 @@ jobs:
           merge-multiple: true
           path: release
       - name: Validate release and existing feed
+        env:
+          EVENT_REPOSITORY_PRIVATE: ${{ github.event.repository.private && 'true' || 'false' }}
         run: |
-          test "$(gh repo view --json isPrivate --jq .isPrivate)" = false || { echo 'Updater downloads require a public repository.'; exit 1; }
+          REPOSITORY_PRIVATE=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          case "$REPOSITORY_PRIVATE" in true|false) ;; *) exit 1 ;; esac
+          test "$REPOSITORY_PRIVATE" = "$EVENT_REPOSITORY_PRIVATE" || {
+            echo 'Repository visibility changed after this workflow was triggered.'
+            exit 1
+          }
+          echo "REPOSITORY_PRIVATE=$REPOSITORY_PRIVATE" >> "$GITHUB_ENV"
           VERSION="${RELEASE_TAG#uTerm-v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           # Distinguish a missing release from authentication and network failures.
@@ -189,7 +197,10 @@ jobs:
           import { releaseBase, releaseNotes } from './scripts/release.mjs';
           const version = process.env.VERSION;
           const root = `${releaseBase()}/${process.env.RELEASE_TAG}/uTerm-${version}`;
-          writeFileSync('release-notes.md', `${releaseNotes(process.env.RELEASE_TAG)}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}-windows-x86_64-setup.exe)\n- [macOS Apple Silicon](${root}-darwin-aarch64.dmg)\n- [macOS Intel](${root}-darwin-x86_64.dmg)\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`);
+          const access = process.env.REPOSITORY_PRIVATE === 'true'
+            ? '\n\n此版本需登录有仓库访问权限的 GitHub 账号下载。仓库私有期间请手动安装。\n\nSign in to GitHub with repository access to download this release. Install manually while the repository is private.'
+            : '';
+          writeFileSync('release-notes.md', `${releaseNotes(process.env.RELEASE_TAG)}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}-windows-x86_64-setup.exe)\n- [macOS Apple Silicon](${root}-darwin-aarch64.dmg)\n- [macOS Intel](${root}-darwin-x86_64.dmg)${access}\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`);
           JS
           gh release create "$RELEASE_TAG" release/uTerm-* release/latest*.json \
             --verify-tag --draft --latest=false --title "uTerm $VERSION" --notes-file release-notes.md
@@ -201,14 +212,27 @@ jobs:
           console.log(matches[0].id);
           JS
           )
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = "$REPOSITORY_PRIVATE" || {
+            echo 'Repository visibility changed while building this release.'
+            exit 1
+          }
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=false
-      - name: Verify public downloads
+      - name: Verify release downloads
         run: |
-          for TARGET in windows-x86_64 darwin-aarch64 darwin-x86_64; do
-            node scripts/release.mjs verify "$RELEASE_TAG" release "$TARGET"
-          done
+          if [ "$REPOSITORY_PRIVATE" = true ]; then
+            gh release download "$RELEASE_TAG" --dir verified
+            node scripts/release.mjs verify-downloaded "$RELEASE_TAG" release verified
+          else
+            for TARGET in windows-x86_64 darwin-aarch64 darwin-x86_64; do
+              node scripts/release.mjs verify "$RELEASE_TAG" release "$TARGET"
+            done
+          fi
       - name: Publish stable update feed
         run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = "$REPOSITORY_PRIVATE" || {
+            echo 'Repository visibility changed before publishing the update feed.'
+            exit 1
+          }
           if [ "$CHANNEL_EXISTS" = true ]; then
             gh release upload uTerm-updates release/latest*.json --clobber
           else
@@ -216,5 +240,11 @@ jobs:
             gh release create uTerm-updates release/latest*.json --target "$(git rev-parse HEAD)" \
               --prerelease --latest=false --title 'uTerm update channel' --notes-file channel-notes.md
           fi
+      - name: Verify stable update feed
+        run: |
+          gh release download uTerm-updates --pattern 'latest*.json' --dir verified-feed
+          for FEED in release/latest*.json; do
+            cmp "$FEED" "verified-feed/${FEED##*/}"
+          done
       - name: Mark stable version as latest
         run: gh release edit "$RELEASE_TAG" --latest=true

@@ -127,8 +127,10 @@ establish hosted Pages deployment or desktop runtime acceptance.
 ### Stable releases
 
 The repository sidebar’s Latest entry points to the stable installer release. The release workflow
-marks a version Latest only after public downloads are verified and the stable update feed is
-published.
+marks a version Latest after verifying installer downloads and the stable update feed. In a private
+repository, these checks use GitHub authentication. Sign in with repository access to download and
+install packages manually. Installed builds keep the signed update configuration, so automatic
+updates can resume if the repository and its release assets become public.
 
 The prerelease update channel is never marked Latest.
 
@@ -137,7 +139,7 @@ Chinese and English feature highlights and usage instructions. Release preparati
 heading matches the application version, notes filename and release tag; publication verification
 also checks the heading in the release body and stable update feed.
 
-After an authorized stable release passes CI, public-download, stable-feed and Latest verification,
+After an authorized stable release passes CI, download, stable-feed and Latest verification,
 the release skill requires merging its published commit into `main` and pushing it. The workflow
 preserves both histories, excludes later unpublished commits and checks remote ancestry. Branch
 protection or unresolved conflicts leave synchronization explicitly incomplete.
@@ -159,7 +161,7 @@ between different tags. Prewarming consumes additional CI runner time and does n
 release.
 
 Cache hits never skip frozen dependency installation, formatting, documentation checks, tests,
-source/tag validation, signing or public-download/update-feed checks. A missing or expired cache
+source/tag validation, signing or download/update-feed checks. A missing or expired cache
 falls back to a normal build; first runs and compiler changes can still require cold compilation.
 
 #### Stable-release checks
