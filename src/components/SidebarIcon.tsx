@@ -186,6 +186,7 @@ const toolbarPaths = {
   search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
   quick: "M5 3h10l4 4v14H5ZM14 3v5h5M8 12h7m-7 4h4",
   tree: "M4 3v14h4M4 7h4m3-3h9v6h-9Zm0 10h9v6h-9Z",
+  outline: "M5 6h.01M9 6h10M5 12h.01M9 12h10M5 18h.01M9 18h10",
   close: "m6 6 12 12M6 18 18 6",
   remove: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6",
   link: "M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2",

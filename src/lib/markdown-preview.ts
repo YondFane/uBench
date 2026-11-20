@@ -12,6 +12,7 @@ import { previewAssetPath, previewImageData } from "./preview-assets.ts";
 type PreviewImage = { source: string; alt: string; title: string | null };
 type FenceHighlight = { pending: Set<LanguageDescription>; remaining: number };
 const markdown = new MarkdownIt({ html: false, linkify: false, breaks: false });
+type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 const rasterImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+={0,2}$/i;
 const highlightLimit = 64 * 1024;
 const noteCodeHighlighter = tagHighlighter([
@@ -129,30 +130,65 @@ markdown.core.ruler.after("inline", "note_blocks", (state) => {
   }
 });
 
+export type MarkdownHeading = { line: number; level: number; title: string };
+
+function headingText(tokens: MarkdownToken[]): string {
+  return tokens
+    .map((token) => {
+      switch (token.type) {
+        case "text":
+        case "code_inline":
+        case "image":
+          return token.children ? headingText(token.children) : token.content;
+        case "softbreak":
+        case "hardbreak":
+          return " ";
+        default:
+          return "";
+      }
+    })
+    .join("");
+}
+
+function markdownHeadings(tokens: MarkdownToken[], markPreview = false) {
+  const outline: MarkdownHeading[] = [];
+  for (const [index, token] of tokens.entries()) {
+    if (token.type !== "heading_open" || !token.map) continue;
+    const title = headingText(tokens[index + 1]?.children ?? [])
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!title) continue;
+    const line = token.map[0] + 1;
+    outline.push({ line, level: Number(token.tag[1]), title });
+    if (markPreview) token.attrSet("data-note-heading-line", String(line));
+  }
+  return outline;
+}
+
+export function readMarkdownOutline(source: string) {
+  return markdownHeadings(markdown.parse(source, {}));
+}
+
 export function renderMarkdownPreview(
   source: string,
-  options?: { tasks?: boolean; highlightFences?: boolean; noteBlocks?: boolean },
+  options?: { tasks?: boolean; highlightFences?: boolean; noteBlocks?: boolean; outline?: boolean },
 ) {
   const images: PreviewImage[] = [];
   const fenceHighlight: FenceHighlight | undefined = options?.highlightFences
     ? { pending: new Set(), remaining: highlightLimit }
     : undefined;
-  const html = DOMPurify.sanitize(
-    markdown.render(source, {
-      images,
-      tasks: options?.tasks,
-      fenceHighlight,
-      noteBlocks: options?.noteBlocks,
-    }),
-    {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ["img", "iframe", "style", "form"],
-      FORBID_ATTR: ["style"],
-    },
-  );
+  const env = { images, tasks: options?.tasks, fenceHighlight, noteBlocks: options?.noteBlocks };
+  const tokens = markdown.parse(source, env);
+  const outline = options?.outline ? markdownHeadings(tokens, true) : [];
+  const html = DOMPurify.sanitize(markdown.renderer.render(tokens, markdown.options, env), {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["img", "iframe", "style", "form"],
+    FORBID_ATTR: ["style"],
+  });
   return {
     markup: { __html: html },
     images,
+    outline,
     pendingLanguages: [...(fenceHighlight?.pending ?? [])],
   };
 }

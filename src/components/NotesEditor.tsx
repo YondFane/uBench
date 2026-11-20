@@ -1,14 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isolateHistory } from "@codemirror/commands";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
+import { foldedRanges, unfoldEffect } from "@codemirror/language";
 import { openSearchPanel } from "@codemirror/search";
-import type { EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import type { EditorState, StateEffect } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent } from "react";
+import type { CSSProperties, MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { localizeMessage, tx } from "../lib/i18n";
-import { renderMarkdownPreview } from "../lib/markdown-preview";
+import { readMarkdownOutline, renderMarkdownPreview } from "../lib/markdown-preview";
 import { checkNoteBlockSize, noteBlockChange } from "../lib/note-blocks";
 import type { NoteBlock } from "../lib/note-blocks";
 import { darkLogHighlighting, noteCodeLanguage } from "../lib/note-code-language";
@@ -23,12 +24,29 @@ import { isLightInterfaceTheme } from "../lib/interface-themes";
 import { CodeEditor } from "./FileEditor";
 import { NoteBlockDialog } from "./NoteBlockDialog";
 import type { NoteBlockDialogKind, NoteBlockRequest } from "./NoteBlockDialog";
-import { SidebarIcon } from "./SidebarIcon";
+import { NoteOutline } from "./NoteOutline";
+import { SidebarIcon, ToolbarIcon } from "./SidebarIcon";
 
 type Mode = "edit" | "split" | "preview";
 type SelectionMenu = { view: EditorView; state: EditorState; x: number; y: number };
 const noteFonts = [...terminalFonts, ...interfaceFonts];
-const noteMarkdown = [markdownLanguage({ codeLanguages: noteCodeLanguage }), darkLogHighlighting];
+const splitWidth = 720;
+const outlineWidth = 208;
+
+function lastAtOrBefore<T>(
+  items: readonly T[],
+  cutoff: number,
+  position: (item: T) => number,
+): T | undefined {
+  let first = 0;
+  let end = items.length;
+  while (first < end) {
+    const middle = Math.floor((first + end) / 2);
+    if (position(items[middle]) <= cutoff) first = middle + 1;
+    else end = middle;
+  }
+  return items[first - 1];
+}
 
 export default function NotesEditor({
   notes,
@@ -44,10 +62,19 @@ export default function NotesEditor({
   const region = useRef<HTMLElement>(null);
   const body = useRef<EditorView>(null);
   const title = useRef<HTMLInputElement>(null);
+  const outlineToggle = useRef<HTMLButtonElement>(null);
+  const outlineNavigation = useRef<HTMLElement>(null);
+  const previewPane = useRef<HTMLElement>(null);
+  const visiblePreviewHeadings = useRef<HTMLElement[]>([]);
+  const previewJumpTop = useRef<number | null>(null);
   const [focusAfterRename, setFocusAfterRename] = useState(false);
   const [mode, setMode] = useState<Mode>("edit");
   const [highlightRevision, setHighlightRevision] = useState(0);
-  const [splitAvailable, setSplitAvailable] = useState(false);
+  const [regionWidth, setRegionWidth] = useState(0);
+  const [dockedOutlineOpen, setDockedOutlineOpen] = useState(true);
+  const [overlayOutlineOpen, setOverlayOutlineOpen] = useState(false);
+  const [cursorLine, setCursorLine] = useState(1);
+  const [previewLine, setPreviewLine] = useState<number>();
   const [renaming, setRenaming] = useState(false);
   const [linkError, setLinkError] = useState("");
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenu | null>(null);
@@ -57,11 +84,27 @@ export default function NotesEditor({
   } | null>(null);
   const [selectionError, setSelectionError] = useState("");
   const selectionPopup = useRef<HTMLDivElement>(null);
-  const deferredContent = useDeferredValue(note?.content ?? "");
+  const source = note?.content.replace(/^\uFEFF/, "") ?? "";
+  const deferredContent = useDeferredValue(source);
   const markdown = note?.format === "md";
   const lineEnding = note?.saved.match(/\r\n|\r|\n/)?.[0] ?? "\n";
   const bom = note?.content.startsWith("\uFEFF") ?? false;
+  const splitAvailable = regionWidth >= splitWidth;
+  const dockedOutline = regionWidth >= splitWidth + outlineWidth;
+  const outlineOverlay = markdown && !dockedOutline && overlayOutlineOpen;
+  const showOutline = markdown && (dockedOutline ? dockedOutlineOpen : overlayOutlineOpen);
   const preview = markdown && mode !== "edit" && (mode !== "split" || splitAvailable);
+  const noteMarkdown = useMemo(
+    () => [
+      markdownLanguage({ codeLanguages: noteCodeLanguage }),
+      darkLogHighlighting,
+      EditorView.updateListener.of(({ state, selectionSet, docChanged }) => {
+        if (selectionSet || docChanged)
+          setCursorLine(state.doc.lineAt(state.selection.main.head).number);
+      }),
+    ],
+    [],
+  );
   const editingTitle = !!note && !notes.trashed && (renaming || notes.renameId === note.id);
   const rendered = useMemo(
     () =>
@@ -70,10 +113,91 @@ export default function NotesEditor({
             tasks: true,
             highlightFences: true,
             noteBlocks: true,
+            outline: true,
           })
         : null,
     [preview, deferredContent, highlightRevision],
   );
+  const outline = useMemo(
+    () => rendered?.outline ?? (showOutline ? readMarkdownOutline(deferredContent) : []),
+    [deferredContent, rendered, showOutline],
+  );
+  const activeOutlineLine =
+    mode === "preview"
+      ? previewLine
+      : lastAtOrBefore(outline, cursorLine, ({ line }) => line)?.line;
+
+  function updatePreviewLine() {
+    const pane = previewPane.current;
+    if (!pane) return;
+    if (previewJumpTop.current !== null && Math.abs(pane.scrollTop - previewJumpTop.current) < 1)
+      return;
+    previewJumpTop.current = null;
+    const headings = visiblePreviewHeadings.current;
+    const maxScroll = pane.scrollHeight - pane.clientHeight;
+    const cutoff = pane.getBoundingClientRect().top + 44;
+    const heading =
+      maxScroll > 1 && maxScroll - pane.scrollTop < 1
+        ? headings.at(-1)
+        : lastAtOrBefore(headings, cutoff, (item) => item.getBoundingClientRect().top);
+    setPreviewLine(heading ? Number(heading.dataset.noteHeadingLine) : undefined);
+  }
+
+  function indexPreviewHeadings() {
+    visiblePreviewHeadings.current = Array.from(
+      previewPane.current?.querySelectorAll<HTMLElement>("[data-note-heading-line]") ?? [],
+    ).filter((heading) => heading.getClientRects().length > 0);
+    updatePreviewLine();
+  }
+
+  useLayoutEffect(() => {
+    const pane = previewPane.current;
+    if (mode !== "preview" || !showOutline || !pane) return;
+    previewJumpTop.current = null;
+    indexPreviewHeadings();
+    pane.addEventListener("toggle", indexPreviewHeadings, true);
+    return () => {
+      pane.removeEventListener("toggle", indexPreviewHeadings, true);
+      visiblePreviewHeadings.current = [];
+    };
+  }, [mode, rendered, showOutline, regionWidth, settings.noteFontSize]);
+
+  useLayoutEffect(() => {
+    if (outlineOverlay) outlineNavigation.current?.focus();
+  }, [outlineOverlay]);
+
+  function jumpToHeading(line: number) {
+    if (notes.busy || source !== deferredContent) return;
+    const view = body.current;
+    if (mode !== "preview" && view && line <= view.state.doc.lines) {
+      const { from: anchor } = view.state.doc.line(line);
+      const effects: StateEffect<unknown>[] = [EditorView.scrollIntoView(anchor, { y: "center" })];
+      foldedRanges(view.state).between(anchor, anchor, (from, to) => {
+        if (from <= anchor && anchor < to) effects.push(unfoldEffect.of({ from, to }));
+      });
+      view.dispatch({ selection: { anchor }, effects });
+      view.focus();
+    }
+
+    const pane = previewPane.current;
+    const heading = pane?.querySelector<HTMLElement>(`[data-note-heading-line="${line}"]`);
+    if (pane && heading) {
+      for (
+        let details = heading.closest("details");
+        details && pane.contains(details);
+        details = details.parentElement?.closest("details") ?? null
+      ) {
+        details.open = true;
+      }
+      pane.scrollTop += heading.getBoundingClientRect().top - pane.getBoundingClientRect().top - 20;
+      if (mode === "preview") {
+        previewJumpTop.current = pane.scrollTop;
+        setPreviewLine(line);
+        pane.focus({ preventScroll: true });
+      }
+    }
+    if (outlineOverlay) setOverlayOutlineOpen(false);
+  }
 
   useEffect(() => {
     if (!rendered?.pendingLanguages.length) return;
@@ -92,6 +216,8 @@ export default function NotesEditor({
 
   useEffect(() => {
     setMode("edit");
+    setCursorLine(1);
+    setOverlayOutlineOpen(false);
     setRenaming(false);
     setLinkError("");
     setSelectionError("");
@@ -150,9 +276,10 @@ export default function NotesEditor({
   useEffect(() => {
     if (!region.current) return;
     const resize = new ResizeObserver(([entry]) => {
-      const available = entry.contentRect.width >= 720;
-      setSplitAvailable(available);
-      if (!available) setMode((value) => (value === "split" ? "edit" : value));
+      const width = entry.contentRect.width;
+      setRegionWidth(width);
+      if (width >= splitWidth + outlineWidth) setOverlayOutlineOpen(false);
+      if (width < splitWidth) setMode((value) => (value === "split" ? "edit" : value));
     });
     resize.observe(region.current);
     return () => resize.disconnect();
@@ -333,7 +460,18 @@ export default function NotesEditor({
   }
 
   return (
-    <section ref={region} className="notes-workbench" aria-label={tx("笔记编辑器")}>
+    <section
+      ref={region}
+      className="notes-workbench"
+      aria-label={tx("笔记编辑器")}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !outlineOverlay) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOverlayOutlineOpen(false);
+        outlineToggle.current?.focus();
+      }}
+    >
       {toolbarHost &&
         createPortal(
           <div className="notes-toolbar" role="group" aria-label={tx("笔记编辑工具")}>
@@ -508,6 +646,21 @@ export default function NotesEditor({
                   {label}
                 </button>
               ))}
+              <button
+                type="button"
+                ref={outlineToggle}
+                className="notes-outline-toggle"
+                aria-expanded={showOutline}
+                aria-controls={showOutline ? "notes-outline" : undefined}
+                aria-label={showOutline ? tx("隐藏目录") : tx("显示目录")}
+                title={showOutline ? tx("隐藏目录") : tx("显示目录")}
+                onClick={() => {
+                  if (dockedOutline) setDockedOutlineOpen((open) => !open);
+                  else setOverlayOutlineOpen((open) => !open);
+                }}
+              >
+                <ToolbarIcon name="outline" />
+              </button>
             </div>
           )}
           {notes.recovered && (
@@ -550,7 +703,10 @@ export default function NotesEditor({
               <button onClick={() => setSelectionError("")}>{tx("关闭")}</button>
             </div>
           )}
-          <div className="notes-edit-area">
+          <div
+            className="notes-edit-area"
+            style={{ "--note-outline-width": `${outlineWidth}px` } as CSSProperties}
+          >
             <div
               className={`editor-code${preview && mode === "preview" ? " concealed" : ""}`}
               inert={preview && mode === "preview"}
@@ -569,7 +725,7 @@ export default function NotesEditor({
                   id: note.generation,
                   jump: 0,
                   path: `${note.title}.${note.format}`,
-                  text: note.content.replace(/^\uFEFF/, ""),
+                  text: source,
                   line_ending: lineEnding,
                   bom,
                   readonly: notes.trashed,
@@ -592,10 +748,12 @@ export default function NotesEditor({
             </div>
             {rendered && (
               <article
+                ref={previewPane}
                 className="markdown-preview notes-markdown-preview"
                 style={{ fontSize: `${settings.noteFontSize}px` }}
                 aria-label={tx("Markdown 预览")}
                 tabIndex={0}
+                onScroll={mode === "preview" && showOutline ? updatePreviewLine : undefined}
                 onClick={(event) => {
                   const anchor = (event.target as HTMLElement).closest("a");
                   const href = anchor?.getAttribute("href");
@@ -612,6 +770,16 @@ export default function NotesEditor({
                 }}
                 onAuxClick={(event) => event.preventDefault()}
                 dangerouslySetInnerHTML={rendered.markup}
+              />
+            )}
+            {showOutline && (
+              <NoteOutline
+                headings={outline}
+                activeLine={activeOutlineLine}
+                disabled={notes.busy || source !== deferredContent}
+                overlay={!!outlineOverlay}
+                navigation={outlineNavigation}
+                onJump={jumpToHeading}
               />
             )}
           </div>

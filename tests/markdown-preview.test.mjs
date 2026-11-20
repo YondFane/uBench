@@ -7,6 +7,58 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { classHighlighter, highlightTree } from "@lezer/highlight";
 
+test("note outlines share the preview's heading positions and exclude non-headings", async () => {
+  const dom = new JSDOM("", { url: "http://localhost/" });
+  globalThis.window = dom.window;
+  try {
+    const { readMarkdownOutline, renderMarkdownPreview } =
+      await import("../src/lib/markdown-preview.ts");
+    const source = [
+      "# 测试 **bold** and `code`",
+      "",
+      "Repeated [link](https://example.test)",
+      "-----",
+      "",
+      "```markdown",
+      "# Fence",
+      "```",
+      "",
+      "    # Indented code",
+      "",
+      "## Repeated [link](https://example.test)",
+      "> [!DETAILS] Collapsed",
+      ">",
+      "> ###### ![Alt text](picture.png)",
+      "",
+      "#",
+    ].join("\r\n");
+    const expected = [
+      { line: 1, level: 1, title: "测试 bold and code" },
+      { line: 3, level: 2, title: "Repeated link" },
+      { line: 12, level: 2, title: "Repeated link" },
+      { line: 15, level: 6, title: "Alt text" },
+    ];
+    assert.deepEqual(readMarkdownOutline(source), expected);
+    assert.deepEqual(readMarkdownOutline("```\n# Fence\n```"), []);
+    const rendered = renderMarkdownPreview(source, { noteBlocks: true, outline: true });
+    assert.deepEqual(rendered.outline, expected);
+    const preview = dom.window.document.createElement("article");
+    preview.innerHTML = rendered.markup.__html;
+    assert.deepEqual(
+      [...preview.querySelectorAll("[data-note-heading-line]")].map((heading) => [
+        Number(heading.dataset.noteHeadingLine),
+        heading.localName,
+      ]),
+      expected.map(({ line, level }) => [line, `h${level}`]),
+    );
+    assert.ok(preview.querySelector("details h6[data-note-heading-line='15']"));
+    assert.doesNotMatch(renderMarkdownPreview(source).markup.__html, /data-note-heading-line/);
+  } finally {
+    dom.window.close();
+    delete globalThis.window;
+  }
+});
+
 test("notepad previews controlled callouts, collapsible lists and local page links", async () => {
   const dom = new JSDOM("", { url: "http://localhost/" });
   globalThis.window = dom.window;

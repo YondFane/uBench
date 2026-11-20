@@ -2242,6 +2242,18 @@ uppercase**, or **Convert to lowercase**. JSON formatting uses two-space indenta
 original values. Invalid JSON displays an error and leaves the selection intact. These edits support
 undo and autosave.
 
+### Navigate Markdown headings
+
+Use the rightmost button on the Markdown view bar to show or hide **Contents**. The list updates as
+you edit and indents headings by level. Hover over a truncated title to read it in full. Click a
+heading to move the cursor in Edit, scroll to the section in Preview, or jump in both panes in Side
+by side. The highlight follows the cursor in Edit and Side by side, and follows the scroll position
+in Preview.
+
+The 208-pixel outline opens by default when the center pane is at least 928 pixels wide. At narrower
+widths, the button opens an overlay. Choose a heading or press Esc to close it. Use the arrow keys,
+Home or End to move between headings, then press Enter to jump.
+
 ### Insert Markdown blocks
 
 Right-click in the Markdown editor or press Shift+F10 with the editor focused. In Side by side mode,
@@ -2290,6 +2302,11 @@ Markdown block checks cover indentation, selection boundaries, single-step undo,
 limit, and preview markup. Linked note checks cover creation and save failures, renamed or moved
 targets, and missing targets.
 
+Markdown outline tests cover source lines, repeated titles and fenced code. An isolated Linux x64
+Tauri window verified jumps in all three view modes, live title updates, long titles, keyboard
+navigation and preview scrolling. It verified jumps into collapsed blocks, both themes, Chinese and
+English labels, and the 928- and 720-pixel layout thresholds.
+
 An isolated Linux desktop run verified editing after naming a note, autosave on window close,
 selection after restart, recovering an interrupted draft as a copy, search, pinning, and Trash
 restore. It also checked live Markdown preview at wide and narrow widths and compared a native
@@ -2311,7 +2328,11 @@ macOS and Windows acceptance is pending.
 
 Select **Global configuration** immediately below **Notepad** in the left rail. Choose Claude Code,
 Codex, or both, then filter by Skills or Rules. Search by name or path. **Resource details** shows the
-location on disk. On narrow windows, use **Back to resources** to return to the list.
+location on disk.
+
+In the two-column view, the resource list uses 24% of the available width, between 200 and 260
+pixels. The editor fills the remaining space. On narrow windows, select a resource to open the
+editor and use **Back to resources** to return to the list.
 
 | Tool | Global locations |
 | --- | --- |
@@ -2339,8 +2360,10 @@ throughout the workflow. Editable files can be up to 2 MiB, and a whole skill ca
 
 On 2026-11-20, an isolated Linux x64 Tauri window verified global path discovery, file filters,
 read-only entries, multi-file saves, external conflicts, history restores, and window-close actions.
-It also verified both languages, dark and light themes, and the 640-pixel narrow layout. Windows
-and macOS interactive checks remain pending.
+It also verified both languages and dark and light themes. Layout checks measured resource list
+widths of 200, 238 and 260 pixels in 760-, 1062- and 1920-pixel windows, respectively. In a
+640-pixel window, searching, opening a resource and returning to the list kept the selection.
+Windows and macOS interactive checks remain pending.
 
 ## Frontend scripts and run tabs
 

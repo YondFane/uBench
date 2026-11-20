@@ -6760,11 +6760,22 @@ button:hover:not(:disabled) > .close-icon > circle {
   border-color: transparent;
   background: transparent;
 }
-.notes-modes button[aria-pressed="true"] {
+.notes-modes button[aria-pressed="true"],
+.notes-modes .notes-outline-toggle[aria-expanded="true"] {
   border-color: var(--ui-border);
   background: var(--ui-selected);
 }
+.notes-modes .notes-outline-toggle {
+  display: grid;
+  place-items: center;
+  margin-inline-start: auto;
+}
+.notes-outline-toggle .toolbar-icon {
+  width: 15px;
+  height: 15px;
+}
 .notes-edit-area {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -6776,6 +6787,66 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .notes-edit-area > .editor-code:not(.concealed) + .markdown-preview {
   border-left: 1px solid var(--ui-border);
+}
+.notes-edit-area > .notes-outline {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 var(--note-outline-width);
+  flex-direction: column;
+  padding: 10px 8px;
+  border-inline-start: 1px solid var(--ui-border);
+  background: var(--ui-sidebar);
+}
+.notes-outline[data-overlay] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  width: min(var(--note-outline-width), 100%);
+  box-shadow: -6px 0 14px #0004;
+}
+.notes-outline h2,
+.notes-outline p {
+  margin: 0 5px 8px;
+  font-size: 12px;
+}
+.notes-outline p {
+  color: var(--ui-muted);
+}
+.notes-outline ul {
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 1px 0;
+  list-style: none;
+}
+.notes-outline li {
+  padding-inline-start: var(--note-heading-indent);
+}
+.notes-outline li button {
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 12px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-outline li button:hover,
+.notes-outline li button[aria-current="location"] {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+.notes-outline li button[aria-current="location"] {
+  border-color: var(--ui-border);
+}
+.notes-outline li button:focus-visible {
+  outline-offset: -1px;
 }
 .notes-edit-area {
   --note-code-name: #8bc5ff;

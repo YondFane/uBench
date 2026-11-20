@@ -70,6 +70,13 @@ beside **Databases** to add a connection.
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. The file-tab context menu can close all, other, left or right file tabs.
 
+In Notepad, use the right-hand contents pane to jump between Markdown headings.
+[Notepad guide](docs/features.md#navigate-markdown-headings).
+
+Open **Global configuration** below **Notepad** to browse Claude Code and Codex skills and rules
+in a compact resource list beside the editor.
+[Global configuration guide](docs/features.md#global-agent-configuration).
+
 **Run tasks stay with their projects.** Java, Python and frontend panels open in the center pane for
 the current project or Worktree, ahead of file tabs. The inspector remains available. Started tasks
 appear beside terminal and Agent sessions in the sidebar. Closing a tab leaves the process running.
