@@ -38,7 +38,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   }));
   const files = [
     { path: "new.txt", index: "A", working: " " },
-    { path: "src/中文 file.ts", index: "M", working: " " },
+    { path: "src/中文 file.ts", original: "old.js", index: "R", working: " " },
   ];
   const calls = [];
   let pending;
@@ -121,6 +121,13 @@ test("Git history shows full messages, metadata and files without stale commit r
       "true",
     );
     assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
+    const renamed = document.querySelector(".git-file.selected");
+    assert.equal(renamed.title, "old.js → src/中文 file.ts");
+    assert.ok(renamed.querySelector('[data-file-icon="typescript"]'));
+    assert.equal(
+      calls.filter((call) => call.command === "git_diff").at(-1).args.original,
+      "old.js",
+    );
     assert.equal(
       calls.filter((call) => call.command === "git_diff").at(-1).args.reference,
       commits[0].id,

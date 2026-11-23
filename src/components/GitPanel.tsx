@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
@@ -393,6 +394,10 @@ export function GitPanel({
       disposed = true;
     };
   }, [directory, tab, base, commit, snapshot, revision, refreshRevision, workingReference]);
+  const commitOriginal =
+    selection?.mode === "commit"
+      ? files.find((file) => file.path === selection.path)?.original
+      : null;
   useEffect(() => {
     const current = ++request.current;
     if (!selection) setDiff(null);
@@ -408,6 +413,7 @@ export function GitPanel({
     invoke<{ text: string; truncated: boolean }>("git_diff", {
       directory,
       ...selection,
+      ...(commitOriginal ? { original: commitOriginal } : {}),
       reference:
         tab === "compare"
           ? base
@@ -437,7 +443,17 @@ export function GitPanel({
     return () => {
       request.current++;
     };
-  }, [directory, selection, base, commit, tab, snapshot, diffRefresh, workingReference]);
+  }, [
+    directory,
+    selection,
+    commitOriginal,
+    base,
+    commit,
+    tab,
+    snapshot,
+    diffRefresh,
+    workingReference,
+  ]);
   const navigableFiles =
     tab === "changes"
       ? [
@@ -539,6 +555,7 @@ export function GitPanel({
         >
           {status.letter}
         </span>
+        <FileTypeIcon filename={name} directory={change.path.endsWith("/")} />
         <span className="git-file-label">
           <span className="git-file-name">{name}</span>
           {(change.original || (!depth && parent)) && (
@@ -612,7 +629,7 @@ export function GitPanel({
                 <span className="git-change-chevron" aria-hidden="true">
                   {opened ? "▾" : "▸"}
                 </span>
-                <ToolbarIcon name="folder" />
+                <FileTypeIcon filename={child.name} directory />
                 <span className="git-directory-name">{child.name}</span>
                 <span className="git-change-count">{child.count}</span>
               </button>

@@ -11,6 +11,7 @@ import { openFileLocation, openFilePath, isDirty, type OpenFile } from "../lib/f
 import { setFileClipboard } from "../lib/file-clipboard";
 import type { SessionConfig } from "../lib/workspace";
 import { SessionIcon, ToolbarIcon } from "./SidebarIcon";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { TransientError } from "./TransientError";
 
 export function WorkspaceTabs({
@@ -160,6 +161,7 @@ export function WorkspaceTabs({
   const menuIndex = menuFiles.findIndex((file) => file.id === menu?.file.id);
   if (!documents.length && !diff && !runTabs.length) return null;
   const diffActive = !activeRun && !!diff?.active;
+  const diffFilename = diff?.path.replace(/\/$/, "").split("/").at(-1) ?? "";
   const hasActiveTab =
     !!activeRun ||
     diffActive ||
@@ -296,9 +298,8 @@ export function WorkspaceTabs({
               disabled={disabled}
               onClick={selectDiff}
             >
-              <span>
-                {tx("Git 差异 · {p0}", { p0: diff.path.split(/[\\/]/).at(-1) ?? diff.path })}
-              </span>
+              <FileTypeIcon filename={diffFilename} directory={diff.path.endsWith("/")} />
+              <span>{tx("Git 差异 · {p0}", { p0: diffFilename })}</span>
             </button>
             <button
               className="workspace-tab-close"
@@ -313,6 +314,9 @@ export function WorkspaceTabs({
         )}
         {documents.map((file, index) => {
           const active = !activeRun && !diff?.active && activeFile === file.id;
+          const filename = file.external
+            ? openFileLocation(file).path
+            : (file.path.split("/").at(-1) ?? file.path);
           return (
             <div
               className="workspace-tab"
@@ -360,18 +364,8 @@ export function WorkspaceTabs({
                   openMenu(file, bounds.left, bounds.bottom);
                 }}
               >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  aria-hidden="true"
-                >
-                  <path d="M6 3h8l4 4v14H6zM14 3v5h4" />
-                </svg>
-                <span>{file.path.split(/[\\/]/).at(-1)}</span>
+                <FileTypeIcon filename={filename} />
+                <span>{filename}</span>
                 {isDirty(file) && (
                   <span className="workspace-tab-dirty" aria-label={tx("未保存")}>
                     ●

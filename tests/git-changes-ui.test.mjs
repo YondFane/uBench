@@ -26,7 +26,7 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
   const rows = [
     { path: "a/main.py", original: null, index: "A", working: "M" },
     { path: "quickstart.md", original: null, index: "A", working: " " },
-    { path: "b/main.py", original: "old.py", index: "R", working: "M" },
+    { path: "b/main.py", original: "old.ts", index: "R", working: "M" },
     { path: ".hidden/中文.txt", original: null, index: "?", working: "?" },
     { path: "conflict.txt", original: null, index: "U", working: "U" },
     { path: "deleted.txt", original: null, index: " ", working: "D" },
@@ -99,8 +99,14 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.equal(row("working", "a/main.py").querySelector(".git-status").textContent, "M");
     assert.equal(row("working", ".hidden/中文.txt").querySelector(".git-status").textContent, "U");
     assert.equal(row("working", "conflict.txt").querySelector(".git-status").textContent, "!");
-    assert.equal(row("staged", "b/main.py").title, "old.py → b/main.py");
-    assert.match(row("staged", "b/main.py").textContent, /old.py → b\/main.py/);
+    const renamed = row("staged", "b/main.py");
+    assert.equal(renamed.title, "old.ts → b/main.py");
+    assert.match(renamed.textContent, /old\.ts → b\/main\.py/);
+    assert.equal(
+      renamed.querySelector(".git-status").nextElementSibling.dataset.fileIcon,
+      "python",
+    );
+    assert.ok(row("working", "deleted.txt").querySelector('[data-file-icon="text"]'));
     assert.equal(row("staged", "quickstart.md").querySelector(".git-file-directory"), null);
     await click(toggle());
     assert.equal(localStorage.getItem(gitChangesViewKey), "tree");
@@ -108,6 +114,7 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.equal(folder("working", "a").getAttribute("aria-expanded"), "false");
     assert.equal(folder("staged", "a").getAttribute("aria-expanded"), "false");
     assert.equal(folder("working", "a").querySelector(".git-change-count").textContent, "1");
+    assert.ok(folder("working", "a").querySelector('[data-file-icon="directory"]'));
     await click(toggle());
     await click(row("working", "a/main.py"));
     assert.ok(document.querySelector(".git-unified-diff"));
@@ -126,6 +133,7 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.equal(folder("working", "b").getAttribute("aria-expanded"), "true");
     assert.equal(row("working", "b/main.py").classList.contains("selected"), true);
     const selected = row("working", "b/main.py");
+    assert.ok(selected.querySelector('[data-file-icon="python"][aria-hidden="true"]'));
     await act(async () =>
       selected.dispatchEvent(
         new window.MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }),

@@ -64,6 +64,7 @@ test("file tree refreshes without overlapping reads and cancels its timer on unm
     assert.equal(calls, 1);
     assert.equal(timers.size, 0);
     await act(async () => resolveRead(listing("before.txt")));
+    assert.ok(document.querySelector('.file-row svg[data-file-icon="text"][aria-hidden="true"]'));
     assert.equal(timers.size, 1);
     const [id, refresh] = [...timers][0];
     timers.delete(id);
@@ -73,8 +74,9 @@ test("file tree refreshes without overlapping reads and cancels its timer on unm
     assert.equal(calls, 2);
     assert.equal(timers.size, 0);
     assert.match(document.body.textContent, /before.txt/);
-    await act(async () => resolveRead(listing("after.txt")));
-    assert.match(document.body.textContent, /after.txt/);
+    await act(async () => resolveRead(listing("迁移.SQL")));
+    assert.match(document.body.textContent, /迁移\.SQL/);
+    assert.ok(document.querySelector('.file-row svg[data-file-icon="sql"]'));
     assert.doesNotMatch(document.body.textContent, /before.txt/);
     await act(async () => root.unmount());
     assert.equal(timers.size, 0);

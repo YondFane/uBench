@@ -1715,7 +1715,7 @@ select:focus-visible {
 .git-file {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   width: calc(100% - 16px);
   margin: 0 8px;
   padding: 5px 8px;
@@ -2371,12 +2371,50 @@ select:focus-visible {
   padding-block: 4px;
   font-size: 12px;
 }
-.file-row svg,
-.file-chevron {
-  flex-shrink: 0;
+.file-type-icon {
+  flex: 0 0 14px;
+  color: var(--ui-muted);
+  pointer-events: none;
+  --file-icon-blue: #84b4ff;
+  --file-icon-orange: #f2a875;
+  --file-icon-gold: #e4c467;
+  --file-icon-green: #85d194;
+  --file-icon-purple: #c7a7f1;
+  --file-icon-teal: #78d1c7;
+  --file-icon-red: #f798a5;
+}
+:root[data-appearance="light"] .file-type-icon {
+  --file-icon-blue: #255fae;
+  --file-icon-orange: #9b4820;
+  --file-icon-gold: #806000;
+  --file-icon-green: #286c40;
+  --file-icon-purple: #674593;
+  --file-icon-teal: #216b62;
+  --file-icon-red: #a8344b;
+}
+.file-type-icon[data-tone="blue"] {
+  color: var(--file-icon-blue);
+}
+.file-type-icon[data-tone="orange"] {
+  color: var(--file-icon-orange);
+}
+.file-type-icon[data-tone="gold"] {
+  color: var(--file-icon-gold);
+}
+.file-type-icon[data-tone="green"] {
+  color: var(--file-icon-green);
+}
+.file-type-icon[data-tone="purple"] {
+  color: var(--file-icon-purple);
+}
+.file-type-icon[data-tone="teal"] {
+  color: var(--file-icon-teal);
+}
+.file-type-icon[data-tone="red"] {
+  color: var(--file-icon-red);
 }
 .file-chevron {
-  width: 9px;
+  flex: 0 0 9px;
   color: var(--ui-muted);
 }
 .file-row-name {
@@ -4761,6 +4799,9 @@ textarea:focus-visible {
   height: calc(var(--workspace-tab-height) - 2px);
   padding: 0 9px;
   font-size: 12px;
+}
+.workspace-tab > [role="tab"]:has(> .file-type-icon) {
+  gap: 6px;
 }
 .workspace-tab > [role="tab"] > span:not(.workspace-tab-dirty) {
   overflow: hidden;
@@ -7322,12 +7363,6 @@ button:hover:not(:disabled) > .close-icon > circle {
   text-align: left;
   color: var(--ui-text);
   font-size: 12px;
-}
-.git-change-directory .sidebar-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: var(--ui-muted);
 }
 .git-change-chevron {
   flex: 0 0 9px;

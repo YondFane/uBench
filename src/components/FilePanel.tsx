@@ -2,6 +2,7 @@ import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { ReactNode } from "react";
 import { ToolbarIcon } from "./SidebarIcon";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fileInvoke, isRemoteDirectory, displayDirectory } from "../lib/file-target";
@@ -154,21 +155,7 @@ function Folder({
                 <span className="file-chevron">
                   {entry.directory ? (expanded.has(entry.path) ? "⌄" : "›") : ""}
                 </span>
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  aria-hidden="true"
-                >
-                  {entry.directory ? (
-                    <path d="M3 7V5h6l2 2h10v13H3z" />
-                  ) : (
-                    <path d="M6 3h8l4 4v14H6zM14 3v5h4" />
-                  )}
-                </svg>
+                <FileTypeIcon filename={entry.name} directory={entry.directory} />
                 <span className="file-row-name">
                   {entry.name}
                   {entry.symlink ? " ↗" : ""}

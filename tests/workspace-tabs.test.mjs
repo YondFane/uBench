@@ -100,6 +100,8 @@ test("workspace tabs retain files, guard switching and only offer file close but
     assert.ok(observers.some((observer) => observer.targets.includes(tabList)));
     await act(async () => editor.change("edited first"));
     const activeTab = document.getElementById(`workspace-file-${firstId}`);
+    assert.ok(activeTab.querySelector('[data-file-icon="text"][aria-hidden="true"]'));
+    assert.ok(activeTab.querySelector(".workspace-tab-dirty"));
     const beforeResize = {
       scrolls: scrolledTabs.length,
       calls: calls.length,
@@ -263,7 +265,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
     await act(async () =>
       root.render(
         React.createElement(WorkspaceTabs, {
-          diff: { path: "diff.txt", active: false },
+          diff: { path: "migrations/迁移.SQL", active: false },
           closeDiff() {
             diffClosed++;
           },
@@ -292,6 +294,8 @@ test("workspace tabs retain files, guard switching and only offer file close but
       ],
     );
     assert.equal(tabs()[1].getAttribute("aria-selected"), "true");
+    assert.ok(tabs()[2].querySelector('[data-file-icon="sql"]'));
+    assert.equal(tabs()[2].title, "migrations/迁移.SQL");
     await middleClick(document.querySelector("#workspace-git-diff"), 2);
     assert.equal(diffClosed, 0);
     await middleClick(document.querySelector("#workspace-git-diff"));

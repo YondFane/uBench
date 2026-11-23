@@ -1347,6 +1347,26 @@ the window. An isolated Linux x64 Tauri window verified both themes, a 640-pixel
 horizontal scrolling, draft suspension, and preference persistence. Windows and macOS interactive
 checks remain pending.
 
+### File type icons
+
+The file tree, Git change lists, commit details and central file and diff tabs share file type
+icons. For example, `README.md` has a blue Markdown icon, `pom.xml` has an orange Maven icon, and
+SQL scripts have a teal table icon. File names keep their Git status colors where applicable.
+
+Icons are based on the file name, including for SSH files and historic or deleted Git files. Java
+files all use the same icon. Git renames use the new name and show both paths in the hover tooltip.
+An unfamiliar file type uses a neutral document icon.
+
+#### Validation
+
+- Automated tests cover filename and suffix precedence, list and tree selection, and file and diff
+  tabs. Rust tests use a real repository to check root commits, deletions, and a rename across file
+  types with both paths in the diff.
+- An isolated Linux x64 desktop app used a temporary Git repository to verify English dark at 1,300
+  px and Simplified Chinese light at 760 px. Checks covered file icons alongside Git status, commit
+  renames and deletions, mouse and keyboard actions, and scrolling and closing overflowed tabs.
+  macOS, Windows and live SSH UI checks remain pending.
+
 ### Git change colors in the file tree
 
 **Files → File tree** colors changed files and their parent folders in local Git projects, including

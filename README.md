@@ -74,6 +74,8 @@ beside **Databases** to add a connection.
 | **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview PDF and Markdown with local images. |
 | **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                              |
 
+File type icons appear in the file tree, Git change lists, commit details, and file and diff tabs.
+
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. The file-tab context menu can close all, other, left or right file tabs.
 

@@ -244,7 +244,13 @@ pub struct Diff {
     text: String,
     truncated: bool,
 }
-fn diff(directory: &str, path: &str, mode: &str, reference: Option<&str>) -> Result<Diff, String> {
+fn diff(
+    directory: &str,
+    path: &str,
+    mode: &str,
+    reference: Option<&str>,
+    original: Option<&str>,
+) -> Result<Diff, String> {
     let root = root(directory)?;
     let bytes = match mode {
         "working" | "staged" => {
@@ -351,20 +357,22 @@ fn diff(directory: &str, path: &str, mode: &str, reference: Option<&str>) -> Res
         }
         "commit" => {
             let reference = revision(&root, reference.ok_or("请选择提交。")?)?;
-            run(
-                &root,
-                &[
-                    "show",
-                    "--first-parent",
-                    "--format=",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--no-color",
-                    &reference,
-                    "--",
-                    path,
-                ],
-            )?
+            let mut args = vec![
+                "show",
+                "--first-parent",
+                "--format=",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--find-renames",
+                &reference,
+                "--",
+                path,
+            ];
+            if let Some(original) = original {
+                args.push(original);
+            }
+            run(&root, &args)?
         }
         _ => return Err("未知的 Diff 类型。".into()),
     };
@@ -915,9 +923,16 @@ pub async fn git_diff(
     path: String,
     mode: String,
     reference: Option<String>,
+    original: Option<String>,
 ) -> Result<Diff, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        diff(&directory, &path, &mode, reference.as_deref())
+        diff(
+            &directory,
+            &path,
+            &mode,
+            reference.as_deref(),
+            original.as_deref(),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -979,59 +994,83 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
         })
         .collect())
 }
+fn name_status(output: &[u8]) -> Result<Vec<Change>, String> {
+    if output.len() > LIMIT {
+        return Err("文件列表过大，请在终端中查看。".into());
+    }
+    let raw = std::str::from_utf8(output).map_err(|_| "Git 路径包含无法显示的字符。")?;
+    let mut fields = raw.split_terminator('\0');
+    let mut changes = Vec::new();
+    while let Some(status) = fields.next() {
+        let index = status.chars().next().ok_or("Git 状态格式无效。")?;
+        let first_path = fields
+            .next()
+            .filter(|path| !path.is_empty())
+            .ok_or("Git 状态格式无效。")?;
+        let (path, original) = if matches!(index, 'R' | 'C') {
+            let path = fields
+                .next()
+                .filter(|path| !path.is_empty())
+                .ok_or("重命名路径缺失。")?;
+            (path, Some(first_path.into()))
+        } else {
+            (first_path, None)
+        };
+        changes.push(Change {
+            path: path.into(),
+            original,
+            index: index.to_string(),
+            working: " ".into(),
+        });
+    }
+    Ok(changes)
+}
+
+fn files_at(directory: &str, reference: &str, compare: bool) -> Result<Vec<Change>, String> {
+    let reference = revision(directory, reference)?;
+    let output = if compare {
+        run(
+            directory,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-status",
+                "--no-renames",
+                "-z",
+                &format!("{reference}...HEAD"),
+            ],
+        )?
+    } else {
+        run(
+            directory,
+            &[
+                "show",
+                "--format=",
+                "--first-parent",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-status",
+                "--find-renames",
+                "-l1000",
+                "-r",
+                "-z",
+                &reference,
+            ],
+        )?
+    };
+    name_status(&output)
+}
+
 #[tauri::command]
 pub async fn git_files(
     directory: String,
     reference: String,
     compare: bool,
 ) -> Result<Vec<Change>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let reference = revision(&directory, &reference)?;
-        let output = if compare {
-            run(
-                &directory,
-                &[
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--name-status",
-                    "--no-renames",
-                    "-z",
-                    &format!("{reference}...HEAD"),
-                ],
-            )?
-        } else {
-            run(
-                &directory,
-                &[
-                    "show",
-                    "--format=",
-                    "--first-parent",
-                    "--name-status",
-                    "--no-renames",
-                    "-r",
-                    "-z",
-                    &reference,
-                ],
-            )?
-        };
-        if output.len() > LIMIT {
-            return Err("文件列表过大，请在终端中查看。".into());
-        }
-        let raw = std::str::from_utf8(&output).map_err(|_| "Git 路径包含无法显示的字符。")?;
-        let parts: Vec<_> = raw.split('\0').filter(|part| !part.is_empty()).collect();
-        Ok(parts
-            .chunks_exact(2)
-            .map(|parts| Change {
-                path: parts[1].into(),
-                original: None,
-                index: parts[0].into(),
-                working: " ".into(),
-            })
-            .collect())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || files_at(&directory, &reference, compare))
+        .await
+        .map_err(|error| error.to_string())?
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Reference {
@@ -1780,6 +1819,7 @@ mod tests {
             "file.txt",
             "reference-working",
             Some("refs/tags/comparison/base"),
+            None,
         )
         .unwrap()
         .text;
@@ -1790,16 +1830,59 @@ mod tests {
             directory,
             "binary.dat",
             "reference-working",
-            Some("refs/tags/comparison/base")
+            Some("refs/tags/comparison/base"),
+            None,
         )
         .unwrap()
         .text
         .contains("Binary files"));
-        assert!(diff(directory, "untracked 中文.txt", "working", None)
+        assert!(diff(directory, "untracked 中文.txt", "working", None, None)
             .unwrap()
             .text
             .contains("+new text"));
         assert_eq!(run(directory, &["diff", "--cached"]).unwrap(), before);
+    }
+    #[test]
+    fn commit_files_preserve_rename_paths_and_open_a_single_rename_diff() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let first = files_at(directory, "HEAD", false).unwrap();
+        assert_eq!(first[0].path, "file.txt");
+        assert_eq!(first[0].index, "A");
+        std::fs::write(temp.path().join("before.js"), "export const value = 1;\n").unwrap();
+        run(directory, &["add", "before.js"]).unwrap();
+        fixture_commit(directory);
+        run(directory, &["config", "diff.renames", "false"]).unwrap();
+        run(directory, &["config", "core.quotePath", "false"]).unwrap();
+        run(directory, &["mv", "--", "before.js", "新文档.md"]).unwrap();
+        run(directory, &["rm", "--", "file.txt"]).unwrap();
+        fixture_commit(directory);
+        let changes = files_at(directory, "HEAD", false).unwrap();
+        assert_eq!(changes.len(), 2);
+        assert!(changes
+            .iter()
+            .any(|change| change.path == "file.txt" && change.index == "D"));
+        let renamed = changes
+            .iter()
+            .find(|change| change.path == "新文档.md")
+            .unwrap();
+        assert_eq!(renamed.index, "R");
+        assert_eq!(renamed.original.as_deref(), Some("before.js"));
+        let patch = diff(
+            directory,
+            &renamed.path,
+            "commit",
+            Some("HEAD"),
+            renamed.original.as_deref(),
+        )
+        .unwrap()
+        .text;
+        assert!(patch.contains("rename from before.js\nrename to 新文档.md"));
+        assert_eq!(patch.matches("diff --git ").count(), 1);
+        assert!(diff(directory, "file.txt", "commit", Some("HEAD"), None)
+            .unwrap()
+            .text
+            .contains("deleted file mode"));
     }
     #[test]
     fn history_retains_multiline_messages_metadata_and_page_offsets() {
@@ -2448,11 +2531,11 @@ mod tests {
         run(directory, &["add", "."]).expect("stage");
         std::fs::write(root.join("file name"), "working\n").expect("file");
         let before = run(directory, &["ls-files", "--stage"]).expect("index");
-        assert!(diff(directory, "file name", "staged", None)
+        assert!(diff(directory, "file name", "staged", None, None)
             .expect("staged")
             .text
             .contains("+staged"));
-        assert!(diff(directory, "file name", "working", None)
+        assert!(diff(directory, "file name", "working", None, None)
             .expect("working")
             .text
             .contains("+working"));
@@ -2460,10 +2543,10 @@ mod tests {
             before,
             run(directory, &["ls-files", "--stage"]).expect("index")
         );
-        assert!(diff(directory, "../outside", "working", None).is_err());
+        assert!(diff(directory, "../outside", "working", None, None).is_err());
         assert!(revision(directory, "--output=/tmp/no").is_err());
         std::fs::write(root.join("new file"), "first\nlast").expect("untracked file");
-        let added = diff(directory, "new file", "working", None).expect("untracked diff");
+        let added = diff(directory, "new file", "working", None, None).expect("untracked diff");
         assert!(added
             .text
             .contains("@@ -0,0 +1,2 @@\n+first\n+last\n\\ No newline at end of file"));
