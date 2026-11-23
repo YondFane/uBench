@@ -136,7 +136,8 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const collapsed = () => {
       assert.equal(sidebar().hidden, false);
       assert.equal(content().hidden, true);
-      assert.equal(width(), 48);
+      assert.equal(width(), 42);
+      assert.equal(shell().style.getPropertyValue("--workspace-bar-size"), "42px");
       assert.equal(shell().classList.contains("sidebar-hidden"), false);
       assert.equal(shell().dataset.sidebarCollapsed, "true");
       assert.ok(document.querySelector(".sidebar-top-actions .sidebar-add"));
@@ -187,20 +188,20 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     collapsed();
     await key("ArrowRight");
     assert.equal(content().hidden, false);
-    assert.ok(width() > 78);
+    assert.ok(width() > 72);
     await key("Enter");
     assert.equal(width(), 248);
     await pointer("pointerdown", 248);
     await pointer("pointermove", 20);
-    assert.ok(width() >= 48);
+    assert.ok(width() >= 42);
     await pointer("pointerup", 20);
     collapsed();
-    await pointer("pointerdown", 48);
+    await pointer("pointerdown", 42);
     await pointer("pointermove", 200);
     assert.equal(content().hidden, false);
     await pointer("pointercancel", 200);
     collapsed();
-    await pointer("pointerdown", 48);
+    await pointer("pointerdown", 42);
     await pointer("pointermove", 180);
     await pointer("pointerup", 180);
     assert.equal(content().hidden, false);

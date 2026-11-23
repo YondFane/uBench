@@ -5,7 +5,7 @@ import { inspectorDragLayout } from "../src/lib/inspector-layout.ts";
 
 test("snap eligibility clears when a held drag returns above the threshold", () => {
   for (const [layout, threshold, minimum] of [
-    [sidebarLayout, 78, 48],
+    [sidebarLayout, 72, 42],
     [inspectorDragLayout, 30, 30],
   ]) {
     assert.deepEqual(
@@ -18,10 +18,10 @@ test("snap eligibility clears when a held drag returns above the threshold", () 
 });
 
 test("sidebar resizing reserves the rail, preserves the main area and collapses only the list", () => {
-  assert.equal(sidebarLayout(1100, 0).width, 48);
-  assert.equal(sidebarLayout(1100, 48).minimum, 48);
-  assert.equal(sidebarLayout(1100, 78).hidden, true);
-  assert.equal(sidebarLayout(1100, 79).hidden, false);
+  assert.equal(sidebarLayout(1100, 0).width, 42);
+  assert.equal(sidebarLayout(1100, 42).minimum, 42);
+  assert.equal(sidebarLayout(1100, 72).hidden, true);
+  assert.equal(sidebarLayout(1100, 73).hidden, false);
   assert.equal(sidebarLayout(1100, 248).width, 248);
   assert.equal(sidebarLayout(1100, 9999).width, 320);
   assert.equal(sidebarLayout(640, 9999).width, 192);

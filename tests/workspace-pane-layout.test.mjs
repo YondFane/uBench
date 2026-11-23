@@ -420,7 +420,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
             : (parseFloat(committed) /
                 (window.innerWidth -
                   parseFloat(shell().style.getPropertyValue("--sidebar-width")) -
-                  parseFloat(shell().style.getPropertyValue("--inspector-rail-width")))) *
+                  parseFloat(shell().style.getPropertyValue("--workspace-bar-size")))) *
                 100,
         ),
       );
@@ -455,12 +455,12 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     await pointer(divider, "pointercancel", 760);
     assert.equal(document.querySelector(".sidebar-main").hidden, true);
-    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "48px");
+    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "42px");
     assert.equal(frames.size, 0);
     await pointer(divider, "pointerdown", 600);
     await pointer(divider, "pointermove", 760);
     await pointer(divider, "pointerup", 770);
-    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "218px");
+    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "212px");
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const hint = (selector) => document.querySelector(`${selector}[data-collapse-hint]`) !== null;

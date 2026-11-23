@@ -11,7 +11,6 @@
   --ui-active-icon: var(--ui-accent);
   --ui-selected: #d4d4d416;
   --ui-shadow: 0 18px 60px #0006;
-  --titlebar-height: 44px;
 }
 
 .app-shell > main {
@@ -1155,7 +1154,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 var(--titlebar-height);
+  flex: 0 0 var(--workspace-bar-size);
   min-width: 0;
   margin-bottom: 8px;
   padding: 0 5px;
@@ -3843,8 +3842,8 @@ select:focus-visible {
   background: var(--window-background);
 }
 .toolbar {
-  min-height: var(--titlebar-height);
-  padding: 3px 18px;
+  min-height: var(--workspace-bar-size);
+  padding: 2px 18px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-canvas);
 }
@@ -3860,7 +3859,7 @@ select:focus-visible {
 .platform-macos > .sidebar::after {
   content: "";
   position: absolute;
-  top: calc(var(--titlebar-height) - 1px);
+  top: calc(var(--workspace-bar-size) - 1px);
   left: 0;
   right: 0;
   height: 1px;
@@ -3906,20 +3905,20 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: 0 0 48px;
+  flex: 0 0 var(--workspace-bar-size);
   min-height: 0;
   gap: 12px;
-  padding: 12px 6px 8px;
+  padding: 12px 3px 8px;
   overflow-y: auto;
   border-right: 1px solid var(--ui-border);
   background: color-mix(in srgb, var(--ui-sidebar) 80%, var(--ui-hover));
 }
 .platform-macos .sidebar-rail {
-  margin-top: var(--titlebar-height);
+  margin-top: var(--workspace-bar-size);
   padding-top: 8px;
 }
-.platform-macos .sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] {
-  border-right-color: transparent;
+.sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] {
+  border-right: 0;
 }
 .platform-macos .sidebar[data-sidebar-style="navigation"] .sidebar-header {
   padding-left: 36px;
@@ -3977,7 +3976,6 @@ select:focus-visible {
 }
 @container sidebar-shell (max-width: 180px) {
   .sidebar[data-sidebar-style="navigation"] .sidebar-rail {
-    flex-basis: 32px;
     padding-left: 2px;
     padding-right: 2px;
   }
@@ -3994,11 +3992,6 @@ select:focus-visible {
   .sidebar[data-sidebar-style="navigation"] .sidebar-rail-button[aria-pressed="true"]::before {
     left: -1px;
   }
-}
-.sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] .sidebar-rail {
-  flex-basis: 48px;
-  padding-left: 6px;
-  padding-right: 6px;
 }
 .sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] .sidebar-rail-button {
   width: 34px;
@@ -4118,8 +4111,8 @@ select:focus-visible {
     padding: 0;
   }
   .platform-macos .sidebar[data-sidebar-style] .sidebar-header {
-    flex-basis: calc(var(--titlebar-height) + 86px);
-    padding: var(--titlebar-height) 0 0;
+    flex-basis: calc(var(--workspace-bar-size) + 86px);
+    padding: var(--workspace-bar-size) 0 0;
   }
   .sidebar .workspace-switcher {
     flex: 0 0 26px;
@@ -4238,7 +4231,7 @@ textarea:focus-visible {
   color: var(--ui-text);
 }
 .inspector-header {
-  min-height: var(--titlebar-height);
+  min-height: var(--workspace-bar-size);
   border-bottom: 1px solid var(--ui-border);
   padding: 3px 12px;
 }
@@ -6729,20 +6722,16 @@ button:hover:not(:disabled) > .close-icon > circle {
 
 .app-shell[data-tool-rail] {
   --run-dock-height: 0px;
-  --workspace-rail-width: 48px;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-rail-width);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--workspace-bar-size);
   grid-template-rows: auto minmax(0, 1fr) var(--run-dock-height);
 }
 .app-shell[data-tool-rail].with-inspector {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width) var(
-      --inspector-rail-width
+      --workspace-bar-size
     );
 }
 .app-shell[data-tool-rail] > .sidebar {
   grid-row-end: 4;
-}
-.app-shell[data-tool-rail] .sidebar[data-sidebar-style="navigation"] .sidebar-rail {
-  flex-basis: var(--workspace-rail-width);
 }
 .app-shell[data-tool-rail] > .sidebar > .sidebar-main {
   margin-bottom: var(--run-dock-height);
@@ -6805,7 +6794,7 @@ button:hover:not(:disabled) > .close-icon > circle {
 @container sidebar (max-width: 146px) {
   .sidebar .sidebar-header {
     flex: 0 0 auto;
-    min-height: var(--titlebar-height);
+    min-height: var(--workspace-bar-size);
     flex-wrap: wrap;
   }
   .sidebar-header > .sidebar-top-actions {
@@ -6822,7 +6811,7 @@ button:hover:not(:disabled) > .close-icon > circle {
   );
 }
 .app-shell[data-run-dock-expanded] {
-  --run-dock-height: calc(100vh - var(--titlebar-height));
+  --run-dock-height: calc(100vh - var(--workspace-bar-size));
   grid-template-rows: auto 0 minmax(0, 1fr);
 }
 .app-shell[data-run-dock-expanded] > main,
@@ -6836,7 +6825,7 @@ button:hover:not(:disabled) > .close-icon > circle {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-inline-start: var(--workspace-rail-width);
+  margin-inline-start: var(--workspace-bar-size);
   container: run-dock / inline-size;
   background: var(--ui-canvas);
 }

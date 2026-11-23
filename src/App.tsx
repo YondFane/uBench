@@ -135,7 +135,7 @@ import type {
   SshTarget,
 } from "./lib/workspace";
 
-import { sidebarLayout, sidebarRailWidth } from "./lib/sidebar-layout";
+import { sidebarLayout, workspaceBarSize } from "./lib/sidebar-layout";
 const javaPanelNavigationCommands = new Set<CommandId>([
   "splitRight",
   "splitDown",
@@ -153,8 +153,6 @@ const javaPanelNavigationCommands = new Set<CommandId>([
 function focusedRunPanel() {
   return document.activeElement?.closest(".run-dock .java-build-panel:not([hidden])");
 }
-
-const inspectorRailWidth = 42;
 
 const AgentConfigPanel = lazy(() => import("./components/AgentConfigPanel"));
 const AgentConfigExit = lazy(() =>
@@ -260,11 +258,11 @@ export function App() {
     return () => observer.disconnect();
   }, []);
   const sidebarSize = sidebarLayout(shellWidth, requestedSidebarWidth);
-  const sidebarWidth = sidebarVisible ? sidebarSize.width : sidebarRailWidth;
+  const sidebarWidth = sidebarVisible ? sidebarSize.width : sidebarSize.minimum;
   function applyPanelLayout(width: number, ratio: number) {
     const shell = shellElement.current;
     if (!shell) return;
-    const inspector = inspectorLayout(shellWidth - width - inspectorRailWidth, ratio);
+    const inspector = inspectorLayout(shellWidth - width - workspaceBarSize, ratio);
     shell.style.setProperty("--sidebar-width", `${width}px`);
     shell.style.setProperty("--inspector-width", `${inspector.width}px`);
     shell
@@ -424,7 +422,7 @@ export function App() {
     />
   );
   const inspectorSize = inspectorLayout(
-    shellWidth - sidebarWidth - inspectorRailWidth,
+    shellWidth - sidebarWidth - workspaceBarSize,
     inspectorRatio,
   );
   const resizeHandle = (
@@ -2593,8 +2591,8 @@ export function App() {
       style={
         {
           "--inspector-width": `${inspectorSize.width}px`,
-          "--sidebar-width": `${agentConfig.active ? sidebarRailWidth : sidebarWidth}px`,
-          "--inspector-rail-width": `${inspectorRailWidth}px`,
+          "--sidebar-width": `${agentConfig.active ? sidebarSize.minimum : sidebarWidth}px`,
+          "--workspace-bar-size": `${workspaceBarSize}px`,
         } as CSSProperties
       }
       data-tool-rail={showToolRail || undefined}

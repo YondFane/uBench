@@ -4049,7 +4049,7 @@ Enter activates it, and Escape dismisses the dialog when closing is allowed.
 ### macOS window controls
 
 On macOS, the close, minimize and zoom/full-screen controls use the original system window buttons
-in a 44 px title bar, aligned with the workspace name and toolbar buttons. The native button group
+in a 42 px title bar, aligned with the workspace name and toolbar buttons. The native button group
 is inset from the left edge; macOS manages its hit areas, colors, hover symbols, accessibility and
 the green button’s window arrangement and full-screen menu.
 
@@ -4057,7 +4057,7 @@ Closing hides the window while keeping sessions; the buttons remain usable above
 dialogs.
 
 The title bar shares the sidebar background, including when the sidebar list is collapsed. In the
-Icon navigation sidebar, the rail background and divider start below the 44 px title bar, with an 8
+Icon navigation sidebar, the rail background and divider start below the 42 px title bar, with an 8
 px gap before the first navigation button. The window buttons keep a continuous background and clear
 separation from navigation controls in both light and dark themes.
 
@@ -4348,7 +4348,7 @@ settings and restored defaults use the same navigation layout.
   credential references.
 
 - The app remembers the sidebar category during the current run and starts at **All** after restart.
-- Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 48 px rail
+- Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 42 px rail
   stays visible with its category and footer buttons. Click a category or Show sidebar to restore
   the list at its previous width, or drag the rail's right edge to expand it.
 - The Add button is at the top left. Its menu starts with New terminal,
@@ -4385,9 +4385,9 @@ settings and restored defaults use the same navigation layout.
   build and the isolated desktop build pass.
 - Native inspection uses `sh.uterm.desktop.qa.sidebarremoval` with temporary legacy settings and
   mocked desktop commands. Chinese/dark Appearance starts at Interface theme with no style picker.
-  Paper appearance preserves the 48 px rail when collapsed, the complete Add menu with Escape
-  dismissal, and category selection restores the 248 px list. Connection categories and welcome
-  actions remain available with all saved visibility switches off.
+  Paper appearance preserves the rail when collapsed, the complete Add menu with Escape dismissal,
+  and category selection restores the 248 px list. Connection categories and welcome actions remain
+  available with all saved visibility switches off.
 - Chromium with mocked desktop commands verifies the visible gear and confirms that clicking it or
   pressing Enter while it is focused opens Settings, including when the rail is collapsed.
 - Native restart persistence of sidebar settings remains pending. Existing Vite WebSocket-port and
@@ -4398,7 +4398,7 @@ settings and restored defaults use the same navigation layout.
 At normal widths, the sidebar header places the workspace name and hide button on one row,
 vertically centered with the main toolbar and to the right of the window controls on macOS. There is
 no separate uTerm/Local brand row. The sidebar header, main toolbar and tool-panel header use a
-compact 44 px height, with their controls vertically centered.
+compact 42 px height, matching the width of the left navigation rail and right tool rail.
 
 - The main toolbar shows up to the last three directories of the selected local project or Worktree.
   Hover over the title to see the full path and right-click it to copy the path. The branch button,
@@ -4410,10 +4410,10 @@ compact 44 px height, with their controls vertically centered.
   navigation remain available.
 
 - Long names are truncated in the header with their full name in a tooltip and wrap inside the menu.
-  Drag its right edge to resize, with a minimum of 48 px. The maximum is the smaller of 320 px or
+  Drag its right edge to resize, with a minimum of 42 px. The maximum is the smaller of 320 px or
   30% of the window (with a 180 px floor).
 
-- Dragging to 78 px or less highlights the collapse threshold. Releasing keeps the navigation rail
+- Dragging to 72 px or less highlights the collapse threshold. Releasing keeps the navigation rail
   while hiding its list. The toolbar button reopens the list. Width is retained for the current app
   run.
 
@@ -4438,15 +4438,15 @@ compact 44 px height, with their controls vertically centered.
 #### Validation and limits
 
 - An isolated Linux desktop run used a local project and Git Worktree with spaces and Chinese
-  characters in their paths. At 1320 px in Black and 760 px in Paper, the toolbar reached the window
-  edge above the right rail. Settings stayed in place when opening, closing or resizing Changes.
-  Hover showed the full path, and right-click copied each path verbatim. Checks also covered Agent
-  and Settings in document views, keyboard resizing, and retaining active shortcuts when saving
+  characters in their paths. At 1320 px in Black and 760 px in Paper, the top bar and both side
+  rails measured 42 px with the sidebar expanded or collapsed. The toolbar reached the right edge,
+  Settings stayed in place as Changes opened, closed or resized, and the expanded Git panel aligned
+  with the bars. Hover showed the full path, and right-click copied it verbatim. Checks also covered
+  Agent and Settings in document views, keyboard resizing and retaining active shortcuts when saving
   older settings. Native checks of the toolbar on macOS and Windows remain pending.
 
-- Four focused frontend tests passed, covering the workspace layout, sidebar, run panel and file
-  drops. Source formatting, TypeScript, documentation, production frontend and isolated Linux
-  desktop build checks passed.
+- The frontend suite passed 389 tests with 10 skipped. Source formatting, TypeScript, localization,
+  documentation and the production frontend and isolated Linux desktop builds passed.
 
 - Compact-header validation on macOS: focused sidebar and inspector checks, repository
   formatting, TypeScript/production frontend build and an isolated desktop build pass. The
