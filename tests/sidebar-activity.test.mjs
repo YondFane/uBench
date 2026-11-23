@@ -136,7 +136,6 @@ test("active project trees move between sections without duplicating pinned chil
               detectedAgents: {},
               unreadCompletedSessions: new Set(),
               onSessionViewed: noop,
-              footerActions: null,
               activityDisabled: disabled,
               onActivitySession: (id) => {
                 selected.push(id);

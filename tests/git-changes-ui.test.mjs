@@ -41,7 +41,10 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
         branch: "release",
         head: "a".repeat(40),
         references: ["release"],
-        changes: rows,
+        changes:
+          args.selectedOnly && args.directory === "/repo/a"
+            ? rows.filter(({ path }) => path.startsWith("a/"))
+            : rows,
         truncated: false,
       };
     if (command === "git_references")
@@ -50,12 +53,13 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     if (command === "git_diff") return { text: `${args.mode}:${args.path}`, truncated: false };
     return null;
   });
-  const render = async (key) =>
+  const render = async (key, directory = "/repo", changesOnly = false) =>
     act(async () =>
       root.render(
         React.createElement(GitPanel, {
           key,
-          directory: "/repo",
+          directory,
+          changesOnly,
           expanded: false,
           resizeHandle: null,
           headerActions: null,
@@ -180,6 +184,21 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     }
     await click(toggle());
     assert.equal(document.querySelector('[role="alert"]'), null);
+    localStorage.setItem(gitChangesViewKey, "list");
+    await render("inspector", "/repo", true);
+    assert.equal(document.querySelector(".git-branch-tree"), null);
+    assert.equal(document.querySelector(".git-navigation"), null);
+    const untracked = row("working", ".hidden/中文.txt");
+    assert.match(untracked.parentElement.previousElementSibling.textContent, /Untracked files\s+1/);
+    assert.equal(
+      calls.filter((call) => call.command === "git_snapshot").at(-1).args.selectedOnly,
+      true,
+    );
+    await render("subproject", "/repo/a", true);
+    assert.deepEqual(
+      [...document.querySelectorAll(".git-file")].map((item) => item.dataset.path),
+      ["a/main.py", "a/main.py"],
+    );
   } finally {
     await act(async () => root.unmount());
     clearMocks();

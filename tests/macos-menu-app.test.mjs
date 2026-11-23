@@ -18,6 +18,7 @@ test("native App actions retain session identity, guard dialogs and synchronize 
     "HTMLElement",
     "HTMLDialogElement",
     "Node",
+    "Event",
     "CustomEvent",
     "localStorage",
   ])
@@ -244,7 +245,7 @@ test("native App actions retain session identity, guard dialogs and synchronize 
     javaPanel.className = "java-build-panel";
     javaPanel.innerHTML =
       '<div class="java-task-output"><section data-session-id="java-task"><input /></section></div>';
-    document.body.append(javaPanel);
+    document.getElementById("workspace-run-dock").append(javaPanel);
     javaPanel.querySelector("input").focus();
     let searched;
     const search = (event) => {

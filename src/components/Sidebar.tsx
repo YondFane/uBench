@@ -86,7 +86,7 @@ export function Sidebar({
   onSwitchWorkspace,
   activeSessionId,
   activityDisabled = false,
-  footerActions,
+  runActions,
   addSsh,
   quickSsh,
   editSsh,
@@ -150,7 +150,7 @@ export function Sidebar({
   closeSession: (id: string) => void;
   visible: boolean;
   toggleVisibility: () => void;
-  footerActions: ReactNode;
+  runActions?: ReactNode;
   agentStates: Record<string, string>;
   detectedAgents: Record<string, string>;
   unreadCompletedSessions: ReadonlySet<string>;
@@ -1357,6 +1357,7 @@ export function Sidebar({
       <SidebarIcon name="plus" />
     </button>
   );
+  const addAction = <div className="sidebar-top-actions">{addButton}</div>;
   return (
     <aside
       id="workspace-sidebar"
@@ -1367,6 +1368,7 @@ export function Sidebar({
     >
       {resizeHandle}
       <nav ref={navigationRef} className="sidebar-rail" aria-label={tx("侧栏导航")}>
+        {!visible && addAction}
         <div className="sidebar-rail-items">
           {navigationButton("all", tx("全部"), <SidebarIcon name="home" />)}
           {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
@@ -1380,10 +1382,7 @@ export function Sidebar({
           {agentConfig &&
             navigationButton("agent-config", tx("全局配置"), <SidebarIcon name="agentConfig" />)}
         </div>
-        <div className="sidebar-rail-footer">
-          {addButton}
-          {footerActions}
-        </div>
+        {runActions && <div className="sidebar-rail-footer">{runActions}</div>}
       </nav>
       <div className="sidebar-main" hidden={!visible}>
         <header className="sidebar-header" data-tauri-drag-region>
@@ -1398,6 +1397,7 @@ export function Sidebar({
           >
             <span>{group?.name ?? tx("工作区")}</span>
           </button>
+          {visible && addAction}
           <button
             className="icon-button sidebar-toggle"
             aria-label={tx("隐藏侧栏")}

@@ -261,7 +261,6 @@ test("workspace tabs retain files, guard switching and only offer file close but
     assert.ok(tabs().some((tab) => tab.textContent === "Terminal"));
     assert.equal(calls.filter((call) => call.command === "control_session").length, 0);
     let diffClosed = 0;
-    const runTab = { key: "frontend-repo", language: "frontend", directory: "/repo", open: true };
     await act(async () =>
       root.render(
         React.createElement(WorkspaceTabs, {
@@ -269,8 +268,6 @@ test("workspace tabs retain files, guard switching and only offer file close but
           closeDiff() {
             diffClosed++;
           },
-          runTabs: [runTab],
-          activeRun: runTab.key,
           sessions: [{ id: "claude", name: "Claude", shell: "default", agent: "claude" }],
           documents: editor.documents,
           activeFile: null,
@@ -286,16 +283,11 @@ test("workspace tabs retain files, guard switching and only offer file close but
     );
     assert.deepEqual(
       tabs().map((tab) => tab.id),
-      [
-        "workspace-session-claude",
-        "run-tab-frontend-repo",
-        "workspace-git-diff",
-        `workspace-file-${editor.document.id}`,
-      ],
+      ["workspace-session-claude", "workspace-git-diff", `workspace-file-${editor.document.id}`],
     );
-    assert.equal(tabs()[1].getAttribute("aria-selected"), "true");
-    assert.ok(tabs()[2].querySelector('[data-file-icon="sql"]'));
-    assert.equal(tabs()[2].title, "migrations/迁移.SQL");
+    assert.equal(tabs()[0].getAttribute("aria-selected"), "true");
+    assert.ok(tabs()[1].querySelector('[data-file-icon="sql"]'));
+    assert.equal(tabs()[1].title, "migrations/迁移.SQL");
     await middleClick(document.querySelector("#workspace-git-diff"), 2);
     assert.equal(diffClosed, 0);
     await middleClick(document.querySelector("#workspace-git-diff"));

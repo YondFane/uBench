@@ -635,6 +635,7 @@ body,
 .app-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 main {
@@ -3188,10 +3189,10 @@ select:focus-visible {
   height: 17px;
   flex-shrink: 0;
 }
-.toolbar-actions :is(.toolbar-icon-java, .toolbar-icon-python, .toolbar-icon-frontend) {
+.sidebar-rail-footer :is(.toolbar-icon-java, .toolbar-icon-python, .toolbar-icon-frontend) {
   color: #959595;
 }
-:is(.toolbar-actions, .sidebar-resource-icon) .toolbar-icon-java.toolbar-icon-running {
+:is(.sidebar-rail-footer, .sidebar-resource-icon) .toolbar-icon-java.toolbar-icon-running {
   color: #6db33f;
 }
 .toolbar-icon-frontend {
@@ -3207,12 +3208,12 @@ select:focus-visible {
   stroke: #ffd343;
 }
 :root[data-appearance="light"]
-  .toolbar-actions
+  .sidebar-rail-footer
   :is(.toolbar-icon-java, .toolbar-icon-python, .toolbar-icon-frontend) {
   color: #82796e;
 }
 :root[data-appearance="light"]
-  :is(.toolbar-actions, .sidebar-resource-icon)
+  :is(.sidebar-rail-footer, .sidebar-resource-icon)
   .toolbar-icon-java.toolbar-icon-running {
   color: #4f8b25;
 }
@@ -3230,10 +3231,10 @@ select:focus-visible {
 }
 :is(
     .toolbar-actions,
+    .toolbar-global-actions,
     .workspace-actions,
     .session-controls,
     .inspector-tabs,
-    .sidebar-footer-actions,
     .inspector-switcher
   )
   .toolbar-icon-button {
@@ -3251,10 +3252,10 @@ select:focus-visible {
 }
 :is(
     .toolbar-actions,
+    .toolbar-global-actions,
     .workspace-actions,
     .session-controls,
     .inspector-tabs,
-    .sidebar-footer-actions,
     .inspector-switcher
   )
   .toolbar-icon-button:hover:not(:disabled),
@@ -3303,20 +3304,12 @@ select:focus-visible {
   background: #dd8a86;
 }
 
-.sidebar-footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-
 .inspector-switcher {
   display: flex;
   align-items: center;
   flex-shrink: 0;
   gap: 4px;
 }
-.sidebar-footer-actions,
 .sidebar .row-actions {
   padding: 3px;
   border: 1px solid color-mix(in srgb, var(--ui-border) 80%, var(--ui-text));
@@ -3406,16 +3399,37 @@ select:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.workspace-toolbar-content {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px 12px;
+}
 .toolbar-actions {
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.toolbar-global-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.toolbar-actions .workspace-actions {
+  min-width: 0;
+}
+.toolbar-actions .workspace-actions > select {
+  max-width: 100%;
 }
 
 .sidebar[hidden] {
   display: none;
 }
 .sidebar .sidebar-toggle,
-.sidebar-reopen,
-.toolbar .inspector-toggle {
+.sidebar-reopen {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3429,14 +3443,12 @@ select:focus-visible {
   color: var(--ui-muted);
 }
 .sidebar-toggle .sidebar-icon,
-.sidebar-reopen .sidebar-icon,
-.inspector-toggle .sidebar-icon {
+.sidebar-reopen .sidebar-icon {
   width: 18px;
   height: 18px;
 }
 .sidebar .sidebar-toggle:is(:hover, :focus-visible):not(:disabled),
-.sidebar-reopen:is(:hover, :focus-visible):not(:disabled),
-.toolbar .inspector-toggle:is(:hover, :focus-visible):not(:disabled) {
+.sidebar-reopen:is(:hover, :focus-visible):not(:disabled) {
   border-color: color-mix(in srgb, var(--ui-border) 80%, var(--ui-text));
   background: color-mix(in srgb, var(--ui-hover) 72%, var(--ui-text));
   color: var(--ui-text);
@@ -3444,7 +3456,8 @@ select:focus-visible {
 .toolbar .toolbar-icon-button {
   border-radius: 50%;
 }
-.toolbar button[data-collapse-hint] {
+.toolbar button[data-collapse-hint],
+.inspector-switcher .toolbar-icon-button[data-collapse-hint] {
   color: var(--ui-accent);
   background: var(--ui-selected);
   animation: panel-collapse-hint 750ms ease-in-out 4;
@@ -3835,19 +3848,14 @@ select:focus-visible {
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-canvas);
 }
-.platform-macos > main > .toolbar,
+.platform-macos > .toolbar,
 .platform-macos > :is(.file-panel, .git-panel) > .inspector-header {
   background: var(--ui-sidebar);
 }
 /* Reserve native window controls even when the sidebar is narrower than their group.
    即使侧栏比原生窗口按钮组更窄，也为窗口按钮保留空间。 */
-.platform-macos:not(.with-inspector[data-inspector-position="left"]) > main > .toolbar {
+.platform-macos > .toolbar {
   padding-left: max(18px, calc(96px - var(--sidebar-width, 0px)));
-}
-.platform-macos.with-inspector[data-inspector-position="left"]
-  > :is(.file-panel, .git-panel)
-  > .inspector-header {
-  padding-left: max(10px, calc(96px - var(--sidebar-width, 0px)));
 }
 .platform-macos > .sidebar::after {
   content: "";
@@ -3858,9 +3866,6 @@ select:focus-visible {
   height: 1px;
   background: var(--ui-border);
   pointer-events: none;
-}
-.toolbar-actions > .inspector-toggle {
-  margin-right: -10px;
 }
 .workspace-heading {
   gap: 10px;
@@ -3962,16 +3967,6 @@ select:focus-visible {
   gap: 6px;
   padding: 8px 0 0;
   border-top: 1px solid var(--ui-border);
-}
-.sidebar-rail .sidebar-footer-actions {
-  flex-direction: column;
-  flex-shrink: 0;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
 }
 .sidebar-rail .toolbar-icon-button {
   width: 32px;
@@ -4112,13 +4107,6 @@ select:focus-visible {
   }
   .folder-row:is(:hover, :focus-within) > .row-more {
     display: flex;
-  }
-  .sidebar-footer-actions {
-    flex-shrink: 1;
-    flex-wrap: wrap;
-    justify-content: center;
-    max-width: 100%;
-    margin-left: 0;
   }
 }
 @container sidebar (max-width: 80px) {
@@ -4645,22 +4633,26 @@ textarea:focus-visible {
   clip-path: inset(50%);
 }
 
-/* Reorder grid columns without remounting terminals or editor documents.
-   只交换网格列，不重新挂载终端或编辑器文档。 */
 .app-shell {
   position: relative;
 }
-.app-shell.with-inspector > .sidebar {
-  grid-column: 1;
-  grid-row: 1;
+.app-shell > .sidebar {
+  grid-area: 1 / 1 / 3 / 2;
 }
-.app-shell.with-inspector > main {
-  grid-column: 2;
-  grid-row: 1;
+.app-shell > .toolbar {
+  position: relative;
+  z-index: 10;
+  grid-area: 1 / 2;
+  min-width: 0;
+}
+.app-shell > main {
+  grid-area: 2 / 2;
+}
+.app-shell.with-inspector > .toolbar {
+  grid-column: 2 / 4;
 }
 .app-shell.with-inspector > :is(.file-panel, .git-panel) {
-  grid-column: 3;
-  grid-row: 1;
+  grid-area: 2 / 3;
 }
 .app-shell.sidebar-hidden.with-inspector > main {
   grid-column: 1;
@@ -4668,62 +4660,6 @@ textarea:focus-visible {
 .app-shell.sidebar-hidden.with-inspector > :is(.file-panel, .git-panel) {
   grid-column: 2;
 }
-.app-shell.with-inspector[data-inspector-position="left"] {
-  grid-template-columns: var(--sidebar-width) var(--inspector-width) minmax(320px, 1fr);
-}
-.app-shell.with-inspector[data-inspector-position="left"] > main {
-  grid-column: 3;
-}
-.app-shell.with-inspector[data-inspector-position="left"] > :is(.file-panel, .git-panel) {
-  grid-column: 2;
-  border-left: 0;
-  border-right: 1px solid var(--ui-border);
-}
-.app-shell.sidebar-hidden.with-inspector[data-inspector-position="left"] {
-  grid-template-columns: var(--inspector-width) minmax(320px, 1fr);
-}
-.app-shell.sidebar-hidden.with-inspector[data-inspector-position="left"] > main {
-  grid-column: 2;
-}
-.app-shell.sidebar-hidden.with-inspector[data-inspector-position="left"]
-  > :is(.file-panel, .git-panel) {
-  grid-column: 1;
-}
-[data-inspector-position="left"] .inspector-resizer {
-  left: auto;
-  right: -3px;
-}
-.platform-macos.sidebar-hidden.with-inspector[data-inspector-position="left"] > main > .toolbar {
-  padding-left: 24px;
-}
-.app-shell > .pane-swap-button {
-  position: absolute;
-  top: 50%;
-  left: var(--inspector-boundary);
-  transform: translate(-50%, -50%);
-  z-index: 25;
-  width: 26px;
-  height: 28px;
-  padding: 4px;
-  border: 1px solid var(--ui-border);
-  border-radius: 7px;
-  background: var(--ui-surface);
-  opacity: 0;
-  pointer-events: none;
-}
-.app-shell:has(.inspector-resizer:hover) > .pane-swap-button,
-.app-shell > .pane-swap-button:is(:hover, :focus-visible) {
-  opacity: 1;
-  pointer-events: auto;
-}
-.app-shell > .pane-swap-button:hover {
-  background: var(--ui-hover);
-}
-.app-shell > .pane-swap-button:focus-visible {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-
 .agent-list-row .agent-enable {
   appearance: none;
   flex: 0 0 28px;
@@ -6793,19 +6729,237 @@ button:hover:not(:disabled) > .close-icon > circle {
   gap: 8px;
   padding: 6px 12px;
 }
+
+.app-shell[data-tool-rail] {
+  --run-dock-height: 0px;
+  --workspace-rail-width: 48px;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-rail-width);
+  grid-template-rows: auto minmax(0, 1fr) var(--run-dock-height);
+}
+.app-shell[data-tool-rail].with-inspector {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width) var(
+      --inspector-rail-width
+    );
+}
+.app-shell[data-tool-rail] > .sidebar {
+  grid-row-end: 4;
+}
+.app-shell[data-tool-rail] .sidebar[data-sidebar-style="navigation"] .sidebar-rail {
+  flex-basis: var(--workspace-rail-width);
+}
+.app-shell[data-tool-rail] > .sidebar > .sidebar-main {
+  margin-bottom: var(--run-dock-height);
+}
+.app-shell[data-tool-rail] > .sidebar > .sidebar-resizer {
+  bottom: var(--run-dock-height);
+}
+.app-shell > .inspector-switcher {
+  grid-area: 2 / -2 / 4 / -1;
+  flex-direction: column;
+  padding: 6px 4px;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--ui-border);
+  background: var(--ui-sidebar);
+}
+.app-shell > .inspector-switcher .toolbar-icon-button {
+  border-radius: 7px;
+}
+.sidebar-top-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.sidebar-top-actions > .toolbar-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 25px;
+  padding: 4px;
+}
+.sidebar-rail > .sidebar-top-actions {
+  flex-direction: column;
+}
+.sidebar-rail-items {
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.sidebar .sidebar-rail-button[aria-pressed="true"]::before {
+  left: 0;
+}
+.sidebar-rail-footer .toolbar-icon-button {
+  display: flex;
+  position: relative;
+}
+.sidebar-rail-footer .toolbar-icon-button[data-running]::after {
+  content: "";
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: 6px;
+  height: 6px;
+  background: #7dbd94;
+  border-radius: 50%;
+}
+@container sidebar (max-width: 146px) {
+  .sidebar .sidebar-header {
+    flex: 0 0 auto;
+    min-height: var(--titlebar-height);
+    flex-wrap: wrap;
+  }
+  .sidebar-header > .sidebar-top-actions {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+}
+.app-shell[data-run-dock-open] {
+  --run-dock-height: clamp(
+    min(156px, 40vh),
+    var(--run-dock-requested-height, 40vh),
+    max(156px, calc(100vh - 144px))
+  );
+}
+.app-shell[data-run-dock-expanded] {
+  --run-dock-height: calc(100vh - var(--titlebar-height));
+  grid-template-rows: auto 0 minmax(0, 1fr);
+}
+.app-shell[data-run-dock-expanded] > main,
+.app-shell[data-run-dock-expanded] > .sidebar > .sidebar-main {
+  overflow: hidden;
+}
+.run-dock {
+  position: relative;
+  grid-area: 3 / 1 / 4 / -2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-inline-start: var(--workspace-rail-width);
+  container: run-dock / inline-size;
+  background: var(--ui-canvas);
+}
+.run-dock[hidden],
+.run-dock .java-run-configuration[hidden],
+.run-dock .java-run-configuration > summary[hidden] {
+  display: none;
+}
+.run-dock-divider {
+  position: absolute;
+  z-index: 5;
+  inset: -4px 0 auto;
+  height: 8px;
+  touch-action: none;
+  cursor: row-resize;
+}
+.run-dock-divider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 26px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--ui-muted);
+}
+.run-dock-divider:hover,
+.run-dock-divider:focus-visible,
+[data-resizing-run-dock] .run-dock-divider {
+  background: var(--ui-hover);
+}
+[data-resizing-run-dock] {
+  user-select: none;
+  cursor: row-resize;
+}
+.run-dock-header-actions,
+.run-dock-configuration-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.run-dock-header-actions {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.run-dock-header-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.run-dock-header-actions .toolbar-icon-button {
+  border-color: transparent;
+  background: transparent;
+}
+.run-dock-header-actions .toolbar-icon {
+  width: 14px;
+  height: 14px;
+}
+.run-dock-header-actions .primary:not(:disabled) {
+  color: white;
+  background: #287744;
+  border-color: #4a9b64;
+}
+.run-dock-header-actions .primary:disabled {
+  background: var(--ui-surface);
+  border-color: var(--ui-border);
+  color: var(--ui-muted);
+}
+.run-dock-header-actions > [aria-expanded="true"] {
+  background: var(--ui-selected);
+}
+.run-dock-configuration-actions > button,
+.run-dock-configuration-actions > select {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.run-dock .java-run-configuration {
+  border-bottom: 1px solid var(--ui-border);
+  max-height: 45%;
+}
+.run-dock .java-fields select {
+  padding-block: 0;
+}
+.run-dock .java-task-output {
+  min-height: 0;
+  overflow: hidden;
+}
+.run-dock .run-dock-log-meta {
+  border-top: 0;
+}
+.run-dock .java-panel-header > .java-task-state {
+  white-space: nowrap;
+}
+@container run-dock (max-width: 610px) {
+  .run-dock .java-panel-header > .java-task-state {
+    display: none;
+  }
+  .run-dock-header-actions {
+    gap: 3px;
+  }
+}
 .run-status[data-running="false"] {
   color: var(--ui-muted);
 }
 
-.toolbar-actions[hidden],
 .sidebar .project-list[hidden] {
   display: none;
 }
 .notes-toolbar-header {
   flex: 0 0 auto;
+  align-items: flex-start;
+}
+.notes-toolbar-header .workspace-toolbar-content {
+  min-height: 30px;
   flex-wrap: wrap;
-  justify-content: flex-start;
-  row-gap: 4px;
 }
 .notes-toolbar-host {
   min-width: 0;
@@ -7404,4 +7558,135 @@ button:hover:not(:disabled) > .close-icon > circle {
 .git-navigation > .inspector-tabs > button {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.git-history-dock {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--ui-border);
+  container-type: inline-size;
+}
+.git-history-dock-body {
+  display: grid;
+  grid-template-columns: minmax(130px, 23%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.git-history-dock .git-branch-tree {
+  border: 0;
+  border-right: 1px solid var(--ui-border);
+}
+.git-dock-history {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.git-dock-history-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 12px;
+}
+.git-dock-history-header strong {
+  flex-shrink: 0;
+}
+.git-dock-history-header span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--ui-muted);
+}
+.git-dock-history-header input {
+  width: min(210px, 48%);
+  min-width: 0;
+  margin-left: auto;
+  padding: 4px 7px;
+}
+.git-dock-commits {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.git-dock-commits .git-commit {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px 0 4px;
+  border-radius: 0;
+  font-weight: 500;
+}
+.git-dock-commits .git-commit[aria-pressed="true"] {
+  background: var(--ui-selected);
+}
+.git-dock-commit-subject {
+  flex: 1;
+  min-width: 0;
+}
+.git-dock-commits :is(code, time, .git-dock-commit-author) {
+  flex: 0 0 auto;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+.git-dock-commits .git-dock-commit-author {
+  flex-basis: 86px;
+}
+.git-dock-commits time {
+  min-width: 118px;
+  text-align: right;
+  white-space: nowrap;
+}
+.git-history-more {
+  margin: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.git-dock-commit-details {
+  max-height: 30%;
+  padding: 4px 10px;
+  border-top: 1px solid var(--ui-border);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.git-dock-commit-details pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  font: inherit;
+}
+.git-main-diff > .git-working-diff:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.git-main-diff > .git-comparison-view {
+  flex: 1;
+}
+.git-comparison-view .git-content:has(.git-diff) {
+  flex-direction: row;
+}
+.git-comparison-view .git-content:has(.git-diff) .git-list-area {
+  flex: 0 0 min(32%, 240px);
+  max-height: none;
+  border-right: 1px solid var(--ui-border);
+}
+.git-comparison-view .git-diff {
+  min-width: 0;
+}
+@container (max-width: 720px) {
+  .git-dock-commits .git-dock-commit-author {
+    display: none;
+  }
+}
+@container (max-width: 510px) {
+  .git-dock-commits time {
+    display: none;
+  }
 }

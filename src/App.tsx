@@ -1,5 +1,6 @@
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
+import { RunDock } from "./components/RunDock";
 import { runTabKey, taskLanguage, type RunLanguage, type RunTab } from "./lib/run-tabs";
 import { useRunTasks } from "./lib/useRunTasks";
 import { DatabaseConnectionDialog } from "./components/DatabaseConnectionDialog";
@@ -43,12 +44,7 @@ import {
 } from "react";
 import { sessionSyncErrorMessage } from "./lib/session-sync";
 import type { CSSProperties } from "react";
-import {
-  hasInspectorContent,
-  inspectorLayout,
-  inspectorDragLayout,
-  inspectorResizeWidth,
-} from "./lib/inspector-layout";
+import { hasInspectorContent, inspectorLayout, inspectorDragLayout } from "./lib/inspector-layout";
 import { CommandPalette } from "./components/CommandPalette";
 import { useUpdates } from "./lib/useUpdates";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -68,14 +64,15 @@ import {
   workspaceNumberBinding,
 } from "./lib/settings";
 import type { CommandId, FontSizeSetting } from "./lib/settings";
-import { isDirty } from "./lib/file-document";
+import { clipboardPath, isDirty } from "./lib/file-document";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { agentNames, SidebarIcon, ToolbarIcon } from "./components/SidebarIcon";
 import { AgentPanel, notificationKey } from "./components/AgentPanel";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { DirectoryPanel } from "./components/DirectoryPanel";
-import { GitPanel } from "./components/GitPanel";
+import { GitPanel, type GitComparison } from "./components/GitPanel";
+import { GitHistoryDock } from "./components/GitHistoryDock";
 import { BranchSelector } from "./components/BranchSelector";
 import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
 import { FilePanel } from "./components/FilePanel";
@@ -153,9 +150,11 @@ const javaPanelNavigationCommands = new Set<CommandId>([
   "previous",
 ]);
 
-function javaPanelHasFocus() {
-  return !!document.activeElement?.closest(".java-build-panel");
+function focusedRunPanel() {
+  return document.activeElement?.closest(".run-dock .java-build-panel:not([hidden])");
 }
+
+const inspectorRailWidth = 42;
 
 const AgentConfigPanel = lazy(() => import("./components/AgentConfigPanel"));
 const AgentConfigExit = lazy(() =>
@@ -166,12 +165,12 @@ const NotesEditor = lazy(() => import("./components/NotesEditor"));
 export function App() {
   useUiLanguage();
 
-  const { settings, light, save: saveSettings, resizeFont } = useSettings();
-  const inspectorOnLeft = settings.inspectorPosition === "left";
+  const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [activeRunKey, setActiveRun] = useState<string | null>(null);
+  const [runDockExpanded, setRunDockExpanded] = useState(false);
   const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
   const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
     if (prepare) runPreparers.current.set(key, prepare);
@@ -187,6 +186,7 @@ export function App() {
     );
   }, []);
   async function closeRun(key: string) {
+    const focusedPanel = focusedRunPanel();
     const prepare = runPreparers.current.get(key);
     if (prepare && !(await prepare())) {
       setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
@@ -195,6 +195,11 @@ export function App() {
     setRunTabs((previous) =>
       previous.map((tab) => (tab.key === key ? { ...tab, open: false } : tab)),
     );
+    if (focusedPanel?.contains(document.activeElement)) {
+      shellElement.current
+        ?.querySelector<HTMLButtonElement>('.sidebar-rail-footer button[aria-pressed="true"]')
+        ?.focus();
+    }
     setActiveRun((previous) => (previous === key ? null : previous));
   }
   const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(248);
@@ -210,13 +215,18 @@ export function App() {
   const [sidebarCollapseHint, setSidebarCollapseHint] = useState(false);
   const [inspectorCollapseHint, setInspectorCollapseHint] = useState(false);
   const [resizingSidebar, setResizingSidebar] = useState(false);
+  const [gitDockOpen, setGitDockOpen] = useState(false);
+  const [gitComparison, setGitComparison] = useState<{
+    directory: string;
+    request: GitComparison;
+  } | null>(null);
   const [gitExpanded, setGitExpanded] = useState(false);
-  const [gitDiffActive, setGitDiffActive] = useState(false);
+  const [gitDiffSource, setGitDiffSource] = useState<"working" | "comparison" | null>(null);
   const [gitDiffPath, setGitDiffPath] = useState<string | null>(null);
   const changeGitExpanded = useCallback((expanded: boolean) => {
     setGitExpanded(expanded);
-    setGitDiffActive(expanded);
-    if (expanded) setActiveRun(null);
+    setGitDiffSource((current) => (expanded ? "working" : current === "working" ? null : current));
+    if (expanded) setGitComparison(null);
   }, []);
   const [gitDiffTarget, setGitDiffTarget] = useState<HTMLDivElement | null>(null);
   const shellElement = useRef<HTMLDivElement>(null);
@@ -254,13 +264,9 @@ export function App() {
   function applyPanelLayout(width: number, ratio: number) {
     const shell = shellElement.current;
     if (!shell) return;
-    const inspector = inspectorLayout(shellWidth - width, ratio);
+    const inspector = inspectorLayout(shellWidth - width - inspectorRailWidth, ratio);
     shell.style.setProperty("--sidebar-width", `${width}px`);
     shell.style.setProperty("--inspector-width", `${inspector.width}px`);
-    shell.style.setProperty(
-      "--inspector-boundary",
-      `${width + (inspectorOnLeft ? inspector.width : Math.max(320, shellWidth - width - inspector.width))}px`,
-    );
     shell
       .querySelector(".sidebar-resizer")
       ?.setAttribute("aria-valuenow", String(Math.round(width)));
@@ -327,10 +333,7 @@ export function App() {
   function moveInspectorDivider(clientX: number) {
     const drag = inspectorDrag.current;
     if (!drag) return;
-    const next = inspectorDragLayout(
-      inspectorSize.available,
-      inspectorResizeWidth(drag.width, clientX - drag.x, settings.inspectorPosition),
-    );
+    const next = inspectorDragLayout(inspectorSize.available, drag.width - (clientX - drag.x));
     drag.collapse = next.hidden;
     drag.ratio = next.ratio;
     previewPanelLayout(sidebarWidth, next.ratio, "inspector", next.hidden);
@@ -420,7 +423,10 @@ export function App() {
       }}
     />
   );
-  const inspectorSize = inspectorLayout(shellWidth - sidebarWidth, inspectorRatio);
+  const inspectorSize = inspectorLayout(
+    shellWidth - sidebarWidth - inspectorRailWidth,
+    inspectorRatio,
+  );
   const resizeHandle = (
     <div
       className="inspector-resizer"
@@ -482,11 +488,7 @@ export function App() {
               ? inspectorSize.maximum
               : event.key === "Enter"
                 ? inspectorSize.available * 0.35
-                : inspectorResizeWidth(
-                    currentSize.width,
-                    event.key === "ArrowLeft" ? -16 : 16,
-                    settings.inspectorPosition,
-                  );
+                : currentSize.width + (event.key === "ArrowLeft" ? 16 : -16);
         setInspectorRatio(
           inspectorLayout(inspectorSize.available, width / inspectorSize.available).ratio,
         );
@@ -658,8 +660,7 @@ export function App() {
   );
   useEffect(() => {
     if (editor.document) {
-      setActiveRun(null);
-      setGitDiffActive(false);
+      setGitDiffSource(null);
     }
   }, [editor.document?.id]);
   const updates = useUpdates(
@@ -911,8 +912,7 @@ export function App() {
 
   function revealTaskbarSession(id: string) {
     const reveal = () => {
-      setActiveRun(null);
-      setGitDiffActive(false);
+      setGitDiffSource(null);
       const state = currentWorkspace.current;
       const target = state
         ? sessionRosters(state).find((roster) =>
@@ -1608,6 +1608,15 @@ export function App() {
   const [fileImportRevision, setFileImportRevision] = useState(0);
   const projectTitlePath =
     !documentMode && !activeRedis && !activeDatabase && !activeSsh ? selectedRunDirectory : null;
+  const activeGitComparison =
+    projectTitlePath && gitComparison?.directory === fileDirectory ? gitComparison.request : null;
+  const gitDiffActive = activeGitComparison
+    ? gitDiffSource === "comparison"
+    : gitOpen && gitExpanded && gitDiffSource === "working";
+  const gitWorkingDiffActive = gitDiffActive && !activeGitComparison;
+  useEffect(() => {
+    setGitComparison((current) => (current?.directory === fileDirectory ? current : null));
+  }, [fileDirectory]);
   const localDropDirectory = workspace && !activeSsh && !documentMode ? fileDirectory : "";
   const importDirectory =
     localDropDirectory && localDropDirectory === selectedRunDirectory ? localDropDirectory : "";
@@ -1620,8 +1629,7 @@ export function App() {
           localDropDirectory,
           paths,
           () => {
-            setActiveRun(null);
-            setGitDiffActive(false);
+            setGitDiffSource(null);
           },
           setError,
         );
@@ -1651,9 +1659,14 @@ export function App() {
       : [];
   const activeRunTab = visibleRunTabs.find((tab) => tab.key === activeRunKey);
   const activeRun = activeRunTab?.key ?? null;
+  const gitDockVisible = gitDockOpen && !!projectTitlePath;
+  const dockVisible = gitDockVisible || (!documentMode && activeRun !== null);
   useEffect(() => {
     if (activeRunKey && !activeRun) setActiveRun(null);
   }, [activeRun, activeRunKey]);
+  useEffect(() => {
+    if (!dockVisible) setRunDockExpanded(false);
+  }, [dockVisible]);
   useEffect(() => {
     if (!editor.document) setFocusRequest((value) => value + 1);
   }, [editor.document?.id]);
@@ -1676,8 +1689,8 @@ export function App() {
   function contentFontKey(): FontSizeSetting | null {
     if (agentConfig.active) return null;
     if (notes.active) return "noteFontSize";
-    if (javaPanelHasFocus()) return "fontSize";
-    if (gitOpen && gitExpanded && gitDiffActive) return "gitDiffFontSize";
+    if (focusedRunPanel()) return "fontSize";
+    if (gitDiffActive) return "gitDiffFontSize";
     if (editor.document)
       return editor.document.kind === "text" && !document.querySelector(".html-preview")
         ? "fileFontSize"
@@ -1691,7 +1704,7 @@ export function App() {
       if (!currentWorkspace.current?.groups?.some((group) => group.id === id)) return;
       if (update((previous) => switchWorkspace(previous, id))) {
         setActiveRun(null);
-        setGitDiffActive(false);
+        setGitDiffSource(null);
         setFocusRequest((value) => value + 1);
       }
     };
@@ -1709,7 +1722,7 @@ export function App() {
           selectProject(switchWorkspace(previous, project.workspaceId ?? "local"), id, worktree),
         )
       ) {
-        setGitDiffActive(false);
+        setGitDiffSource(null);
         clearConnectionSelection();
         setFocusRequest((value) => value + 1);
       }
@@ -1733,10 +1746,10 @@ export function App() {
           "fontIncrease",
         ].includes(id)
       );
-    if (javaPanelHasFocus()) {
+    if (focusedRunPanel()) {
       if (id === "close" || id === "terminalSearch") return true;
-      // The Java output owns its focus; navigation must not change an ordinary terminal behind it.
-      // Java 输出拥有当前焦点，导航命令不能改变其后方的普通终端。
+      // While the run panel has focus, navigation must not switch the workspace terminal.
+      // 运行面板有焦点时，导航命令不能切换工作区终端。
       if (javaPanelNavigationCommands.has(id)) return false;
     }
     if (id === "nextWorkspace" || id === "previousWorkspace")
@@ -1763,13 +1776,6 @@ export function App() {
     if (["git", "github", "quick", "search", "chat"].includes(id) && activeSsh) return false;
     if (id === "github") return !!selected;
     if (id === "toggleInspector") return !!fileDirectory || !!activeSsh;
-    if (id === "swapPanes")
-      return (
-        inspectorVisible &&
-        !(gitOpen && gitExpanded && gitDiffActive) &&
-        !resizingInspector &&
-        !resizingSidebar
-      );
     if (id === "chat") return !!chatAgent;
     return true;
   }
@@ -1783,13 +1789,14 @@ export function App() {
       void notes.setVisible(false);
       return;
     }
-    if (javaPanelHasFocus()) {
+    const runPanel = focusedRunPanel();
+    if (runPanel) {
       if (id === "close") {
         if (activeRun) void closeRun(activeRun);
         return;
       }
       if (id === "terminalSearch") {
-        const output = document.querySelector(".java-task-output [data-session-id]");
+        const output = runPanel.querySelector(".java-task-output [data-session-id]");
         if (output)
           window.dispatchEvent(
             new CustomEvent("uterm-search", {
@@ -1828,7 +1835,6 @@ export function App() {
     } else if (id === "palette") setPaletteOpen(true);
     else if (id === "toggleSidebar") setSidebarVisible((value) => !value);
     else if (id === "toggleInspector") toggleInspector();
-    else if (id === "swapPanes") swapPanes();
     else if (id === "settings") setSettingsOpen(true);
     else if (id === "project") openProjectDialog();
     else if (id === "terminal") {
@@ -2277,17 +2283,6 @@ export function App() {
     const timer = window.setTimeout(() => setInspectorCollapseHint(false), 3000);
     return () => window.clearTimeout(timer);
   }, [inspectorCollapseHint, inspectorVisible]);
-  function swapPanes() {
-    if (!commandAvailable("swapPanes")) return;
-    try {
-      saveSettings(
-        { ...settings, inspectorPosition: inspectorOnLeft ? "right" : "left" },
-        runtime?.platform === "macos",
-      );
-    } catch (reason) {
-      setError(tx("无法保存窗格位置：{p0}", { p0: String(reason) }));
-    }
-  }
   function toggleInspector() {
     if (inspectorVisible) {
       lastInspector.current = directoryOpen
@@ -2316,12 +2311,8 @@ export function App() {
   function revealWithEditorGuard(reveal: () => void) {
     // Resolve the editor's save/discard/cancel choice before changing the visible workbench.
     // 先处理编辑器的保存／放弃／取消选择，再切换可见工作台。
-    const change = () => {
-      setActiveRun(null);
-      reveal();
-    };
-    if (editor.document) void editor.hide(change);
-    else change();
+    if (editor.document) void editor.hide(reveal);
+    else reveal();
   }
   async function openRun(
     language: RunLanguage,
@@ -2331,11 +2322,20 @@ export function App() {
     taskId?: string,
     restart = false,
   ) {
+    const key = runTabKey(language, directory);
+    const sameWorkspaceView =
+      !documentMode &&
+      !activeSsh &&
+      !activeRedis &&
+      !activeDatabase &&
+      selectedRunDirectory !== null &&
+      runTabKey(language, selectedRunDirectory) === key;
     const target = project
       ? { project, worktree: project.worktrees?.find((w) => w.id === worktree) }
       : currentWorkspace.current && findRunProject(currentWorkspace.current, directory);
     const reveal = () => {
       if (
+        !sameWorkspaceView &&
         target &&
         !update((previous) =>
           selectProject(
@@ -2346,9 +2346,10 @@ export function App() {
         )
       )
         return;
-      clearConnectionSelection();
-      setGitDiffActive(false);
-      const key = runTabKey(language, directory);
+      if (!sameWorkspaceView) {
+        clearConnectionSelection();
+        setGitDiffSource(null);
+      }
       setRunTabs((previous) =>
         previous.some((tab) => tab.key === key)
           ? previous.map((tab) =>
@@ -2373,10 +2374,70 @@ export function App() {
               },
             ],
       );
+      setGitDockOpen(false);
       setActiveRun(key);
     };
-    if (editor.document) await editor.hide(reveal);
+    if (!sameWorkspaceView && (editor.document || documentMode)) await editor.hide(reveal);
     else reveal();
+  }
+  async function onGitWorktreeCreated(root: string) {
+    const owner =
+      selected ??
+      currentWorkspace.current?.projects.find(
+        (project) =>
+          project.directory === root || project.worktrees?.some((item) => item.path === root),
+      );
+    const workspaceId = workspace?.selectedWorkspace ?? "local";
+    const discovered = await invoke<{ path: string; branch: string; missing: boolean }[]>(
+      "project_worktrees",
+      { directory: owner?.directory ?? root },
+    );
+    if (
+      !update((previous) => {
+        if (owner) return reconcileWorktrees(previous, owner.id, discovered);
+        const existing = previous.projects.find(
+          (project) =>
+            project.directory === root && (project.workspaceId ?? "local") === workspaceId,
+        );
+        const id = existing?.id ?? crypto.randomUUID();
+        const next = existing
+          ? previous
+          : {
+              ...previous,
+              projects: [
+                ...previous.projects,
+                {
+                  id,
+                  name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root,
+                  directory: root,
+                  workspaceId,
+                  sessions: [],
+                },
+              ],
+            };
+        return reconcileWorktrees(next, id, discovered);
+      })
+    )
+      throw new Error(tx("Worktree 已创建，但项目树保存失败。请刷新项目。"));
+  }
+  function closeGitDock() {
+    if (shellElement.current?.querySelector(".git-history-dock")?.contains(document.activeElement))
+      shellElement.current.querySelector<HTMLButtonElement>(".git-history-launcher")?.focus();
+    setGitDockOpen(false);
+  }
+  function openGitComparison(request: GitComparison) {
+    if (editor.transitioning || editor.pending || gitBusy) return;
+    setGitComparison({ directory: fileDirectory, request });
+    setGitDiffSource("comparison");
+  }
+  function closeGitComparison() {
+    setGitComparison(null);
+    setGitDiffSource(null);
+  }
+  function toggleProjectRun(language: RunLanguage, directory: string) {
+    const key = runTabKey(language, directory);
+    if (activeRun === key) void closeRun(key);
+    else void openRun(language, directory);
   }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
@@ -2401,7 +2462,6 @@ export function App() {
     setSelectedDatabaseId(null);
   }
   function focusWorkspaceContent() {
-    setActiveRun(null);
     clearConnectionSelection();
     if (editor.document) void editor.hide();
     else setFocusRequest((value) => value + 1);
@@ -2452,27 +2512,17 @@ export function App() {
       setFocusRequest((value) => value + 1);
     });
   }
-  const inspectorToggle = (
-    <button
-      className="toolbar-icon-button inspector-toggle"
-      data-collapse-hint={(!inspectorVisible && inspectorCollapseHint) || undefined}
-      aria-label={inspectorVisible ? tx("隐藏工具面板") : tx("显示工具面板")}
-      title={inspectorVisible ? tx("隐藏工具面板") : tx("显示工具面板")}
-      aria-expanded={inspectorVisible}
-      disabled={!runtime || (!fileDirectory && !activeSsh)}
-      onClick={toggleInspector}
-    >
-      <SidebarIcon name={inspectorOnLeft ? "sidebar" : "sidebarRight"} />
-    </button>
-  );
+  const inspectorHint = !inspectorVisible && inspectorCollapseHint ? lastInspector.current : null;
   const inspectorActions = (
     <div className="inspector-switcher" role="group" aria-label={tx("工具面板")}>
       <button
         className="toolbar-icon-button"
         aria-label={tx("文件")}
         aria-pressed={filesOpen}
+        data-collapse-hint={inspectorHint === "files" || undefined}
         disabled={!runtime || (!fileDirectory && !activeSsh)}
         onClick={() => {
+          if (filesOpen && inspectorVisible) return toggleInspector();
           setGithubOpen(false);
           setDirectoryOpen(false);
           setGitOpen(false);
@@ -2486,8 +2536,10 @@ export function App() {
         className="toolbar-icon-button"
         aria-label="Git"
         aria-pressed={gitOpen}
+        data-collapse-hint={inspectorHint === "git" || undefined}
         disabled={!!activeSsh || (!selected && !roster)}
         onClick={() => {
+          if (gitOpen && inspectorVisible) return toggleInspector();
           setGithubOpen(false);
           setDirectoryOpen(false);
           setFilesOpen(false);
@@ -2502,7 +2554,9 @@ export function App() {
         aria-label="GitHub"
         disabled={!selected}
         aria-pressed={githubOpen}
+        data-collapse-hint={inspectorHint === "github" || undefined}
         onClick={() => {
+          if (githubOpen && inspectorVisible) return toggleInspector();
           setFilesOpen(false);
           setGitOpen(false);
           setDirectoryOpen(false);
@@ -2517,8 +2571,10 @@ export function App() {
         aria-label={tx("工作目录")}
         title={tx("工作目录")}
         aria-pressed={directoryOpen}
+        data-collapse-hint={inspectorHint === "directory" || undefined}
         disabled={!!activeSsh || !runtime || !fileDirectory}
         onClick={() => {
+          if (directoryOpen && inspectorVisible) return toggleInspector();
           setFilesOpen(false);
           setGitOpen(false);
           setGithubOpen(false);
@@ -2529,7 +2585,8 @@ export function App() {
       </button>
     </div>
   );
-  const workspaceError = error || sessionSyncError || (activeRun ? editor.error : "");
+  const showToolRail = !documentMode && !activeRedis && !activeDatabase;
+  const workspaceError = error || sessionSyncError;
   return (
     <div
       ref={shellElement}
@@ -2537,17 +2594,17 @@ export function App() {
         {
           "--inspector-width": `${inspectorSize.width}px`,
           "--sidebar-width": `${agentConfig.active ? sidebarRailWidth : sidebarWidth}px`,
-          "--inspector-boundary": `${sidebarWidth + (inspectorOnLeft ? inspectorSize.width : Math.max(320, shellWidth - sidebarWidth - inspectorSize.width))}px`,
+          "--inspector-rail-width": `${inspectorRailWidth}px`,
         } as CSSProperties
       }
-      data-inspector-position={settings.inspectorPosition}
+      data-tool-rail={showToolRail || undefined}
+      data-run-dock-open={dockVisible || undefined}
+      data-run-dock-expanded={(dockVisible && runDockExpanded) || undefined}
       data-sidebar-style={settings.sidebarStyle}
       data-sidebar-collapsed={!sidebarVisible || agentConfig.active || undefined}
       data-resizing-inspector={resizingInspector || undefined}
       data-resizing-sidebar={resizingSidebar || undefined}
-      data-expanded-inspector={
-        (inspectorVisible && gitOpen && gitExpanded && gitDiffActive) || undefined
-      }
+      data-expanded-inspector={(inspectorVisible && gitWorkingDiffActive) || undefined}
       className={`app-shell${runtime?.platform === "macos" ? " platform-macos" : ""}${inspectorVisible ? " with-inspector" : ""}${inspectorVisible && (filesOpen || directoryOpen) ? " with-files" : ""}`}
     >
       <BreakReminder />
@@ -2749,37 +2806,67 @@ export function App() {
               "",
           })
         }
-        footerActions={
-          <div className="sidebar-footer-actions">
-            <button
-              className="toolbar-icon-button"
-              aria-label={tx("命令")}
-              disabled={!runtime}
-              onClick={() => setPaletteOpen(true)}
-              title={tx("命令")}
-            >
-              <ToolbarIcon name="command" />
-            </button>
-            <button
-              className="toolbar-icon-button"
-              aria-label={tx("设置")}
-              disabled={!runtime}
-              onClick={() => setSettingsOpen(true)}
-              title={tx("设置")}
-            >
-              <ToolbarIcon name="settings" />
-            </button>
-            <button
-              className="toolbar-icon-button"
-              aria-label="Agent"
-              disabled={!runtime}
-              aria-haspopup="dialog"
-              onClick={() => setAgentOpen(true)}
-              title="Agent"
-            >
-              <ToolbarIcon name="agent" />
-            </button>
-          </div>
+        runActions={
+          !documentMode &&
+          runtime &&
+          selected &&
+          fileDirectory &&
+          !activeSsh &&
+          !activeRedis &&
+          !activeDatabase && (
+            <>
+              <button
+                type="button"
+                className="toolbar-icon-button git-history-launcher"
+                title={tx("Git 历史")}
+                aria-label={tx("Git 历史")}
+                aria-controls="workspace-run-dock"
+                aria-pressed={gitDockVisible}
+                onClick={() => {
+                  if (gitDockVisible) closeGitDock();
+                  else {
+                    setActiveRun(null);
+                    setRunDockExpanded(false);
+                    setGitDockOpen(true);
+                  }
+                }}
+              >
+                <ToolbarIcon name="git" />
+              </button>
+              <ProjectRunButton
+                language="java"
+                disabled={!runCapabilities.available("java")}
+                disabledReason={runCapabilities.reason("java")}
+                title={javaRunTitle}
+                running={!!projectRuns.summary?.java}
+                pressed={activeRunTab?.language === "java"}
+                onClick={() => toggleProjectRun("java", fileDirectory)}
+                onSelect={(task) => revealProjectRun("java", task)}
+              />
+              <ProjectRunButton
+                language="python"
+                disabled={!runCapabilities.available("python")}
+                disabledReason={runCapabilities.reason("python")}
+                title={pythonRunTitle}
+                running={!!projectRuns.summary?.python}
+                pressed={activeRunTab?.language === "python"}
+                onClick={() => toggleProjectRun("python", fileDirectory)}
+                onSelect={(task) => revealProjectRun("python", task)}
+              />
+              <ProjectRunButton
+                language="frontend"
+                disabled={!runCapabilities.available("frontend")}
+                disabledReason={runCapabilities.reason("frontend")}
+                title={tx("前端运行")}
+                running={runTasks.tasks.some(
+                  (task) => task.running && taskLanguage(task) === "frontend",
+                )}
+                pressed={activeRunTab?.language === "frontend"}
+                onClick={() => toggleProjectRun("frontend", fileDirectory)}
+                onSelect={(task) => revealProjectRun("frontend", task)}
+              />
+            </>
+          )
         }
         agentStates={agentStates}
         detectedAgents={detectedAgents}
@@ -2797,21 +2884,6 @@ export function App() {
           addSession(undefined, { project, worktree, agent })
         }
       />
-      {inspectorVisible && !(gitOpen && gitExpanded && gitDiffActive) && (
-        <button
-          className="pane-swap-button toolbar-icon-button"
-          title={tx("交换左右窗格")}
-          aria-label={tx("交换左右窗格")}
-          aria-pressed={inspectorOnLeft}
-          disabled={!commandAvailable("swapPanes")}
-          onPointerDown={(event) => {
-            if (event.button === 0) event.preventDefault();
-          }}
-          onClick={swapPanes}
-        >
-          <ToolbarIcon name="swap" />
-        </button>
-      )}
       {databaseDialog && (
         <DatabaseConnectionDialog
           report={setError}
@@ -3028,16 +3100,12 @@ export function App() {
         />
       )}
       {runtime && <RemoteTransferShelf />}
-      <main
+      <header
+        className={notes.active && !agentConfig.active ? "toolbar notes-toolbar-header" : "toolbar"}
         data-file-drop-target={localDropDirectory ? "open" : undefined}
-        data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
+        data-tauri-drag-region
       >
-        <header
-          className={
-            notes.active && !agentConfig.active ? "toolbar notes-toolbar-header" : "toolbar"
-          }
-          data-tauri-drag-region
-        >
+        <div className="workspace-toolbar-content" data-tauri-drag-region>
           <div className="workspace-heading" data-tauri-drag-region>
             {!sidebarVisible && !agentConfig.active && (
               <button
@@ -3052,9 +3120,18 @@ export function App() {
                 <SidebarIcon name="sidebar" />
               </button>
             )}
-            {!documentMode && inspectorOnLeft && inspectorToggle}
             <h1
               title={projectTitlePath ? displayLocalPath(projectTitlePath) : undefined}
+              onContextMenu={
+                projectTitlePath
+                  ? (event) => {
+                      event.preventDefault();
+                      void navigator.clipboard
+                        .writeText(clipboardPath(projectTitlePath))
+                        .catch((reason) => setError(tx("复制失败：{p0}", { p0: String(reason) })));
+                    }
+                  : undefined
+              }
               data-tauri-drag-region
             >
               {agentConfig.active
@@ -3087,133 +3164,119 @@ export function App() {
           {notes.active && !agentConfig.active && (
             <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
           )}
-          <div className="toolbar-actions" hidden={documentMode}>
-            {runtime &&
-              selected &&
-              fileDirectory &&
-              !activeSsh &&
-              !activeRedis &&
-              !activeDatabase && (
-                <>
-                  <ProjectRunButton
-                    language="java"
-                    disabled={!runCapabilities.available("java")}
-                    disabledReason={runCapabilities.reason("java")}
-                    title={javaRunTitle}
-                    running={!!projectRuns.summary?.java}
-                    pressed={activeRunTab?.language === "java"}
-                    onClick={() => void openRun("java", fileDirectory)}
-                    onSelect={(task) => revealProjectRun("java", task)}
-                  />
-                  <ProjectRunButton
-                    language="python"
-                    disabled={!runCapabilities.available("python")}
-                    disabledReason={runCapabilities.reason("python")}
-                    title={pythonRunTitle}
-                    running={!!projectRuns.summary?.python}
-                    pressed={activeRunTab?.language === "python"}
-                    onClick={() => void openRun("python", fileDirectory)}
-                    onSelect={(task) => revealProjectRun("python", task)}
-                  />
-                  <ProjectRunButton
-                    language="frontend"
-                    disabled={!runCapabilities.available("frontend")}
-                    disabledReason={runCapabilities.reason("frontend")}
-                    title={tx("前端运行")}
-                    running={runTasks.tasks.some(
-                      (task) => task.running && taskLanguage(task) === "frontend",
-                    )}
-                    pressed={activeRunTab?.language === "frontend"}
-                    onClick={() => void openRun("frontend", fileDirectory)}
-                    onSelect={(task) => revealProjectRun("frontend", task)}
-                  />
-                </>
-              )}
-            {roster && !activeRedis && !activeDatabase && (
-              <div className="workspace-actions">
-                {chatUsage && (
-                  <div className="chat-usage-control" ref={chatUsageDetailsRef}>
-                    <button
-                      type="button"
-                      className="chat-usage"
-                      title={chatUsage.title}
-                      aria-expanded={chatUsageDetailsOpen}
-                      aria-controls="chat-usage-details"
-                      onClick={() => setChatUsageDetailsOpen((value) => !value)}
+        </div>
+        {!documentMode && roster && !activeRedis && !activeDatabase && (
+          <div className="toolbar-actions">
+            <div className="workspace-actions">
+              {chatUsage && (
+                <div className="chat-usage-control" ref={chatUsageDetailsRef}>
+                  <button
+                    type="button"
+                    className="chat-usage"
+                    title={chatUsage.title}
+                    aria-expanded={chatUsageDetailsOpen}
+                    aria-controls="chat-usage-details"
+                    onClick={() => setChatUsageDetailsOpen((value) => !value)}
+                  >
+                    {tx("剩余 {p0}%", { p0: chatUsage.percent })}
+                  </button>
+                  {chatUsageDetailsOpen && (
+                    <div
+                      className="chat-usage-popover"
+                      id="chat-usage-details"
+                      role="region"
+                      aria-label={tx("{p0} 用量详情", {
+                        p0:
+                          agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
+                          activeSession?.agent ??
+                          "Agent",
+                      })}
                     >
-                      {tx("剩余 {p0}%", { p0: chatUsage.percent })}
-                    </button>
-                    {chatUsageDetailsOpen && (
-                      <div
-                        className="chat-usage-popover"
-                        id="chat-usage-details"
-                        role="region"
-                        aria-label={tx("{p0} 用量详情", {
+                      <strong>
+                        {tx("{p0} 用量详情", {
                           p0:
                             agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
                             activeSession?.agent ??
                             "Agent",
                         })}
-                      >
-                        <strong>
-                          {tx("{p0} 用量详情", {
-                            p0:
-                              agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
-                              activeSession?.agent ??
-                              "Agent",
-                          })}
-                        </strong>
-                        {chatUsage.windows.map((window, index) => (
-                          <div className="chat-usage-window" key={`${window.label}-${index}`}>
-                            <span>
-                              {window.seconds
-                                ? tx("{p0} 小时", { p0: window.seconds / 3600 })
-                                : localizeMessage(window.label)}
-                            </span>
-                            <b>{tx("剩余 {p0}%", { p0: window.percent })}</b>
-                            <progress max="100" value={window.percent} />
-                            {window.resetsAt && (
-                              <small>
-                                {tx("重置于 {p0}", {
-                                  p0: new Date(
-                                    typeof window.resetsAt === "number"
-                                      ? window.resetsAt * 1000
-                                      : window.resetsAt,
-                                  ).toLocaleString(getUiLanguage()),
-                                })}
-                              </small>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {runtime?.platform === "windows" && !activeSsh && (
-                  <select
-                    aria-label={tx("新会话 Shell")}
-                    value={shell}
-                    onChange={(event) => setShell(event.target.value as "default" | "cmd")}
-                  >
-                    <option value="default">PowerShell</option>
-                    <option value="cmd">{tx("命令提示符")}</option>
-                  </select>
-                )}
-                {activeSessionId && activeGroup && (
-                  <button
-                    className="toolbar-icon-button"
-                    onClick={toggleZoom}
-                    aria-label={zoomed ? tx("还原窗格") : tx("放大窗格")}
-                    title={zoomed ? tx("还原窗格") : tx("放大窗格")}
-                  >
-                    <ToolbarIcon name={zoomed ? "restore" : "maximize"} />
-                  </button>
-                )}
-              </div>
-            )}
-            {!inspectorOnLeft && inspectorToggle}
+                      </strong>
+                      {chatUsage.windows.map((window, index) => (
+                        <div className="chat-usage-window" key={`${window.label}-${index}`}>
+                          <span>
+                            {window.seconds
+                              ? tx("{p0} 小时", { p0: window.seconds / 3600 })
+                              : localizeMessage(window.label)}
+                          </span>
+                          <b>{tx("剩余 {p0}%", { p0: window.percent })}</b>
+                          <progress max="100" value={window.percent} />
+                          {window.resetsAt && (
+                            <small>
+                              {tx("重置于 {p0}", {
+                                p0: new Date(
+                                  typeof window.resetsAt === "number"
+                                    ? window.resetsAt * 1000
+                                    : window.resetsAt,
+                                ).toLocaleString(getUiLanguage()),
+                              })}
+                            </small>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {runtime?.platform === "windows" && !activeSsh && (
+                <select
+                  aria-label={tx("新会话 Shell")}
+                  value={shell}
+                  onChange={(event) => setShell(event.target.value as "default" | "cmd")}
+                >
+                  <option value="default">PowerShell</option>
+                  <option value="cmd">{tx("命令提示符")}</option>
+                </select>
+              )}
+              {activeSessionId && activeGroup && (
+                <button
+                  className="toolbar-icon-button"
+                  onClick={toggleZoom}
+                  aria-label={zoomed ? tx("还原窗格") : tx("放大窗格")}
+                  title={zoomed ? tx("还原窗格") : tx("放大窗格")}
+                >
+                  <ToolbarIcon name={zoomed ? "restore" : "maximize"} />
+                </button>
+              )}
+            </div>
           </div>
-        </header>
+        )}
+        <div className="toolbar-global-actions">
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label="Agent"
+            title="Agent"
+            disabled={!runtime}
+            aria-haspopup="dialog"
+            onClick={() => setAgentOpen(true)}
+          >
+            <ToolbarIcon name="agent" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label={tx("设置")}
+            title={tx("设置")}
+            disabled={!runtime}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <ToolbarIcon name="settings" />
+          </button>
+        </div>
+      </header>
+      <main
+        data-file-drop-target={localDropDirectory ? "open" : undefined}
+        data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
+      >
         {updates.available?.version && ["available", "ready"].includes(updates.phase) && (
           <div role="status" className="editor-notice">
             {tx("新版本 uTerm {p0} 可用。", { p0: updates.available.version })}
@@ -3357,13 +3420,6 @@ export function App() {
         )}
         {!documentMode && (
           <WorkspaceTabs
-            runTabs={visibleRunTabs}
-            activeRun={activeRun}
-            runTasks={runTasks.tasks}
-            selectRun={(tab) =>
-              void openRun(tab.language, tab.directory, undefined, undefined, tab.taskId)
-            }
-            closeRun={(key) => void closeRun(key)}
             sessions={roster?.sessions ?? []}
             documents={editor.documents.filter((item) => item.directory === fileDirectory)}
             activeFile={editor.document?.id ?? null}
@@ -3375,17 +3431,21 @@ export function App() {
               void editor.open(file.directory, file.path, undefined, file.external)
             }
             diff={
-              gitOpen && gitExpanded && gitDiffPath
-                ? { path: gitDiffPath, active: gitDiffActive }
-                : undefined
+              activeGitComparison
+                ? {
+                    path: activeGitComparison.title,
+                    label: tx("Git 对比 · {p0}", { p0: activeGitComparison.title }),
+                    active: gitDiffActive,
+                  }
+                : gitOpen && gitExpanded && gitDiffPath
+                  ? { path: gitDiffPath, active: gitDiffActive }
+                  : undefined
             }
-            selectDiff={() =>
-              void editor.hide(() => {
-                setActiveRun(null);
-                setGitDiffActive(true);
-              })
-            }
-            closeDiff={() => changeGitExpanded(false)}
+            selectDiff={() => {
+              if (activeGitComparison) setGitDiffSource("comparison");
+              else void editor.hide(() => setGitDiffSource("working"));
+            }}
+            closeDiff={activeGitComparison ? closeGitComparison : () => changeGitExpanded(false)}
             closeFile={(id) => void editor.close(undefined, id)}
             closeFiles={(ids, keepId) => void editor.closeFiles(ids, keepId)}
           />
@@ -3413,12 +3473,12 @@ export function App() {
           />
         ))}
         <div
-          hidden={documentMode || !!activeRedis || activeDatabase || !!activeRun}
+          hidden={documentMode || !!activeRedis || activeDatabase}
           className="terminal-container"
           id="workspace-content"
           role="tabpanel"
           aria-labelledby={
-            gitOpen && gitExpanded && gitDiffActive
+            gitDiffActive
               ? "workspace-git-diff"
               : editor.document
                 ? `workspace-file-${editor.document.id}`
@@ -3428,12 +3488,8 @@ export function App() {
           }
         >
           <div
-            inert={!!editor.document || (gitOpen && gitExpanded && gitDiffActive)}
-            className={
-              editor.document || (gitOpen && gitExpanded && gitDiffActive)
-                ? "terminal-behind-editor"
-                : undefined
-            }
+            inert={!!editor.document || gitDiffActive}
+            className={editor.document || gitDiffActive ? "terminal-behind-editor" : undefined}
           >
             {!activeSessionId && activeSsh && activeSshConnection && (
               <section className="welcome" aria-label={tx("SSH 连接")}>
@@ -3599,7 +3655,7 @@ export function App() {
             )}
             {runtime && terminalWorkspace && (
               <TerminalWorkspace
-                contentVisible={!documentMode && !activeRun}
+                contentVisible={!documentMode}
                 onTerminalStatus={onTerminalStatus}
                 sshLaunches={sshLaunches}
                 onSshRestart={(id) => {
@@ -3715,21 +3771,38 @@ export function App() {
               />
             )}
           </div>
-          <div
-            inert={gitOpen && gitExpanded && gitDiffActive}
-            hidden={gitOpen && gitExpanded && gitDiffActive}
-          >
+          <div inert={gitDiffActive} hidden={gitDiffActive}>
             <DeferredFileEditor
               editor={editor}
               projectDirectory={selectedRunDirectory}
               repositoryRevision={repositoryRevision}
             />
           </div>
-          <div
-            ref={setGitDiffTarget}
-            className="git-main-diff"
-            hidden={!gitOpen || !gitExpanded || !gitDiffActive}
-          />
+          <div className="git-main-diff" hidden={!gitDiffActive}>
+            <div
+              ref={setGitDiffTarget}
+              className="git-working-diff"
+              hidden={!!activeGitComparison}
+            />
+            {activeGitComparison && (
+              <GitPanel
+                key={JSON.stringify([
+                  fileDirectory,
+                  activeGitComparison.mode,
+                  activeGitComparison.reference,
+                ])}
+                comparison={activeGitComparison}
+                directory={fileDirectory}
+                headerActions={
+                  <strong>{tx("Git 对比 · {p0}", { p0: activeGitComparison.title })}</strong>
+                }
+                light={isLightInterfaceTheme(settings.interfaceTheme, light)}
+                refreshRevision={repositoryRevision}
+                expanded={false}
+                onExpandedChange={() => {}}
+              />
+            )}
+          </div>
           {!editor.document && editor.error && (
             <div className="file-open-error" role="alert">
               {localizeMessage(editor.error)}
@@ -3747,23 +3820,50 @@ export function App() {
             {tx("运行状态暂不可用")}
           </p>
         )}
+      </main>
+      {showToolRail && inspectorActions}
+      <RunDock shell={shellElement} visible={dockVisible} expanded={runDockExpanded}>
+        {gitDockVisible && (
+          <GitHistoryDock
+            key={fileDirectory}
+            directory={fileDirectory}
+            name={selectedWorktree?.name ?? selected?.name ?? displayLocalPath(fileDirectory)}
+            revision={repositoryRevision}
+            disabled={editor.transitioning || editor.pending || gitBusy}
+            dock={{
+              expanded: runDockExpanded,
+              toggleExpanded: () => setRunDockExpanded((value) => !value),
+              close: closeGitDock,
+            }}
+            beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
+            onBusyChange={setGitBusy}
+            onChanged={() => setRepositoryRevision((value) => value + 1)}
+            onWorktreeCreated={onGitWorktreeCreated}
+            onComparison={openGitComparison}
+          />
+        )}
         {runTabs.map((tab) => (
           <RunPanel
             key={tab.key}
             tab={tab}
-            visible={!documentMode && activeRun === tab.key}
+            visible={!gitDockVisible && dockVisible && activeRun === tab.key}
             register={registerRunClose}
             onSelectTask={selectRunTask}
+            dock={{
+              expanded: runDockExpanded,
+              toggleExpanded: () => setRunDockExpanded((value) => !value),
+              close: () => void closeRun(tab.key),
+            }}
           />
         ))}
-      </main>
+      </RunDock>
       {inspectorVisible && directoryOpen && fileDirectory && !activeSsh && (
         <DirectoryPanel
           key={fileDirectory}
           directory={fileDirectory}
           platform={runtime?.platform ?? ""}
           resizeHandle={resizeHandle}
-          headerActions={inspectorActions}
+          headerActions={<strong>{tx("工作目录")}</strong>}
         />
       )}
       {inspectorVisible && filesOpen && activeSsh && (
@@ -3786,7 +3886,7 @@ export function App() {
           beforeMutation={(directory, action) => void editor.closeDirectory(directory, action)}
           beforeDelete={(action) => void editor.guardMutation(action)}
           resizeHandle={resizeHandle}
-          headerActions={inspectorActions}
+          headerActions={<strong>{tx("远程文件")}</strong>}
           newTerminal={() => {
             if (activeSshConnection) newSshTerminal(activeSshConnection);
           }}
@@ -3795,7 +3895,7 @@ export function App() {
       {inspectorVisible && filesOpen && fileDirectory && !activeSsh && (
         <FilePanel
           resizeHandle={resizeHandle}
-          headerActions={inspectorActions}
+          headerActions={<strong>{tx("文件")}</strong>}
           key={`${fileDirectory}:${repositoryRevision}`}
           directory={fileDirectory}
           mode={fileMode}
@@ -3812,7 +3912,7 @@ export function App() {
       {inspectorVisible && githubOpen && selected && (
         <GitHubPanel
           resizeHandle={resizeHandle}
-          headerActions={inspectorActions}
+          headerActions={<strong>GitHub</strong>}
           key={`${fileDirectory}:${repositoryRevision}`}
           directory={fileDirectory}
           canAssociate={!!workspace?.selectedSession}
@@ -3897,56 +3997,16 @@ export function App() {
           onExpandedChange={changeGitExpanded}
           onDiffPathChange={setGitDiffPath}
           onOpenFile={(path) => {
-            setGitDiffActive(false);
+            setGitDiffSource(null);
             void editor.open(fileDirectory, path);
           }}
-          headerActions={inspectorActions}
+          headerActions={<strong>{tx("变更")}</strong>}
+          changesOnly
           key={fileDirectory}
           directory={fileDirectory}
           refreshRevision={repositoryRevision}
           disabled={editor.transitioning || editor.pending || gitBusy}
           onBusyChange={setGitBusy}
-          onWorktreeCreated={async (root) => {
-            const owner =
-              selected ??
-              currentWorkspace.current?.projects.find(
-                (project) =>
-                  project.directory === root ||
-                  project.worktrees?.some((item) => item.path === root),
-              );
-            const workspaceId = workspace.selectedWorkspace;
-            const discovered = await invoke<{ path: string; branch: string; missing: boolean }[]>(
-              "project_worktrees",
-              { directory: owner?.directory ?? root },
-            );
-            if (
-              !update((previous) => {
-                if (owner) return reconcileWorktrees(previous, owner.id, discovered);
-                const existing = previous.projects.find(
-                  (project) =>
-                    project.directory === root && (project.workspaceId ?? "local") === workspaceId,
-                );
-                const id = existing?.id ?? crypto.randomUUID();
-                const next = existing
-                  ? previous
-                  : {
-                      ...previous,
-                      projects: [
-                        ...previous.projects,
-                        {
-                          id,
-                          name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root,
-                          directory: root,
-                          workspaceId,
-                          sessions: [],
-                        },
-                      ],
-                    };
-                return reconcileWorktrees(next, id, discovered);
-              })
-            )
-              throw new Error(tx("Worktree 已创建，但项目树保存失败。请刷新项目。"));
-          }}
           beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
           onChanged={() => setRepositoryRevision((value) => value + 1)}
         />

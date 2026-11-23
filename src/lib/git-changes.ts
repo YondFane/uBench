@@ -11,11 +11,15 @@ export interface ChangeDirectory {
   files: GitChange[];
 }
 
+export function isUntrackedChange(change: GitChange): boolean {
+  return change.index === "?" || change.working === "?";
+}
+
 export function changeStatus(
   change: GitChange,
   mode: string,
 ): { letter: string; state: GitFileState } {
-  if (change.index === "?" || change.working === "?") return { letter: "U", state: "untracked" };
+  if (isUntrackedChange(change)) return { letter: "U", state: "untracked" };
   if (
     [change.index, change.working].includes("U") ||
     ["AA", "DD"].includes(change.index + change.working)

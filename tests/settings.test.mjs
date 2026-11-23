@@ -273,22 +273,18 @@ test("Ghostty theme import only accepts colors and valid palette indices", () =>
     assert.throws(() => importTheme(source, "Invalid"));
 });
 
-test("inspector position defaults for old settings and supports persistent swapping and shortcuts", () => {
-  const old = { ...defaults };
-  delete old.inspectorPosition;
-  assert.equal(readSettings(JSON.stringify(old)).inspectorPosition, "right");
-  for (const inspectorPosition of ["left", "right"]) {
-    const settings = readSettings(JSON.stringify({ ...defaults, inspectorPosition }));
-    assert.equal(readSettings(JSON.stringify(settings)).inspectorPosition, inspectorPosition);
-  }
-  for (const inspectorPosition of [null, true, "center", 0])
-    assert.throws(() => readSettings(JSON.stringify({ ...defaults, inspectorPosition })));
-  assert.equal(binding(defaults, "swapPanes", true), "");
-  for (const mac of [true, false]) {
-    const custom = { ...defaults, shortcuts: { swapPanes: "Mod+Alt+KeyS" } };
-    validateShortcuts(custom, mac);
-    assert.equal(binding(readSettings(JSON.stringify(custom)), "swapPanes", mac), "Mod+Alt+KeyS");
-  }
+test("settings discard the retired pane position and shortcut without invalidating other bindings", () => {
+  const shortcuts = { toggleSidebar: "Mod+Alt+KeyS", swapPanes: "Mod+Alt+KeyS" };
+  const settings = readSettings(
+    JSON.stringify({ ...defaults, inspectorPosition: "left", shortcuts }),
+  );
+  assert.equal("inspectorPosition" in settings, false);
+  assert.deepEqual(settings.shortcuts, { toggleSidebar: "Mod+Alt+KeyS" });
+  validateShortcuts(settings, true);
+  validateShortcuts(settings, false);
+  assert.throws(() =>
+    readSettings(JSON.stringify({ ...defaults, shortcuts: { unknown: "Mod+Alt+KeyS" } })),
+  );
 });
 
 test("agents require explicit enablement and invalid saved selections are rejected", () => {

@@ -301,7 +301,6 @@ test("sidebar lookup work is linear and activity updates reuse ordering without 
     unreadCompletedSessions: new Set(),
     onSessionViewed: noop,
     onActivitySession: noop,
-    footerActions: null,
   };
   const render = () =>
     act(async () =>

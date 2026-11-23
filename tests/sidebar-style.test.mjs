@@ -139,11 +139,6 @@ test("sidebar navigation filters existing lists without changing sessions, profi
         editDatabase: record,
         redisStatuses: { redis: { connected: true } },
         databaseStatuses: { database: { connected: true } },
-        footerActions: React.createElement(
-          "div",
-          { className: "sidebar-footer-actions" },
-          React.createElement("button", { onClick: record, "aria-label": "Settings" }, "Settings"),
-        ),
       });
     }
     const render = () =>
@@ -225,11 +220,11 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     for (const name of ["SSH", "Redis", "数据库"]) assert.equal(section(name), null);
     assert.equal(document.querySelectorAll(".sidebar-rail-items button").length, 5);
     assert.equal(nav("全部").getAttribute("aria-pressed"), "true");
-    assert.ok(document.querySelector('.sidebar-rail [aria-label="Settings"]'));
+    assert.equal(document.querySelector('.sidebar-header [aria-label="Settings"]'), null);
     assert.equal(document.querySelector(".sidebar-footer"), null);
     assert.equal(document.querySelector(".sidebar-connection-toggles"), null);
     assert.equal(document.querySelectorAll(".sidebar-add").length, 1);
-    const add = document.querySelector(".sidebar-rail-footer .sidebar-add");
+    const add = document.querySelector(".sidebar-top-actions .sidebar-add");
     assert.ok(add);
     await click(add);
     assert.ok(document.querySelector('[aria-label="Add menu"]'));

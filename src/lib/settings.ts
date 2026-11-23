@@ -18,7 +18,6 @@ export const commands = [
   ["files", "显示或隐藏文件", ""],
   ["toggleSidebar", "显示或隐藏左侧栏", "Mod+KeyB"],
   ["toggleInspector", "显示或隐藏工具面板", "Mod+Alt+KeyB"],
-  ["swapPanes", "交换左右窗格", ""],
   ["git", "显示或隐藏 Git", ""],
   ["github", "显示或隐藏 GitHub", ""],
   ["agents", "Agent", ""],
@@ -48,7 +47,6 @@ export interface Settings {
   fileTabLimit: number;
   breakReminder: boolean;
   breakInterval: number;
-  inspectorPosition: "left" | "right";
   interfaceTheme: InterfaceThemeId;
   activeIconColor: string;
   sidebarStyle: "navigation";
@@ -96,7 +94,6 @@ export const defaults: Settings = {
   fileTabLimit: 10,
   breakReminder: false,
   breakInterval: 60,
-  inspectorPosition: "right",
   interfaceTheme: "black",
   activeIconColor: "",
   sidebarStyle: "navigation",
@@ -300,10 +297,6 @@ export function readSettings(raw: string | null): Settings {
       parsed.breakReminder === undefined ? defaults.breakReminder : parsed.breakReminder,
     breakInterval:
       parsed.breakInterval === undefined ? defaults.breakInterval : parsed.breakInterval,
-    inspectorPosition:
-      parsed.inspectorPosition === undefined
-        ? defaults.inspectorPosition
-        : parsed.inspectorPosition,
     interfaceTheme:
       parsed.interfaceTheme === undefined ? defaults.interfaceTheme : parsed.interfaceTheme,
     activeIconColor:
@@ -331,7 +324,6 @@ export function readSettings(raw: string | null): Settings {
     typeof v.breakReminder !== "boolean" ||
     !Number.isInteger(v.breakInterval) ||
     !finite(v.breakInterval, 1, 1440) ||
-    !["left", "right"].includes(v.inspectorPosition) ||
     !interfaceThemes.some((theme) => theme.id === v.interfaceTheme) ||
     !["dark", "light", "system"].includes(v.appearance) ||
     typeof v.fontFamily !== "string" ||
@@ -396,8 +388,10 @@ export function readSettings(raw: string | null): Settings {
     !["system", "zh-Hans", "en"].includes(v.language)
   )
     throw new Error(tx("外观设置无效，原数据已保留。"));
+  const shortcuts = { ...v.shortcuts };
+  delete shortcuts.swapPanes;
   for (const [bindings, group] of [
-    [v.shortcuts, commands],
+    [shortcuts, commands],
     [v.markdownShortcuts, markdownCommands],
   ] as const) {
     for (const [key, value] of Object.entries(bindings)) {
@@ -411,7 +405,7 @@ export function readSettings(raw: string | null): Settings {
   }
   return {
     ...(Object.fromEntries(Object.keys(defaults).map((key) => [key, v[key]])) as Settings),
-    shortcuts: { ...v.shortcuts },
+    shortcuts,
     markdownShortcuts: { ...v.markdownShortcuts },
   };
 }

@@ -49,15 +49,15 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         enforce: "pre",
         resolveId(id) {
           if (
-            ["/GitPanel", "/TerminalWorkspace", "/DeferredFileEditor", "/FileEditor"].some((name) =>
-              id.endsWith(name),
+            ["/GitHistoryDock", "/TerminalWorkspace", "/DeferredFileEditor", "/FileEditor"].some(
+              (name) => id.endsWith(name),
             )
           )
             return "\0git-worktree:" + id.split("/").at(-1);
         },
         load(id) {
-          if (id === "\0git-worktree:GitPanel")
-            return `export function GitPanel(props) { globalThis.gitWorktreeAppProps = props; return null; }`;
+          if (id === "\0git-worktree:GitHistoryDock")
+            return `export function GitHistoryDock(props) { globalThis.gitWorktreeAppProps = props; return null; }`;
           if (id === "\0git-worktree:TerminalWorkspace")
             return `export function TerminalWorkspace() { return null; }`;
           if (id === "\0git-worktree:DeferredFileEditor")
@@ -136,9 +136,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     await act(async () =>
       root.render(React.createElement(SettingsProvider, null, React.createElement(App))),
     );
-    await act(async () =>
-      document.querySelector('.inspector-switcher button[title="Git"]').click(),
-    );
+    await act(async () => document.querySelector(".git-history-launcher").click());
     assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo/tree");
     created = true;
     await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));

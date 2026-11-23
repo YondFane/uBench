@@ -96,10 +96,12 @@ export function ProjectRunButton({
         ref={button}
         type="button"
         className="toolbar-icon-button"
+        data-running={running || undefined}
         aria-label={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
         title={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
         disabled={disabled}
         aria-pressed={pressed}
+        aria-controls="workspace-run-dock"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {

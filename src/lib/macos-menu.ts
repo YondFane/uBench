@@ -137,7 +137,6 @@ export function buildMacosMenu(state: MacosMenuState) {
         command("files"),
         command("git"),
         command("github"),
-        command("swapPanes"),
         separator(),
         command("search"),
       ]),

@@ -66,9 +66,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
   const root = createRoot(document.getElementById("root"));
   try {
     const { App } = await server.ssrLoadModule("/src/App.tsx");
-    const { SettingsProvider, useSettings } = await server.ssrLoadModule(
-      "/src/lib/SettingsContext.tsx",
-    );
+    const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
     const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
     const { emptyWorkspace, workspaceKey } = await server.ssrLoadModule("/src/lib/workspace.ts");
     const state = emptyWorkspace();
@@ -113,13 +111,8 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       if (command === "ssh_info") return { available: true, aliases: [] };
       return null;
     });
-    let preferences;
-    function Harness() {
-      preferences = useSettings();
-      return React.createElement(App);
-    }
     await act(async () =>
-      root.render(React.createElement(SettingsProvider, null, React.createElement(Harness))),
+      root.render(React.createElement(SettingsProvider, null, React.createElement(App))),
     );
     const savedWorkspace = localStorage.getItem(workspaceKey);
     const shell = () => document.querySelector(".app-shell");
@@ -127,8 +120,6 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const content = () => document.querySelector(".sidebar-main");
     const width = () => Number.parseFloat(shell().style.getPropertyValue("--sidebar-width"));
     const click = (selector) => act(async () => document.querySelector(selector).click());
-    const save = (patch) =>
-      act(async () => preferences.save({ ...preferences.settings, ...patch }, false));
     const separator = () => document.querySelector(".sidebar-resizer");
     const key = (code) =>
       act(async () =>
@@ -148,9 +139,13 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       assert.equal(width(), 48);
       assert.equal(shell().classList.contains("sidebar-hidden"), false);
       assert.equal(shell().dataset.sidebarCollapsed, "true");
-      assert.ok(document.querySelector(".sidebar-rail-footer .sidebar-add"));
-      assert.ok(document.querySelector('.sidebar-rail [aria-label="Settings"]'));
-      assert.ok(document.querySelector("main .sidebar-reopen"));
+      assert.ok(document.querySelector(".sidebar-top-actions .sidebar-add"));
+      assert.ok(
+        document.querySelector(
+          '.app-shell > .toolbar .toolbar-global-actions [aria-label="Settings"]',
+        ),
+      );
+      assert.ok(document.querySelector(".app-shell > .toolbar .sidebar-reopen"));
     };
     await click(".sidebar-add");
     assert.ok(document.querySelector('[aria-label="Add menu"]'));
@@ -176,13 +171,8 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" })),
     );
     assert.equal(document.activeElement, document.querySelector(".sidebar-add"));
-    for (const position of ["left", "right"]) {
-      await save({ inspectorPosition: position });
-      collapsed();
-      assert.equal(shell().classList.contains("with-inspector"), true);
-      assert.ok(document.querySelector(".app-shell > .file-panel"));
-      assert.equal(shell().dataset.inspectorPosition, position);
-    }
+    assert.ok(shell().classList.contains("with-inspector"));
+    assert.ok(document.querySelector(".app-shell > .file-panel"));
     for (const hidden of [false, true]) {
       await act(async () =>
         window.dispatchEvent(
@@ -192,7 +182,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       assert.equal(content().hidden, hidden);
     }
     collapsed();
-    await click("main .sidebar-reopen");
+    await click(".app-shell > .toolbar .sidebar-reopen");
     await key("Home");
     collapsed();
     await key("ArrowRight");
@@ -220,7 +210,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     assert.equal(width(), 180);
     await key("Home");
     collapsed();
-    await click("main .sidebar-reopen");
+    await click(".app-shell > .toolbar .sidebar-reopen");
     assert.equal(width(), 180);
     assert.equal(content().hidden, false);
     assert.equal(localStorage.getItem(workspaceKey), savedWorkspace);

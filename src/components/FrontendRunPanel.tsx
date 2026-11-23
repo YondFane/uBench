@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -11,6 +11,7 @@ import {
 import { projectRunRootKey } from "../lib/useProjectRunSummary";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
+import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
 interface Info {
   scripts: Record<string, string>;
   manager: string;
@@ -24,6 +25,7 @@ export function FrontendRunPanel({
   onTaskSelected,
   restartRequest,
   registerClose,
+  dock,
 }: {
   directory: string;
   visible: boolean;
@@ -32,9 +34,12 @@ export function FrontendRunPanel({
   restartRequest?: number;
   registerClose: (prepare: (() => Promise<boolean>) | null) => void;
   embedded?: boolean;
+  dock?: RunDockControls;
   close: () => void;
 }) {
   useUiLanguage();
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  const configurationId = useId();
   const [info, setInfo] = useState<Info | null>(null),
     [manager, setManager] = useState("npm"),
     [script, setScript] = useState(""),
@@ -216,6 +221,44 @@ export function FrontendRunPanel({
     restarted.current = restartRequest;
     void start(selected?.task.action === "frontend:install", true, selected?.task.name);
   }, [restartRequest, busy, info, script, selected]);
+  const taskStatus = (
+    <span
+      className={dock ? `java-task-state${controlled ? " running" : ""}` : undefined}
+      role="status"
+    >
+      {controlled
+        ? tx("运行中")
+        : selected
+          ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
+          : tx("未运行")}
+    </span>
+  );
+  const installButton = (
+    <button disabled={busy || anyRunning || !info} onClick={() => void start(true)}>
+      {tx("安装依赖")}
+    </button>
+  );
+  const startButton = (
+    <button
+      className={dock ? "primary" : undefined}
+      disabled={busy || !!running || !!installing || !script}
+      onClick={() => void start()}
+    >
+      {dock && <ToolbarIcon name="play" />}
+      {tx(dock ? "运行" : "启动")}
+    </button>
+  );
+  const restartButton = (
+    <button disabled={busy || !running || !script} onClick={() => void start(false, true)}>
+      {tx("重启")}
+    </button>
+  );
+  const stopButton = (
+    <button disabled={busy || !controlled} onClick={() => void operation(() => stop(controlled!))}>
+      {dock && <ToolbarIcon name="stop" />}
+      {tx("停止")}
+    </button>
+  );
   return (
     <section
       className="java-build-panel run-panel-embedded frontend-run-panel"
@@ -227,14 +270,40 @@ export function FrontendRunPanel({
         <span className="java-project-path" title={directory}>
           {directory}
         </span>
+        {dock && (
+          <>
+            {taskStatus}
+            <RunDockHeaderActions
+              dock={dock}
+              id={configurationId}
+              configurationOpen={configurationOpen}
+              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              closeDisabled={busy}
+            >
+              {startButton}
+              {stopButton}
+            </RunDockHeaderActions>
+          </>
+        )}
       </header>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <details className="java-run-configuration" open>
-        <summary>{tx("运行配置")}</summary>
+      <details
+        id={configurationId}
+        className="java-run-configuration"
+        hidden={!!dock && !configurationOpen}
+        open
+      >
+        <summary hidden={!!dock}>{tx("运行配置")}</summary>
+        {dock && (
+          <div className="run-dock-configuration-actions">
+            {installButton}
+            {restartButton}
+          </div>
+        )}
         <div className="java-fields">
           <label>
             {tx("包管理器")}
@@ -284,33 +353,15 @@ export function FrontendRunPanel({
           </label>
         </details>
       </details>
-      <div className="java-form-actions">
-        <span role="status">
-          {controlled
-            ? tx("运行中")
-            : selected
-              ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
-              : tx("未运行")}
-        </span>
-        <button disabled={busy || anyRunning || !info} onClick={() => void start(true)}>
-          {tx("安装依赖")}
-        </button>
-        <button
-          disabled={busy || !!running || !!installing || !script}
-          onClick={() => void start()}
-        >
-          {tx("启动")}
-        </button>
-        <button disabled={busy || !running || !script} onClick={() => void start(false, true)}>
-          {tx("重启")}
-        </button>
-        <button
-          disabled={busy || !controlled}
-          onClick={() => void operation(() => stop(controlled!))}
-        >
-          {tx("停止")}
-        </button>
-      </div>
+      {!dock && (
+        <div className="java-form-actions">
+          {taskStatus}
+          {installButton}
+          {startButton}
+          {restartButton}
+          {stopButton}
+        </div>
+      )}
       {urls.map((url) => (
         <div className="frontend-url" key={url}>
           <span>{url}</span>

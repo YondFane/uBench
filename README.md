@@ -48,10 +48,15 @@ manually once. Remote installation scripts still require access to the source re
    Right-click a session and choose **Group with …** to work in split panes. Each Agent CLI uses its
    own authentication.
 3. **Run and review.** Open **Java build and run**, **Python run** or **Frontend run** from the
-   workspace toolbar. Review output in the run tab and inspect your changes in **Git**.
+   bottom of the left rail. Review output below the editor and inspect changes in **Git** on the
+   right.
 
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
+
+Hover over the project or Worktree title for its full path and right-click it to copy the path.
+The main toolbar spans the editor and any open right-hand tool panel, with Agent and Settings at its
+right end.
 
 Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. Select a
 supported Agent to view its usage below the configuration controls. See
@@ -74,7 +79,12 @@ beside **Databases** to add a connection.
 | **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview PDF and Markdown with local images. |
 | **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                              |
 
-File type icons appear in the file tree, Git change lists, commit details, and file and diff tabs.
+File type icons appear in the file tree, Git change lists, comparison file lists, and file and diff
+tabs.
+
+Open **Git history** from the bottom left for branches and commits. The **Git** button on the right
+shows only the selected project or Worktree's uncommitted changes.
+[Git history guide](docs/features.md#git-commit-history).
 
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. The file-tab context menu can close all, other, left or right file tabs.
@@ -94,10 +104,11 @@ Open **Global configuration** below **Notepad** to browse Claude Code and Codex 
 a compact resource list beside the editor.
 [Global configuration guide](docs/features.md#global-agent-configuration).
 
-**Run tasks stay with their projects.** Java, Python and frontend panels open in the center pane for
-the current project or Worktree, ahead of file tabs. The inspector remains available. Started tasks
-appear beside terminal and Agent sessions in the sidebar. Closing a tab leaves the process running.
-[Frontend and run tabs](docs/features.md#frontend-scripts-and-run-tabs).
+**Run tasks stay with their projects.** The resizable bottom panel shows logs while the editor,
+terminal and inspector remain available above it. Open **Configure** in the panel header to edit the
+launch settings. Started tasks appear beside terminal and Agent sessions in the sidebar. Closing the
+panel leaves the process running.
+[Run panel guide](docs/features.md#run-panel-and-frontend-scripts).
 
 - **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and
   Maven tools install on demand. [Java and Maven guide](docs/features.md#java-and-maven-builds).

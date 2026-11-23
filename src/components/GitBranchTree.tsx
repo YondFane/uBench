@@ -25,6 +25,8 @@ export function GitBranchTree({
   onChanged,
   onPreview,
   onCompare,
+  onCompareBranches,
+  hideHead = false,
   onBusyChange,
   onWorktreeCreated,
 }: {
@@ -35,6 +37,8 @@ export function GitBranchTree({
   onChanged?: () => void;
   onPreview: (reference: GitReference, navigate?: boolean) => void;
   onCompare: (reference: GitReference) => void;
+  onCompareBranches?: (reference: GitReference) => void;
+  hideHead?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
 }) {
@@ -72,8 +76,22 @@ export function GitBranchTree({
   const generation = useRef(0);
   const remoteGeneration = useRef(0);
   const formGeneration = useRef(0);
-  const callbacks = useRef({ onChanged, onPreview, onCompare, onBusyChange, onWorktreeCreated });
-  callbacks.current = { onChanged, onPreview, onCompare, onBusyChange, onWorktreeCreated };
+  const callbacks = useRef({
+    onChanged,
+    onPreview,
+    onCompare,
+    onCompareBranches,
+    onBusyChange,
+    onWorktreeCreated,
+  });
+  callbacks.current = {
+    onChanged,
+    onPreview,
+    onCompare,
+    onCompareBranches,
+    onBusyChange,
+    onWorktreeCreated,
+  };
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -172,8 +190,13 @@ export function GitBranchTree({
     [catalog, advertised],
   );
   const nodes = useMemo(
-    () => referenceTree(references, favorites, view.search),
-    [references, favorites, view.search],
+    () =>
+      referenceTree(
+        hideHead ? references.filter((item) => item.kind !== "head") : references,
+        favorites,
+        view.search,
+      ),
+    [references, favorites, view.search, hideHead],
   );
   const collapsed = new Set(view.collapsed);
   const rows = visibleReferenceNodes(nodes, collapsed, !!view.search);
@@ -462,6 +485,15 @@ export function GitBranchTree({
           run: () => {
             preview(target);
             callbacks.current.onCompare(target);
+            closeMenu(true);
+          },
+        });
+      if (onCompareBranches && target.kind !== "head")
+        actions.push({
+          label: tx("与当前分支对比"),
+          disabled: !target.oid || target.current,
+          run: () => {
+            callbacks.current.onCompareBranches?.(target);
             closeMenu(true);
           },
         });

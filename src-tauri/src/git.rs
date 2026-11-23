@@ -210,9 +210,13 @@ fn file_status(directory: &str) -> Result<Option<FileStatus>, String> {
     }))
 }
 fn snapshot(directory: &str) -> Result<Snapshot, String> {
+    snapshot_in(directory, false)
+}
+fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String> {
     let root = root(directory)?;
     let branch = text(run(&root, &["branch", "--show-current"])?);
-    let (changes, truncated) = working_changes(&root, false)?;
+    let (changes, truncated) =
+        working_changes(if selected_only { directory } else { &root }, selected_only)?;
     let references = text(run(
         &root,
         &[
@@ -912,10 +916,15 @@ pub async fn git_file_status(directory: String) -> Result<Option<FileStatus>, St
         .map_err(|error| error.to_string())?
 }
 #[tauri::command]
-pub async fn git_snapshot(directory: String) -> Result<Snapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || snapshot(&directory))
-        .await
-        .map_err(|error| error.to_string())?
+pub async fn git_snapshot(
+    directory: String,
+    selected_only: Option<bool>,
+) -> Result<Snapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        snapshot_in(&directory, selected_only.unwrap_or_default())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[tauri::command]
 pub async fn git_diff(
@@ -1960,6 +1969,25 @@ mod tests {
         fixture_commit(directory);
         run(directory, &["branch", "feature/中文"]).unwrap();
         temp
+    }
+
+    #[test]
+    fn selected_snapshot_scopes_changes_before_the_limit() {
+        let repository = branch_fixture();
+        let project = repository.path().join("selected");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(project.join("new.txt"), "selected\n").unwrap();
+        for n in 0..2001 {
+            std::fs::write(repository.path().join(format!("outside-{n:04}.txt")), "").unwrap();
+        }
+        let all = snapshot(repository.path().to_str().unwrap()).unwrap();
+        let selected = snapshot_in(project.to_str().unwrap(), true).unwrap();
+        assert!(all.truncated);
+        assert!(!selected.truncated);
+        assert_eq!(selected.root, all.root);
+        assert_eq!(selected.head, all.head);
+        assert_eq!(selected.changes.len(), 1);
+        assert_eq!(selected.changes[0].path, "selected/new.txt");
     }
     fn fixture_commit(directory: &str) {
         run(

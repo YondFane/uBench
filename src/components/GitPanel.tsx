@@ -11,6 +11,7 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
+import { GitCommitLane } from "./GitHistoryDock";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitDiffContent } from "./GitDiffContent";
 import { referenceView, type GitReference } from "../lib/git-references";
@@ -19,6 +20,7 @@ import {
   changeStatus,
   changesTree,
   groupChanges,
+  isUntrackedChange,
   treeChanges,
   readChangesView,
   gitChangesViewKey,
@@ -35,6 +37,12 @@ interface Commit {
   author: string;
   timestamp: string;
 }
+export type GitComparison = {
+  mode: "compare" | "commit" | "reference-working";
+  reference: string;
+  title: string;
+};
+
 export function GitPanel({
   resizeHandle,
   headerActions,
@@ -51,8 +59,10 @@ export function GitPanel({
   refreshRevision = 0,
   onBusyChange,
   onWorktreeCreated,
+  changesOnly = false,
+  comparison,
 }: {
-  resizeHandle: ReactNode;
+  resizeHandle?: ReactNode;
   headerActions: ReactNode;
   directory: string;
   expanded: boolean;
@@ -67,14 +77,24 @@ export function GitPanel({
   refreshRevision?: number;
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
+  changesOnly?: boolean;
+  comparison?: GitComparison;
 }) {
   useUiLanguage();
 
   const [changesView, setChangesView] = useState<GitChangesView>(readChangesView);
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [tab, setTab] = useState<"changes" | "compare" | "history" | "working">("changes");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const [tab, setTab] = useState<"changes" | "compare" | "history" | "working">(
+    comparison?.mode === "commit"
+      ? "history"
+      : comparison?.mode === "reference-working"
+        ? "working"
+        : comparison
+          ? "compare"
+          : "changes",
+  );
   const [preview, setPreview] = useState<{ full_name: string; name: string; oid?: string | null }>(
     () => ({
       full_name: referenceView(directory).selected,
@@ -83,16 +103,16 @@ export function GitPanel({
   );
   const [workingReference, setWorkingReference] = useState<GitReference | null>(null);
   const [branchBusy, setBranchBusy] = useState(false);
-  const [base, setBase] = useState("");
+  const [base, setBase] = useState(comparison?.reference ?? "");
   const historyPager = useRef(new HistoryPager<Commit>());
   const [history, setHistory] = useState(historyPager.current.state);
   const commits = history.items;
   const [showGraph, setShowGraph] = useState(true);
   const graph = useMemo(() => (showGraph ? commitGraph(commits) : []), [commits, showGraph]);
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
-  const graphColors = ["#78b85b", "#d6a04a", "#728ee5", "#b778cf", "#54b7af", "#d87878"];
   const [selectedCommit, setCommit] = useState<(Commit & { directory: string }) | null>(null);
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
+  const commitReference = comparison?.mode === "commit" ? comparison.reference : commit?.id;
   useEffect(() => setCommit(null), [directory]);
   useEffect(() => {
     setOpenDirectories((previous) => {
@@ -100,7 +120,7 @@ export function GitPanel({
       return retained.length === previous.size ? previous : new Set(retained);
     });
   }, [commit?.id]);
-  const showCommitFiles = tab === "history" && commit !== null;
+  const showCommitFiles = tab === "history" && !!commitReference;
   const showFileView = tab === "changes" || showCommitFiles;
   const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
@@ -109,30 +129,44 @@ export function GitPanel({
     [files, showCommitFiles, treeView],
   );
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
+  const listArea = useRef<HTMLDivElement>(null);
+  const changeGroup =
+    selection?.mode === "working" &&
+    changesOnly &&
+    snapshot?.changes.some((change) => change.path === selection.path && isUntrackedChange(change))
+      ? "untracked"
+      : selection?.mode;
   useEffect(() => {
     if (!treeView || !selection) return;
     setOpenDirectories(
       (previous) =>
         new Set([
           ...previous,
-          ...changeParents(selection.path).map((path) => `${selection.mode}:${path}`),
+          ...changeParents(selection.path).map((path) => `${changeGroup}:${path}`),
         ]),
     );
-  }, [directory, treeView, selection?.path, selection?.mode]);
+  }, [directory, treeView, selection?.path, changeGroup]);
   useEffect(() => {
     if (!treeView || !selection) return;
-    const row = [...document.querySelectorAll<HTMLElement>(".git-changes-tree .git-file")].find(
-      (item) => item.dataset.path === selection.path && item.dataset.mode === selection.mode,
-    );
+    const row = Array.from(
+      listArea.current?.querySelectorAll<HTMLElement>(".git-changes-tree .git-file") ?? [],
+    ).find((item) => item.dataset.path === selection.path && item.dataset.mode === selection.mode);
     row?.scrollIntoView?.({ block: "nearest" });
   }, [treeView, selection?.path, selection?.mode, openDirectories]);
-  const stagedChanges = useMemo(() => groupChanges(snapshot?.changes ?? [], "staged"), [snapshot]);
+  const scopedChanges = useMemo(() => snapshot?.changes ?? [], [snapshot]);
+  const stagedChanges = useMemo(() => groupChanges(scopedChanges, "staged"), [scopedChanges]);
+  const unstaged = useMemo(() => groupChanges(scopedChanges, "working"), [scopedChanges]);
   const workingChanges = useMemo(
-    () => groupChanges(snapshot?.changes ?? [], "working"),
-    [snapshot],
+    () => (changesOnly ? unstaged.filter((change) => !isUntrackedChange(change)) : unstaged),
+    [unstaged, changesOnly],
+  );
+  const untrackedChanges = useMemo(
+    () => (changesOnly ? unstaged.filter(isUntrackedChange) : []),
+    [unstaged, changesOnly],
   );
   const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
+  const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
   const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
   const [preferredSideBySide, setPreferredSideBySide] = useState(false);
   const [sideBySideChange, setSideBySideChange] = useState<typeof selection>(null);
@@ -284,15 +318,19 @@ export function GitPanel({
     selectedChange.current = tab === "changes" && selection !== null;
   }, [tab, selection]);
   useEffect(() => {
+    if (comparison) return;
     let disposed = false,
       busy = false;
     async function load() {
       if (disposed || busy || changing.current || branchBusy || document.hidden) return;
       busy = true;
       try {
-        const next = await invoke<Snapshot>("git_snapshot", { directory });
+        const next = await invoke<Snapshot>("git_snapshot", {
+          directory,
+          ...(changesOnly ? { selectedOnly: true } : {}),
+        });
         if (!disposed) {
-          setSnapshot((previous) => (sameGitSnapshot(previous, next) ? previous : next));
+          setSnapshot((previous) => (sameGitSnapshot(previous ?? null, next) ? previous : next));
           setError("");
           if (selectedChange.current) setDiffRevision((value) => value + 1);
         }
@@ -334,14 +372,14 @@ export function GitPanel({
       window.removeEventListener("focus", visible);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [directory, revision, tab, refreshRevision, branchBusy]);
+  }, [directory, revision, tab, refreshRevision, branchBusy, comparison, changesOnly]);
   useEffect(() => {
     setSelection(null);
     setDiff(null);
     setError("");
   }, [tab, base, commit, preview.full_name, workingReference]);
   useEffect(() => {
-    if (tab !== "history") return;
+    if (tab !== "history" || comparison) return;
     const pager = historyPager.current;
     if (preview.oid === null) {
       pager.invalidate();
@@ -354,11 +392,15 @@ export function GitPanel({
       true,
     );
     return () => pager.invalidate();
-  }, [directory, tab, revision, refreshRevision, preview.full_name, preview.oid]);
+  }, [directory, tab, revision, refreshRevision, preview.full_name, preview.oid, comparison]);
   useEffect(() => {
     if (
       tab === "changes" ||
-      (tab === "compare" ? !base : tab === "working" ? !workingReference : !commit)
+      (tab === "compare"
+        ? !base
+        : tab === "working"
+          ? !(comparison || workingReference)
+          : !commitReference)
     ) {
       setFiles([]);
       setLoading(false);
@@ -370,11 +412,11 @@ export function GitPanel({
     (tab === "working"
       ? invoke<Change[]>("git_working_comparison", {
           directory,
-          reference: workingReference?.full_name,
+          reference: comparison?.reference ?? workingReference?.full_name,
         })
       : invoke<Change[]>("git_files", {
           directory,
-          reference: tab === "compare" ? base : commit?.id,
+          reference: tab === "compare" ? base : commitReference,
           compare: tab === "compare",
         })
     )
@@ -393,7 +435,17 @@ export function GitPanel({
     return () => {
       disposed = true;
     };
-  }, [directory, tab, base, commit, snapshot, revision, refreshRevision, workingReference]);
+  }, [
+    directory,
+    tab,
+    base,
+    commitReference,
+    snapshot,
+    revision,
+    refreshRevision,
+    workingReference,
+    comparison,
+  ]);
   const commitOriginal =
     selection?.mode === "commit"
       ? files.find((file) => file.path === selection.path)?.original
@@ -404,7 +456,7 @@ export function GitPanel({
     if (!selection) return;
     if (
       tab === "changes" &&
-      !hasCurrentWorkingDiff(snapshot?.changes ?? [], selection.path, selection.mode)
+      !hasCurrentWorkingDiff(scopedChanges, selection.path, selection.mode)
     ) {
       setSelection(null);
       setDiff(null);
@@ -418,9 +470,9 @@ export function GitPanel({
         tab === "compare"
           ? base
           : tab === "history"
-            ? commit?.id
+            ? commitReference
             : tab === "working"
-              ? workingReference?.full_name
+              ? (comparison?.reference ?? workingReference?.full_name)
               : null,
     })
       .then((result) => {
@@ -448,9 +500,10 @@ export function GitPanel({
     selection,
     commitOriginal,
     base,
-    commit,
+    commitReference,
     tab,
-    snapshot,
+    scopedChanges,
+    comparison,
     diffRefresh,
     workingReference,
   ]);
@@ -461,7 +514,10 @@ export function GitPanel({
             path: change.path,
             mode: "staged",
           })),
-          ...(treeView ? treeChanges(workingTree) : workingChanges).map((change) => ({
+          ...(treeView
+            ? [...treeChanges(workingTree), ...treeChanges(untrackedTree)]
+            : [...workingChanges, ...untrackedChanges]
+          ).map((change) => ({
             path: change.path,
             mode: "working",
           })),
@@ -608,11 +664,11 @@ export function GitPanel({
             : index + (event.key === "ArrowUp" ? -1 : 1)
       ]?.focus();
   }
-  function directoryRows(node: ChangeDirectory, mode: string, depth = 1): ReactNode {
+  function directoryRows(node: ChangeDirectory, mode: string, group: string, depth = 1): ReactNode {
     return (
       <>
         {node.directories.map((child) => {
-          const opened = openDirectories.has(`${mode}:${child.path}`);
+          const opened = openDirectories.has(`${group}:${child.path}`);
           return (
             <li key={child.path} role="none">
               <button
@@ -624,7 +680,7 @@ export function GitPanel({
                 data-folder={child.path}
                 title={child.path}
                 style={{ paddingLeft: 8 + (depth - 1) * 16 }}
-                onClick={() => toggleDirectory(`${mode}:${child.path}`)}
+                onClick={() => toggleDirectory(`${group}:${child.path}`)}
               >
                 <span className="git-change-chevron" aria-hidden="true">
                   {opened ? "▾" : "▸"}
@@ -633,7 +689,7 @@ export function GitPanel({
                 <span className="git-directory-name">{child.name}</span>
                 <span className="git-change-count">{child.count}</span>
               </button>
-              {opened && <ul role="group">{directoryRows(child, mode, depth + 1)}</ul>}
+              {opened && <ul role="group">{directoryRows(child, mode, group, depth + 1)}</ul>}
             </li>
           );
         })}
@@ -645,7 +701,7 @@ export function GitPanel({
       </>
     );
   }
-  function fileList(changes: Change[], mode: string, tree?: ChangeDirectory | null) {
+  function fileList(changes: Change[], mode: string, tree?: ChangeDirectory | null, group = mode) {
     if (treeView && tree && changes.length)
       return (
         <ul
@@ -663,15 +719,17 @@ export function GitPanel({
               item.tabIndex = item === target ? 0 : -1;
           }}
           aria-label={
-            mode === "staged"
-              ? tx("已暂存")
-              : mode === "working"
-                ? tx("工作目录")
-                : tx("变动文件（{p0}）", { p0: changes.length })
+            group === "untracked"
+              ? tx("未跟踪文件")
+              : mode === "staged"
+                ? tx("已暂存")
+                : mode === "working"
+                  ? tx("工作目录")
+                  : tx("变动文件（{p0}）", { p0: changes.length })
           }
-          onKeyDown={(event) => treeKeyboard(event, mode)}
+          onKeyDown={(event) => treeKeyboard(event, group)}
         >
-          {directoryRows(tree, mode)}
+          {directoryRows(tree, mode, group)}
         </ul>
       );
     return <div className="git-files">{changes.map((change) => fileRow(change, mode))}</div>;
@@ -740,30 +798,34 @@ export function GitPanel({
           >
             <ToolbarIcon name="next" />
           </button>
-          <button
-            className="icon-button"
-            title={tx("全展示")}
-            aria-label={tx("全展示：在中栏显示差异，保留工具面板")}
-            aria-pressed={expanded}
-            onClick={() => {
-              setDiffFocused(true);
-              onExpandedChange(true);
-            }}
-          >
-            <ToolbarIcon name="maximize" />
-          </button>
-          <button
-            className="icon-button"
-            title={tx("工具面板全展示")}
-            aria-label={tx("工具面板全展示：保留主工作区，差异铺满工具面板")}
-            aria-pressed={diffFocused && !expanded}
-            onClick={() => {
-              setDiffFocused(true);
-              onExpandedChange(false);
-            }}
-          >
-            <ToolbarIcon name="splitRight" />
-          </button>
+          {!comparison && (
+            <>
+              <button
+                className="icon-button"
+                title={tx("全展示")}
+                aria-label={tx("全展示：在中栏显示差异，保留工具面板")}
+                aria-pressed={expanded}
+                onClick={() => {
+                  setDiffFocused(true);
+                  onExpandedChange(true);
+                }}
+              >
+                <ToolbarIcon name="maximize" />
+              </button>
+              <button
+                className="icon-button"
+                title={tx("工具面板全展示")}
+                aria-label={tx("工具面板全展示：保留主工作区，差异铺满工具面板")}
+                aria-pressed={diffFocused && !expanded}
+                onClick={() => {
+                  setDiffFocused(true);
+                  onExpandedChange(false);
+                }}
+              >
+                <ToolbarIcon name="splitRight" />
+              </button>
+            </>
+          )}
           <button
             className="icon-button"
             title={tx("关闭差异")}
@@ -804,79 +866,98 @@ export function GitPanel({
   );
   return (
     <aside
-      className="git-panel"
+      className={comparison ? "git-panel git-comparison-view" : "git-panel"}
       data-diff-focused={(!!selection && diffFocused && !expanded) || undefined}
       aria-label={tx("Git 面板")}
     >
       {resizeHandle}
-      <header className="inspector-header">{headerActions}</header>
+      <header className="inspector-header">
+        {headerActions}
+        {(changesOnly || comparison) && showFileView && (
+          <button
+            className="git-changes-view"
+            title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
+            aria-label={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
+            aria-pressed={changesView === "tree"}
+            onClick={switchChangesView}
+          >
+            <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
+          </button>
+        )}
+      </header>
       <div className="git-reference-layout">
-        <GitBranchTree
-          key={directory}
-          directory={directory}
-          disabled={disabled || mutating}
-          refreshRevision={refreshRevision + revision}
-          beforeMutation={beforeMutation}
-          onChanged={onChanged}
-          onWorktreeCreated={onWorktreeCreated}
-          onPreview={previewReference}
-          onCompare={(reference) => {
-            setWorkingReference(reference);
-            setCommit(null);
-            setTab("working");
-          }}
-          onBusyChange={(value) => {
-            setBranchBusy(value);
-            onBusyChange?.(value);
-          }}
-        />
+        {!changesOnly && !comparison && (
+          <GitBranchTree
+            key={directory}
+            directory={directory}
+            disabled={disabled || mutating}
+            refreshRevision={refreshRevision + revision}
+            beforeMutation={beforeMutation}
+            onChanged={onChanged}
+            onWorktreeCreated={onWorktreeCreated}
+            onPreview={previewReference}
+            onCompare={(reference) => {
+              setWorkingReference(reference);
+              setCommit(null);
+              setTab("working");
+            }}
+            onBusyChange={(value) => {
+              setBranchBusy(value);
+              onBusyChange?.(value);
+            }}
+          />
+        )}
         <div className="git-reference-content">
-          <div className="git-navigation">
-            <div className="inspector-tabs" role="tablist" aria-label={tx("Git 视图")}>
-              {(
-                [
-                  ["changes", tx("变更")],
-                  ["compare", tx("对比")],
-                  ["history", tx("历史")],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-                  {label}
-                </button>
-              ))}
-              {workingReference && (
+          {!changesOnly && !comparison && (
+            <div className="git-navigation">
+              <div className="inspector-tabs" role="tablist" aria-label={tx("Git 视图")}>
+                {(
+                  [
+                    ["changes", tx("变更")],
+                    ["compare", tx("对比")],
+                    ["history", tx("历史")],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+                    {label}
+                  </button>
+                ))}
+                {workingReference && (
+                  <button
+                    role="tab"
+                    aria-selected={tab === "working"}
+                    onClick={() => setTab("working")}
+                  >
+                    {tx("工作目录比较")}
+                  </button>
+                )}
+              </div>
+              {showFileView && (
                 <button
-                  role="tab"
-                  aria-selected={tab === "working"}
-                  onClick={() => setTab("working")}
+                  className="git-changes-view"
+                  title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
+                  aria-label={
+                    changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")
+                  }
+                  aria-pressed={changesView === "tree"}
+                  onClick={switchChangesView}
                 >
-                  {tx("工作目录比较")}
+                  <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
+                </button>
+              )}
+              {tab === "history" && !commit && (
+                <button
+                  className="icon-button"
+                  title={showGraph ? tx("隐藏历史提交图") : tx("显示历史提交图")}
+                  aria-label={showGraph ? tx("隐藏历史提交图") : tx("显示历史提交图")}
+                  aria-pressed={showGraph}
+                  onClick={() => setShowGraph((value) => !value)}
+                >
+                  <ToolbarIcon name="git" />
                 </button>
               )}
             </div>
-            {showFileView && (
-              <button
-                className="git-changes-view"
-                title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
-                aria-label={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
-                aria-pressed={changesView === "tree"}
-                onClick={switchChangesView}
-              >
-                <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
-              </button>
-            )}
-            {tab === "history" && !commit && (
-              <button
-                className="icon-button"
-                title={showGraph ? tx("隐藏历史提交图") : tx("显示历史提交图")}
-                aria-label={showGraph ? tx("隐藏历史提交图") : tx("显示历史提交图")}
-                aria-pressed={showGraph}
-                onClick={() => setShowGraph((value) => !value)}
-              >
-                <ToolbarIcon name="git" />
-              </button>
-            )}
-          </div>
+          )}
           {(mutationError ||
             viewError ||
             error ||
@@ -896,18 +977,16 @@ export function GitPanel({
             </h3>
           )}
           <div className="git-content">
-            <div className="git-list-area">
+            <div ref={listArea} className="git-list-area">
               {tab === "changes" && snapshot && (
                 <>
                   {snapshot.truncated && (
                     <p className="inspector-message">{tx("仅显示前 2,000 个文件。")}</p>
                   )}
-                  {!snapshot.changes.length && (
+                  {!scopedChanges.length && (
                     <p className="inspector-message">{tx("没有未提交的变更。")}</p>
                   )}
-                  {snapshot.changes.some(
-                    (change) => change.index !== " " && change.index !== "?",
-                  ) && (
+                  {stagedChanges.length > 0 && (
                     <>
                       <h3>
                         {tx("已暂存")}{" "}
@@ -916,44 +995,62 @@ export function GitPanel({
                       {fileList(stagedChanges, "staged", stagedTree)}
                     </>
                   )}
-                  {snapshot.changes.some((change) => change.working !== " ") && (
+                  {workingChanges.length > 0 && (
                     <>
                       <h3>
-                        {tx("工作目录")}{" "}
+                        {changesOnly ? tx("变更") : tx("工作目录")}{" "}
                         <span className="git-change-count">{workingChanges.length}</span>
                       </h3>
                       {fileList(workingChanges, "working", workingTree)}
                     </>
                   )}
+                  {untrackedChanges.length > 0 && (
+                    <>
+                      <h3>
+                        {tx("未跟踪文件")}{" "}
+                        <span className="git-change-count">{untrackedChanges.length}</span>
+                      </h3>
+                      {fileList(untrackedChanges, "working", untrackedTree, "untracked")}
+                    </>
+                  )}
                 </>
+              )}
+              {changesOnly && !snapshot && !error && (
+                <p className="inspector-message">
+                  {tx(snapshot === undefined ? "正在读取…" : "没有未提交的变更。")}
+                </p>
               )}
               {tab === "compare" && (
                 <>
-                  <label className="compare-picker">
-                    {tx("对比分支")}
-                    <select
-                      aria-label={tx("对比分支")}
-                      value={base}
-                      onChange={(event) => setBase(event.target.value)}
-                    >
-                      <option value="">{tx("选择分支")}</option>
-                      {snapshot?.references
-                        .filter((reference) => reference !== snapshot.branch)
-                        .map((reference) => (
-                          <option key={reference}>{reference}</option>
-                        ))}
-                    </select>
-                  </label>
+                  {!comparison && (
+                    <label className="compare-picker">
+                      {tx("对比分支")}
+                      <select
+                        aria-label={tx("对比分支")}
+                        value={base}
+                        onChange={(event) => setBase(event.target.value)}
+                      >
+                        <option value="">{tx("选择分支")}</option>
+                        {snapshot?.references
+                          .filter((reference) => reference !== snapshot.branch)
+                          .map((reference) => (
+                            <option key={reference}>{reference}</option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
                   {base && !loading && !files.length && !error && (
                     <p className="inspector-message">{tx("与所选分支没有差异。")}</p>
                   )}
                   {fileList(files, "compare")}
                 </>
               )}
-              {tab === "working" && workingReference && (
+              {tab === "working" && (workingReference || comparison) && (
                 <>
-                  <h3 title={workingReference.name}>
-                    {tx("与工作目录比较：{p0}", { p0: workingReference.name })}
+                  <h3 title={workingReference?.name ?? comparison?.title}>
+                    {tx("与工作目录比较：{p0}", {
+                      p0: workingReference?.name ?? comparison?.title ?? "",
+                    })}
                   </h3>
                   {!loading && !files.length && !error && (
                     <p className="inspector-message">{tx("没有差异。")}</p>
@@ -973,7 +1070,15 @@ export function GitPanel({
                   )}
                 </>
               )}
-              {tab === "history" && (
+              {comparison?.mode === "commit" && (
+                <>
+                  {fileList(files, "commit", commitTree)}
+                  {!loading && !files.length && !error && (
+                    <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
+                  )}
+                </>
+              )}
+              {tab === "history" && !comparison && (
                 <>
                   {preview.oid === null && preview.full_name !== "HEAD" && (
                     <p className="inspector-message">{tx("获取后预览")}</p>
@@ -1011,40 +1116,12 @@ export function GitPanel({
                           onClick={() => setCommit({ ...item, directory })}
                         >
                           {showGraph && (
-                            <svg
-                              className="commit-graph"
+                            <GitCommitLane
+                              row={graph[index]}
                               width={graphWidth}
+                              merge={item.parents.length > 1}
                               height={48}
-                              aria-hidden="true"
-                            >
-                              {graph[index].continuations.map((edge) => (
-                                <path
-                                  key={`lane-${edge.from}`}
-                                  d={`M ${edge.from * 16 + 12} 0 L ${edge.from * 16 + 12} 24 L ${edge.to * 16 + 12} 48`}
-                                  fill="none"
-                                  stroke={graphColors[edge.color % graphColors.length]}
-                                />
-                              ))}
-                              {graph[index].incoming && (
-                                <path
-                                  d={`M ${graph[index].lane * 16 + 12} 0 V 24`}
-                                  stroke={graphColors[graph[index].color % graphColors.length]}
-                                />
-                              )}
-                              {graph[index].parents.map((edge) => (
-                                <path
-                                  key={`parent-${edge.lane}`}
-                                  d={`M ${graph[index].lane * 16 + 12} 24 L ${edge.lane * 16 + 12} 48`}
-                                  stroke={graphColors[edge.color % graphColors.length]}
-                                />
-                              ))}
-                              <circle
-                                cx={graph[index].lane * 16 + 12}
-                                cy={24}
-                                r={item.parents.length > 1 ? 4 : 3}
-                                fill={graphColors[graph[index].color % graphColors.length]}
-                              />
-                            </svg>
+                            />
                           )}
                           <div className="commit-summary">
                             <span>{item.subject}</span>

@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("App swaps mounted panes, keeps drafts and tree state, persists position and reports save failures", async (t) => {
+test("App keeps the inspector on the right and preserves editors, diff tabs and resize interaction", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -147,7 +147,6 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     return null;
   });
   let root;
-  const originalSetItem = dom.window.Storage.prototype.setItem;
   try {
     const load = (path) => server.ssrLoadModule("/src/" + path);
     const { App } = await load("App.tsx");
@@ -157,7 +156,12 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     const { setUiLanguage } = await load("lib/i18n.ts");
     localStorage.setItem(
       settingsKey,
-      JSON.stringify({ ...defaults, language: "en", shortcuts: { swapPanes: "Mod+Alt+KeyS" } }),
+      JSON.stringify({
+        ...defaults,
+        language: "en",
+        inspectorPosition: "left",
+        shortcuts: { swapPanes: "Mod+Alt+KeyS", toggleSidebar: "Mod+KeyB" },
+      }),
     );
     const workspace = emptyWorkspace();
     workspace.projects = [
@@ -195,7 +199,13 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     };
     const shell = () => document.querySelector(".app-shell");
     const swap = () => document.querySelector(".pane-swap-button");
-    const inspectorToggle = () => document.querySelector(".inspector-toggle");
+    const inspectorRail = () => document.querySelector(".app-shell > .inspector-switcher");
+    const activeInspector = () => inspectorRail().querySelector('[aria-pressed="true"]');
+    let lastInspector = "Files";
+    const clickInspector = () => {
+      lastInspector = activeInspector()?.title ?? lastInspector;
+      return click(inspectorRail().querySelector(`[title="${lastInspector}"]`));
+    };
     const click = (node) => act(async () => node.click());
     const shortcut = () =>
       act(async () =>
@@ -211,12 +221,37 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
         ),
       );
     await render();
-    assert.ok(swap());
-    assert.equal(swap().title, "Swap left and right panes");
-    assert.equal(
-      inspectorToggle().closest(".toolbar-actions"),
-      document.querySelector(".toolbar-actions"),
+    assert.equal(swap(), null);
+    assert.equal(shell().dataset.inspectorPosition, undefined);
+    assert.equal(prefs.settings.inspectorPosition, undefined);
+    assert.deepEqual(prefs.settings.shortcuts, { toggleSidebar: "Mod+KeyB" });
+    assert.deepEqual(
+      [...document.querySelectorAll(".app-shell > .toolbar .toolbar-global-actions button")].map(
+        (button) => button.title,
+      ),
+      ["Agent", "Settings"],
     );
+    assert.equal(
+      document.querySelector(".sidebar-top-actions button").classList.contains("sidebar-add"),
+      true,
+    );
+    const copied = [];
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText: async (value) => copied.push(value) },
+    });
+    const heading = document.querySelector(".app-shell > .toolbar .workspace-heading h1");
+    assert.equal(heading.title, "/test");
+    const pathClick = new window.MouseEvent("contextmenu", {
+      button: 2,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => heading.dispatchEvent(pathClick));
+    assert.equal(pathClick.defaultPrevented, true);
+    assert.deepEqual(copied, ["/test"]);
+    const rail = inspectorRail();
+    assert.equal(activeInspector().title, "Files");
+    assert.equal(document.querySelector(".inspector-toggle"), null);
     assert.equal(globalThis.paneMounts, 1);
     const usageButton = document.querySelector(".chat-usage");
     assert.ok(usageButton);
@@ -239,72 +274,37 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     const terminal = document.querySelector(".terminal-test");
     await click(document.querySelector('.file-row[title="src"]'));
     await click(document.querySelector('.file-row[title="src/a.txt"]'));
-    // Keep autosave independent of wall-clock delays while checking pane swaps.
-    // 验证窗格交换时冻结自动保存，避免机器负载触发与交换无关的定时保存。
+    // Freeze autosave to check that the retired shortcut leaves the current draft alone.
+    // 冻结自动保存，验证旧快捷键不会影响当前草稿。
     t.mock.timers.enable({ apis: ["setTimeout"] });
     await act(async () => globalThis.paneEditor.change("unsaved draft"));
     const editor = document.querySelector(".editor-test");
     const filePanel = document.querySelector(".file-panel");
     document.querySelector(".file-results").scrollTop = 72;
-    const callsBeforeSwap = calls.length;
-    for (let i = 0; i < 3; i++) {
-      await click(swap());
-      assert.equal(shell().dataset.inspectorPosition, i % 2 === 0 ? "left" : "right");
-      if (i % 2 === 0)
-        assert.equal(
-          inspectorToggle().closest(".workspace-heading"),
-          document.querySelector(".workspace-heading"),
-        );
-      else
-        assert.equal(
-          inspectorToggle().closest(".toolbar-actions"),
-          document.querySelector(".toolbar-actions"),
-        );
-      assert.equal(inspectorToggle().closest(".inspector-switcher"), null);
-      assert.strictEqual(document.querySelector(".terminal-test"), terminal);
-      assert.strictEqual(document.querySelector(".editor-test"), editor);
-      assert.strictEqual(document.querySelector(".file-panel"), filePanel);
-      assert.equal(editor.value, "unsaved draft");
-      assert.equal(
-        document.querySelector('.file-row[title="src"]').getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.equal(document.querySelector(".file-results").scrollTop, 72);
-    }
+    const callsBeforeShortcut = calls.length;
+    await shortcut();
+    assert.strictEqual(inspectorRail(), rail);
+    assert.equal(activeInspector().title, "Files");
+    assert.strictEqual(document.querySelector(".terminal-test"), terminal);
+    assert.strictEqual(document.querySelector(".editor-test"), editor);
+    assert.strictEqual(document.querySelector(".file-panel"), filePanel);
+    assert.equal(editor.value, "unsaved draft");
+    assert.equal(document.querySelector(".file-results").scrollTop, 72);
     assert.equal(globalThis.paneMounts, 1);
     assert.equal(globalThis.paneUnmounts, 0);
     assert.deepEqual(
       calls
-        .slice(callsBeforeSwap)
+        .slice(callsBeforeShortcut)
         .filter((name) => ["file_save", "file_read", "files_list", "editor_guard"].includes(name)),
       [],
     );
     t.mock.timers.reset();
-    assert.equal(JSON.parse(localStorage.getItem(settingsKey)).inspectorPosition, "left");
-    await shortcut();
-    assert.equal(shell().dataset.inspectorPosition, "right");
-    const saved = localStorage.getItem(settingsKey);
-    dom.window.Storage.prototype.setItem = function (key, value) {
-      if (key === settingsKey) throw new Error("storage unavailable");
-      return originalSetItem.call(this, key, value);
-    };
-    await click(swap());
-    assert.equal(shell().dataset.inspectorPosition, "right");
-    assert.equal(localStorage.getItem(settingsKey), saved);
-    assert.match(document.body.textContent, /Could not save pane position.*storage unavailable/);
-    dom.window.Storage.prototype.setItem = originalSetItem;
-    await click(swap());
-    await click(document.querySelector('button[aria-label="Hide inspector"]'));
-    assert.equal(
-      inspectorToggle().closest(".workspace-heading"),
-      document.querySelector(".workspace-heading"),
-    );
+    await clickInspector();
+    assert.equal(activeInspector(), null);
+    assert.strictEqual(inspectorRail(), rail);
     assert.equal(swap(), null);
-    await shortcut();
-    assert.equal(shell().dataset.inspectorPosition, "left");
-    await click(document.querySelector('button[aria-label="Show inspector"]'));
-    assert.equal(shell().dataset.inspectorPosition, "left");
-    assert.ok(swap());
+    await clickInspector();
+    assert.equal(activeInspector().title, "Files");
     await click(document.querySelector('button[aria-label="Git"]'));
     await click(document.querySelector(".git-files button"));
     assert.equal(shell().dataset.expandedInspector, "true");
@@ -341,18 +341,14 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     assert.equal(document.querySelector(".editor-test").parentElement.hidden, false);
     await click(diffTab());
     assert.equal(document.querySelector(".git-panel").hasAttribute("data-diff-focused"), false);
-    assert.ok(document.querySelector("main > .toolbar"));
+    assert.ok(document.querySelector(".app-shell > .toolbar"));
     assert.equal(swap(), null);
-    await shortcut();
-    assert.equal(shell().dataset.inspectorPosition, "left");
     await click(
       document.querySelector(
         'button[aria-label="Expand diff in the inspector and keep the main workspace"]',
       ),
     );
-    assert.ok(swap());
     assert.equal(shell().dataset.expandedInspector, undefined);
-    assert.equal(shell().dataset.inspectorPosition, "left");
     await click(document.querySelector('button[aria-label="Close diff"]'));
     await openGitFile();
     await click(document.querySelector(".git-files button"));
@@ -364,12 +360,17 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     assert.equal(document.querySelector(".editor-test").value, "unsaved draft");
     assert.equal(document.querySelector(".editor-test").parentElement.hidden, false);
     await act(async () => prefs.save({ ...prefs.settings, language: "zh-Hans" }, true));
-    assert.equal(swap().title, "交换左右窗格");
+    assert.equal(
+      document.querySelector(".app-shell > .toolbar .toolbar-global-actions button:last-child")
+        .title,
+      "设置",
+    );
+    const saved = JSON.parse(localStorage.getItem(settingsKey));
+    assert.equal("inspectorPosition" in saved, false);
+    assert.deepEqual(saved.shortcuts, { toggleSidebar: "Mod+KeyB" });
     await act(async () => root.unmount());
     await render();
-    assert.equal(shell().dataset.inspectorPosition, "left");
     await act(async () => prefs.reset());
-    assert.equal(shell().dataset.inspectorPosition, "right");
     await act(async () => setUiLanguage("en"));
     const pointer = (node, type, clientX) =>
       act(async () =>
@@ -383,50 +384,47 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
       });
     const retainedTerminal = document.querySelector(".terminal-test");
     let activity = 0;
-    for (const side of ["right", "left"]) {
-      if (side === "left") await click(swap());
-      for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
-        const node = document.querySelector(selector);
-        const property = selector === ".sidebar-resizer" ? "--sidebar-width" : "--inspector-width";
-        const initialWidth = shell().style.getPropertyValue(property);
-        const direction = selector === ".sidebar-resizer" || side === "left" ? -1 : 1;
-        await pointer(node, "pointerdown", 600);
-        const renders = globalThis.paneRenders;
-        for (let index = 0; index < 60; index++) {
-          await pointer(node, "pointermove", 600 + direction * (10 + index));
-          assert.equal(frames.size, 1, "moves share one pending animation frame");
-          if (index === 0) assert.equal(shell().style.getPropertyValue(property), initialWidth);
-          if (index % 6 === 5) await paint();
-        }
-        assert.notEqual(shell().style.getPropertyValue(property), initialWidth);
-        assert.equal(globalThis.paneRenders, renders, "pointer moves must not render sessions");
-        const preview = shell().style.getPropertyValue(property);
-        await act(async () =>
-          globalThis.paneActivity("agent-session", activity++ % 2 ? "waiting" : "working", true),
-        );
-        assert.ok(globalThis.paneRenders > renders, "task activity still updates sessions");
-        assert.equal(shell().style.getPropertyValue(property), preview);
-        await pointer(node, "pointerup", 600 + direction * 75);
-        const committed = shell().style.getPropertyValue(property);
-        assert.notEqual(committed, preview, "release commits the final pointer position");
-        assert.equal(frames.size, 0, "release cancels the pending frame");
-        await paint();
-        assert.equal(shell().style.getPropertyValue(property), committed);
-        assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
-        assert.equal(
-          Number(document.querySelector(selector).getAttribute("aria-valuenow")),
-          Math.round(
-            selector === ".sidebar-resizer"
-              ? parseFloat(committed)
-              : (parseFloat(committed) /
-                  (window.innerWidth -
-                    parseFloat(shell().style.getPropertyValue("--sidebar-width")))) *
-                  100,
-          ),
-        );
+    for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
+      const node = document.querySelector(selector);
+      const property = selector === ".sidebar-resizer" ? "--sidebar-width" : "--inspector-width";
+      const initialWidth = shell().style.getPropertyValue(property);
+      const direction = selector === ".sidebar-resizer" ? -1 : 1;
+      await pointer(node, "pointerdown", 600);
+      const renders = globalThis.paneRenders;
+      for (let index = 0; index < 60; index++) {
+        await pointer(node, "pointermove", 600 + direction * (10 + index));
+        assert.equal(frames.size, 1, "moves share one pending animation frame");
+        if (index === 0) assert.equal(shell().style.getPropertyValue(property), initialWidth);
+        if (index % 6 === 5) await paint();
       }
+      assert.notEqual(shell().style.getPropertyValue(property), initialWidth);
+      assert.equal(globalThis.paneRenders, renders, "pointer moves must not render sessions");
+      const preview = shell().style.getPropertyValue(property);
+      await act(async () =>
+        globalThis.paneActivity("agent-session", activity++ % 2 ? "waiting" : "working", true),
+      );
+      assert.ok(globalThis.paneRenders > renders, "task activity still updates sessions");
+      assert.equal(shell().style.getPropertyValue(property), preview);
+      await pointer(node, "pointerup", 600 + direction * 75);
+      const committed = shell().style.getPropertyValue(property);
+      assert.notEqual(committed, preview, "release commits the final pointer position");
+      assert.equal(frames.size, 0, "release cancels the pending frame");
+      await paint();
+      assert.equal(shell().style.getPropertyValue(property), committed);
+      assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
+      assert.equal(
+        Number(document.querySelector(selector).getAttribute("aria-valuenow")),
+        Math.round(
+          selector === ".sidebar-resizer"
+            ? parseFloat(committed)
+            : (parseFloat(committed) /
+                (window.innerWidth -
+                  parseFloat(shell().style.getPropertyValue("--sidebar-width")) -
+                  parseFloat(shell().style.getPropertyValue("--inspector-rail-width")))) *
+                100,
+        ),
+      );
     }
-    await click(swap());
     for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
       const node = document.querySelector(selector);
       await pointer(node, "pointerdown", 600);
@@ -465,9 +463,10 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     assert.equal(shell().style.getPropertyValue("--sidebar-width"), "218px");
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const hint = (selector) =>
-      document.querySelector(selector)?.hasAttribute("data-collapse-hint") ?? false;
+    const hint = (selector) => document.querySelector(`${selector}[data-collapse-hint]`) !== null;
+    const inspectorHint = ".inspector-switcher button";
     const drag = async (selector, end, finish = "pointerup", back) => {
+      if (selector === ".inspector-resizer") lastInspector = activeInspector().title;
       const node = document.querySelector(selector);
       await pointer(node, "pointerdown", 600);
       await pointer(node, "pointermove", end);
@@ -479,7 +478,7 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
         true,
       );
       assert.equal(
-        hint(selector === ".sidebar-resizer" ? ".sidebar-reopen" : ".inspector-toggle"),
+        hint(selector === ".sidebar-resizer" ? ".sidebar-reopen" : inspectorHint),
         false,
       );
       if (back !== undefined) await pointer(node, "pointermove", back);
@@ -488,17 +487,17 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     await click(document.querySelector(".sidebar-toggle"));
     assert.equal(hint(".sidebar-reopen"), false);
     await click(document.querySelector(".sidebar-reopen"));
-    await click(document.querySelector(".inspector-toggle"));
-    assert.equal(hint(".inspector-toggle"), false);
-    await click(document.querySelector(".inspector-toggle"));
+    await clickInspector();
+    assert.equal(hint(inspectorHint), false);
+    await clickInspector();
     await drag(".sidebar-resizer", -1000, "pointercancel");
     assert.equal(document.querySelector(".sidebar-reopen"), null);
     await drag(".sidebar-resizer", -1000, "pointerup", 800);
     assert.equal(document.querySelector(".sidebar-reopen"), null);
     await drag(".inspector-resizer", 2000, "pointercancel");
-    assert.equal(hint(".inspector-toggle"), false);
+    assert.equal(hint(inspectorHint), false);
     await drag(".inspector-resizer", 2000, "pointerup", 400);
-    assert.equal(hint(".inspector-toggle"), false);
+    assert.equal(hint(inspectorHint), false);
     await drag(".sidebar-resizer", -1000);
     assert.equal(hint(".sidebar-reopen"), true);
     await act(async () => t.mock.timers.tick(2999));
@@ -506,16 +505,13 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     await act(async () => t.mock.timers.tick(1));
     assert.equal(hint(".sidebar-reopen"), false);
     await click(document.querySelector(".sidebar-reopen"));
-    for (const side of ["right", "left"]) {
-      if (side === "left") await click(swap());
-      await drag(".inspector-resizer", side === "right" ? 2000 : -1000);
-      assert.equal(hint(".inspector-toggle"), true);
-      await act(async () => t.mock.timers.tick(2999));
-      assert.equal(hint(".inspector-toggle"), true);
-      await act(async () => t.mock.timers.tick(1));
-      assert.equal(hint(".inspector-toggle"), false);
-      await click(document.querySelector(".inspector-toggle"));
-    }
+    await drag(".inspector-resizer", 2000);
+    assert.equal(inspectorRail().querySelector("[data-collapse-hint]").title, lastInspector);
+    await act(async () => t.mock.timers.tick(2999));
+    assert.equal(hint(inspectorHint), true);
+    await act(async () => t.mock.timers.tick(1));
+    assert.equal(hint(inspectorHint), false);
+    await clickInspector();
     await drag(".sidebar-resizer", -1000);
     await act(async () => t.mock.timers.tick(1000));
     await click(document.querySelector(".sidebar-reopen"));
@@ -530,19 +526,19 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     await click(document.querySelector(".sidebar-reopen"));
     await drag(".sidebar-resizer", -1000);
     await act(async () => t.mock.timers.tick(1000));
-    await drag(".inspector-resizer", -1000);
+    await drag(".inspector-resizer", 2000);
     assert.equal(hint(".sidebar-reopen"), true);
-    assert.equal(hint(".inspector-toggle"), true);
+    assert.equal(hint(inspectorHint), true);
     await act(async () => t.mock.timers.tick(2000));
     assert.equal(hint(".sidebar-reopen"), false);
-    assert.equal(hint(".inspector-toggle"), true);
+    assert.equal(hint(inspectorHint), true);
     await act(async () => t.mock.timers.tick(1000));
-    assert.equal(hint(".inspector-toggle"), false);
-    await click(document.querySelector(".inspector-toggle"));
-    await drag(".inspector-resizer", -1000);
-    await click(document.querySelector(".inspector-toggle"));
-    await click(document.querySelector(".inspector-toggle"));
-    assert.equal(hint(".inspector-toggle"), false);
+    assert.equal(hint(inspectorHint), false);
+    await clickInspector();
+    await drag(".inspector-resizer", 2000);
+    await clickInspector();
+    await clickInspector();
+    assert.equal(hint(inspectorHint), false);
     t.mock.timers.reset();
     await act(async () => globalThis.paneEditor.open("/test", "shortcut.txt"));
     await act(async () => globalThis.paneEditor.open("/test", "another.txt"));
@@ -579,9 +575,21 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
       sessionsBeforeClose,
     );
     assert.ok(calls.includes("file_save"));
-    if (!document.querySelector(".inspector-resizer"))
-      await click(document.querySelector(".inspector-toggle"));
+    if (!document.querySelector(".inspector-resizer")) await clickInspector();
     divider = document.querySelector(".inspector-resizer");
+    const startingWidth = parseFloat(shell().style.getPropertyValue("--inspector-width"));
+    for (const key of ["ArrowLeft", "ArrowRight"]) {
+      await act(async () =>
+        divider.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true })),
+      );
+      assert.ok(
+        Math.abs(
+          parseFloat(shell().style.getPropertyValue("--inspector-width")) -
+            startingWidth -
+            (key === "ArrowLeft" ? 16 : 0),
+        ) < 0.001,
+      );
+    }
     await pointer(divider, "pointerdown", 600);
     await pointer(divider, "pointermove", 650);
     assert.equal(frames.size, 1);
@@ -590,7 +598,6 @@ test("App swaps mounted panes, keeps drafts and tree state, persists position an
     assert.equal(frames.size, 0, "unmount cancels the pending preview");
   } finally {
     t.mock.timers.reset();
-    dom.window.Storage.prototype.setItem = originalSetItem;
     if (root) await act(async () => root.unmount());
     clearMocks();
     await server.close();

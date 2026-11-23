@@ -113,7 +113,6 @@ test("sidebar activity rings follow open sessions and successful connections ins
               unreadCompletedSessions: new Set(),
               onSessionViewed: noop,
               onActivitySession: noop,
-              footerActions: null,
               addSsh: noop,
               addRedis: noop,
               addDatabase: noop,

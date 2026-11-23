@@ -161,7 +161,6 @@ const toolbarPaths = {
   python:
     "M12 3H8a3 3 0 0 0-3 3v3h8v2H5a3 3 0 0 0-3 3v1a3 3 0 0 0 3 3h3v-4h8V6a3 3 0 0 0-3-3Zm0 18h4a3 3 0 0 0 3-3v-3h-8v-2h8a3 3 0 0 0 3-3V9a3 3 0 0 0-3-3h-1v8h-8v4a3 3 0 0 0 3 3M8 6h.01M16 18h.01",
   java: "M12 2 3.34 7v10L12 22l8.66-5V7ZM12 6v6M8.6 8.8a5 5 0 1 0 6.8 0",
-  swap: "M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4",
   compare: "M12 3v18M3 7h6L6 4m3 3-3 3m15 7h-6l3-3m-3 3 3 3",
   previous: "m14 6-6 6 6 6",
   next: "m10 6 6 6-6 6",
@@ -196,6 +195,8 @@ const toolbarPaths = {
   remove: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6",
   link: "M9 15l6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2m-3 5-2 2a5 5 0 0 1-7-7l2-2",
   restart: "M20 7v5h-5m5 0a8 8 0 1 0-2 6",
+  play: "M7 4l13 8-13 8Z",
+  stop: "M6 6h12v12H6Z",
 } as const;
 export function ToolbarIcon({
   name,

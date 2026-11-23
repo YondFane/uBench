@@ -31,6 +31,7 @@ export const javaMessages: Record<string, string> = {
   "最多手动添加 64 个 JDK，请先移除不需要的记录。":
     "Up to 64 JDKs can be added manually. Remove unused records first.",
 
+  运行面板: "Run panel",
   调整运行面板高度: "Resize build and run panel",
   "拖动调整运行面板高度，双击恢复默认高度":
     "Drag to resize the build and run panel; double-click to reset its height",

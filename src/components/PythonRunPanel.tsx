@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -20,6 +20,7 @@ import {
 } from "../lib/python-run";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
+import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
 
 const modes: PythonMode[] = ["script", "module", "fastapi", "flask", "django"];
 const modeLabel = (mode: PythonMode) =>
@@ -40,9 +41,11 @@ export function PythonRunPanel({
   visible = true,
   close,
   registerClose,
+  dock,
 }: {
   directory: string;
   embedded?: boolean;
+  dock?: RunDockControls;
   requestedTask?: string;
   onTaskSelected?: (id: string | null) => void;
   restartRequest?: number;
@@ -65,6 +68,8 @@ export function PythonRunPanel({
   const [busy, setBusy] = useState(true);
   const [stopping, setStopping] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  const configurationId = useId();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const mounted = useRef(true);
@@ -268,9 +273,8 @@ export function PythonRunPanel({
     if (!running) return;
     await operation(async () => {
       setStopping(true);
+      setNotice("");
       await invoke("python_stop", { id: running.spec.id, generation: running.generation, force });
-      if (!mounted.current) return;
-      setNotice(tx("已请求停止；进程仍在运行时可强制停止。"));
       await refreshTasks();
     });
   }
@@ -329,6 +333,65 @@ export function PythonRunPanel({
     restarted.current = restartRequest;
     void start();
   }, [restartRequest, busy, draft]);
+  const canStart = !busy && !!draft?.interpreter && !!draft.target;
+  const stopPending = !!running && stopping;
+  const statusNotice =
+    stopPending && !error ? tx("已请求停止；进程仍在运行时可强制停止。") : notice;
+  const taskStatus = (
+    <span className={`java-task-state${running ? " running" : ""}`} role="status">
+      {running
+        ? tx("进程运行中")
+        : busy
+          ? tx("正在读取…")
+          : selected
+            ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
+            : tx("未运行")}
+    </span>
+  );
+  const serviceLink = url && (
+    <button
+      type="button"
+      className="python-service-url"
+      title={tx("打开服务地址")}
+      onClick={() =>
+        void invoke("open_external", { url }).catch((reason) => setError(pythonError(reason)))
+      }
+    >
+      {url}
+      <ToolbarIcon name="link" />
+    </button>
+  );
+  const detectButton = (
+    <button type="button" disabled={busy} onClick={() => void operation(() => load(false))}>
+      {tx("重新检测")}
+    </button>
+  );
+  const runActions = (
+    <>
+      <button
+        type="button"
+        className="primary python-run-button"
+        disabled={!canStart || (!!dock && !!running)}
+        onClick={() => void start()}
+      >
+        <ToolbarIcon name={dock ? "play" : running ? "restart" : "python"} />
+        {!dock && running ? tx("重新运行") : tx("运行")}
+      </button>
+      <button
+        type="button"
+        disabled={busy || !running}
+        onClick={() => void stop(!!dock && stopPending)}
+      >
+        {dock && <ToolbarIcon name="stop" />}
+        {dock && stopPending ? tx("强制停止") : tx("停止")}
+      </button>
+      {!dock && stopPending && (
+        <button type="button" className="danger" disabled={busy} onClick={() => void stop(true)}>
+          {tx("强制停止")}
+        </button>
+      )}
+    </>
+  );
   return (
     <section
       ref={panel}
@@ -396,9 +459,22 @@ export function PythonRunPanel({
         <span className="java-project-path" title={displayLocalPath(directory)}>
           {displayLocalPath(directory)}
         </span>
-        <button type="button" disabled={busy} onClick={() => void operation(() => load(false))}>
-          {tx("重新检测")}
-        </button>
+        {dock ? (
+          <>
+            {taskStatus}
+            <RunDockHeaderActions
+              dock={dock}
+              id={configurationId}
+              configurationOpen={configurationOpen}
+              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              closeDisabled={busy}
+            >
+              {runActions}
+            </RunDockHeaderActions>
+          </>
+        ) : (
+          detectButton
+        )}
         {!embedded && (
           <>
             <button
@@ -426,8 +502,23 @@ export function PythonRunPanel({
         )}
       </header>
       {draft && (
-        <details className="java-run-configuration python-configuration" open>
-          <summary>{tx("运行配置")}</summary>
+        <details
+          id={configurationId}
+          className="java-run-configuration python-configuration"
+          hidden={!!dock && !configurationOpen}
+          open
+        >
+          <summary hidden={!!dock}>{tx("运行配置")}</summary>
+          {dock && (
+            <div className="run-dock-configuration-actions">
+              {detectButton}
+              {running && (
+                <button type="button" disabled={!canStart} onClick={() => void start()}>
+                  {tx("重新运行")}
+                </button>
+              )}
+            </div>
+          )}
           <fieldset disabled={busy}>
             <div className="java-fields python-fields">
               <label>
@@ -598,48 +689,20 @@ export function PythonRunPanel({
           )}
         </details>
       )}
-      <div className="java-task-toolbar python-task-toolbar">
-        <span className={`java-task-state${running ? " running" : ""}`} role="status">
-          {running
-            ? tx("进程运行中")
-            : busy
-              ? tx("正在读取…")
-              : selected
-                ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
-                : tx("未运行")}
-        </span>
-        {url && (
-          <button
-            type="button"
-            className="python-service-url"
-            title={tx("打开服务地址")}
-            onClick={() =>
-              void invoke("open_external", { url }).catch((reason) => setError(pythonError(reason)))
-            }
-          >
-            {url}
-            <ToolbarIcon name="link" />
-          </button>
-        )}
-        <span className="java-toolbar-spacer" />
-        <button
-          type="button"
-          className="primary python-run-button"
-          disabled={busy || !draft?.interpreter || !draft.target}
-          onClick={() => void start()}
-        >
-          <ToolbarIcon name={running ? "restart" : "python"} />
-          {running ? tx("重新运行") : tx("运行")}
-        </button>
-        <button type="button" disabled={busy || !running} onClick={() => void stop()}>
-          {tx("停止")}
-        </button>
-        {stopping && running && (
-          <button type="button" className="danger" disabled={busy} onClick={() => void stop(true)}>
-            {tx("强制停止")}
-          </button>
-        )}
-      </div>
+      {dock ? (
+        serviceLink && (
+          <div className="java-task-toolbar python-task-toolbar run-dock-log-meta">
+            {serviceLink}
+          </div>
+        )
+      ) : (
+        <div className="java-task-toolbar python-task-toolbar">
+          {taskStatus}
+          {serviceLink}
+          <span className="java-toolbar-spacer" />
+          {runActions}
+        </div>
+      )}
       {error && (
         <div className="java-error" role="alert">
           {error}
@@ -648,9 +711,9 @@ export function PythonRunPanel({
           </button>
         </div>
       )}
-      {notice && (
+      {statusNotice && (
         <p className="java-panel-notice" role="status">
-          {notice}
+          {statusNotice}
         </p>
       )}
       {tasks.length > 1 && (

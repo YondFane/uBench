@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("project run tabs retain drafts and keep the inspector independently usable", async () => {
+test("the bottom run dock retains drafts and keeps the editor and inspector independently usable", async () => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -67,7 +67,7 @@ test("project run tabs retain drafts and keep the inspector independently usable
             const language = name.replace(/(?:Build|Run)Panel$/, "").toLowerCase();
             return `import React from "react"; export function ${name}(props) {
             React.useEffect(() => { props.registerClose(() => globalThis.prepareProjectRun(${JSON.stringify(language)}, props.directory)); return () => props.registerClose(null); }, [props.directory, props.registerClose]);
-            return React.createElement("section", {"data-run-panel":${JSON.stringify(language)}, "data-directory":props.directory, hidden:!props.visible});
+            return React.createElement("section", {"data-run-panel":${JSON.stringify(language)}, "data-directory":props.directory, hidden:!props.visible}, React.createElement("button", {"data-test-run-close":true, onClick:props.dock.close}));
           }`;
           }
           if (id.endsWith(":TerminalWorkspace"))
@@ -202,7 +202,7 @@ test("project run tabs retain drafts and keep the inspector independently usable
   });
   const root = createRoot(document.getElementById("root"));
   const button = (language) =>
-    document.querySelector(`.toolbar-actions .toolbar-icon-${language}`).closest("button");
+    document.querySelector(`.sidebar-rail-footer .toolbar-icon-${language}`).closest("button");
   const panel = () => document.querySelector("[data-run-panel]:not([hidden])");
   const settlePanel = async () => {
     for (let attempt = 0; attempt < 50 && !panel(); attempt++)
@@ -269,9 +269,18 @@ test("project run tabs retain drafts and keep the inspector independently usable
       ],
     );
     await key(projectMenu, "Escape");
-    const inspectorToggle = () => document.querySelector(".inspector-toggle");
     const files = () => document.querySelector(".file-panel");
     const click = (element) => act(async () => element.click());
+    const dock = () => document.getElementById("workspace-run-dock");
+    const activeTab = () => document.querySelector('.workspace-tabs [aria-selected="true"]');
+    const rail = document.querySelector(".app-shell > .inspector-switcher");
+    assert.deepEqual(
+      [...rail.querySelectorAll("button")].map((node) => node.title),
+      ["Files", "Git", "GitHub", "Working directory"],
+    );
+    assert.equal(document.querySelectorAll(".sidebar-top-actions button").length, 1);
+    assert.equal(document.querySelector(".inspector-toggle"), null);
+    const filesTool = rail.querySelector('[aria-label="Files"]');
     for (const language of ["java", "python", "frontend"]) {
       const previousInspector = files();
       assert.ok(previousInspector);
@@ -279,85 +288,85 @@ test("project run tabs retain drafts and keep the inspector independently usable
       await settlePanel();
       const activePanel = panel();
       assert.equal(activePanel.dataset.runPanel, language);
+      assert.ok(dock().contains(activePanel));
+      assert.equal(dock().hidden, false);
+      assert.equal(document.querySelector("#workspace-content").hidden, false);
       assert.equal(files(), previousInspector, "opening a run keeps the file list mounted");
-      assert.equal(inspectorToggle().getAttribute("aria-expanded"), "true");
-      await click(inspectorToggle());
-      assert.equal(inspectorToggle().getAttribute("aria-expanded"), "false");
+      await click(filesTool);
+      assert.equal(filesTool.getAttribute("aria-pressed"), "false");
       assert.equal(files(), null);
       assert.equal(panel(), activePanel);
       await click(button(language));
-      assert.equal(files(), null, "reopening a run keeps the inspector closed");
-      await click(inspectorToggle());
-      assert.equal(inspectorToggle().getAttribute("aria-expanded"), "true");
-      assert.ok(files(), "the inspector can reopen while the run panel is selected");
+      assert.equal(dock().hidden, true);
+      await click(button(language));
+      assert.equal(panel(), activePanel, "reopening preserves the mounted panel");
+      await click(filesTool);
+      assert.equal(filesTool.getAttribute("aria-pressed"), "true");
+      assert.ok(files());
       assert.equal(panel(), activePanel);
     }
+    const divider = dock().querySelector('[role="separator"]');
+    Object.defineProperty(dock(), "offsetHeight", { value: 300 });
+    await key(divider, "ArrowUp");
+    assert.equal(
+      document.querySelector(".app-shell").style.getPropertyValue("--run-dock-requested-height"),
+      "324px",
+    );
     await click(document.querySelector('.file-row[title="missing.txt"]'));
     assert.equal(panel().dataset.runPanel, "frontend");
     assert.match(document.querySelector('main [role="alert"]').textContent, /File unavailable/);
     await click(document.querySelector('.file-row[title="notes.txt"]'));
-    assert.equal(panel(), null);
-    assert.equal(document.querySelector("#workspace-content").hidden, false);
-    assert.equal(
-      document.querySelector('.workspace-tabs [aria-selected="true"]').textContent,
-      "notes.txt",
-    );
-
-    await act(async () => button("java").click());
+    assert.equal(panel().dataset.runPanel, "frontend");
+    assert.equal(activeTab().textContent, "notes.txt");
+    await click(button("java"));
     await settlePanel();
     assert.equal(panel().dataset.directory, "/one");
-    await click(document.querySelector('.inspector-switcher [aria-label="Git"]'));
-    assert.equal(panel().dataset.runPanel, "java");
+    assert.equal(activeTab().textContent, "notes.txt", "opening a run leaves the editor selected");
+    await click(rail.querySelector('[aria-label="Git"]'));
     const change = document.querySelector(".git-file");
     await click(change);
-    assert.equal(panel(), null);
+    assert.equal(panel().dataset.runPanel, "java");
     assert.equal(document.querySelector(".git-main-diff").hidden, false);
-    await click(button("java"));
+    await click(button("python"));
     assert.equal(document.querySelector(".git-file"), change);
-    assert.equal(document.querySelector(".git-main-diff").hidden, true);
-    assert.equal(panel().dataset.runPanel, "java");
-    await click(inspectorToggle());
+    assert.equal(document.querySelector(".git-main-diff").hidden, false);
+    assert.equal(panel().dataset.runPanel, "python");
+    await click(rail.querySelector('[aria-label="Git"]'));
     assert.equal(document.querySelector(".git-panel"), null);
-    await click(inspectorToggle());
-    assert.ok(document.querySelector(".git-panel"), "reopen restores the previous tool");
-    assert.equal(panel().dataset.runPanel, "java");
-    const runTab = (name) =>
-      [...document.querySelectorAll('.workspace-tabs [role="tab"]')].find((tab) =>
-        tab.textContent.includes(name),
-      );
+    await act(async () =>
+      window.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "b",
+          code: "KeyB",
+          ctrlKey: true,
+          altKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    assert.ok(document.querySelector(".git-panel"), "the shortcut reopens the previous tool");
+    await click(button("java"));
     const originalPanel = panel();
+    assert.equal(document.querySelector('[id^="run-tab-"]'), null);
     await clickProject("Two");
     assert.equal(panel(), null);
-    assert.equal(runTab("Java · one"), undefined);
     assert.ok(originalPanel.isConnected, "switching projects retains the draft panel");
-    await act(async () => button("java").click());
+    await click(button("java"));
     assert.equal(panel().dataset.directory, "/two");
     assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
-    assert.ok(runTab("Java · two"));
-    assert.equal(runTab("Java · one"), undefined);
     await clickProject("One");
     assert.equal(panel(), null);
-    assert.equal(runTab("Java · two"), undefined);
-    assert.equal(runTab("Java · one").tabIndex, 0);
-    await act(async () => runTab("Java · one").click());
+    await click(button("java"));
     assert.equal(stored().selectedProject, "one");
     assert.equal(panel(), originalPanel);
     prepare = async () => false;
-    await act(async () =>
-      runTab("Java · one").parentElement.querySelector(".workspace-tab-close").click(),
-    );
-    assert.ok(runTab("Java · one"), "failed draft save retains tab");
+    await click(panel().querySelector("[data-test-run-close]"));
+    assert.equal(panel(), originalPanel, "failed draft save leaves the dock open");
     prepare = async () => true;
-    await act(async () =>
-      runTab("Java · one").parentElement.querySelector(".workspace-tab-close").click(),
-    );
-    assert.equal(runTab("Java · one"), undefined);
-    assert.equal(
-      document.querySelectorAll('[data-run-panel="java"]').length,
-      2,
-      "closed views retain mounted state",
-    );
-    await act(async () => button("python").click());
+    await click(panel().querySelector("[data-test-run-close]"));
+    assert.equal(dock().hidden, true);
+    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
+    await click(button("python"));
     await settlePanel();
     assert.equal(panel().dataset.runPanel, "python");
     await clickProject("Two");
@@ -394,13 +403,10 @@ test("project run tabs retain drafts and keep the inspector independently usable
     assert.equal(stored().selectedWorktree, "tree");
     assert.equal(panel().dataset.directory, "/one/tree");
     assert.equal(panel().dataset.runPanel, "python");
-    assert.ok(runTab("Python · tree"));
-    assert.equal(runTab("Python · one"), undefined);
-    assert.equal(runTab("Java · third"), undefined);
-
+    assert.equal(document.querySelector('[id^="run-tab-"]'), null);
     await clickProject("One");
-    assert.ok(runTab("Python · one"));
-    assert.equal(runTab("Python · tree"), undefined);
+    await click(button("python"));
+    assert.equal(panel().dataset.directory, "/one");
 
     listFailure = true;
     await openList("java");

@@ -9,14 +9,17 @@ const FrontendRunPanel = lazy(() =>
   import("./FrontendRunPanel").then((module) => ({ default: module.FrontendRunPanel })),
 );
 import type { RunTab } from "../lib/run-tabs";
+import type { RunDockControls } from "./RunDock";
 export function RunPanel({
   tab,
   visible,
   register,
   onSelectTask,
+  dock,
 }: {
   tab: RunTab;
   visible: boolean;
+  dock: RunDockControls;
   onSelectTask: (key: string, taskId: string | null) => void;
   register: (key: string, prepare: (() => Promise<boolean>) | null) => void;
 }) {
@@ -37,15 +40,10 @@ export function RunPanel({
     restartRequest: tab.restartRequest,
     close: () => {},
     registerClose,
+    dock,
   };
   return (
-    <div
-      className="run-workspace"
-      hidden={!visible}
-      role="tabpanel"
-      id={`run-content-${tab.key}`}
-      aria-labelledby={`run-tab-${tab.key}`}
-    >
+    <div className="run-workspace" hidden={!visible}>
       <Suspense fallback={null}>
         {tab.language === "java" ? (
           <JavaBuildPanel {...props} />

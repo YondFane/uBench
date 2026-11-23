@@ -73,7 +73,6 @@ test("connection context menus target their row, retain edit guards and dismiss 
       unreadCompletedSessions: new Set(),
       onSessionViewed: noop,
       onActivitySession: noop,
-      footerActions: null,
       addSsh: noop,
       editSsh: (connection) => actions.push(["edit-ssh", connection.id]),
       newSshTerminal: (connection) => actions.push(["new-ssh", connection.id]),

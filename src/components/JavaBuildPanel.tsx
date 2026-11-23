@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -16,6 +16,7 @@ import {
 } from "../lib/java-build";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
+import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
 import { MavenSettings } from "./MavenSettings";
 import { JavaComponents } from "./JavaComponents";
 import { displayLocalPath } from "../lib/file-target";
@@ -50,9 +51,11 @@ export function JavaBuildPanel({
   close,
   registerClose,
   visible = true,
+  dock,
 }: {
   directory: string;
   embedded?: boolean;
+  dock?: RunDockControls;
   requestedTask?: string;
   onTaskSelected?: (id: string | null) => void;
   restartRequest?: number;
@@ -76,6 +79,8 @@ export function JavaBuildPanel({
     [componentsOpen, setComponentsOpen] = useState(false),
     [stopping, setStopping] = useState(false),
     [expanded, setExpanded] = useState(false);
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  const configurationId = useId();
   const [buildGoal, setBuildGoal] = useState("build"),
     [jvmArgumentsText, setJvmArgumentsText] = useState(""),
     [applicationArgumentsText, setApplicationArgumentsText] = useState(""),
@@ -343,13 +348,12 @@ export function JavaBuildPanel({
     if (!runningTask) return;
     await runPanelOperation(async () => {
       setStopping(true);
+      setNotice("");
       await invoke("java_stop", {
         id: runningTask.spec.id,
         generation: runningTask.generation,
         force,
       });
-      if (!mounted.current) return;
-      setNotice(tx("已请求停止；进程仍在运行时可强制停止。"));
       await refreshTasks();
     });
   }
@@ -451,6 +455,80 @@ export function JavaBuildPanel({
     restarted.current = restartRequest;
     void startTask(selectedTask?.task.action ?? "run");
   }, [restartRequest, busy, projectDraft, selectedTask]);
+  const canRun = !busy && !!selectedModule && selectedModule.packaging !== "pom";
+  const stopPending = !!runningTask && stopping;
+  const statusNotice =
+    stopPending && !error ? tx("已请求停止；进程仍在运行时可强制停止。") : notice;
+  const taskState = (
+    <span className={`java-task-state${runningTask ? " running" : ""}`}>
+      {runningTask
+        ? tx("进程运行中")
+        : selectedTask
+          ? selectedTask.code === 0
+            ? tx("任务成功")
+            : tx("已退出，退出码 {code}", { code: selectedTask.code ?? tx("未知") })
+          : busy
+            ? tx("正在读取…")
+            : tx("未运行")}
+    </span>
+  );
+  const environmentButton = (
+    <button type="button" disabled={busy} onClick={() => setComponentsOpen(true)}>
+      {tx("管理环境")}
+    </button>
+  );
+  const buildActions = (
+    <>
+      <select
+        aria-label={tx("Maven 构建目标")}
+        value={buildGoal}
+        disabled={busy || !!runningTask}
+        onChange={(event) => setBuildGoal(event.target.value)}
+      >
+        <option value="build">{tx("打包 package")}</option>
+        <option value="test">{tx("测试 test")}</option>
+        <option value="install">{tx("安装 install")}</option>
+      </select>
+      <button
+        type="button"
+        disabled={busy || !!runningTask || !modules.length}
+        onClick={() => void startTask(buildGoal)}
+      >
+        {tx("构建")}
+      </button>
+    </>
+  );
+  const runActions = (
+    <>
+      <button
+        type="button"
+        className="primary"
+        disabled={!canRun || (!!dock && !!runningTask)}
+        onClick={() => void startTask("run")}
+      >
+        {dock && <ToolbarIcon name="play" />}
+        {!dock && runningTask ? tx("重新运行") : tx("运行")}
+      </button>
+      <button
+        type="button"
+        disabled={!runningTask || busy}
+        onClick={() => void stopTask(!!dock && stopPending)}
+      >
+        {dock && <ToolbarIcon name="stop" />}
+        {dock && stopPending ? tx("强制停止") : tx("停止")}
+      </button>
+      {!dock && stopPending && (
+        <button
+          type="button"
+          className="danger"
+          disabled={busy}
+          onClick={() => void stopTask(true)}
+        >
+          {tx("强制停止")}
+        </button>
+      )}
+    </>
+  );
   return (
     <section
       ref={panel}
@@ -515,13 +593,27 @@ export function JavaBuildPanel({
         />
       )}
       <header className="java-panel-header">
-        <strong>{tx("构建与运行")}</strong>
+        {dock && <ToolbarIcon name="java" />}
+        <strong>{tx(dock ? "Java 构建与运行" : "构建与运行")}</strong>
         <span className="java-project-path" title={displayLocalPath(directory)}>
           {displayLocalPath(directory)}
         </span>
-        <button type="button" disabled={busy} onClick={() => setComponentsOpen(true)}>
-          {tx("管理环境")}
-        </button>
+        {dock ? (
+          <>
+            {taskState}
+            <RunDockHeaderActions
+              dock={dock}
+              id={configurationId}
+              configurationOpen={configurationOpen}
+              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              closeDisabled={busy}
+            >
+              {runActions}
+            </RunDockHeaderActions>
+          </>
+        ) : (
+          environmentButton
+        )}
         {!embedded && (
           <>
             <button
@@ -544,341 +636,319 @@ export function JavaBuildPanel({
           </>
         )}
       </header>
-      {projectDraft && savedConfiguration && (
-        <details className="java-run-configuration" open>
-          <summary>{tx("运行配置")}</summary>
-          <div className="java-fields">
-            <label>
-              {tx("目标模块")}
-              <select
-                value={projectDraft.module}
-                disabled={busy}
-                onChange={(event) => {
-                  setManualMainClass(false);
-                  updateProjectDraft({ module: event.target.value, jar: "", main_class: "" });
-                }}
-              >
-                {modules.map((value) => (
-                  <option key={value.path} value={value.path}>
-                    {value.name}
-                    {value.packaging === "pom" ? " (pom)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {tx("启动方式")}
-              <select
-                value={projectDraft.mode}
-                disabled={busy}
-                onChange={(event) =>
-                  updateProjectDraft({ mode: event.target.value as JavaProjectConfig["mode"] })
-                }
-              >
-                <option value="development">{tx("开发启动")}</option>
-                <option value="jar">{tx("JAR 启动")}</option>
-              </select>
-            </label>
-            <label>
-              {tx("JDK 版本")}
-              <select
-                value={
-                  savedConfiguration.jdks.some(
-                    (jdk) => jdk.registered && jdk.home === projectDraft.java_home,
-                  )
-                    ? `home:${projectDraft.java_home}`
-                    : projectDraft.java_version
-                }
-                disabled={busy}
-                onChange={(event) => {
-                  const jdk = savedConfiguration.jdks.find(
-                    (jdk) => `home:${jdk.home}` === event.target.value,
-                  );
-                  updateProjectDraft({
-                    java_version: jdk?.version ?? Number(event.target.value),
-                    java_home: jdk?.home ?? "",
-                  });
-                }}
-              >
-                {supportedJavaVersions.map((version) => (
-                  <option key={version} value={version}>
-                    {`Java ${version}`} ·{" "}
-                    {savedConfiguration.jdks.some(
-                      (value) => value.available !== false && value.version === version,
-                    )
-                      ? tx("已检测到")
-                      : tx("需选择或安装")}
-                  </option>
-                ))}
-                {savedConfiguration.jdks.some((jdk) => jdk.registered) && (
-                  <optgroup label={tx("手动添加的 JDK")}>
-                    {savedConfiguration.jdks
-                      .filter((jdk) => jdk.registered)
-                      .map((jdk) => (
-                        <option
-                          key={jdk.home}
-                          value={`home:${jdk.home}`}
-                          disabled={jdk.available === false}
-                        >
-                          {`Java ${jdk.version} · ${displayLocalPath(jdk.home)}`}
-                          {jdk.available === false ? ` · ${tx("当前不可用")}` : ""}
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-              </select>
-              {selectedJavaHome && (
-                <small className="java-local-path" title={displayLocalPath(selectedJavaHome)}>
-                  {displayLocalPath(selectedJavaHome)}
-                </small>
-              )}
-            </label>
-            {projectDraft.mode === "development" && (
-              <div className="java-main-class-field">
-                <button
-                  type="button"
-                  className="java-main-class-refresh"
-                  disabled={busy}
-                  onClick={() => void refreshProjectDetection()}
-                >
-                  {tx("重新检测")}
+      {(dock || (projectDraft && savedConfiguration)) && (
+        <details
+          id={configurationId}
+          className="java-run-configuration"
+          hidden={!!dock && !configurationOpen}
+          open
+        >
+          <summary hidden={!!dock}>{tx("运行配置")}</summary>
+          {dock && (
+            <div className="run-dock-configuration-actions">
+              {environmentButton}
+              {buildActions}
+              {runningTask && (
+                <button type="button" disabled={!canRun} onClick={() => void startTask("run")}>
+                  {tx("重新运行")}
                 </button>
+              )}
+            </div>
+          )}
+          {projectDraft && savedConfiguration && (
+            <>
+              <div className="java-fields">
                 <label>
-                  {tx("启动主类")}
+                  {tx("目标模块")}
                   <select
-                    aria-label={tx("启动主类")}
-                    value={customMainClass ? "custom" : projectDraft.main_class || ""}
+                    value={projectDraft.module}
                     disabled={busy}
                     onChange={(event) => {
-                      const manual = event.target.value === "custom";
-                      setManualMainClass(manual);
-                      if (!manual) updateProjectDraft({ main_class: event.target.value });
+                      setManualMainClass(false);
+                      updateProjectDraft({ module: event.target.value, jar: "", main_class: "" });
                     }}
                   >
-                    <option value="">
-                      {tx("自动识别")}
-                      {preferredMainClasses.length === 1
-                        ? ` · ${preferredMainClasses[0].name}`
-                        : ""}
-                    </option>
-                    {mainClasses.map((value) => (
-                      <option key={value.name} value={value.name}>
+                    {modules.map((value) => (
+                      <option key={value.path} value={value.path}>
                         {value.name}
-                        {value.spring_boot ? " · Spring Boot" : ""}
+                        {value.packaging === "pom" ? " (pom)" : ""}
                       </option>
                     ))}
-                    <option value="custom">{tx("手动填写")}</option>
                   </select>
                 </label>
-                {customMainClass && (
-                  <label>
-                    {tx("完整主类名")}
-                    <input
-                      aria-label={tx("完整主类名")}
-                      value={projectDraft.main_class ?? ""}
+                <label>
+                  {tx("启动方式")}
+                  <select
+                    value={projectDraft.mode}
+                    disabled={busy}
+                    onChange={(event) =>
+                      updateProjectDraft({ mode: event.target.value as JavaProjectConfig["mode"] })
+                    }
+                  >
+                    <option value="development">{tx("开发启动")}</option>
+                    <option value="jar">{tx("JAR 启动")}</option>
+                  </select>
+                </label>
+                <label>
+                  {tx("JDK 版本")}
+                  <select
+                    value={
+                      savedConfiguration.jdks.some(
+                        (jdk) => jdk.registered && jdk.home === projectDraft.java_home,
+                      )
+                        ? `home:${projectDraft.java_home}`
+                        : projectDraft.java_version
+                    }
+                    disabled={busy}
+                    onChange={(event) => {
+                      const jdk = savedConfiguration.jdks.find(
+                        (jdk) => `home:${jdk.home}` === event.target.value,
+                      );
+                      updateProjectDraft({
+                        java_version: jdk?.version ?? Number(event.target.value),
+                        java_home: jdk?.home ?? "",
+                      });
+                    }}
+                  >
+                    {supportedJavaVersions.map((version) => (
+                      <option key={version} value={version}>
+                        {`Java ${version}`} ·{" "}
+                        {savedConfiguration.jdks.some(
+                          (value) => value.available !== false && value.version === version,
+                        )
+                          ? tx("已检测到")
+                          : tx("需选择或安装")}
+                      </option>
+                    ))}
+                    {savedConfiguration.jdks.some((jdk) => jdk.registered) && (
+                      <optgroup label={tx("手动添加的 JDK")}>
+                        {savedConfiguration.jdks
+                          .filter((jdk) => jdk.registered)
+                          .map((jdk) => (
+                            <option
+                              key={jdk.home}
+                              value={`home:${jdk.home}`}
+                              disabled={jdk.available === false}
+                            >
+                              {`Java ${jdk.version} · ${displayLocalPath(jdk.home)}`}
+                              {jdk.available === false ? ` · ${tx("当前不可用")}` : ""}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  {selectedJavaHome && (
+                    <small className="java-local-path" title={displayLocalPath(selectedJavaHome)}>
+                      {displayLocalPath(selectedJavaHome)}
+                    </small>
+                  )}
+                </label>
+                {projectDraft.mode === "development" && (
+                  <div className="java-main-class-field">
+                    <button
+                      type="button"
+                      className="java-main-class-refresh"
                       disabled={busy}
-                      placeholder={tx("例如 com.example.Application")}
-                      onChange={(event) => {
-                        setManualMainClass(true);
-                        updateProjectDraft({ main_class: event.target.value });
-                      }}
-                    />
+                      onClick={() => void refreshProjectDetection()}
+                    >
+                      {tx("重新检测")}
+                    </button>
+                    <label>
+                      {tx("启动主类")}
+                      <select
+                        aria-label={tx("启动主类")}
+                        value={customMainClass ? "custom" : projectDraft.main_class || ""}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const manual = event.target.value === "custom";
+                          setManualMainClass(manual);
+                          if (!manual) updateProjectDraft({ main_class: event.target.value });
+                        }}
+                      >
+                        <option value="">
+                          {tx("自动识别")}
+                          {preferredMainClasses.length === 1
+                            ? ` · ${preferredMainClasses[0].name}`
+                            : ""}
+                        </option>
+                        {mainClasses.map((value) => (
+                          <option key={value.name} value={value.name}>
+                            {value.name}
+                            {value.spring_boot ? " · Spring Boot" : ""}
+                          </option>
+                        ))}
+                        <option value="custom">{tx("手动填写")}</option>
+                      </select>
+                    </label>
+                    {customMainClass && (
+                      <label>
+                        {tx("完整主类名")}
+                        <input
+                          aria-label={tx("完整主类名")}
+                          value={projectDraft.main_class ?? ""}
+                          disabled={busy}
+                          placeholder={tx("例如 com.example.Application")}
+                          onChange={(event) => {
+                            setManualMainClass(true);
+                            updateProjectDraft({ main_class: event.target.value });
+                          }}
+                        />
+                      </label>
+                    )}
+                    {!projectDraft.main_class && !customMainClass && (
+                      <p className="java-help">
+                        {preferredMainClasses.length > 1
+                          ? tx("检测到多个启动主类，请选择一个或手动填写。")
+                          : preferredMainClasses.length === 0
+                            ? tx("未检测到启动主类，可手动填写；留空时由 Maven 插件查找。")
+                            : tx("优先使用带 @SpringBootApplication 的主类。")}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <div className="java-maven-field">
+                  <div>
+                    <label>{tx("Maven 配置")}</label>
+                    <button type="button" disabled={busy} onClick={() => setMavenOpen(true)}>
+                      {tx("设置")}
+                    </button>
+                  </div>
+                  <select
+                    aria-label={tx("Maven 配置来源")}
+                    value={projectDraft.maven_scope}
+                    disabled={busy}
+                    onChange={(event) =>
+                      updateProjectDraft({
+                        maven_scope: event.target.value as JavaProjectConfig["maven_scope"],
+                        maven:
+                          event.target.value === "project" && !projectDraft.maven_configured
+                            ? structuredClone(savedConfiguration.global)
+                            : projectDraft.maven,
+                        maven_configured:
+                          event.target.value === "project" || projectDraft.maven_configured,
+                      })
+                    }
+                  >
+                    <option value="global">{tx("系统全局配置")}</option>
+                    <option value="project">{tx("项目独立配置")}</option>
+                  </select>
+                </div>
+                <label>
+                  {tx("Maven Profile")}
+                  <input
+                    value={projectDraft.maven_profiles}
+                    disabled={busy}
+                    onChange={(event) => updateProjectDraft({ maven_profiles: event.target.value })}
+                  />
+                </label>
+                <label>
+                  {tx("Spring Profile")}
+                  <input
+                    value={projectDraft.spring_profiles}
+                    disabled={busy}
+                    onChange={(event) =>
+                      updateProjectDraft({ spring_profiles: event.target.value })
+                    }
+                  />
+                </label>
+                {projectDraft.mode === "jar" && (
+                  <label>
+                    {tx("可执行 JAR")}
+                    <select
+                      value={projectDraft.jar}
+                      disabled={busy}
+                      onChange={(event) => updateProjectDraft({ jar: event.target.value })}
+                    >
+                      <option value="">{tx("先构建，再选择唯一 JAR")}</option>
+                      {selectedModule?.jars.map((path) => (
+                        <option key={path} value={path}>
+                          {path}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                 )}
-                {!projectDraft.main_class && !customMainClass && (
-                  <p className="java-help">
-                    {preferredMainClasses.length > 1
-                      ? tx("检测到多个启动主类，请选择一个或手动填写。")
-                      : preferredMainClasses.length === 0
-                        ? tx("未检测到启动主类，可手动填写；留空时由 Maven 插件查找。")
-                        : tx("优先使用带 @SpringBootApplication 的主类。")}
-                  </p>
-                )}
               </div>
-            )}
-            <div className="java-maven-field">
-              <div>
-                <label>{tx("Maven 配置")}</label>
-                <button type="button" disabled={busy} onClick={() => setMavenOpen(true)}>
-                  {tx("设置")}
-                </button>
-              </div>
-              <select
-                aria-label={tx("Maven 配置来源")}
-                value={projectDraft.maven_scope}
-                disabled={busy}
-                onChange={(event) =>
-                  updateProjectDraft({
-                    maven_scope: event.target.value as JavaProjectConfig["maven_scope"],
-                    maven:
-                      event.target.value === "project" && !projectDraft.maven_configured
-                        ? structuredClone(savedConfiguration.global)
-                        : projectDraft.maven,
-                    maven_configured:
-                      event.target.value === "project" || projectDraft.maven_configured,
-                  })
-                }
-              >
-                <option value="global">{tx("系统全局配置")}</option>
-                <option value="project">{tx("项目独立配置")}</option>
-              </select>
-            </div>
-            <label>
-              {tx("Maven Profile")}
-              <input
-                value={projectDraft.maven_profiles}
-                disabled={busy}
-                onChange={(event) => updateProjectDraft({ maven_profiles: event.target.value })}
-              />
-            </label>
-            <label>
-              {tx("Spring Profile")}
-              <input
-                value={projectDraft.spring_profiles}
-                disabled={busy}
-                onChange={(event) => updateProjectDraft({ spring_profiles: event.target.value })}
-              />
-            </label>
-            {projectDraft.mode === "jar" && (
-              <label>
-                {tx("可执行 JAR")}
-                <select
-                  value={projectDraft.jar}
-                  disabled={busy}
-                  onChange={(event) => updateProjectDraft({ jar: event.target.value })}
-                >
-                  <option value="">{tx("先构建，再选择唯一 JAR")}</option>
-                  {selectedModule?.jars.map((path) => (
-                    <option key={path} value={path}>
-                      {path}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          <details className="java-advanced">
-            <summary>{tx("高级设置")}</summary>
-            <div className="java-fields">
-              <label>
-                {tx("完整 JDK 主目录")}
-                <div className="java-path-input">
-                  <input
-                    value={displayLocalPath(projectDraft.java_home)}
-                    disabled={busy}
-                    placeholder={tx("留空自动检测所选版本")}
-                    onChange={(event) => updateProjectDraft({ java_home: event.target.value })}
-                  />
-                  <button type="button" disabled={busy} onClick={() => void chooseJavaHome()}>
-                    {tx("选择")}
+              <details className="java-advanced">
+                <summary>{tx("高级设置")}</summary>
+                <div className="java-fields">
+                  <label>
+                    {tx("完整 JDK 主目录")}
+                    <div className="java-path-input">
+                      <input
+                        value={displayLocalPath(projectDraft.java_home)}
+                        disabled={busy}
+                        placeholder={tx("留空自动检测所选版本")}
+                        onChange={(event) => updateProjectDraft({ java_home: event.target.value })}
+                      />
+                      <button type="button" disabled={busy} onClick={() => void chooseJavaHome()}>
+                        {tx("选择")}
+                      </button>
+                    </div>
+                  </label>
+                  <label>
+                    {tx("JVM 参数")}
+                    <input
+                      value={jvmArgumentsText}
+                      disabled={busy}
+                      onChange={(event) => setJvmArgumentsText(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    {tx("应用参数")}
+                    <input
+                      value={applicationArgumentsText}
+                      disabled={busy}
+                      onChange={(event) => setApplicationArgumentsText(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    {tx("环境变量 · 仅本次运行")}
+                    <textarea
+                      value={environmentText}
+                      disabled={busy}
+                      rows={2}
+                      placeholder={tx("逐行填写 KEY=value")}
+                      onChange={(event) => setEnvironmentText(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <div className="java-options">
+                  <label className="java-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={projectDraft.skip_tests}
+                      disabled={busy}
+                      onChange={(event) => updateProjectDraft({ skip_tests: event.target.checked })}
+                    />
+                    {tx("跳过测试")}
+                  </label>
+                  <label className="java-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={projectDraft.offline}
+                      disabled={busy}
+                      onChange={(event) => updateProjectDraft({ offline: event.target.checked })}
+                    />
+                    {tx("Maven 离线模式")}
+                  </label>
+                  <button type="button" disabled={busy} onClick={() => void saveProjectDraft()}>
+                    {tx("保存配置")}
                   </button>
                 </div>
-              </label>
-              <label>
-                {tx("JVM 参数")}
-                <input
-                  value={jvmArgumentsText}
-                  disabled={busy}
-                  onChange={(event) => setJvmArgumentsText(event.target.value)}
-                />
-              </label>
-              <label>
-                {tx("应用参数")}
-                <input
-                  value={applicationArgumentsText}
-                  disabled={busy}
-                  onChange={(event) => setApplicationArgumentsText(event.target.value)}
-                />
-              </label>
-              <label>
-                {tx("环境变量 · 仅本次运行")}
-                <textarea
-                  value={environmentText}
-                  disabled={busy}
-                  rows={2}
-                  placeholder={tx("逐行填写 KEY=value")}
-                  onChange={(event) => setEnvironmentText(event.target.value)}
-                />
-              </label>
-            </div>
-            <div className="java-options">
-              <label className="java-checkbox">
-                <input
-                  type="checkbox"
-                  checked={projectDraft.skip_tests}
-                  disabled={busy}
-                  onChange={(event) => updateProjectDraft({ skip_tests: event.target.checked })}
-                />
-                {tx("跳过测试")}
-              </label>
-              <label className="java-checkbox">
-                <input
-                  type="checkbox"
-                  checked={projectDraft.offline}
-                  disabled={busy}
-                  onChange={(event) => updateProjectDraft({ offline: event.target.checked })}
-                />
-                {tx("Maven 离线模式")}
-              </label>
-              <button type="button" disabled={busy} onClick={() => void saveProjectDraft()}>
-                {tx("保存配置")}
-              </button>
-            </div>
-          </details>
+              </details>
+            </>
+          )}
         </details>
       )}
-      <div className="java-task-toolbar">
-        <span className={`java-task-state${runningTask ? " running" : ""}`}>
-          {runningTask
-            ? tx("进程运行中")
-            : selectedTask
-              ? selectedTask.code === 0
-                ? tx("任务成功")
-                : tx("已退出，退出码 {code}", { code: selectedTask.code ?? tx("未知") })
-              : busy
-                ? tx("正在读取…")
-                : tx("未运行")}
-        </span>
-        <span className="java-toolbar-spacer" />
-        <select
-          aria-label={tx("Maven 构建目标")}
-          value={buildGoal}
-          disabled={busy || !!runningTask}
-          onChange={(event) => setBuildGoal(event.target.value)}
-        >
-          <option value="build">{tx("打包 package")}</option>
-          <option value="test">{tx("测试 test")}</option>
-          <option value="install">{tx("安装 install")}</option>
-        </select>
-        <button
-          type="button"
-          disabled={busy || !!runningTask || !modules.length}
-          onClick={() => void startTask(buildGoal)}
-        >
-          {tx("构建")}
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || !selectedModule || selectedModule.packaging === "pom"}
-          onClick={() => void startTask("run")}
-        >
-          {runningTask ? tx("重新运行") : tx("运行")}
-        </button>
-        <button type="button" disabled={!runningTask || busy} onClick={() => void stopTask()}>
-          {tx("停止")}
-        </button>
-        {stopping && runningTask && (
-          <button
-            type="button"
-            className="danger"
-            disabled={busy}
-            onClick={() => void stopTask(true)}
-          >
-            {tx("强制停止")}
-          </button>
-        )}
-      </div>
+      {!dock && (
+        <div className="java-task-toolbar">
+          {taskState}
+          <span className="java-toolbar-spacer" />
+          {buildActions}
+          {runActions}
+        </div>
+      )}
       {error && (
         <div className="java-error" role="alert">
           {error}
@@ -896,9 +966,9 @@ export function JavaBuildPanel({
           )}
         </div>
       )}
-      {notice && (
+      {statusNotice && (
         <p className="java-panel-notice" role="status">
-          {notice}
+          {statusNotice}
         </p>
       )}
       {tasks.length > 1 && (

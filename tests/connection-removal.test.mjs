@@ -79,7 +79,6 @@ test("connection removal requires confirmation, preserves cancellation and reche
       unreadCompletedSessions: new Set(),
       onSessionViewed: noop,
       onActivitySession: noop,
-      footerActions: null,
       addSsh: noop,
       canRemoveSsh: () => sshRemovable,
       removeSsh: (connection) => removals.push({ kind: "ssh", connection }),

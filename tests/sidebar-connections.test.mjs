@@ -100,7 +100,6 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
               unreadCompletedSessions: new Set(),
               onSessionViewed: record,
               onActivitySession: record,
-              footerActions: null,
               addSsh: () => actions.push("add SSH"),
               selectSsh: record,
               addDatabase: () => actions.push("add database"),
@@ -153,7 +152,7 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
     assert.equal(localStorage.getItem(settingsKey), originalSettings);
     assert.deepEqual(actions, []);
     const addTrigger = () =>
-      document.querySelector('.sidebar-rail-footer button[aria-haspopup="menu"]');
+      document.querySelector('.sidebar-top-actions button[aria-haspopup="menu"]');
     const addItems = () => [...document.querySelectorAll('.sidebar-popover.add [role="menuitem"]')];
     const connectionAdds = [
       "Add SSH connection",

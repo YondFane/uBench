@@ -67,9 +67,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
     ],
   });
   const { App } = await server.ssrLoadModule("/src/App.tsx");
-  const { SettingsProvider, useSettings } = await server.ssrLoadModule(
-    "/src/lib/SettingsContext.tsx",
-  );
+  const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
   const { emptyWorkspace, workspaceKey } = await server.ssrLoadModule("/src/lib/workspace.ts");
   const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
   const state = emptyWorkspace();
@@ -135,11 +133,6 @@ test("App isolates Database views from inspectors, restores the selected tool an
     if (command === "database_components") return { items: [], java: null, busy: false };
     return null;
   });
-  let preferences;
-  function Harness() {
-    preferences = useSettings();
-    return React.createElement(App);
-  }
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   // Advance inspector polling explicitly so a slow React commit cannot race a wall-clock timer.
@@ -147,7 +140,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
   context.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   try {
     await act(async () =>
-      root.render(React.createElement(SettingsProvider, null, React.createElement(Harness))),
+      root.render(React.createElement(SettingsProvider, null, React.createElement(App))),
     );
     assert.equal(localStorage.getItem(`${workspaceKey}.v6-backup`), original);
     const shell = () => document.querySelector(".app-shell");
@@ -161,70 +154,61 @@ test("App isolates Database views from inspectors, restores the selected tool an
       );
       await act(async () => profile.click());
     };
-    for (const position of ["left", "right"]) {
-      await act(async () =>
-        preferences.save({ ...preferences.settings, inspectorPosition: position }),
-      );
-      for (const tool of ["Files", "Git", "GitHub", "Working directory"]) {
-        await act(async () =>
-          document.querySelector(`.inspector-switcher button[title="${tool}"]`).click(),
-        );
-        const panelLabel = inspector().getAttribute("aria-label");
-        assert.ok(shell().classList.contains("with-inspector"));
-        assert.equal(shell().dataset.inspectorPosition, position);
-        const pollCommand = { Files: "files_list", Git: "git_snapshot" }[tool];
-        if (pollCommand) {
-          const beforePoll = calls.length;
-          await act(async () => context.mock.timers.tick(5000));
-          assert.ok(
-            calls.slice(beforePoll).some(({ command }) => command === pollCommand),
-            `${tool} must poll while open (${position})`,
-          );
-        }
-        const beforeDatabase = calls.length;
-        await openDatabase();
-        assert.equal(
-          document.querySelector('section[aria-label="Database workbench"]').hidden,
-          false,
-        );
-        assert.equal(shell().classList.contains("with-inspector"), false);
-        assert.ok(!inspector(), `${tool} must hide with its grid column (${position})`);
-        assert.ok(document.querySelector(".sidebar-rail-footer"));
-        await act(async () => {
-          window.dispatchEvent(new window.Event("focus"));
-          context.mock.timers.tick(5000);
-        });
-        assert.deepEqual(
-          calls
-            .slice(beforeDatabase)
-            .map(({ command }) => command)
-            .filter((command) =>
-              ["git_snapshot", "github_repositories", "files_list", "directory_tools"].includes(
-                command,
-              ),
-            ),
-          [],
-          `${tool} must stop reading when Database is visible (${position})`,
-        );
-        await navigate("All");
-        await act(async () =>
-          document.querySelector('.folder-row[data-project-id="project"] > .row-label').click(),
-        );
-        assert.equal(
-          document.querySelector('section[aria-label="Database workbench"]').hidden,
-          true,
-        );
-        assert.ok(shell().classList.contains("with-inspector"));
-        assert.equal(
-          inspector().getAttribute("aria-label"),
-          tool === "GitHub" ? "Files panel" : panelLabel,
+    for (const tool of ["Files", "Git", "GitHub", "Working directory"]) {
+      const toolButton = document.querySelector(`.inspector-switcher button[title="${tool}"]`);
+      if (toolButton.getAttribute("aria-pressed") !== "true")
+        await act(async () => toolButton.click());
+      const panelLabel = inspector().getAttribute("aria-label");
+      assert.ok(shell().classList.contains("with-inspector"));
+      const pollCommand = { Files: "files_list", Git: "git_snapshot" }[tool];
+      if (pollCommand) {
+        const beforePoll = calls.length;
+        await act(async () => context.mock.timers.tick(5000));
+        assert.ok(
+          calls.slice(beforePoll).some(({ command }) => command === pollCommand),
+          `${tool} must poll while open`,
         );
       }
+      const beforeDatabase = calls.length;
+      await openDatabase();
+      assert.equal(
+        document.querySelector('section[aria-label="Database workbench"]').hidden,
+        false,
+      );
+      assert.equal(shell().classList.contains("with-inspector"), false);
+      assert.ok(!inspector(), `${tool} must hide with its grid column`);
+      assert.ok(document.querySelector(".sidebar-top-actions"));
+      await act(async () => {
+        window.dispatchEvent(new window.Event("focus"));
+        context.mock.timers.tick(5000);
+      });
+      assert.deepEqual(
+        calls
+          .slice(beforeDatabase)
+          .map(({ command }) => command)
+          .filter((command) =>
+            ["git_snapshot", "github_repositories", "files_list", "directory_tools"].includes(
+              command,
+            ),
+          ),
+        [],
+        `${tool} must stop reading when Database is visible`,
+      );
+      await navigate("All");
+      await act(async () =>
+        document.querySelector('.folder-row[data-project-id="project"] > .row-label').click(),
+      );
+      assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, true);
+      assert.ok(shell().classList.contains("with-inspector"));
+      assert.equal(
+        inspector().getAttribute("aria-label"),
+        tool === "GitHub" ? "Files panel" : panelLabel,
+      );
     }
     const before = calls.length;
     await openDatabase();
     assert.equal(document.querySelectorAll("main").length, 1);
-    assert.equal(document.querySelector("main > header h1").textContent, "Database App QA");
+    assert.equal(document.querySelector(".app-shell > .toolbar h1").textContent, "Database App QA");
     assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, false);
     assert.equal(shell().classList.contains("with-inspector"), false);
     assert.ok(!inspector());

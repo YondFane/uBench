@@ -1114,7 +1114,6 @@ test("real settings tabs, commands and panels render in both languages without u
           unreadCompletedSessions: new Set(),
           onSessionViewed: noop,
           onActivitySession: noop,
-          footerActions: null,
         }),
       ],
       ["agent status", React.createElement(AgentStatusIndicator, { state: "waiting" })],

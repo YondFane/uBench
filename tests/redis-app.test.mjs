@@ -153,7 +153,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     const before = calls.length;
     await openRedis();
     assert.equal(document.querySelectorAll("main").length, 1);
-    assert.equal(document.querySelector("main > header h1").textContent, "Redis App QA");
+    assert.equal(document.querySelector(".app-shell > .toolbar h1").textContent, "Redis App QA");
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
     assert.equal(document.querySelector('select[aria-label="New session shell"]'), null);
     assert.equal(
@@ -190,7 +190,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
     await openProject();
     const javaAction = document
-      .querySelector(".toolbar-actions .toolbar-icon-java")
+      .querySelector(".sidebar-rail-footer .toolbar-icon-java")
       ?.closest("button");
     assert.equal(javaAction?.disabled, false);
     await act(async () => javaAction.click());
@@ -204,10 +204,9 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     assert.equal(globalThis.redisAppJavaMounts, 1);
     await openProject();
     assert.equal(globalThis.redisAppJavaProps.visible, false);
-    const javaTab = [...document.querySelectorAll('[role="tab"]')].find((tab) =>
-      tab.textContent.includes("Java ·"),
+    await act(async () =>
+      document.querySelector(".sidebar-rail-footer .toolbar-icon-java").closest("button").click(),
     );
-    await act(async () => javaTab.click());
     assert.equal(globalThis.redisAppJavaProps.visible, true);
     assert.equal(globalThis.redisAppJavaMounts, 1);
   } finally {

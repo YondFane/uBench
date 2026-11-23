@@ -22,7 +22,7 @@ updated: 2026-11-23
 - [Files and source control](#files-and-source-control)
 - [Notepad](#notepad)
 - [Global agent configuration](#global-agent-configuration)
-- [Frontend scripts and run tabs](#frontend-scripts-and-run-tabs)
+- [Run panel and frontend scripts](#run-panel-and-frontend-scripts)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
 - [Agents and settings](#agents-and-settings)
@@ -1507,13 +1507,15 @@ configuration; tags and symbolic remote HEAD entries are excluded.
 
 ### Branch tree and reference previews
 
-The Git panel keeps a branch tree beside Changes, Compare and History. At panel widths of 640 px or
-more, the tree uses a 220 px column; narrower panels stack it above the content at 35% of the
-content height. Use the tree heading to collapse or reopen it. Existing panel placement, resizing
-and central diff tabs remain available.
+Open **Git history** at the bottom of the left rail, above Java, Python and Frontend. The bottom
+panel shows the branch tree on the left and the commit list on the right. Click the launcher again
+to close it. Drag the divider to resize the panel or use the header controls to expand and restore
+it.
 
-- HEAD follows the current checkout. Local branches, remote branches and tags are grouped
-  separately; names containing `/` form folders, and remote branches are grouped by remote first.
+- Local branches, remote branches and tags form separate groups. Names containing `/` form folders,
+  and remote branches are grouped by remote first. The history initially follows the current
+  checkout.
+
 - Click a branch or tag to preview its history with the commit graph. Double-click also only
   previews. Use **Switch to this branch** or **Switch and track** in the context menu to change the
   checkout.
@@ -1531,8 +1533,8 @@ fetching or switching and tracking. History, comparison and creation from that b
 after fetching. Remote reads require the existing Git credentials and show failures without hiding
 local references. Tags support browsing and creation bases.
 
-Background reference refreshes retain the current Git view and diff selection. Selecting a reference
-opens its history.
+Selecting or refreshing a branch updates the bottom history. The right-hand Changes list and its
+active diff stay scoped to the selected project or Worktree.
 
 For a directory outside a Git repository, branch, change and history reads leave an empty view
 without displaying Git's fatal diagnostic. Previously loaded repository data is cleared; the file
@@ -1676,9 +1678,11 @@ force or automatic tag pushing.
 
 ### Git changes list and directory tree
 
-Open **Git → Changes**. The icon at the right of the tab row switches between a list and a directory
-tree. The list is the default; restarting the app restores the last view choice. Switching views
-keeps the selected file, its staged/working group and the center-pane diff.
+Open **Git** on the right rail to see **Changes** for the selected project or Worktree. For a
+project opened inside a repository, only files under the selected folder appear. The header icon
+switches between a list and a directory tree. The list is the default, and restarting the app
+restores the last view choice. Switching views keeps the selected file, its group and the
+center-pane diff.
 
 Opening a file in Changes starts with a unified diff, including when using **Previous file** or
 **Next file**. Use the diff toolbar to switch the current file to side-by-side comparison. Refreshes
@@ -1699,16 +1703,16 @@ The list preserves snapshot order, with the file name before its muted directory
 truncated; hovering shows the complete path. Renames show both old and new paths. A file with staged
 and unstaged edits appears in both groups, using each group's own status.
 
-Staged and Working directory have separate trees and loaded-file counts. Folders appear before files
-at each level and show their changed-file count with a neutral name and icon. Folders start
-collapsed; the selected file's ancestors expand when entering tree view or navigating to it. Counts
-use only loaded entries, retaining the existing 2,000-change snapshot limit and its notice.
+Staged, Changes and Untracked files have separate trees and loaded-file counts. Folders appear
+before files at each level and show their changed-file count with a neutral name and icon. Folders
+start collapsed; the selected file's ancestors expand when entering tree view or navigating to it.
+Counts use only loaded entries, retaining the existing 2,000-change snapshot limit and its notice.
 
 Both views share file actions: left-click for a diff, middle-click to open an editor tab and
 right-click for the existing menu. Folder buttons support click, Enter/Space and arrow-key
 expansion; Up/Down and Home/End move focus. Previous/next diff follows the current list or complete
 tree order, including targets inside collapsed folders. Narrow panels keep the view icon beside the
-Changes tab, with a tooltip and no wrapped tab labels. Preference-save failures remain visible.
+Changes heading with a tooltip. Preference-save failures remain visible.
 
 #### Changes-view validation
 
@@ -1733,47 +1737,29 @@ changed-file format/documentation checks pass.
 
 ### Git commit history
 
-Open Git → History to see the current checkout's commits directly. Selecting a named branch or tag
-in the branch tree displays its name above the list.
+The bottom Git panel opens to the selected checkout. Choose a named branch or tag to preview its
+history. The graph shows commit relationships and merges. The search field filters loaded commits by
+subject or hash, and the graph returns when the search is cleared. Use **Load earlier commits** to
+load another page of up to 100 commits.
 
-Hover over a commit to see its full message, complete hash, author and timestamp. Clicking the
-commit opens its details in the inspector: the message retains paragraphs and line breaks, followed
-by the changed-file count and file list. Long messages scroll within the details area, and text
-remains selectable.
+Select a commit to read its full message, hash, author and time below the history. The bottom panel
+contains commit information only. To review files, right-click the commit or press Shift+F10 and
+choose **View commit diff**. This opens a comparison tab with the commit files and diff in the
+center. For a branch, use **Compare with current branch** or **Compare with working directory** in
+the branch menu.
 
-- In commit details, use the view button at the right of the Git tabs to switch between list and
-  directory tree. History and Changes share the saved view preference. Switching preserves the
-  selected file and its diff. Previous and next follow the displayed order and expand the target
-  file's parent directories in tree view.
+Switching projects or Worktrees keeps the Git panel open and loads the destination history. An
+oversized history page displays an error and can be read in the terminal with `git log`.
 
-- Click a changed file to inspect its diff. Existing unified/side-by-side views, file navigation and
-  expansion remain available. Empty commits show an explicit message instead of an empty list.
-- Back to history returns to the loaded commit list. Switching repositories leaves the old commit
-  details, and late file-list responses cannot replace a newer selection. Read failures remain
-  visible; returning to the list and opening the commit again retries the read.
-- History loads 100 commits per page and supports Load earlier commits. A page of commit messages
-  exceeding the 2 MB output limit shows an error and directs the user to `git log` in a terminal.
-  Messages are displayed as plain text.
+#### Git dock validation
 
-#### Commit-history checks
-
-- On Windows, eleven focused Git/history/diff/refresh and content-font tests pass. Coverage includes
-  full multiline and bilingual messages, plain-text rendering, metadata, file counts, diff
-  references, empty commits, failed reads/retry, stale responses and repository switching. Backend
-  checks report 108 passed and nine ignored tests; Git regressions use temporary local repositories
-  and cover message preservation, pagination, root commits and the output-size limit.
-- An isolated Windows Tauri/WebView2 app (`sh.uterm.desktop.qa.gitdetails`) runs the real Git panel
-  and Git read commands against a temporary repository. Checks cover tooltip contents, native
-  commit/file clicks, keyboard activation, empty/root commits, real diffs and expanded diffs with
-  commit details retained. Visual inspection covers Chinese/dark and English/light views and
-  wrapping in a 280 px panel.
-- Production and desktop builds, TypeScript, localization, documentation, changed-file formatting
-  and Cargo formatting pass. Production builds retain the large-chunk warning.
-- The isolated Linux desktop app verifies that the current checkout opens directly to the commit
-  list, commit details open and return correctly, and a named branch preview displays its title. A
-  temporary Git repository also verifies the commit-file tree, diff retention, tree navigation, and
-  the shared view preference after reopening the app view. Ten focused Git tests pass. Native
-  Windows and macOS checks for the heading and commit-file tree remain pending.
+The isolated Linux desktop uses temporary repositories and a linked Worktree. It verifies that
+branch preview leaves the selected Changes file and diff in place, commit and branch comparisons
+open in the center, and the right rail follows projects, subdirectories and Worktrees. The wide dark
+and 760 px light views retain the history, file list and diff together. Pointer and keyboard
+resizing, expanding, restoring and closing the dock are also checked. A backend regression verifies
+that project scoping takes effect before the 2,000-entry limit. Native macOS and Windows checks of
+this layout remain pending.
 
 ### Git comparison tabs
 
@@ -1781,8 +1767,8 @@ File comparisons open by default as a closable Git/file-name tab in the central 
 terminal or file hides the comparison while retaining its tab; selecting the comparison tab restores
 it.
 
-Closing its tab returns the comparison to the inspector. Main toolbar and Git tools remain
-available.
+Closing a branch or commit comparison tab returns to the previous center-pane content. Working-tree
+file diffs can also be moved back to the Changes inspector from their toolbar.
 
 #### Validation and limits
 
@@ -1796,13 +1782,11 @@ available.
 
 ### Expanded Git diffs
 
-Click a file in Changes, Compare, History or Working directory comparison to open its diff in the
-central content area by default. The inspector retains the branch tree and Git file list, and the
-main toolbar and workspace tabs remain available.
+Click a file in Changes or a comparison tab to view its diff in the center. The right inspector
+keeps the current project’s changes, and the bottom Git dock keeps the branch tree and history.
 
-The diff toolbar retains Copy Diff, unified/side-by-side comparison, previous/next file,
-inspector-only display and Close diff. Expand diff returns a comparison from the inspector to the
-central workspace.
+The diff toolbar provides Copy Diff, unified or side-by-side comparison, previous and next file, and
+Close diff. Working-tree changes can also move between the center and the right inspector.
 
 Long lines scroll horizontally by default. Use the bottom scrollbar or Shift+wheel. In side-by-side
 view both columns move together while line numbers, change markers and the Before/After headings
@@ -1890,14 +1874,13 @@ Middle clicks never close terminal or Agent sessions, and disabled transitions i
 
 ### Central tab bar
 
-The selected terminal or Agent session appears first, followed by the open Java, Python and frontend
-run tabs for the current project or Worktree. Git diffs and open files follow. Tabs are 28 px high
-and stay on one row when they fit. They wrap to at most two visible rows. Scroll vertically to reach
-additional rows.
+The selected terminal or Agent session appears first, followed by Git diffs and open files. Tabs are
+28 px high and stay on one row when they fit. They wrap to at most two visible rows. Scroll
+vertically to reach additional rows.
 
 Selecting a tab, resizing the workspace or closing a background tab keeps the active tab visible.
-The bar appears when there is an open file, Git diff or run tab for the current directory. A
-terminal or Agent session alone keeps the bar hidden.
+The bar appears when there is an open file or Git diff for the current directory. A terminal or
+Agent session alone keeps the bar hidden.
 
 - Other running sessions remain in the sidebar and take no space in the central tab bar. Selecting a
   different sidebar session replaces the session tab, including while a file is visible; the session
@@ -2525,16 +2508,23 @@ also verified read-only previews in English and Simplified Chinese, both themes,
 
 Windows and macOS interactive checks remain pending.
 
-## Frontend scripts and run tabs
+<a name="frontend-scripts-and-run-tabs"></a>
 
-Java, Python and Frontend share one toolbar row. Open a local project or Worktree and select an
-entry to open its run tab in the center pane. Reopening the same language and directory focuses the
-existing tab. Switching projects shows the destination's run tabs, and returning restores open tabs
-and drafts. Collapse the configuration to give logs more space.
+## Run panel and frontend scripts
 
-The inspector keeps its current tool and visibility while switching run tabs. Use the toolbar toggle
-or its keyboard shortcut to show or hide the inspector while a run tab is active. Items such as
-files or Git diffs open in the center pane and leave the run tab available.
+Select a local project or Worktree, then choose Java, Python or Frontend at the bottom of the left
+rail. The run panel opens below the project list, editor and inspector at 40% of the window height.
+Click the highlighted launcher again or use the close button to hide it. Drag its top edge to
+resize, double-click the edge for the default height or use the expand and restore buttons. With the
+divider focused, use the Up and Down arrows to resize, Home for the minimum and End for the maximum.
+
+The run panel opens with the configuration collapsed. Choose **Configure** in its header to change
+project settings and reach actions such as Maven build goals, Python re-detection and frontend
+dependency installation. **Run** and **Stop** sit beside **Configure**. During a run, use **Stop**
+or open **Configure** for the available restart action.
+
+Files, Git, GitHub and Working directory open from the right rail. While the run panel is open, you
+can continue working in the editor or terminal and open Git diffs above it.
 
 Toolbar run buttons are enabled by the selected project/Worktree: a root `pom.xml` enables Java, a
 root `package.json` enables Frontend, and Python manifests or `.py` sources enable Python. Mixed
@@ -2543,8 +2533,8 @@ build output, visits at most 2,000 entries and descends four directory levels. I
 outside that range, select its package directory. Detection only reads files; it does not install or
 run tools. Buttons stay disabled while initially reading or after a read failure, with a reason in
 the tooltip. Detection refreshes on window focus and every five seconds without overlapping reads;
-switching projects never applies a previous directory's pending result. Existing task rows and tabs
-remain available independently of the toolbar's detection result.
+switching projects ignores a previous directory's pending result. Existing task rows remain
+available independently of project detection.
 
 The Frontend icon stays gray before a task starts, even when its panel is selected. Selecting the
 panel changes only the button background. The icon turns green when the host reports a running
@@ -2552,10 +2542,10 @@ frontend task and returns to gray after the last frontend task exits, including 
 
 Started tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
 Click a task to open its panel and log. The context menu offers Open, Restart, Stop and Remove;
-Remove is disabled while running. Stopped and failed tasks retain output. Closing a tab saves its
-Java/Python configuration and hides the view without terminating the background task. Tab views and
-unsaved drafts remain mounted during this app session; reopening the app discovers host tasks but
-does not automatically start scripts. Removed history rows are hidden for the current app session.
+Remove is disabled while running. Stopped and failed tasks retain output. Each language and
+directory retains its own configuration and log view during the app session. Closing the panel saves
+its Java/Python configuration and the task continues in the background. Reopening the app discovers
+existing host tasks. Removed history rows stay hidden for the current app session.
 
 Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
 `packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
@@ -2567,13 +2557,13 @@ Windows supports native executables and the standard npm/pnpm/Yarn JavaScript en
 PATH directories. Corepack shims and custom installations may require an ordinary project terminal.
 Monorepos use the selected package directory.
 
-Select a script, optionally add literal arguments and per-run environment variables, then Start.
-Install dependencies only runs when explicitly clicked and may execute the package manager's usual
-lifecycle scripts. Manager, script and argument choices are remembered locally; environment values
-are not persisted. Restart stops the existing frontend task and waits for exit before starting it
-again. Complete HTTP/HTTPS addresses found in logs have an Open in browser action; an address is not
-proof of service readiness. Logs support search, copying, clearing the displayed buffer and
-auto-follow.
+Select a script, optionally add literal arguments and per-run environment variables, then choose
+**Run**. Install dependencies only runs when explicitly clicked and may execute the package
+manager's usual lifecycle scripts. Manager, script and argument choices are remembered locally;
+environment values are not persisted. Restart stops the existing frontend task and waits for exit
+before starting it again. Complete HTTP/HTTPS addresses found in logs have an Open in browser
+action; an address is not proof of service readiness. Logs support search, copying, clearing the
+displayed buffer and auto-follow.
 
 Java and Python each allow one task per root. Different languages may run together. Frontend scripts
 with different names may run together; duplicate scripts and concurrent dependency installation are
@@ -2581,33 +2571,25 @@ rejected by the host. A running install blocks other frontend launches for that 
 
 ### Validation and limits
 
-Linux browser checks with simulated desktop commands verify gray idle/selected icons, green running
-icons and gray stopped icons in dark and light appearance. They also verify that switching projects
-restores only the destination’s run tabs and keeps the session and run tabs before files.
+Linux component checks cover dock selection by project and Worktree, preserving the editor and
+inspector, keyboard resizing, draft-safe closing, sidebar task navigation, frontend launch
+arguments, operation guards, URL extraction and restart. Host tests cover package metadata,
+package-manager precedence, escaped package paths and task concurrency. A Linux regression test uses
+a simulated Homebrew layout and starts an npm shim that resolves Node.js through the task's PATH.
 
-Linux component checks cover project and Worktree tab scope, session and run tab order, draft-safe
-closing, sidebar task navigation, frontend launch arguments, pending-operation guards, URL
-extraction and restart. Host tests cover package metadata, package-manager precedence, escaped
-package paths and task concurrency. A Linux regression test uses a simulated Homebrew layout and
-starts an npm shim that resolves Node.js through the task's PATH. Browser checks use the real React
-application with simulated desktop commands. Native Windows and macOS process, package-manager and
-service verification remains pending.
-
-Inspector regression checks cover retaining the existing tool, hiding and reopening it in all three
-run tabs, and switching the center pane to a file or Git diff. An isolated Linux desktop run
-verifies the three run tabs alongside the file tree, the toolbar toggle, and opening a file from the
-tree. Native Windows and macOS inspector checks remain pending.
-
-The project menu regression checks its project actions. An isolated Linux desktop run verifies the
-menu and opens Java, Python and Frontend from the workspace toolbar in a temporary mixed project.
+An isolated Linux desktop verifies the dock with a temporary Git project in wide dark and narrow
+light layouts. It opens all three launchers, checks the default height, drags the divider, expands
+and restores the dock, and opens files and Git diffs above it. An executable Java JAR, a Python
+script and an npm script start, produce live logs and stop through the dock. The Python process
+keeps running when the dock is hidden and reopened. Native macOS and Windows checks remain pending.
 
 ## Java and Maven builds
 
 ### Build and run a project
 
-Open a local project and choose **Java build and run** from the workspace toolbar (Spring Boot
-hexagon/power icon). The configuration and task output open in a center-pane tab. Closing the tab
-saves its configuration and leaves tasks running on the background host.
+Open a local project and choose **Java build and run** at the bottom of the left rail. Configuration
+and task output open in the bottom run panel. Closing it saves its configuration and leaves tasks
+running on the background host.
 
 The toolbar summarizes running projects across all local projects and Worktrees managed by this
 app's background host. The Java icon turns Spring green while any Development run or JAR run task is
@@ -2627,7 +2609,8 @@ highlight, and clicking an icon opens the current project's panel. Status refres
 seconds after the previous request finishes, and immediately on returning to the window. A stop
 request leaves the icon colored until the host confirms exit; other running projects keep it lit.
 
-Each language/project has its own run tab; switching projects retains existing drafts and tasks.
+Each language and project keeps its own run panel state. Switching projects retains existing drafts
+and tasks.
 
 Right-click either toolbar icon to open its running-project list. Each entry shows the task name and
 project root; choose one to switch to its project or Worktree, including in another workspace, and
@@ -2941,17 +2924,18 @@ support is reported without stopping existing sessions.
 
 ### Configure and run a project
 
-Open a local project or Worktree, then choose **Python run** from the workspace toolbar. A
-center-pane tab holds its configuration and live logs. Switching tabs preserves the draft; closing
-the tab saves its configuration and leaves the task running.
+Open a local project or Worktree, then choose **Python run** at the bottom of the left rail. The
+bottom panel displays live logs. Choose **Configure** to edit the run settings. Switching panels
+preserves the draft. Closing the panel saves its configuration and leaves the task running.
 
 The toolbar's Python icon is blue/yellow while any managed Python project or Worktree has a live
 script, module, FastAPI, Flask or Django task. It stays colored across project and panel changes,
 and returns to gray after the last Python task exits. Its tooltip gives the global running project
 count; this indicates process lifetime rather than web-service readiness.
 
-Python uses a separate tab for each project/Worktree. Right-click the Python icon to select a live
-task and open its configuration and logs; see [Build and run a project](#build-and-run-a-project).
+Python keeps separate panel state for each project or Worktree. Right-click the Python icon to
+select a live task and open its configuration and logs; see
+[Build and run a project](#build-and-run-a-project).
 
 1. Select an existing Python 3 executable. Detection lists project `.venv` and `venv` environments
    before executables on PATH; a saved selection is retained. Enter a path or use the file picker
@@ -4079,19 +4063,18 @@ separation from navigation controls in both light and dark themes.
 
 The sidebar title bar has a 1 px bottom divider aligned with the main toolbar, separating the window
 controls and workspace name from the navigation and project lists. Collapsed and narrow sidebars
-reserve space for the native buttons in the adjacent toolbar, including a left-side tool panel.
+reserve space for the native buttons in the adjacent toolbar.
 
 #### macOS window-button checks
 
 - On macOS, 284 frontend/build-helper tests pass, including the ten focused sidebar layout,
-  visibility, navigation, pane-swap and native-menu regressions; ten optional checks are skipped.
+  visibility, navigation and native-menu regressions; ten optional checks are skipped.
   Repository formatting and TypeScript/production frontend builds pass. The production build retains
   its existing large-chunk warning; tests report an occupied Vite WebSocket port without failures.
 
 - Native QA uses an isolated application (`sh.uterm.desktop.qa.nativetitlebar`) with its own data.
   Desktop compilation, the native close/minimize/full-screen accessibility roles, Black/Paper
-  title-bar backgrounds, navigation-list collapse/reopen and full-screen entry/exit are verified. A
-  left-side tool panel still requires native acceptance.
+  title-bar backgrounds, navigation-list collapse/reopen and full-screen entry/exit are verified.
 
 - The macOS screen-capture badge obscures the button area during capture. Button hover symbols and
   the green button’s arrangement menu have not been directly visually accepted. Windows/Linux
@@ -4106,7 +4089,7 @@ The macOS menu bar provides the same commands as the application controls and co
   current session, file or workbench. Close Window hides the window and keeps sessions running.
 
 - **Edit** provides native undo, redo, cut, copy, paste and select-all actions for the focused
-  control. **View** opens the command palette, toggles the sidebar and inspector tools, swaps panes
+  control. **View** opens the command palette, toggles the sidebar and inspector tools
   and searches the project.
 
 - **Session** switches to the previous or next session, or selects one by workspace and project, SSH
@@ -4148,11 +4131,10 @@ changes. File switching and Quit retain the existing draft, conflict and exit sa
 
 ### Inspector tools and panel toggles
 
-The inspector's Files, Git, GitHub and Working directory controls use the same transparent
-background as the adjacent toolbar. Each has a 30 px circular click target, a 16 px outline icon and
-4 px spacing; Working directory uses a folder icon. Hover and keyboard focus add a subtle
-theme-colored background, while the selected tool keeps its own subdued background and highlight
-color, including on hover.
+The right rail stacks Files, Git, GitHub and Working directory vertically. Select a tool to open its
+panel to the left of the rail. Select the highlighted tool again to hide it. The inspector shortcut
+reopens the last available tool. Add is at the top left. The open panel begins below the main
+toolbar, which spans the editor and panel. Agent and Settings sit at the right end, with Settings last.
 
 Other icons retain their normal colors. Connection visibility switches and the selected sidebar
 navigation icon use the same highlight color.
@@ -4167,30 +4149,16 @@ accent color as the theme or color mode changes. Older saved settings also use t
 - Choose Follow theme to restore automatic colors. Restore interface and terminal defaults also
   restores this mode. Invalid colors or failed saves show an error and retain the saved highlight.
 
-- The sidebar hide/reopen and inspector show/hide buttons show only their icons at rest, adding a
-  circular background and border on hover or keyboard focus. The sidebar hide icon aligns with the
-  section actions below it; the right-side inspector toggle has an 8 px inset from the toolbar edge.
+- The sidebar hide and reopen buttons keep 36 px click targets and a circular hover and focus
+  background. The right rail uses 30 px buttons. Both use the current interface palette and show
+  keyboard focus.
 
-- Both retain a 36 px click target. These controls follow the selected interface palette in both
-  dark and light modes and retain visible keyboard focus.
+#### Tool rail checks
 
-#### Inspector button checks on Windows
-
-- Source formatting, TypeScript/production build and 30 theme, settings, sidebar-layout and
-  localization checks pass. Native inspection in the isolated Windows application
-  (`sh.uterm.desktop.qa.python`) verifies the transparent group background, consistent outline
-  icons, the Working directory folder icon and the subdued selected state in dark mode.
-- Native light-mode, keyboard-focus and macOS/Linux acceptance of this button styling remain
-  pending. The production build retains the existing large-chunk warning.
-
-#### Panel-toggle alignment checks
-
-- Panel-toggle alignment validation: source formatting, TypeScript/production build and an isolated
-  macOS desktop build pass. Native QA (`sh.uterm.desktop.qa.togglealignment`) verifies sidebar icon
-  alignment, the tighter right inset with the inspector hidden and visible, and sidebar/inspector
-  collapse and reopen.
-
-- Windows/Linux runtime acceptance remains pending.
+The isolated Linux desktop verifies all four tools open and close from the right rail in a temporary
+project. With the inspector closed, the rail stays visible and the keyboard shortcut reopens the
+last tool. Component checks verify the reopen hint after dragging the inspector closed on either
+side. The current rail layout awaits native macOS and Windows checks.
 
 #### Highlight-color checks on Windows
 
@@ -4210,28 +4178,18 @@ accent color as the theme or color mode changes. Older saved settings also use t
 ### Sidebar action buttons
 
 Sidebar section actions show only their icons at rest, revealing compact circular borders and
-backgrounds on hover or keyboard focus without changing button size. Project/Worktree quick actions,
-footer connection switches and Command/Settings/Agent controls use capsule groups with circular
-buttons; project actions still appear on row hover or keyboard focus, and the footer wraps when
-narrow.
+backgrounds on hover or keyboard focus without changing button size. Project and Worktree quick
+actions appear in capsule groups on row hover or keyboard focus.
 
 The Settings close button uses the shared circular close icon, retaining its accessible name and
 installation-time disabled state.
 
-### Footer Add button
+<a name="footer-add-button"></a>
 
-The footer's Add project or session button uses a bold plus with no circular frame or background,
-including on hover. Its 34 px click target, action menu, tooltip and visible keyboard focus are
-retained.
+### Add project or session
 
-#### Footer Add checks
-
-- Footer Add validation: the sidebar connection regression test, formatting, documentation checks,
-  TypeScript/production build and an isolated macOS desktop build pass. Native QA
-  (`sh.uterm.desktop.qa.footerplus`) verifies the unframed bold plus in dark mode, opening the Add
-  menu and dismissing it with Escape.
-
-- Light-mode and Windows/Linux runtime acceptance remain pending.
+Select the plus beside the workspace name to open the Add menu. When the project list is collapsed,
+the plus moves to the top of the left rail.
 
 #### Hover-frame checks
 
@@ -4264,17 +4222,17 @@ visible, and action tooltips and accessible names are retained.
   TypeScript/production build and an isolated macOS desktop build pass.
 
 - Native QA (`sh.uterm.desktop.qa.roundtoolbar`) verifies the toolbar, sidebar section buttons,
-  project quick-action capsule, footer groups and Settings close button in dark/light modes at the
-  default 248 px sidebar width, plus the dark layout and footer wrapping at 176 px. It also verifies
-  Files/Git/Working directory selection, keyboard activation and visible circular focus,
-  hiding/reopening both panels, connection-switch states and closing Settings with Enter.
+  project quick-action capsule and Settings close button in dark/light modes at the default 248 px
+  sidebar width, plus the dark layout at 176 px. It also verifies Files/Git/Working directory
+  selection, keyboard activation and visible circular focus, hiding/reopening both panels,
+  connection-switch states and closing Settings with Enter.
 
 - Windows/Linux runtime acceptance remains pending.
 
 ### Inspector visibility in workbenches
 
 Database and Redis workbenches hide the project inspector and its layout column. Returning to a
-project restores the inspector and its left/right position. GitHub falls back to Files when the
+project restores the inspector on the right. GitHub falls back to Files when the
 workbench clears project selection.
 
 #### Inspector visibility checks
@@ -4303,47 +4261,13 @@ previews, without relaxing their sandbox.
 - Native Windows menu acceptance and macOS interaction (including isolated previews) remain
   unverified. The production build's large-chunk warning remains.
 
-### Swapping the workspace and inspector
-
-The Swap left and right panes button is centered vertically on the divider between the main
-workspace and inspector. It stays hidden until the pointer hovers over the divider or the button;
-moving away hides it again.
-
-- Keyboard focus also reveals it. Clicking it exchanges the main workspace (terminal/editor,
-  including its toolbar) and the inspector (Files, Git, GitHub or Working directory).
-
-- The project sidebar stays in place. Widths follow their content, and the position is saved
-  globally across projects and application restarts; resetting interface settings restores the
-  inspector to the right.
-
-- The button supports keyboard activation, and the command palette and shortcut settings expose the
-  same action without a default binding. Swapping retains mounted terminal/editor instances, output,
-  drafts, file-tree expansion and scroll state.
-
-- It does not request a file save or close; existing editor autosave still applies. The inspector
-  show/hide button follows the inspector side while remaining in the main title bar: it sits at the
-  title bar’s left edge beside a left-side inspector and at the right edge for a right-side
-  inspector.
-
-- It never joins the inspector’s Files/Git action bar, and the left-side restore button keeps the
-  same title-bar position while the inspector is hidden. The control is unavailable while the
-  inspector is hidden or empty, Git diff is displayed in the central content area, a divider is
-  being dragged or an editor transition is pending.
-
-- Restoring the inspector or leaving expanded diff restores the chosen position. Settings-save
-  failures remain visible and leave the layout unchanged.
-
-- Separator dragging and Left/Right keys follow the displayed side; double-click or Enter restores
-  the default width, and releasing at 30 px or less collapses the inspector toward its side of the
-  working area. Inspector width remains a preference for the current run only.
-
 ### Drag-to-collapse and reopen hints
 
 The sidebar and inspector dividers use the same thin, theme-colored highlight on hover or keyboard
-focus, including when the inspector is on the left. Drag either divider to resize its panel.
+focus, including in both themes. Drag either divider to resize its panel.
 
 The project sidebar and inspector highlight at a requested width of 30 px or less and collapse only
-on pointer release. The inspector can occupy either side of the main workspace.
+on pointer release. Drag the inspector divider to the right to narrow or collapse it. Use Left and Right to adjust its width and Enter or double-click to reset it.
 
 - Dragging back above the threshold while holding cancels the snap. The inspector checks this
   threshold before applying its minimum width, remembers the current panel and reopens through its
@@ -4352,21 +4276,20 @@ on pointer release. The inspector can occupy either side of the main workspace.
 - Release restores the pre-drag width for reopening; pointer cancellation clears the highlight
   without hiding. Window resizing alone does not trigger collapse.
 
-- Both panel toggles use 18 px icons in 36 px circular buttons. After a drag is released at the
-  collapse threshold, the corresponding reopen icon blinks for three seconds; reopening stops the
-  hint immediately.
+- After a drag is released at the collapse threshold, the sidebar reopen button or the active tool
+  button on the right blinks for three seconds. Reopening stops the hint immediately.
 
 - Manual hiding, cancelled drags and dragging back outside the threshold do not trigger it. Each
   panel has its own hint timer; reduced-motion mode uses a steady three-second highlight.
 
 #### Validation and limits
 
-- Nine focused sidebar/inspector layout and pane-swap tests pass, together with repository
+- Focused sidebar and inspector layout tests pass, together with repository
   formatting, documentation checks, TypeScript/production build and an isolated macOS desktop build.
   The production build retains its existing large-chunk warning.
 
 - Native macOS QA (`sh.uterm.desktop.qa.panelhover`) verifies matching dark-theme divider
-  highlights, inspector resizing on both sides, pane swapping, drag collapse and reopen hints with
+  highlights, inspector resizing, drag collapse and reopen hints with
   the previous width restored. Windows/Linux runtime acceptance of these divider styles remains
   pending.
 
@@ -4426,10 +4349,10 @@ settings and restored defaults use the same navigation layout.
 - Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 48 px rail
   stays visible with its category and footer buttons. Click a category or Show sidebar to restore
   the list at its previous width, or drag the rail's right edge to expand it.
-- Add, Commands, the Settings gear and Agent share the button group at the bottom of the rail. The
-  Add menu starts with New terminal, followed by Add project and enabled Agent chats, then SSH,
-  Redis and database connection actions. Selected navigation icons use the configured Icon highlight
-  color. Narrow sidebars use compact controls.
+- The Add button is at the top left. Its menu starts with New terminal,
+  followed by Add project and enabled Agent chats, then SSH, Redis and database connections. Use the
+  Command Palette shortcut or the macOS View menu to open the palette. Selected navigation icons use
+  the configured Icon highlight color.
 
 #### Sidebar checks and limits
 
@@ -4476,8 +4399,9 @@ no separate uTerm/Local brand row. The sidebar header, main toolbar and tool-pan
 compact 44 px height, with their controls vertically centered.
 
 - The main toolbar shows up to the last three directories of the selected local project or Worktree.
-  Hover over the title to see the complete path. In a narrow window, the title can shorten further
-  to leave room for the branch button.
+  Hover over the title to see the full path and right-click it to copy the path. The branch button,
+  Agent and Settings remain available when the title is truncated. Settings is the rightmost button
+  in the main toolbar. Agent and Settings are also available in Notepad and Global configuration.
 
 - The workspace name appears as text without a field border or dropdown arrow. Clicking it opens a
   compact 180 px menu below the header, with smaller item padding; keyboard activation and menu
@@ -4501,9 +4425,9 @@ compact 44 px height, with their controls vertically centered.
   unavailable.
 
 - Very narrow sidebars stack header controls and use resource/session icons with full names in
-  tooltips and accessible labels. Section actions wrap, and footer buttons wrap within their groups
-  instead of being clipped. The footer scrolls when needed to leave room for the project list. SSH
-  host search and its quick-connect button return when the sidebar is widened.
+  tooltips and accessible labels. Section actions wrap. The category icons scroll in short windows
+  to keep the run launchers visible at the bottom. SSH host search and its quick-connect button
+  return when the sidebar is widened.
 
 - Add and workspace menus open outside the sidebar with their normal readable widths, bounded by the
   window. Near the collapse threshold, content is hidden to avoid crushed controls. Widening
@@ -4511,12 +4435,17 @@ compact 44 px height, with their controls vertically centered.
 
 #### Validation and limits
 
-- Linux x86-64 QA uses an isolated desktop app and a temporary Git repository. It verifies the
-  project and Worktree titles, complete tooltip path, and the branch button at 1280 px and 810 px.
-  Fifteen focused checks pass, including Windows path formatting. Native macOS and Windows checks
-  for the path title remain pending.
+- An isolated Linux desktop run used a local project and Git Worktree with spaces and Chinese
+  characters in their paths. At 1320 px in Black and 760 px in Paper, the toolbar spanned the editor
+  and Changes panel, with Settings last. Hover showed the full path, and right-click copied each
+  path verbatim. Checks also covered Agent and Settings in document views, mouse and keyboard
+  resizing, and loading and saving older settings while retaining active shortcuts. Native checks
+  of the shared toolbar on macOS and Windows remain pending.
 
-- Compact-header validation on macOS: 11 focused sidebar, inspector and pane-swap checks, repository
+- The frontend suite passed 389 tests with 10 skipped. Formatting, TypeScript, localization,
+  documentation, the production frontend build and the isolated Linux desktop build passed.
+
+- Compact-header validation on macOS: focused sidebar and inspector checks, repository
   formatting, TypeScript/production frontend build and an isolated desktop build pass. The
   production build retains its large-chunk warning; tests report an occupied Vite WebSocket port
   without failures.
@@ -4559,7 +4488,7 @@ may clip the old grid or temporarily leave extra space until fitting finishes.
 
 Sidebar and inspector drags follow the latest pointer position once per display frame and commit the
 final width on release. Task output and activity indicators continue updating during the drag.
-Collapse highlights, keyboard resizing and either inspector position retain the same controls.
+The dividers support collapse highlighting and keyboard resizing.
 Cancelling a drag clears the highlight without hiding the panel; a navigation sidebar returns to its
 previous width and collapsed state.
 
@@ -4571,7 +4500,7 @@ resizes for the old attachment. Resize errors remain visible in the session.
 
 - App regressions cover frame coalescing without session rerenders on pointer movement, task-state
   updates during a drag, the final release position, cancellation, unmount cleanup, collapse hints,
-  navigation-rail reopening and either inspector position. A 60-move regression produces 60 extra
+  and navigation-rail reopening. A 60-move regression produces 60 extra
   session renders with the previous implementation and none during pointer movement with the current
   implementation; pointer-down, release and task-state changes still render normally.
 
@@ -4582,7 +4511,7 @@ resizes for the old attachment. Resize errors remain visible in the session.
 
 - The isolated native app (`sh.uterm.desktop.qa.paneldrag`) runs the real App and xterm views with
   45 fixture projects and six simulated terminal-output streams, redrawing 28 rows every 32 ms.
-  Native pointer checks at 1200×760 cover sidebar resizing, inspectors on either side, collapse and
+  Native pointer checks at 1200×760 cover sidebar resizing, inspector resizing, collapse and
   reopening, navigation-rail expansion, Chinese/dark and English/light appearance, and aligned
   output after fitting. This verifies WebView interaction with simulated output, not live Agent
   tasks or SSH services. The updated drag preview still needs Windows and Linux runtime acceptance.
@@ -4602,7 +4531,7 @@ resizes for the old attachment. Resize errors remain visible in the session.
   testing; acceptance of that OpenCode scenario remains incomplete.
 
 - The complete frontend/build-helper suite passes (273 passed, 11 optional/platform checks skipped),
-  including the pane-swap App regression. Vite's WebSocket-port and large-chunk warnings remain.
+  including the workspace-layout App regression. Vite's WebSocket-port and large-chunk warnings remain.
   Linux runtime acceptance remains pending; macOS panel-drag checks are described above.
 
 ### Error-banner timing
@@ -4965,7 +4894,7 @@ publication; native platform acceptance remains as recorded below.
 ### Panel collapse hints
 
 - Panel collapse hint validation: 143 frontend/build-helper tests pass, including three-second
-  expiry, manual-hide exclusion, cancelled/reversed drags, either inspector position, independent
+  expiry, manual-hide exclusion, cancelled/reversed drags, independent
   timers, immediate reopen cancellation and repeat-trigger timing. Source formatting, localization,
   documentation checks, TypeScript/production build and isolated macOS desktop build pass.
 
@@ -4989,16 +4918,6 @@ publication; native platform acceptance remains as recorded below.
   click/Enter activation, arrow-key navigation and Escape dismissal with focus returned to the
   trigger. Windows runtime and narrow-sidebar menu acceptance remain pending.
 
-### Divider-button interaction
-
-- Divider button validation: all 143 frontend/build-helper tests, 39 backend tests, local-session
-  service tests, formatting, localization, documentation checks, TypeScript/production build and
-  macOS desktop build pass. Native QA (`sh.uterm.desktop.qa.dividerhover`) verifies default hiding,
-  hover reveal at the vertical midpoint with the inspector on either side, clicking to swap, hiding
-  after moving away, and following the divider after resizing.
-
-- Native keyboard-focus and Windows acceptance remain pending.
-
 ### Active-tree coverage
 
 - Active-tree validation: all 140 frontend/build-helper tests, formatting, localization,
@@ -5015,24 +4934,6 @@ publication; native platform acceptance remains as recorded below.
   unverified.
 
 - Existing large-chunk and Rust unused-code warnings remain.
-
-### Pane-swap coverage
-
-- Pane swap validation: 143 frontend/build-helper tests pass, including old-settings defaults,
-  position round trips, custom shortcuts, persistence failure, retained terminal/editor nodes and
-  drafts, file-tree expansion/scroll preservation, hidden/expanded inspector guards, reset and
-  mirrored resizing. Formatting, localization, TypeScript/production build and an isolated macOS
-  desktop build pass.
-
-- Native QA (`sh.uterm.desktop.qa.paneswap`) verifies swapping with retained terminal output/focus
-  and unsaved editor text/focus, width following content, resizing on both sides, left-side
-  collapse/reopen, custom shortcut activation, Git expand/restore, light/dark layouts, a 700×520
-  window with the project sidebar hidden, and position persistence after quitting and reopening the
-  QA app. Component tests use terminal/editor rendering adapters; the native checks exercise the
-  real renderers.
-
-- Windows runtime acceptance remains pending. Existing bundle-size and Rust unused-code warnings
-  remain.
 
 ### Project-menu coverage
 
