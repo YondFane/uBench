@@ -4689,7 +4689,7 @@ textarea:focus-visible {
   align-content: flex-start;
   flex: 0 0 auto;
   min-width: 0;
-  max-height: calc(2 * var(--workspace-tab-height) + 1px);
+  max-height: 50%;
   overflow-x: hidden;
   overflow-y: auto;
   border-bottom: 1px solid var(--ui-border);
@@ -4700,7 +4700,7 @@ textarea:focus-visible {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  max-width: min(220px, 100%);
+  max-width: 100%;
   height: var(--workspace-tab-height);
   border-right: 1px solid var(--ui-border);
   border-bottom: 2px solid transparent;

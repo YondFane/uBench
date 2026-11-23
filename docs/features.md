@@ -1875,8 +1875,9 @@ Middle clicks never close terminal or Agent sessions, and disabled transitions i
 ### Central tab bar
 
 The selected terminal or Agent session appears first, followed by Git diffs and open files. Tabs are
-28 px high and stay on one row when they fit. They wrap to at most two visible rows. Scroll
-vertically to reach additional rows.
+28 px high and take the width they need for the name and controls. Tabs move to the next row when
+the current row runs out of room. A name is shortened only when the whole tab cannot fit on a row.
+The bar can use up to half the center pane's height. Scroll vertically to reach remaining rows.
 
 Selecting a tab, resizing the workspace or closing a background tab keeps the active tab visible.
 The bar appears when there is an open file or Git diff for the current directory. A terminal or
@@ -1904,10 +1905,16 @@ Agent session alone keeps the bar hidden.
   directory; they are not restored after restart.
 
 - File text is retained between switches, while editor view history and cursor position are
-  recreated. Left/Right and Home/End navigate tabs in display order across rows, long names are
-  truncated with full paths in tooltips, and language switching updates tab labels.
+  recreated. Left/Right and Home/End navigate tabs in display order across rows. Hover over a file
+  tab to see its full path. Language switching updates tab labels.
 
 #### Validation and limits
+
+- In an isolated Linux desktop build, 18 local file tabs formed seven visible rows in a 1320 px
+  window. At 760 px, only the tab wider than a whole row shortened its label. Reducing the window
+  height preserved editor space and kept the active tab visible. Home and End reached the first and
+  last tabs across rows. The frontend suite passed 389 tests with 10 skipped. Native checks of the
+  new layout on macOS and Windows remain pending.
 
 - Three focused Windows tab/menu/App regressions pass. Coverage includes saved/conflicting drafts,
   active/background closing, retained sessions, active-tab reveal after width or tab-count changes,
@@ -1923,10 +1930,9 @@ Agent session alone keeps the bar hidden.
 
 - An isolated Windows Tauri/WebView2 app (`sh.uterm.desktop.qa.compacttabs`) runs the real tab bar
   with file/session/diff fixtures. Native clicks, keyboard input and screenshot inspection verify 28
-  px tabs, 22 px close buttons, one/two-row layouts, a 57 px bar limit, overflow scrolling,
-  active-tab visibility after resizing/background close, long labels, retained drafts, context menus
-  and focus, in Chinese/dark and English/light at workspace widths of 900, 480 and 260 px. Native
-  Agent/save-conflict dialogs and macOS/Linux runtime acceptance remain pending.
+  px tabs, 22 px close buttons, active-tab visibility after resizing/background close, retained
+  drafts, context menus and focus, in Chinese/dark and English/light at workspace widths of 900, 480
+  and 260 px. Native Agent/save-conflict dialogs remain pending.
 
 ### Dragging files into uTerm
 

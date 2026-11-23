@@ -119,12 +119,14 @@ export function WorkspaceTabs({
         ?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
     reveal();
     let width = element.clientWidth;
+    let height = element.clientHeight;
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (width === element.clientWidth) return;
+            if (width === element.clientWidth && height === element.clientHeight) return;
             width = element.clientWidth;
+            height = element.clientHeight;
             reveal();
           });
     observer?.observe(element);

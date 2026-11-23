@@ -88,7 +88,9 @@ shows only the selected project or Worktree's uncommitted changes.
 [Git history guide](docs/features.md#git-commit-history).
 
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
-files and folders. The file-tab context menu can close all, other, left or right file tabs.
+files and folders. File tabs wrap onto new rows at their natural width. A name is shortened only
+when its tab cannot fit on a row. The file-tab context menu can close all, other, left or right file
+tabs.
 
 In a local Git project, the file editor shows the author, time and subject for the cursor line. Use
 **Git line history** in the file toolbar to toggle it.

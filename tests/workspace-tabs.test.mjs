@@ -96,7 +96,9 @@ test("workspace tabs retain files, guard switching and only offer file close but
     const firstId = editor.document.id;
     const tabList = document.querySelector(".workspace-tabs");
     let listWidth = 0;
+    let listHeight = 140;
     Object.defineProperty(tabList, "clientWidth", { configurable: true, get: () => listWidth });
+    Object.defineProperty(tabList, "clientHeight", { configurable: true, get: () => listHeight });
     assert.ok(observers.some((observer) => observer.targets.includes(tabList)));
     await act(async () => editor.change("edited first"));
     const activeTab = document.getElementById(`workspace-file-${firstId}`);
@@ -120,6 +122,13 @@ test("workspace tabs retain files, guard switching and only offer file close but
     await act(async () => observer.resize(760));
     assert.ok(scrolledTabs.length > beforeWiderLayout);
     assert.equal(scrolledTabs.at(-1), activeTab.parentElement);
+    const beforeShorterLayout = scrolledTabs.length;
+    listHeight = 84;
+    await act(async () => observer.resize(760));
+    assert.equal(scrolledTabs.length, beforeShorterLayout + 1);
+    assert.equal(scrolledTabs.at(-1), activeTab.parentElement);
+    await act(async () => observer.resize(760));
+    assert.equal(scrolledTabs.length, beforeShorterLayout + 1);
     assert.equal(editor.document.id, firstId);
     assert.equal(editor.document.text, "edited first");
     assert.equal(editor.document.saved, beforeResize.saved);
