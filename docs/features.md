@@ -4133,8 +4133,10 @@ changes. File switching and Quit retain the existing draft, conflict and exit sa
 
 The right rail stacks Files, Git, GitHub and Working directory vertically. Select a tool to open its
 panel to the left of the rail. Select the highlighted tool again to hide it. The inspector shortcut
-reopens the last available tool. Add is at the top left. The open panel begins below the main
-toolbar, which spans the editor and panel. Agent and Settings sit at the right end, with Settings last.
+reopens the last available tool. Add is at the top left.
+
+The main toolbar extends to the window’s right edge. The tool panel and rail start below it. Agent
+and Settings sit at the right end, with Settings last.
 
 Other icons retain their normal colors. Connection visibility switches and the selected sidebar
 navigation icon use the same highlight color.
@@ -4436,14 +4438,15 @@ compact 44 px height, with their controls vertically centered.
 #### Validation and limits
 
 - An isolated Linux desktop run used a local project and Git Worktree with spaces and Chinese
-  characters in their paths. At 1320 px in Black and 760 px in Paper, the toolbar spanned the editor
-  and Changes panel, with Settings last. Hover showed the full path, and right-click copied each
-  path verbatim. Checks also covered Agent and Settings in document views, mouse and keyboard
-  resizing, and loading and saving older settings while retaining active shortcuts. Native checks
-  of the shared toolbar on macOS and Windows remain pending.
+  characters in their paths. At 1320 px in Black and 760 px in Paper, the toolbar reached the window
+  edge above the right rail. Settings stayed in place when opening, closing or resizing Changes.
+  Hover showed the full path, and right-click copied each path verbatim. Checks also covered Agent
+  and Settings in document views, keyboard resizing, and retaining active shortcuts when saving
+  older settings. Native checks of the toolbar on macOS and Windows remain pending.
 
-- The frontend suite passed 389 tests with 10 skipped. Formatting, TypeScript, localization,
-  documentation, the production frontend build and the isolated Linux desktop build passed.
+- Four focused frontend tests passed, covering the workspace layout, sidebar, run panel and file
+  drops. Source formatting, TypeScript, documentation, production frontend and isolated Linux
+  desktop build checks passed.
 
 - Compact-header validation on macOS: focused sidebar and inspector checks, repository
   formatting, TypeScript/production frontend build and an isolated desktop build pass. The

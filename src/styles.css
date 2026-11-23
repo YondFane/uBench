@@ -4642,14 +4642,11 @@ textarea:focus-visible {
 .app-shell > .toolbar {
   position: relative;
   z-index: 10;
-  grid-area: 1 / 2;
+  grid-area: 1 / 2 / 2 / -1;
   min-width: 0;
 }
 .app-shell > main {
   grid-area: 2 / 2;
-}
-.app-shell.with-inspector > .toolbar {
-  grid-column: 2 / 4;
 }
 .app-shell.with-inspector > :is(.file-panel, .git-panel) {
   grid-area: 2 / 3;

@@ -54,9 +54,9 @@ manually once. Remote installation scripts still require access to the source re
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
 
-Hover over the project or Worktree title for its full path and right-click it to copy the path.
-The main toolbar spans the editor and any open right-hand tool panel, with Agent and Settings at its
-right end.
+Hover over the project or Worktree title for its full path and right-click it to copy the path. The
+main toolbar extends to the window’s right edge, above the editor, tool panel and right-hand tool
+rail. Agent and Settings are at its right end.
 
 Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. Select a
 supported Agent to view its usage below the configuration controls. See
