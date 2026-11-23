@@ -1165,6 +1165,8 @@ export const messages: Record<string, string> = {
   "Diff 较大，仅显示前 2 MB 或 10,000 行。":
     "Large diff: only the first 2 MB or 10,000 lines are shown.",
   左右对比: "Side-by-side diff",
+  "统一 Diff": "Unified diff",
+  横向滚动差异代码: "Scroll diff code horizontally",
   修改前: "Before",
   修改后: "After",
   "没有差异。": "No differences.",

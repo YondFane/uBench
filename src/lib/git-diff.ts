@@ -1,15 +1,23 @@
 import { translate } from "./i18n.ts";
 import type { GitChange } from "./git-snapshot";
+import type { Language } from "@codemirror/language";
+import { highlightCode, type Highlighter } from "@lezer/highlight";
 
-export interface DiffCell {
+export interface DiffCodeLine {
   text: string;
-  line: number;
+  oldLine?: number;
+  newLine?: number;
   kind: "context" | "added" | "removed";
 }
-export interface DiffRow {
-  left?: DiffCell;
-  right?: DiffCell;
-  header?: string;
+interface DiffHeader {
+  kind: "hunk" | "meta" | "no-newline";
+  text: string;
+}
+export type DiffLine = DiffCodeLine | DiffHeader;
+export type DiffSplitRow = DiffHeader | { kind: "pair"; left?: DiffCodeLine; right?: DiffCodeLine };
+
+export function isDiffCodeLine(line: DiffLine): line is DiffCodeLine {
+  return line.kind === "context" || line.kind === "added" || line.kind === "removed";
 }
 
 export function hasCurrentWorkingDiff(
@@ -29,51 +37,111 @@ export function isStaleWorkingDiffError(reason: unknown): boolean {
   );
 }
 
-export function sideBySideDiff(text: string): DiffRow[] {
-  const rows: DiffRow[] = [];
+export function parseGitDiff(text: string): DiffLine[] {
+  const rows: DiffLine[] = [];
   let oldLine = 0;
   let newLine = 0;
   let oldRemaining = 0;
   let newRemaining = 0;
-  let removed: DiffCell[] = [];
-  let added: DiffCell[] = [];
-  function flush() {
-    for (let index = 0; index < Math.max(removed.length, added.length); index++) {
-      rows.push({ left: removed[index], right: added[index] });
-    }
-    removed = [];
-    added = [];
-  }
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
-  for (const line of lines) {
+  for (const raw of lines) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (hunk) {
-      flush();
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[3]);
       oldRemaining = Number(hunk[2] ?? 1);
       newRemaining = Number(hunk[4] ?? 1);
-      rows.push({ header: line });
+      rows.push({ kind: "hunk", text: line });
     } else if (oldRemaining > 0 && line.startsWith("-")) {
-      removed.push({ text: line.slice(1), line: oldLine++, kind: "removed" });
+      rows.push({ text: line.slice(1), oldLine: oldLine++, kind: "removed" });
       oldRemaining--;
     } else if (newRemaining > 0 && line.startsWith("+")) {
-      added.push({ text: line.slice(1), line: newLine++, kind: "added" });
+      rows.push({ text: line.slice(1), newLine: newLine++, kind: "added" });
       newRemaining--;
     } else if (oldRemaining > 0 && newRemaining > 0 && line.startsWith(" ")) {
-      flush();
-      rows.push({
-        left: { text: line.slice(1), line: oldLine++, kind: "context" },
-        right: { text: line.slice(1), line: newLine++, kind: "context" },
-      });
+      rows.push({ text: line.slice(1), oldLine: oldLine++, newLine: newLine++, kind: "context" });
       oldRemaining--;
       newRemaining--;
     } else {
+      rows.push({ kind: line.startsWith("\\ ") ? "no-newline" : "meta", text: line });
+    }
+  }
+  return rows;
+}
+
+export function sideBySideDiff(lines: readonly DiffLine[]): DiffSplitRow[] {
+  const rows: DiffSplitRow[] = [];
+  const removed: DiffCodeLine[] = [];
+  const added: DiffCodeLine[] = [];
+  const notices: DiffHeader[] = [];
+  function flush() {
+    for (let index = 0; index < Math.max(removed.length, added.length); index++) {
+      rows.push({ kind: "pair", left: removed[index], right: added[index] });
+    }
+    for (const notice of notices) rows.push(notice);
+    removed.length = added.length = notices.length = 0;
+  }
+  for (const line of lines) {
+    if (line.kind === "removed") removed.push(line);
+    else if (line.kind === "added") added.push(line);
+    else if (line.kind === "no-newline" && (removed.length || added.length)) notices.push(line);
+    else {
       flush();
-      rows.push({ header: line });
+      if (line.kind === "context") rows.push({ kind: "pair", left: line, right: line });
+      else if (!isDiffCodeLine(line)) rows.push(line);
     }
   }
   flush();
   return rows;
+}
+
+export type DiffToken = { text: string; classes: string };
+
+export function highlightDiffLines(
+  lines: readonly DiffLine[],
+  parser: Language["parser"],
+  style: Highlighter,
+) {
+  const before = new Map<DiffCodeLine, DiffToken[]>();
+  const after = new Map<DiffCodeLine, DiffToken[]>();
+  const hunk: DiffCodeLine[] = [];
+
+  function highlightSide(code: DiffCodeLine[], output: Map<DiffCodeLine, DiffToken[]>) {
+    const source = code.map((line) => line.text).join("\n");
+    if (!source) return;
+    let index = 0;
+    highlightCode(
+      source,
+      parser.parse(source),
+      style,
+      (text, classes) => {
+        const line = code[index];
+        const tokens = output.get(line);
+        if (tokens) tokens.push({ text, classes });
+        else output.set(line, [{ text, classes }]);
+      },
+      () => index++,
+    );
+  }
+
+  function flushHunk() {
+    highlightSide(
+      hunk.filter((item) => item.oldLine !== undefined),
+      before,
+    );
+    highlightSide(
+      hunk.filter((item) => item.newLine !== undefined),
+      after,
+    );
+    hunk.length = 0;
+  }
+
+  for (const line of lines) {
+    if (isDiffCodeLine(line)) hunk.push(line);
+    else if (line.kind === "hunk" && hunk.length) flushHunk();
+  }
+  flushHunk();
+  return { before, after };
 }

@@ -57,6 +57,12 @@ test("content font changes retain editor state and all Git diff modes, including
   let saves = 0;
   const commands = [];
   const change = { path: "font.txt", index: "M", working: "M" };
+  const patch =
+    "diff --git a/font.txt b/font.txt\r\n--- a/font.txt\r\n+++ b/font.txt\r\n@@ -1 +1 @@\r\n-before\r\n+after\r\n";
+  const clipboard = [];
+  Object.defineProperty(dom.window.navigator, "clipboard", {
+    value: { writeText: async (value) => clipboard.push(value) },
+  });
   mockIPC((command, args) => {
     if (command === "git_references")
       return { repository: args.directory, current: "release", remotes: [], references: [] };
@@ -66,7 +72,7 @@ test("content font changes retain editor state and all Git diff modes, including
       return { changes: [change], references: ["release", "other"], branch: "release" };
     if (command === "git_diff")
       return {
-        text: "diff --git a/font.txt b/font.txt\n--- a/font.txt\n+++ b/font.txt\n@@ -1 +1 @@\n-before\n+after",
+        text: patch,
         truncated: false,
       };
     if (command === "git_files") return [change];
@@ -204,13 +210,23 @@ test("content font changes retain editor state and all Git diff modes, including
     await act(async () => assert.ok(undo(view)));
     assert.equal(view.state.doc.toString(), "before");
     await click("M font.txt");
-    assert.ok(target.querySelector(".git-diff pre"));
+    assert.ok(target.querySelector(".git-unified-diff"));
+    const added = target.querySelector(".git-unified-diff .diff-added");
+    assert.deepEqual(
+      [...added.querySelectorAll(".git-diff-number")].map((el) => el.textContent),
+      ["", "1"],
+    );
+    assert.equal(added.querySelector(".git-diff-text").textContent, "after");
+    await click("Copy diff");
+    assert.deepEqual(clipboard, [patch]);
     assert.equal(host.querySelector(".git-diff"), null);
     const diffReads = commands.filter((entry) => entry.command === "git_diff").length;
     await resize(32, 20);
     assert.equal(commands.filter((entry) => entry.command === "git_diff").length, diffReads);
     await click("Switch to side-by-side diff");
     assert.ok(target.querySelector(".git-side-diff"));
+    await click("Word wrap");
+    assert.ok(target.querySelector(".git-side-diff[data-wrap]"));
     await click("Expand diff in the inspector and keep the main workspace");
     assert.ok(host.querySelector(".git-side-diff"));
     assert.equal(target.querySelector(".git-diff"), null);
@@ -221,7 +237,7 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("Changes");
     const working = [...host.querySelectorAll(".git-file")].at(-1);
     await act(async () => working.click());
-    assert.ok(target.querySelector(".git-side-diff"));
+    assert.ok(target.querySelector(".git-unified-diff[data-wrap]"));
     assert.equal(
       commands.filter((entry) => entry.command === "git_diff").at(-1).args.mode,
       "working",

@@ -110,14 +110,19 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.equal(folder("working", "a").querySelector(".git-change-count").textContent, "1");
     await click(toggle());
     await click(row("working", "a/main.py"));
+    assert.ok(document.querySelector(".git-unified-diff"));
+    await click(document.querySelector('button[aria-label="Switch to side-by-side diff"]'));
+    assert.ok(document.querySelector(".git-side-diff"));
     const diff = document.querySelector(".git-diff").textContent;
     const count = calls.filter((call) => call.command === "git_diff").length;
     await click(toggle());
     assert.equal(document.querySelector(".git-diff").textContent, diff);
+    assert.ok(document.querySelector(".git-side-diff"));
     assert.equal(calls.filter((call) => call.command === "git_diff").length, count);
     assert.equal(folder("working", "a").getAttribute("aria-expanded"), "true");
     assert.equal(folder("staged", "a").getAttribute("aria-expanded"), "false");
     await click(document.querySelector('button[aria-label="Next file"]'));
+    assert.ok(document.querySelector(".git-unified-diff"));
     assert.equal(folder("working", "b").getAttribute("aria-expanded"), "true");
     assert.equal(row("working", "b/main.py").classList.contains("selected"), true);
     const selected = row("working", "b/main.py");
@@ -136,6 +141,10 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     await act(async () =>
       document.dispatchEvent(new window.Event("pointerdown", { bubbles: true })),
     );
+    await click(document.querySelector('button[aria-label="Switch to side-by-side diff"]'));
+    await click(document.querySelector('button[aria-label="Previous file"]'));
+    assert.ok(document.querySelector(".git-unified-diff"));
+    assert.equal(row("working", "a/main.py").classList.contains("selected"), true);
     const hidden = folder("working", ".hidden");
     await act(async () => hidden.focus());
     await key(hidden, "ArrowRight");

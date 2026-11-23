@@ -72,35 +72,37 @@ export const fileIndentGuides = ViewPlugin.define(
   { decorations: (plugin) => plugin.decorations },
 );
 
+export function fileCodeHighlightStyle(light: boolean) {
+  return HighlightStyle.define([
+    ...(light ? defaultHighlightStyle : oneDarkHighlightStyle).specs,
+    { tag: tags.keyword, color: light ? "#9b2376" : "#df9af0" },
+    {
+      tag: [tags.string, tags.special(tags.string), tags.quote, tags.content],
+      color: light ? "#21663d" : "#a4d69a",
+    },
+    {
+      tag: [tags.number, tags.bool, tags.null, tags.atom],
+      color: light ? "#97501b" : "#efbd83",
+    },
+    {
+      tag: [tags.propertyName, tags.definition(tags.variableName)],
+      color: light ? "#155e9a" : "#83c9f4",
+    },
+    { tag: [tags.typeName, tags.className], color: light ? "#7553a1" : "#d4b3f4" },
+    { tag: tags.function(tags.variableName), color: light ? "#855b0d" : "#e6cf91" },
+    { tag: tags.comment, color: light ? "#647266" : "#9ba9a0", fontStyle: "italic" },
+    { tag: [tags.meta, tags.operator], color: light ? "#475a71" : "#b6c7dd" },
+    {
+      tag: tags.invalid,
+      textDecoration: "underline wavy",
+      color: light ? "#b62b36" : "#ffa4aa",
+    },
+  ]);
+}
+
 export function fileCodeAppearance(light: boolean) {
   return [
-    syntaxHighlighting(
-      HighlightStyle.define([
-        ...(light ? defaultHighlightStyle : oneDarkHighlightStyle).specs,
-        { tag: tags.keyword, color: light ? "#9b2376" : "#df9af0" },
-        {
-          tag: [tags.string, tags.special(tags.string), tags.quote, tags.content],
-          color: light ? "#21663d" : "#a4d69a",
-        },
-        {
-          tag: [tags.number, tags.bool, tags.null, tags.atom],
-          color: light ? "#97501b" : "#efbd83",
-        },
-        {
-          tag: [tags.propertyName, tags.definition(tags.variableName)],
-          color: light ? "#155e9a" : "#83c9f4",
-        },
-        { tag: [tags.typeName, tags.className], color: light ? "#7553a1" : "#d4b3f4" },
-        { tag: tags.function(tags.variableName), color: light ? "#855b0d" : "#e6cf91" },
-        { tag: tags.comment, color: light ? "#647266" : "#9ba9a0", fontStyle: "italic" },
-        { tag: [tags.meta, tags.operator], color: light ? "#475a71" : "#b6c7dd" },
-        {
-          tag: tags.invalid,
-          textDecoration: "underline wavy",
-          color: light ? "#b62b36" : "#ffa4aa",
-        },
-      ]),
-    ),
+    syntaxHighlighting(fileCodeHighlightStyle(light)),
     EditorView.theme(
       {
         "&": { color: "var(--ui-text)" },

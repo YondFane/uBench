@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-20
+updated: 2026-11-23
 ---
 
 # uTerm feature guide
@@ -1660,6 +1660,10 @@ Open **Git → Changes**. The icon at the right of the tab row switches between 
 tree. The list is the default; restarting the app restores the last view choice. Switching views
 keeps the selected file, its staged/working group and the center-pane diff.
 
+Opening a file in Changes starts with a unified diff, including when using **Previous file** or
+**Next file**. Use the diff toolbar to switch the current file to side-by-side comparison. Refreshes
+and list/tree switches keep its layout.
+
 File names and status letters use the file sidebar's dark/light colors:
 
 | Letter | Status    | Color |
@@ -1687,6 +1691,11 @@ tree order, including targets inside collapsed folders. Narrow panels keep the v
 Changes tab, with a tooltip and no wrapped tab labels. Preference-save failures remain visible.
 
 #### Changes-view validation
+
+An isolated Linux x86_64 Tauri app with a temporary Git repository verified unified diffs on file
+clicks and previous/next navigation. Side-by-side comparison for the current file survived snapshot
+refresh and switching to the directory tree. The check also covered selecting staged and working
+changes for the same path.
 
 Linux x86_64, Debian 13, runs the isolated Tauri app `sh.uterm.desktop.qa.gitchanges` against a real
 temporary Git repository. Real-window checks cover all six colors in dark and light themes,
@@ -1775,6 +1784,15 @@ The diff toolbar retains Copy Diff, unified/side-by-side comparison, previous/ne
 inspector-only display and Close diff. Expand diff returns a comparison from the inspector to the
 central workspace.
 
+Long lines scroll horizontally by default. Use the bottom scrollbar or Shift+wheel. In side-by-side
+view both columns move together while line numbers, change markers and the Before/After headings
+stay in place. Unified diff shows old and new line numbers. **Word wrap** wraps long lines inside
+the code column and keeps paired rows aligned. It stays selected while the Git panel is open.
+
+Code coloring follows the selected file type and interface theme. Each change block is highlighted
+from its before and after text. Unknown types, binary messages and diffs above the file editor's
+highlighting limit display as plain text. **Copy diff** copies the original patch.
+
 Inspector-only display returns the diff to the inspector; closing the diff restores the previous
 central terminal/editor without terminating sessions or discarding file buffers. The inspector
 remains resizable in central display mode.
@@ -1791,6 +1809,13 @@ remains resizable in central display mode.
   diffs, the retained file list, manual inspector display and reopening centrally after closing, in
   Chinese/dark and English/light with a 320 px inspector. macOS/Linux runtime acceptance remains
   pending. Production builds retain the existing large-chunk warning.
+
+- An isolated Linux x86_64 Tauri app verified the code layout in dark and light themes at 1,450 px
+  and 790 px. A temporary repository with long Python signatures covered shared horizontal
+  scrolling, direct dragging, pinned headings and numbers, wrapping alignment, and offset behavior
+  across file switches, refreshes and font size changes. Regression tests cover line numbering,
+  split alignment, per-side highlighting, binary and newline markers, and exact patch copying.
+  Native macOS and Windows checks for the code layout are pending.
 
 ### File tab limit
 

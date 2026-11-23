@@ -54,6 +54,7 @@ import { useUpdates } from "./lib/useUpdates";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { BreakReminder } from "./components/BreakReminder";
 import { useSettings } from "./lib/SettingsContext";
+import { isLightInterfaceTheme } from "./lib/interface-themes";
 import { quotaAgent, remainingUsage, scheduleUsageRefresh, type UsageWindow } from "./lib/usage";
 import {
   availableAgents,
@@ -165,7 +166,7 @@ const NotesEditor = lazy(() => import("./components/NotesEditor"));
 export function App() {
   useUiLanguage();
 
-  const { settings, save: saveSettings, resizeFont } = useSettings();
+  const { settings, light, save: saveSettings, resizeFont } = useSettings();
   const inspectorOnLeft = settings.inspectorPosition === "left";
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
@@ -3890,6 +3891,7 @@ export function App() {
       {inspectorVisible && gitOpen && workspace && !activeSsh && (
         <GitPanel
           resizeHandle={resizeHandle}
+          light={isLightInterfaceTheme(settings.interfaceTheme, light)}
           diffTarget={gitDiffTarget}
           expanded={gitExpanded}
           onExpandedChange={changeGitExpanded}

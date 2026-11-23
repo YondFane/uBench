@@ -7,10 +7,11 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
-import { hasCurrentWorkingDiff, isStaleWorkingDiffError, sideBySideDiff } from "../lib/git-diff";
+import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitBranchTree } from "./GitBranchTree";
+import { GitDiffContent } from "./GitDiffContent";
 import { referenceView, type GitReference } from "../lib/git-references";
 import {
   changeParents,
@@ -45,6 +46,7 @@ export function GitPanel({
   disabled = false,
   beforeMutation = (action) => void action(),
   onChanged,
+  light = false,
   refreshRevision = 0,
   onBusyChange,
   onWorktreeCreated,
@@ -60,6 +62,7 @@ export function GitPanel({
   disabled?: boolean;
   beforeMutation?: (action: () => Promise<void>) => void;
   onChanged?: () => void;
+  light?: boolean;
   refreshRevision?: number;
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
@@ -130,11 +133,13 @@ export function GitPanel({
   const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
-  const [sideBySide, setSideBySide] = useState(false);
-  const diffRows = useMemo(
-    () => (sideBySide && diff ? sideBySideDiff(diff.text) : []),
-    [sideBySide, diff],
-  );
+  const [preferredSideBySide, setPreferredSideBySide] = useState(false);
+  const [sideBySideChange, setSideBySideChange] = useState<typeof selection>(null);
+  // A Changes file opens unified, and refreshes retain its manually selected layout.
+  // 变更文件默认使用统一 Diff，刷新时保留手动选择的布局。
+  const sideBySide =
+    tab === "changes" ? selection !== null && selection === sideBySideChange : preferredSideBySide;
+  const [diffWrap, setDiffWrap] = useState(false);
   const [diffFocused, setDiffFocused] = useState(false);
   const [error, setError] = useState("");
   const [mutationError, setMutationError] = useState("");
@@ -688,9 +693,15 @@ export function GitPanel({
             title={sideBySide ? tx("切换统一 Diff") : tx("切换左右对比")}
             aria-label={sideBySide ? tx("切换统一 Diff") : tx("切换左右对比")}
             aria-pressed={sideBySide}
-            onClick={() => setSideBySide((value) => !value)}
+            onClick={() => {
+              setPreferredSideBySide(!sideBySide);
+              if (tab === "changes") setSideBySideChange(sideBySide ? null : selection);
+            }}
           >
             <ToolbarIcon name="compare" />
+          </button>
+          <button aria-pressed={diffWrap} onClick={() => setDiffWrap((value) => !value)}>
+            {tx("自动换行")}
           </button>
           <button
             className="icon-button"
@@ -756,62 +767,17 @@ export function GitPanel({
           {diff.truncated && (
             <p className="inspector-message">{tx("Diff 较大，仅显示前 2 MB 或 10,000 行。")}</p>
           )}
-          {sideBySide && diff.text ? (
-            <div className="git-side-diff" role="region" aria-label={tx("左右对比")} tabIndex={0}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>{tx("修改前")}</th>
-                    <th>{tx("修改后")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {diffRows.map((row, index) =>
-                    row.header !== undefined ? (
-                      <tr key={index}>
-                        <td colSpan={2} className="diff-hunk">
-                          {row.header || " "}
-                        </td>
-                      </tr>
-                    ) : (
-                      <tr key={index}>
-                        {[row.left, row.right].map((cell, side) => (
-                          <td key={side} className={cell ? `diff-${cell.kind}` : "diff-empty"}>
-                            {cell && (
-                              <>
-                                <span className="diff-line-number">{cell.line}</span>
-                                {cell.text || " "}
-                              </>
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ),
-                  )}
-                </tbody>
-              </table>
-            </div>
+          {diff.text ? (
+            <GitDiffContent
+              key={JSON.stringify([selection.path, selection.mode, sideBySide])}
+              path={selection.path}
+              text={diff.text}
+              sideBySide={sideBySide}
+              wrap={diffWrap}
+              light={light}
+            />
           ) : (
-            <pre>
-              {diff.text
-                ? diff.text.split("\n").map((line, index) => (
-                    <div
-                      key={index}
-                      className={
-                        line.startsWith("+") && !line.startsWith("+++")
-                          ? "diff-added"
-                          : line.startsWith("-") && !line.startsWith("---")
-                            ? "diff-removed"
-                            : line.startsWith("@@")
-                              ? "diff-hunk"
-                              : ""
-                      }
-                    >
-                      {line || " "}
-                    </div>
-                  ))
-                : tx("没有差异。")}
-            </pre>
+            <p className="inspector-message">{tx("没有差异。")}</p>
           )}
         </>
       ) : (
