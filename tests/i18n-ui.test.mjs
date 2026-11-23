@@ -117,6 +117,13 @@ test("real settings tabs, commands and panels render in both languages without u
   let copiedFiles;
   let copyFail = false;
   let finishMavenPicker;
+  let mavenGlobal = {
+    distribution: "local",
+    home: "",
+    settings: "",
+    repository: "",
+    wrapper: true,
+  };
   const usageReads = [];
   mockIPC(
     (cmd, args) => {
@@ -179,11 +186,15 @@ test("real settings tabs, commands and panels render in both languages without u
       if (cmd === "database_components") return { java: null, items: [], busy: false };
       if (cmd === "java_components") return { items: [], busy: false };
       if (cmd === "java_detect_jdks") return [];
-      if (cmd === "java_configuration")
+      if (cmd === "java_configuration" || cmd === "java_save_configuration") {
+        if (cmd === "java_save_configuration") mavenGlobal = structuredClone(args.global);
         return {
           revision: "test",
-          global: { distribution: "local", home: "", settings: "", repository: "", wrapper: true },
+          global: mavenGlobal,
+          project: { maven_scope: "global", maven: mavenGlobal },
+          jdks: [],
         };
+      }
       if (cmd === "java_select_path")
         return new Promise((resolve) => (finishMavenPicker = resolve));
       if (cmd === "directory_tools" || cmd === "github_repositories") return [];
@@ -744,6 +755,47 @@ test("real settings tabs, commands and panels render in both languages without u
           "en",
         );
         assert.match(host.textContent, /Reset interface and terminal settings/);
+        const settingsNavigation = [...host.querySelectorAll(".settings-layout nav button")];
+        assert.equal(settingsNavigation.length, 8);
+        assert.ok(
+          settingsNavigation.every((button) => button.querySelector('svg[aria-hidden="true"]')),
+        );
+        const settingsDialog = host.querySelector(".settings-dialog");
+        settingsDialog.getBoundingClientRect = () => ({ width: 760, height: 596 });
+        const resize = host.querySelector('button[aria-label="Resize settings window"]');
+        await act(async () =>
+          resize.dispatchEvent(
+            new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+          ),
+        );
+        assert.equal(settingsDialog.style.getPropertyValue("--settings-width"), "784px");
+        await act(async () => resize.click());
+        assert.equal(settingsDialog.style.getPropertyValue("--settings-width"), "");
+        const terminalPreferences = host.querySelector(".terminal-preferences");
+        assert.equal(terminalPreferences.querySelector("legend").textContent, "Terminal");
+        assert.equal(
+          settingsNavigation.some((button) => button.textContent === "Terminal"),
+          false,
+        );
+        const cursorStyle = terminalPreferences.querySelector("select");
+        const scrollback = terminalPreferences.querySelector('input[type="number"]');
+        const [cursorBlink, copyOnSelect] =
+          terminalPreferences.querySelectorAll('input[type="checkbox"]');
+        await act(async () => {
+          cursorStyle.value = "bar";
+          cursorStyle.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        await act(async () => cursorBlink.click());
+        await act(async () => copyOnSelect.click());
+        await act(async () => {
+          scrollback.value = "5000";
+          scrollback.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
+        });
+        const saved = JSON.parse(localStorage.getItem(settingsKey));
+        assert.equal(saved.cursorStyle, "bar");
+        assert.equal(saved.cursorBlink, false);
+        assert.equal(saved.copyOnSelect, true);
+        assert.equal(saved.scrollback, 5000);
         const reminderRow = host.querySelector(".break-reminder-settings-row");
         assert.ok(reminderRow.querySelector('[role="switch"]'));
         assert.ok(reminderRow.querySelector('input[type="number"]'));
@@ -775,6 +827,7 @@ test("real settings tabs, commands and panels render in both languages without u
           select.dispatchEvent(new Event("change", { bubbles: true }));
         });
         assert.match(host.textContent, /恢复界面与终端默认设置/);
+        assert.equal(terminalPreferences.querySelector("legend").textContent, "终端");
         await act(async () => {
           select.value = "en";
           select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -783,7 +836,6 @@ test("real settings tabs, commands and panels render in both languages without u
         for (const tab of [
           "General",
           "Appearance",
-          "Terminal",
           "Workspace",
           "Keyboard shortcuts",
           "Agent",
@@ -795,6 +847,7 @@ test("real settings tabs, commands and panels render in both languages without u
             host.textContent.includes("Reset interface and terminal settings"),
             tab === "General",
           );
+          assert.equal(!!host.querySelector(".terminal-preferences"), tab === "General");
           assertEnglish();
         }
         usageReads.length = 0;
@@ -959,6 +1012,10 @@ test("real settings tabs, commands and panels render in both languages without u
         await press(maven, "ArrowRight");
         selected(maven);
         await act(async () => finishMavenPicker("C:/tools/maven"));
+        assert.equal(java.disabled, true);
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 425)));
+        assert.equal(mavenGlobal.home.replaceAll("\\", "/"), "C:/tools/maven");
+        assert.equal(host.querySelector(".settings-close").disabled, false);
         await press(maven, "ArrowRight");
         selected(java);
         assert.ok(panel(java).querySelector(".java-components"));

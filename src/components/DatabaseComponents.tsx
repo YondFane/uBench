@@ -116,19 +116,32 @@ export function DatabaseComponents({
   return (
     <section className="database-components" aria-label={tx("数据库组件")}>
       {showHeading && <h3>{tx("数据库组件")}</h3>}
-      <p>
-        {tx("连接引擎已内置，自动检测并优先使用本机 Java 17 或更新版本，再按需安装数据库驱动。")}
-      </p>
-      <p>
-        {tx("Elasticsearch 直接连接，无需 Java 或额外驱动；MongoDB 需要 Java 与三个驱动组件。")}
-      </p>
-      {!status && <p role="status">{tx("正在检测 Java 与组件…")}</p>}
-      {status && !status.java && selectedKind !== "elasticsearch" && (
-        <p>{tx("未检测到可用的 Java 17 或更新版本。请选择本机 Java，或在线/离线安装运行时。")}</p>
-      )}
-      {status?.java && <p>{tx("Java 路径：{path}", { path: status.java })}</p>}
-      {status?.java && <p>{tx("选择本机 Java 不会修改或卸载系统 Java。")}</p>}
-      <p>{tx("下载中断或取消后会保留进度，再次安装时继续下载；下载源不支持续传时重新下载。")}</p>
+      <div className="database-component-overview">
+        {!status && <p role="status">{tx("正在检测 Java 与组件…")}</p>}
+        {status && !status.java && selectedKind !== "elasticsearch" && (
+          <p>{tx("未检测到可用的 Java 17 或更新版本。请选择本机 Java，或在线/离线安装运行时。")}</p>
+        )}
+        {status?.java && <p>{tx("Java 路径：{path}", { path: status.java })}</p>}
+        <details className="database-component-help">
+          <summary>{tx("安装说明")}</summary>
+          <div className="database-component-help-content">
+            <p>
+              {tx(
+                "连接引擎已内置，自动检测并优先使用本机 Java 17 或更新版本，再按需安装数据库驱动。",
+              )}
+            </p>
+            <p>
+              {tx(
+                "Elasticsearch 直接连接，无需 Java 或额外驱动；MongoDB 需要 Java 与三个驱动组件。",
+              )}
+            </p>
+            <p>{tx("选择本机 Java 不会修改或卸载系统 Java。")}</p>
+            <p>
+              {tx("下载中断或取消后会保留进度，再次安装时继续下载；下载源不支持续传时重新下载。")}
+            </p>
+          </div>
+        </details>
+      </div>
       {selectedKind && needed.length > 0 && (
         <button
           type="button"

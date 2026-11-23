@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type { EditorView } from "@codemirror/view";
 import { CodeEditor } from "./FileEditor";
 import { SidebarIcon } from "./SidebarIcon";
-import { tx } from "../lib/i18n";
+import { localizeMessage, tx } from "../lib/i18n";
+import { renderMarkdownPreview } from "../lib/markdown-preview";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { configMessage, isSkill, resourceId, toolFor } from "../lib/useAgentConfig";
 import type {
@@ -352,6 +354,124 @@ function ResourcePreview({
   );
 }
 
+function ResourceFileEditor({
+  config,
+  draft,
+  text,
+  onCompare,
+}: {
+  config: AgentConfig;
+  draft: NonNullable<AgentConfig["draft"]>;
+  text: string | null;
+  onCompare: () => void;
+}) {
+  const language = useUiLanguage();
+  const controls = useRef<EditorView>(null);
+  const [preview, setPreview] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const { document, edits, revision } = draft;
+  const file = document.selectedFile;
+  const markdown = text !== null && /\.(md|markdown|mdown)$/i.test(file);
+  const rendered = useMemo(
+    () =>
+      preview && markdown
+        ? renderMarkdownPreview(text.replace(/^\uFEFF/, ""), { tasks: true })
+        : null,
+    [preview, markdown, text, language],
+  );
+
+  return (
+    <>
+      <div className="agent-config-file">
+        <label>
+          {tx("资源文件")}
+          <select
+            disabled={config.busy}
+            value={file}
+            onChange={(event) => void config.openFile(event.target.value)}
+          >
+            {document.files.map((entry) => (
+              <option key={entry.path} value={entry.path}>
+                {entry.path}
+                {edits.has(entry.path) ? " •" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="agent-config-actions agent-config-file-actions">
+          {markdown && (
+            <div className="agent-config-filters" role="group" aria-label={tx("Markdown 显示方式")}>
+              <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>
+                {tx("编辑")}
+              </button>
+              <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
+                {tx("预览")}
+              </button>
+            </div>
+          )}
+          <button disabled={config.busy || text === null} onClick={onCompare}>
+            {tx("查看差异")}
+          </button>
+        </div>
+      </div>
+      {rendered && previewError && (
+        <p className="agent-config-message" role="alert">
+          {localizeMessage(previewError)}
+        </p>
+      )}
+      <div className="agent-config-editor">
+        {text !== null ? (
+          <>
+            <div className={`editor-code${rendered ? " concealed" : ""}`} inert={!!rendered}>
+              <CodeEditor
+                key={revision}
+                document={{
+                  id: 0,
+                  jump: 0,
+                  text,
+                  path: file,
+                  readonly: !!config.selected?.readOnly,
+                  line_ending: (document.content ?? "").match(/\r\n|\r|\n/)?.[0] ?? "\n",
+                  bom: text.startsWith("\uFEFF"),
+                }}
+                blocked={config.busy}
+                controls={controls}
+                save={() => void config.save()}
+                change={config.edit}
+                autoFocus={false}
+                filePresentation
+              />
+            </div>
+            {rendered && (
+              <article
+                className="markdown-preview"
+                aria-label={tx("Markdown 预览")}
+                tabIndex={0}
+                onClick={(event) => {
+                  const link = (event.target as HTMLElement).closest("a");
+                  if (!link) return;
+                  event.preventDefault();
+                  const href = link.getAttribute("href") ?? "";
+                  if (/^https?:\/\//i.test(href)) {
+                    setPreviewError("");
+                    void invoke("open_external", { url: href }).catch((reason) =>
+                      setPreviewError(String(reason)),
+                    );
+                  }
+                }}
+                onAuxClick={(event) => event.preventDefault()}
+                dangerouslySetInnerHTML={rendered.markup}
+              />
+            )}
+          </>
+        ) : (
+          <p>{tx("二进制文件或超过文本读取上限。")}</p>
+        )}
+      </div>
+    </>
+  );
+}
+
 export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
   const language = useUiLanguage();
   const [tools, setTools] = useState<"all" | "claude" | "codex">("all");
@@ -362,7 +482,6 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
   const [confirmReload, setConfirmReload] = useState(false);
   const [history, setHistory] = useState<HistoryRecord[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const controls = useRef<EditorView>(null);
   const queryText = query.trim().toLowerCase();
   const { draft, selected } = config;
   const notice = config.notice ? noticeLabel(config.notice) : "";
@@ -562,52 +681,15 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
               {readonly && (
                 <p className="agent-config-message">{configMessage({ code: readonly })}</p>
               )}
-              {document && (
+              {draft && (
                 <>
-                  <div className="agent-config-file">
-                    <label>
-                      {tx("资源文件")}
-                      <select
-                        disabled={config.busy}
-                        value={file}
-                        onChange={(event) => void config.openFile(event.target.value)}
-                      >
-                        {document.files.map((entry) => (
-                          <option key={entry.path} value={entry.path}>
-                            {entry.path}
-                            {draft?.edits.has(entry.path) ? " •" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button disabled={config.busy || text == null} onClick={seeDifference}>
-                      {tx("查看差异")}
-                    </button>
-                  </div>
-                  <div className="agent-config-editor">
-                    {text != null ? (
-                      <CodeEditor
-                        key={`${resourceId(selected.key)}/${file}/${draft.revision}`}
-                        document={{
-                          id: 0,
-                          jump: 0,
-                          text,
-                          path: file,
-                          readonly: !!readonly,
-                          line_ending: (document.content ?? "").match(/\r\n|\r|\n/)?.[0] ?? "\n",
-                          bom: text.startsWith("\uFEFF"),
-                        }}
-                        blocked={config.busy}
-                        controls={controls}
-                        save={() => void config.save()}
-                        change={config.edit}
-                        autoFocus={false}
-                        filePresentation
-                      />
-                    ) : (
-                      <p>{tx("二进制文件或超过文本读取上限。")}</p>
-                    )}
-                  </div>
+                  <ResourceFileEditor
+                    key={JSON.stringify([resourceId(selected.key), file])}
+                    config={config}
+                    draft={draft}
+                    text={text ?? null}
+                    onCompare={seeDifference}
+                  />
                   <footer>
                     <span role="status">
                       {notice || (draftCount ? tx("有未保存的变更") : tx("已保存"))}

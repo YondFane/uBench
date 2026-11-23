@@ -53,6 +53,8 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 [Agent 配置](docs/features.zh-CN.md#agent-与设置)、 [TRAE CLI](docs/features.zh-CN.md#trae-cli) 和
 [无需 Hooks 的通知](docs/features.zh-CN.md#无需-hooks-的通知)。
 
+拖动设置窗口右下角可调整大小。在**设置 → 通用**的**终端**分组中可调整光标、滚动历史和选中文本时复制。
+
 在**设置 → 开发工具**中可以切换数据库组件、Maven 设置和 Java 开发环境三个标签。Maven 设置直接打开系统全局表单。点击侧栏**数据库**标题旁的加号可添加连接。
 
 ## 可以做什么

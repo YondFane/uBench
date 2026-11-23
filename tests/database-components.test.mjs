@@ -65,10 +65,17 @@ test("database components install only chosen dependencies, stop on verification
   const click = (prefix) => act(async () => button(prefix).click());
   try {
     await render("mysql");
+    const notes = document.querySelector(".database-component-help");
+    assert.equal(notes.open, false);
+    assert.equal(notes.querySelector("summary").textContent, "Installation notes");
+    await act(async () => notes.querySelector("summary").click());
+    assert.equal(notes.open, true);
+    assert.match(notes.textContent, /connection engine is built in/);
+    await act(async () => notes.querySelector("summary").click());
+    assert.equal(notes.open, false);
     await click("Download manually");
     assert.deepEqual(opened, ["https://example.com/component"]);
     assert.match(button("Install required components").textContent, /2 KB/);
-    assert.match(document.querySelector("section").textContent, /connection engine is built in/);
     assert.equal(
       calls.some((call) => call.action === "install"),
       false,
@@ -125,6 +132,10 @@ test("database components install only chosen dependencies, stop on verification
         (row) => row.querySelector("strong").textContent === "Java runtime",
       );
     assert.match(runtimeRow().textContent, /Using local Java · Ready/);
+    assert.match(
+      document.querySelector(".database-component-overview > p").textContent,
+      /Java path: \/local Java\/bin\/java/,
+    );
     assert.equal(runtimeRow().querySelectorAll("button").length, 0);
     assert.doesNotMatch(runtimeRow().textContent, /example.com|KB/);
     assert.match(button("Install required components").textContent, /1 KB/);

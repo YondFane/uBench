@@ -55,15 +55,14 @@ interface ControlStatus {
   port: number;
 }
 const tabs = [
-  "通用",
-  "外观",
-  "终端",
-  "工作区",
-  "快捷键",
-  "Agent",
-  "本地控制",
-  "开发工具",
-  "软件更新",
+  ["通用", "sliders"],
+  ["外观", "palette"],
+  ["工作区", "folder"],
+  ["快捷键", "keyboard"],
+  ["Agent", "agent"],
+  ["本地控制", "shield"],
+  ["开发工具", "command"],
+  ["软件更新", "download"],
 ] as const;
 
 function DevelopmentToolsSettings({
@@ -181,7 +180,7 @@ export function SettingsPanel({
     null,
   );
   const [workspaceDelete, setWorkspaceDelete] = useState<string | null>(null);
-  const [tab, setTab] = useState<(typeof tabs)[number]>("通用");
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>("通用");
   const showingDownloadProgress = ["downloading", "ready"].includes(updates.phase);
   const downloadProgressMax =
     updates.progress.total ??
@@ -192,6 +191,13 @@ export function SettingsPanel({
       ? Math.max(updates.progress.downloaded, 1)
       : undefined;
   const dialog = useRef<HTMLDialogElement>(null);
+  const resizeStart = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const mavenWorking = useRef(false);
   const [mavenBusy, setMavenBusy] = useState(false);
@@ -227,6 +233,10 @@ export function SettingsPanel({
   const mac = runtime.platform === "macos";
   const language = activeLanguage(settings.language);
   const t = (key: string) => translate(language, key);
+  function resizeDialog(width: number, height: number) {
+    dialog.current?.style.setProperty("--settings-width", `${width}px`);
+    dialog.current?.style.setProperty("--settings-height", `${height}px`);
+  }
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -302,13 +312,14 @@ export function SettingsPanel({
       </header>
       <div className="settings-layout" inert={updates.phase === "installing"}>
         <nav aria-label={t("设置")}>
-          {tabs.map((name) => (
+          {tabs.map(([name, icon]) => (
             <button
               key={name}
               aria-pressed={tab === name}
               disabled={mavenBusy}
               onClick={() => setTab(name)}
             >
+              <ToolbarIcon name={icon} />
               {t(name)}
             </button>
           ))}
@@ -410,6 +421,54 @@ export function SettingsPanel({
                   />
                 </label>
               </div>
+              <fieldset className="terminal-preferences">
+                <legend>{t("终端")}</legend>
+                <label>
+                  {tx("光标样式")}
+                  <select
+                    value={settings.cursorStyle}
+                    onChange={(e) =>
+                      change({ cursorStyle: e.target.value as Settings["cursorStyle"] })
+                    }
+                  >
+                    <option value="block">{tx("方块")}</option>
+                    <option value="bar">{tx("竖线")}</option>
+                    <option value="underline">{tx("下划线")}</option>
+                  </select>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settings.cursorBlink}
+                    onChange={(e) => change({ cursorBlink: e.target.checked })}
+                  />
+                  {tx("光标闪烁")}
+                </label>
+                <label>
+                  {tx("滚动历史行数")}
+                  <input
+                    type="number"
+                    min="100"
+                    max="100000"
+                    step="100"
+                    key={settings.scrollback}
+                    defaultValue={settings.scrollback}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => change({ scrollback: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settings.copyOnSelect}
+                    onChange={(e) => change({ copyOnSelect: e.target.checked })}
+                  />
+                  {tx("选中文本时复制")}
+                </label>
+                <p className="muted">{tx("减少历史行数会丢弃超出上限的终端显示记录。")}</p>
+              </fieldset>
               <footer>
                 <button
                   onClick={() => {
@@ -694,55 +753,6 @@ export function SettingsPanel({
                   "文件字号用于文本编辑和 Markdown 预览；对比字号用于 Git 差异。更改立即生效并自动保存。",
                 )}
               </p>
-            </>
-          )}
-          {tab === "终端" && (
-            <>
-              <label>
-                {tx("光标样式")}
-                <select
-                  value={settings.cursorStyle}
-                  onChange={(e) =>
-                    change({ cursorStyle: e.target.value as Settings["cursorStyle"] })
-                  }
-                >
-                  <option value="block">{tx("方块")}</option>
-                  <option value="bar">{tx("竖线")}</option>
-                  <option value="underline">{tx("下划线")}</option>
-                </select>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={settings.cursorBlink}
-                  onChange={(e) => change({ cursorBlink: e.target.checked })}
-                />
-                {tx("光标闪烁")}
-              </label>
-              <label>
-                {tx("滚动历史行数")}
-                <input
-                  type="number"
-                  min="100"
-                  max="100000"
-                  step="100"
-                  key={settings.scrollback}
-                  defaultValue={settings.scrollback}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  onBlur={(e) => change({ scrollback: Number(e.target.value) })}
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={settings.copyOnSelect}
-                  onChange={(e) => change({ copyOnSelect: e.target.checked })}
-                />
-                {tx("选中文本时复制")}
-              </label>
-              <p className="muted">{tx("减少历史行数会丢弃超出上限的终端显示记录。")}</p>
             </>
           )}
           {tab === "工作区" && (
@@ -1077,6 +1087,66 @@ export function SettingsPanel({
           )}
         </section>
       </div>
+      <button
+        type="button"
+        className="settings-resize-handle"
+        aria-label={t("调整设置窗口大小")}
+        title={t("调整设置窗口大小")}
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+        disabled={updates.phase === "installing"}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || resizeStart.current || !dialog.current) return;
+          const { width, height } = dialog.current.getBoundingClientRect();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          resizeStart.current = {
+            pointerId: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            width,
+            height,
+          };
+        }}
+        onPointerMove={(event) => {
+          const start = resizeStart.current;
+          if (!start || start.pointerId !== event.pointerId) return;
+          // A centered dialog grows equally on both sides of each axis.
+          // 居中的弹窗会沿各轴同时向两侧扩展。
+          resizeDialog(
+            start.width + 2 * (event.clientX - start.x),
+            start.height + 2 * (event.clientY - start.y),
+          );
+        }}
+        onLostPointerCapture={(event) => {
+          if (resizeStart.current?.pointerId === event.pointerId) resizeStart.current = null;
+        }}
+        onKeyDown={(event) => {
+          const rect = dialog.current?.getBoundingClientRect();
+          if (!rect) return;
+          const step = 24;
+          switch (event.key) {
+            case "ArrowLeft":
+              resizeDialog(rect.width - step, rect.height);
+              break;
+            case "ArrowRight":
+              resizeDialog(rect.width + step, rect.height);
+              break;
+            case "ArrowUp":
+              resizeDialog(rect.width, rect.height - step);
+              break;
+            case "ArrowDown":
+              resizeDialog(rect.width, rect.height + step);
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+        }}
+        onClick={(event) => {
+          if (event.detail !== 0) return;
+          dialog.current?.style.removeProperty("--settings-width");
+          dialog.current?.style.removeProperty("--settings-height");
+        }}
+      />
     </dialog>
   );
 }

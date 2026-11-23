@@ -58,6 +58,9 @@ supported Agent to view its usage below the configuration controls. See
 [Agent setup](docs/features.md#agents-and-settings), [TRAE CLI](docs/features.md#trae-cli) and
 [notifications without Hooks](docs/features.md#notifications-without-hooks).
 
+Drag the lower-right corner of Settings to resize it. Open **Settings → General → Terminal** for
+cursor, scrollback and copy-on-selection preferences.
+
 Open **Settings → Development tools** for the Database components, Maven settings and Java
 development tools tabs. The Maven tab opens the system-wide form directly. Use the plus button
 beside **Databases** to add a connection.

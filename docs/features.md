@@ -2475,6 +2475,11 @@ baseline, the current disk contents, and your draft. If the resource changed ext
 difference before reloading the disk version. Closing or updating the app prompts you to save all
 drafts, discard drafts, or cancel.
 
+Markdown resource files open in **Edit**. Use **Preview** next to **Compare** to read the current
+draft, including changes you have yet to save. Switching back keeps the editor and its undo history.
+**Save** and **Compare** are available in Preview. Images display their alternative text, and HTTP
+or HTTPS links open in the browser when clicked.
+
 **History** opens previews for restores and creation reversals. Deletion also opens a preview. uTerm
 checks the current version when applying each operation. Backups are kept under
 `agent-config/history` in the application's local data directory. Skill files are treated as data
@@ -2492,6 +2497,11 @@ widths of 200, 238 and 260 pixels in 760-, 1062- and 1920-pixel windows, respect
 An isolated Linux desktop run verified newest-first ordering with tool, type and search filters.
 Refreshing picked up an external timestamp change. A draft kept its position until saving moved the
 resource to the top and retained its selection.
+
+An isolated Linux x64 Tauri app verified Markdown draft previews, retained undo, saving and
+comparison from Preview, and switching between Markdown, plain-text and binary companion files. It
+also verified read-only previews in English and Simplified Chinese, both themes, and 640- and
+1,300-pixel windows.
 
 Windows and macOS interactive checks remain pending.
 
@@ -2658,6 +2668,9 @@ Open **Settings → Development tools** to manage **Database components**, **Mav
 **Java development tools** in one place. The Database components tab opens first. Use the Left and
 Right arrow keys to move between focused tabs, or Home and End to select the first or last tab.
 
+The component list starts below the current Java path or detection status. Expand **Installation
+notes** for database driver requirements, local Java selection, and download resumption.
+
 Switching between these tabs keeps the Maven draft and any component progress visible when you
 return. Maven saves and native path selection temporarily block tab changes.
 
@@ -2668,6 +2681,12 @@ return. Maven saves and native path selection temporarily block tab changes.
   headings and actions, and wrapping for long paths and managed-tool buttons in Chinese and English.
   Isolated Linux desktop inspection covers the Maven form and Java headings at normal and minimum
   window widths. Managed downloads and native path selection remain unverified.
+- The isolated Linux desktop also verified the compact database component header and keyboard
+  operation of Installation notes in English and Simplified Chinese at 1,100 and 640 pixels.
+- At those widths, the isolated Linux x64 app verified Maven's compact form, persistence of path,
+  source and Wrapper changes after reopening Settings, and draft retention and reloading after an
+  external edit. Automated tests cover batched edits, edits during a write, picker results and
+  retries.
 
 ### System-wide and project Maven configuration
 
@@ -2677,8 +2696,14 @@ panel. Both forms configure local/managed Maven, Maven home, `settings.xml`, the
 and preference for the project's Wrapper.
 
 Choose opens a native folder picker for Maven home and the local repository, or an XML file picker
-for `settings.xml`. The selected path updates the active global/project draft; canceling retains the
-previous value. Save applies the draft to subsequent builds.
+for `settings.xml`. Canceling retains the previous value.
+
+In Settings, the compact Maven form saves changes automatically after a short pause. Select values,
+type paths, or choose them with the picker. The status below the fields shows whether the save has
+finished. The Maven form in the run panel applies its changes with **Save**.
+
+A save failure keeps your input in the form. Use **Retry save** to repeat a failed write. If the
+file was changed elsewhere, use **Reload** to replace the draft with the current saved values.
 
 - Projects inherit the system-wide configuration by default. First choosing Project configuration
   copies the current defaults; saved project overrides remain independent from later global edits.
@@ -3591,6 +3616,22 @@ acknowledged.
 
 Settings include appearance, color themes, fonts, terminal cursor and scrollback, keyboard
 shortcuts, default shell and Agent. Theme import accepts supported color fields only.
+
+The settings sidebar pairs each category with an icon and keeps its label on one line. Drag the
+lower-right handle to resize the dialog within the app window. With the handle focused, use the
+arrow keys to resize or press Enter to restore the default size.
+
+Open **Settings → General** and find the **Terminal** group to change the cursor style, blinking,
+scrollback limit, or copy on selection. Changes save automatically. Press Enter or leave the field
+to apply a new scrollback limit.
+
+#### Validation
+
+The settings integration test covers both languages, navigation icons, keyboard resizing and saving
+the four terminal preferences. An isolated Linux x64 app verified mouse resizing to both size
+limits, keyboard reset, and single-line navigation in a 1,150-pixel English/dark window and a
+640-pixel Chinese/light window. The same platform verified that terminal preferences survive
+relaunch and can be restored to their defaults. macOS and Windows layouts remain unverified.
 
 ### Terminal text selection and rendering
 

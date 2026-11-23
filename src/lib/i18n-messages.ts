@@ -420,6 +420,7 @@ export const messages: Record<string, string> = {
   "放弃 SQL 草稿并退出": "Discard SQL drafts and quit",
   开发工具: "Development tools",
   数据库组件: "Database components",
+  安装说明: "Installation notes",
   "Java 运行时": "Java runtime",
   "连接引擎已内置，自动检测并优先使用本机 Java 17 或更新版本，再按需安装数据库驱动。":
     "The connection engine is built in. Local Java 17 or newer is detected and preferred automatically; install database drivers as needed.",
@@ -933,6 +934,7 @@ export const messages: Record<string, string> = {
   交换左右窗格: "Swap left and right panes",
   "无法保存窗格位置：{p0}": "Could not save pane position: {p0}",
   调整工具面板宽度: "Resize inspector",
+  调整设置窗口大小: "Resize settings window",
   隐藏工具面板: "Hide inspector",
   显示工具面板: "Show inspector",
   工具面板: "Inspector panels",

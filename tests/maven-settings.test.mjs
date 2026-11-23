@@ -5,7 +5,7 @@ import React, { act } from "react";
 import { createServer } from "vite";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("Maven settings isolate global and project writes, retain overrides and preserve drafts on conflicts", async () => {
+test("Maven settings isolate project writes and automatically save the settings-page draft", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "HTMLElement"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
@@ -50,7 +50,7 @@ test("Maven settings isolate global and project writes, retain overrides and pre
     },
   };
   const writes = [];
-  let failure = false;
+  let failure = "";
   let holdSave = false;
   let releaseSave;
   const busyStates = [];
@@ -70,7 +70,7 @@ test("Maven settings isolate global and project writes, retain overrides and pre
     }
     if (command !== "java_save_configuration") throw new Error(command);
     writes.push(structuredClone(args));
-    if (failure) throw new Error("JAVA_CONFIG_CONFLICT");
+    if (failure) throw new Error(failure);
     if (args.global) state.global = structuredClone(args.global);
     if (args.project) state.project = structuredClone(args.project);
     state.revision = "r" + (writes.length + 1);
@@ -145,13 +145,13 @@ test("Maven settings isolate global and project writes, retain overrides and pre
     await click("System-wide configuration");
     assert.equal(repository().value, "/global-unsaved");
     await click("Project configuration");
-    failure = true;
+    failure = "JAVA_CONFIG_CONFLICT";
     await click("Save project configuration");
     assert.match(document.querySelector('[role="alert"]').textContent, /Another window changed/);
     assert.ok(
       [...document.querySelectorAll("input")].some((node) => node.value === "/project-next"),
     );
-    failure = false;
+    failure = "";
     holdSave = true;
     await click("Save project configuration");
     assert.equal(busyStates.at(-1), true);
@@ -192,6 +192,80 @@ test("Maven settings isolate global and project writes, retain overrides and pre
     await pick("Choose Maven settings file", null);
     assert.match(document.querySelector('[role="alert"]').textContent, /failed/i);
     assert.equal(busyStates.at(-1), false);
+
+    await act(async () =>
+      root.render(
+        React.createElement(MavenSettings, {
+          key: "automatic",
+          initial: structuredClone(state),
+          busyChanged: (value) => busyStates.push(value),
+        }),
+      ),
+    );
+    assert.equal(button("Save system-wide configuration"), undefined);
+    assert.equal(button("Reload"), undefined);
+    const afterDebounce = () => act(async () => new Promise((resolve) => setTimeout(resolve, 425)));
+    const beforeAutosave = writes.length;
+    const revision = state.revision;
+    holdSave = true;
+    await editRepository("/part");
+    await editRepository("/new-global");
+    assert.equal(writes.length, beforeAutosave);
+    assert.equal(busyStates.at(-1), true);
+    assert.match(document.querySelector('[role="status"]').textContent, /Saving/);
+    await afterDebounce();
+    assert.equal(writes.length, beforeAutosave + 1);
+    assert.equal(writes.at(-1).global.repository, "/new-global");
+    assert.equal(writes.at(-1).project, null);
+    assert.equal(writes.at(-1).directory, null);
+    assert.equal(writes.at(-1).revision, revision);
+    assert.equal(busyStates.at(-1), true);
+    assert.equal(repository().disabled, false);
+    await editRepository("/edited-during-save");
+    await afterDebounce();
+    assert.equal(writes.length, beforeAutosave + 1);
+    const firstSaveRevision = state.revision;
+    await act(async () => releaseSave());
+    assert.equal(repository().value, "/edited-during-save");
+    assert.equal(busyStates.at(-1), true);
+    await afterDebounce();
+    assert.equal(writes.length, beforeAutosave + 2);
+    assert.equal(writes.at(-1).global.repository, "/edited-during-save");
+    assert.equal(writes.at(-1).revision, firstSaveRevision);
+    await act(async () => releaseSave());
+    assert.equal(busyStates.at(-1), false);
+    assert.equal(document.querySelector('[role="status"]').textContent, "Saved");
+    holdSave = false;
+    failure = "JAVA_CONFIG_CONFLICT";
+    const latestRevision = state.revision;
+    await editRepository("/conflicting-draft");
+    await afterDebounce();
+    assert.equal(writes.at(-1).revision, latestRevision);
+    assert.match(document.querySelector('[role="alert"]').textContent, /Another window changed/);
+    assert.equal(repository().value, "/conflicting-draft");
+    assert.equal(button("Retry save"), undefined);
+    assert.equal(busyStates.at(-1), false);
+    const afterConflict = writes.length;
+    await editRepository("/keep-editing");
+    await afterDebounce();
+    assert.equal(writes.length, afterConflict);
+    assert.equal(repository().value, "/keep-editing");
+    failure = "";
+    state.global = { ...state.global, repository: "/external-update" };
+    await click("Reload");
+    assert.equal(repository().value, "/external-update");
+    assert.equal(document.querySelector('[role="alert"]'), null);
+    await afterDebounce();
+    assert.equal(writes.length, afterConflict);
+    failure = "JAVA_CONFIG_SAVE";
+    await editRepository("/retry-draft");
+    await afterDebounce();
+    assert.match(document.querySelector('[role="alert"]').textContent, /Could not save/);
+    assert.equal(repository().value, "/retry-draft");
+    failure = "";
+    await click("Retry save");
+    assert.equal(state.global.repository, "/retry-draft");
+    assert.equal(document.querySelector('[role="status"]').textContent, "Saved");
   } finally {
     await act(async () => root.unmount());
     clearMocks();

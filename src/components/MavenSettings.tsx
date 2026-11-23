@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -6,6 +6,7 @@ import { javaError, type JavaConfiguration, type MavenConfig } from "../lib/java
 import { displayLocalPath } from "../lib/file-target";
 
 type MavenScope = "global" | "project";
+type MavenOperation = "reload" | "choose" | "save";
 
 function projectMavenDraft(configuration: JavaConfiguration): MavenConfig {
   const project = configuration.project;
@@ -46,6 +47,7 @@ export function MavenSettings({
   busyChanged?: (value: boolean) => void;
 }) {
   useUiLanguage();
+  const autoSave = !directory;
   const [savedConfiguration, setSavedConfiguration] = useState<JavaConfiguration | null>(
     initial ?? null,
   );
@@ -54,19 +56,22 @@ export function MavenSettings({
   const [projectDraft, setProjectDraft] = useState<MavenConfig | null>(
     initial ? projectMavenDraft(initial) : null,
   );
-  const [busy, setBusy] = useState(false),
+  const [operation, setOperation] = useState<MavenOperation | null>(null),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  const busy = operation !== null;
+  const draftDisabled = busy && (!autoSave || operation !== "save");
+  const [autoFailure, setAutoFailure] = useState<"conflict" | "retry" | null>(null);
   const mounted = useRef(true);
   const operationPending = useRef(false);
   const parentActionPending = useRef(false);
   const dirtyScopes = useRef({ global: false, project: false });
   const busyChangedRef = useRef(busyChanged);
   busyChangedRef.current = busyChanged;
-  function setOperationBusy(value: boolean) {
-    operationPending.current = value;
+  function setPendingOperation(value: MavenOperation | null) {
+    operationPending.current = value !== null;
     if (!mounted.current) return;
-    setBusy(value);
+    setOperation(value);
   }
   function applyLoadedSettings(configuration: JavaConfiguration, preserve?: MavenScope) {
     setSavedConfiguration(configuration);
@@ -83,17 +88,20 @@ export function MavenSettings({
   }
   async function reloadSettings() {
     if (operationPending.current) return;
-    setOperationBusy(true);
+    setPendingOperation("reload");
     setError("");
     try {
       const value = await invoke<JavaConfiguration>("java_configuration", {
         directory: directory ?? null,
       });
-      if (mounted.current) applyLoadedSettings(value);
+      if (mounted.current) {
+        applyLoadedSettings(value);
+        setAutoFailure(null);
+      }
     } catch (reason) {
       if (mounted.current) setError(javaError(reason));
     } finally {
-      setOperationBusy(false);
+      setPendingOperation(null);
     }
   }
   useEffect(() => {
@@ -101,22 +109,26 @@ export function MavenSettings({
     if (!initial) void reloadSettings();
     return () => {
       mounted.current = false;
-      if (parentActionPending.current) busyChangedRef.current?.(false);
+      if (autoSave || parentActionPending.current) busyChangedRef.current?.(false);
     };
   }, []);
   const activeDraft = activeScope === "global" ? globalDraft : projectDraft;
   const updateActiveDraft = (patch: Partial<MavenConfig>) => {
     dirtyScopes.current[activeScope] = true;
+    if (autoSave && autoFailure !== "conflict") {
+      setAutoFailure(null);
+      setError("");
+    }
     return activeScope === "global"
       ? setGlobalDraft((previous) => previous && { ...previous, ...patch })
       : setProjectDraft((previous) => previous && { ...previous, ...patch });
   };
   async function choosePath(kind: "home" | "settings" | "repository") {
     if (!activeDraft || operationPending.current) return;
-    setOperationBusy(true);
+    setPendingOperation("choose");
     parentActionPending.current = true;
-    busyChangedRef.current?.(true);
-    setError("");
+    if (!autoSave) busyChangedRef.current?.(true);
+    if (!autoFailure) setError("");
     try {
       const path = await invoke<string | null>("java_select_path", {
         kind,
@@ -126,18 +138,19 @@ export function MavenSettings({
     } catch (reason) {
       if (mounted.current) setError(javaError(reason));
     } finally {
-      setOperationBusy(false);
+      setPendingOperation(null);
       parentActionPending.current = false;
-      if (mounted.current) busyChangedRef.current?.(false);
+      if (mounted.current && !autoSave) busyChangedRef.current?.(false);
     }
   }
   async function saveSettings(inherit = false) {
     if (!savedConfiguration || !activeDraft || operationPending.current) return;
-    setOperationBusy(true);
+    setPendingOperation("save");
     // Keep the draft's scope fixed until a write or native path selection finishes.
     // 写入或原生路径选择完成前固定草稿所属层级，避免结果落到另一份配置。
     parentActionPending.current = true;
-    busyChangedRef.current?.(true);
+    if (!autoSave) busyChangedRef.current?.(true);
+    if (autoSave) setAutoFailure(null);
     setError("");
     setMessage("");
     try {
@@ -158,19 +171,54 @@ export function MavenSettings({
       });
       if (!mounted.current) return;
       const merged = mergeMavenSave(savedConfiguration, next, projectWasSaved);
-      applyLoadedSettings(merged, projectWasSaved ? "global" : "project");
+      if (autoSave) {
+        setSavedConfiguration(merged);
+        // Apply the saved values only if the user hasn't edited this draft during the write.
+        // 仅在写入期间未继续编辑时应用保存后的值。
+        setGlobalDraft((previous) => (previous === activeDraft ? merged.global : previous));
+      } else {
+        applyLoadedSettings(merged, projectWasSaved ? "global" : "project");
+      }
       saved?.(merged);
-      setMessage(tx("配置已保存，下次构建和运行生效。"));
+      setAutoFailure(null);
+      if (!autoSave) setMessage(tx("配置已保存，下次构建和运行生效。"));
     } catch (reason) {
-      if (mounted.current) setError(javaError(reason));
+      if (mounted.current) {
+        setError(javaError(reason));
+        if (autoSave)
+          setAutoFailure(String(reason).includes("JAVA_CONFIG_CONFLICT") ? "conflict" : "retry");
+      }
     } finally {
-      setOperationBusy(false);
+      setPendingOperation(null);
       parentActionPending.current = false;
-      if (mounted.current) busyChangedRef.current?.(false);
+      if (mounted.current && !autoSave) busyChangedRef.current?.(false);
     }
   }
+  const autoPending =
+    autoSave &&
+    !autoFailure &&
+    !!savedConfiguration &&
+    !!globalDraft &&
+    Object.entries(savedConfiguration.global).some(
+      ([key, value]) => globalDraft[key as keyof MavenConfig] !== value,
+    );
+  const autoSaveLocksNavigation = autoPending || operation === "choose" || operation === "save";
+  useLayoutEffect(() => {
+    if (autoSave) busyChangedRef.current?.(autoSaveLocksNavigation);
+  }, [autoSave, autoSaveLocksNavigation]);
+  const savePending = useEffectEvent(() => void saveSettings());
+  useEffect(() => {
+    if (!autoPending || busy) return;
+    const timer = window.setTimeout(savePending, 350);
+    return () => window.clearTimeout(timer);
+  }, [autoPending, busy, globalDraft]);
+
   return (
-    <section className="maven-settings" aria-label={tx("Maven 设置")}>
+    <section
+      className="maven-settings"
+      data-autosave={autoSave || undefined}
+      aria-label={tx("Maven 设置")}
+    >
       {directory && (
         <div className="java-scope-tabs" role="group" aria-label={tx("Maven 配置层级")}>
           <button
@@ -191,27 +239,31 @@ export function MavenSettings({
           </button>
         </div>
       )}
-      <p className="java-help">
-        {activeScope === "global"
-          ? tx("所有继承全局配置的项目共用以下设置。")
-          : tx("仅影响当前项目，保存后启用项目独立配置。")}
-      </p>
+      {!autoSave && (
+        <p className="java-help">
+          {activeScope === "global"
+            ? tx("所有继承全局配置的项目共用以下设置。")
+            : tx("仅影响当前项目，保存后启用项目独立配置。")}
+        </p>
+      )}
       {activeDraft && (
         <div className="maven-setting-fields">
           <label>
             {tx("Maven 来源")}
-            <select
-              value={activeDraft.distribution}
-              disabled={busy}
-              onChange={(event) =>
-                updateActiveDraft({
-                  distribution: event.target.value as MavenConfig["distribution"],
-                })
-              }
-            >
-              <option value="local">{tx("本机 Maven")}</option>
-              <option value="managed">{tx("托管 Maven")}</option>
-            </select>
+            <span className="maven-source-input">
+              <select
+                value={activeDraft.distribution}
+                disabled={draftDisabled}
+                onChange={(event) =>
+                  updateActiveDraft({
+                    distribution: event.target.value as MavenConfig["distribution"],
+                  })
+                }
+              >
+                <option value="local">{tx("本机 Maven")}</option>
+                <option value="managed">{tx("托管 Maven")}</option>
+              </select>
+            </span>
           </label>
           <label>
             {tx("Maven 主目录")}
@@ -219,7 +271,7 @@ export function MavenSettings({
               <input
                 aria-label={tx("Maven 主目录")}
                 value={displayLocalPath(activeDraft.home)}
-                disabled={busy || activeDraft.distribution !== "local"}
+                disabled={draftDisabled || activeDraft.distribution !== "local"}
                 placeholder={tx("留空自动检测本机 Maven")}
                 onChange={(event) => updateActiveDraft({ home: event.target.value })}
               />
@@ -239,7 +291,7 @@ export function MavenSettings({
               <input
                 aria-label={tx("用户设置文件 · settings.xml")}
                 value={displayLocalPath(activeDraft.settings)}
-                disabled={busy}
+                disabled={draftDisabled}
                 placeholder={tx("留空使用 Maven 默认设置文件")}
                 onChange={(event) => updateActiveDraft({ settings: event.target.value })}
               />
@@ -259,7 +311,7 @@ export function MavenSettings({
               <input
                 aria-label={tx("Maven 本地仓库")}
                 value={displayLocalPath(activeDraft.repository)}
-                disabled={busy}
+                disabled={draftDisabled}
                 placeholder={tx("留空由 settings.xml 或 Maven 默认值决定")}
                 onChange={(event) => updateActiveDraft({ repository: event.target.value })}
               />
@@ -277,14 +329,16 @@ export function MavenSettings({
             <input
               type="checkbox"
               checked={activeDraft.wrapper}
-              disabled={busy}
+              disabled={draftDisabled}
               onChange={(event) => updateActiveDraft({ wrapper: event.target.checked })}
             />
             {tx("优先使用项目 Maven Wrapper")}
           </label>
-          <p className="java-help">
-            {tx("没有 Wrapper 时使用所选 Maven。项目独立配置不会修改系统环境变量或项目 POM。")}
-          </p>
+          {!autoSave && (
+            <p className="java-help">
+              {tx("没有 Wrapper 时使用所选 Maven。项目独立配置不会修改系统环境变量或项目 POM。")}
+            </p>
+          )}
         </div>
       )}
       {error && (
@@ -293,41 +347,65 @@ export function MavenSettings({
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      <div className="java-form-actions">
-        <button type="button" disabled={busy} onClick={() => void reloadSettings()}>
-          {tx("重新读取")}
-        </button>
-        {activeScope === "project" && (
+      {autoSave ? (
+        <div className="maven-autosave-status">
+          {!error && !autoFailure && (
+            <span role="status">
+              {autoPending || operation === "save"
+                ? tx("保存中…")
+                : savedConfiguration
+                  ? tx("已保存")
+                  : tx("正在读取 Maven 配置…")}
+            </span>
+          )}
+          {autoFailure === "retry" && (
+            <button type="button" disabled={busy} onClick={() => void saveSettings()}>
+              {tx("重试保存")}
+            </button>
+          )}
+          {error && (
+            <button type="button" disabled={busy} onClick={() => void reloadSettings()}>
+              {tx("重新读取")}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="java-form-actions">
+          <button type="button" disabled={busy} onClick={() => void reloadSettings()}>
+            {tx("重新读取")}
+          </button>
+          {activeScope === "project" && (
+            <button
+              type="button"
+              disabled={busy || !globalDraft}
+              onClick={() => {
+                dirtyScopes.current.project = true;
+                setProjectDraft(globalDraft && structuredClone(globalDraft));
+              }}
+            >
+              {tx("从全局复制")}
+            </button>
+          )}
+          {activeScope === "project" && savedConfiguration?.project.maven_scope === "project" && (
+            <button type="button" disabled={busy} onClick={() => void saveSettings(true)}>
+              {tx("恢复继承全局")}
+            </button>
+          )}
+          {close && (
+            <button type="button" disabled={busy} onClick={close}>
+              {tx("取消")}
+            </button>
+          )}
           <button
             type="button"
-            disabled={busy || !globalDraft}
-            onClick={() => {
-              dirtyScopes.current.project = true;
-              setProjectDraft(globalDraft && structuredClone(globalDraft));
-            }}
+            className="primary"
+            disabled={busy || !activeDraft}
+            onClick={() => void saveSettings()}
           >
-            {tx("从全局复制")}
+            {activeScope === "global" ? tx("保存全局配置") : tx("保存项目配置")}
           </button>
-        )}
-        {activeScope === "project" && savedConfiguration?.project.maven_scope === "project" && (
-          <button type="button" disabled={busy} onClick={() => void saveSettings(true)}>
-            {tx("恢复继承全局")}
-          </button>
-        )}
-        {close && (
-          <button type="button" disabled={busy} onClick={close}>
-            {tx("取消")}
-          </button>
-        )}
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || !activeDraft}
-          onClick={() => void saveSettings()}
-        >
-          {activeScope === "global" ? tx("保存全局配置") : tx("保存项目配置")}
-        </button>
-      </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -452,6 +452,77 @@
 .settings-content .maven-setting-fields select {
   width: 100%;
 }
+.maven-settings[data-autosave] {
+  container-type: inline-size;
+}
+.maven-settings[data-autosave] .maven-setting-fields {
+  gap: 8px;
+}
+.settings-content .maven-settings[data-autosave] .maven-setting-fields label:not(.java-checkbox) {
+  display: grid;
+  grid-template-columns: minmax(120px, 30%) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.maven-settings[data-autosave] .java-checkbox {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.maven-settings[data-autosave] .java-path-input {
+  align-items: center;
+}
+.maven-settings[data-autosave] .maven-source-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.maven-settings[data-autosave] .maven-source-input select {
+  appearance: none;
+  padding-inline-end: 26px;
+}
+.maven-settings[data-autosave] .maven-source-input::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 11px;
+  width: 6px;
+  height: 6px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  pointer-events: none;
+}
+.maven-settings[data-autosave] .maven-setting-fields input {
+  margin: 0;
+}
+.maven-settings[data-autosave] .java-checkbox input {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+.maven-settings[data-autosave] .maven-setting-fields :is(select, input:not([type="checkbox"])),
+.maven-settings[data-autosave] .java-path-input button {
+  height: 28px;
+  min-height: 28px;
+  padding-block: 3px;
+}
+.maven-autosave-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+@container (max-width: 350px) {
+  .settings-content .maven-settings[data-autosave] .maven-setting-fields label:not(.java-checkbox) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
 .java-components > section {
   margin-block-start: 20px;
 }
@@ -2721,11 +2792,17 @@ select:focus-visible {
   font-size: 11px;
 }
 .settings-dialog {
-  width: min(760px, 94vw);
+  width: clamp(min(560px, 94vw), var(--settings-width, 760px), 94vw);
+  height: clamp(min(320px, 92vh), var(--settings-height, min(596px, 88vh)), 92vh);
+  max-width: none;
+  max-height: none;
   padding: 0;
-  max-height: 88vh;
   overflow: hidden;
   font-weight: 500;
+}
+.settings-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 .settings-dialog > header {
   padding: 16px 20px;
@@ -2736,8 +2813,9 @@ select:focus-visible {
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  height: min(520px, 72vh);
+  grid-template-columns: minmax(160px, max-content) minmax(0, 1fr);
+  min-height: 0;
+  container: settings-layout / inline-size;
 }
 .settings-layout nav {
   padding: 12px 8px;
@@ -2745,16 +2823,50 @@ select:focus-visible {
   overflow: auto;
 }
 .settings-layout nav button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   border: 0;
   background: transparent;
   text-align: left;
+  white-space: nowrap;
   margin: 3px 0;
   font-size: 13px;
 }
+.settings-layout nav .toolbar-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
 .settings-layout nav button[aria-pressed="true"] {
   background: var(--ui-hover);
+}
+.settings-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  color: var(--ui-muted);
+  background: var(--ui-surface);
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+}
+.settings-resize-handle::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.settings-resize-handle:focus-visible {
+  outline-offset: -2px;
 }
 .settings-content {
   padding: 16px 24px;
@@ -2864,6 +2976,23 @@ select:focus-visible {
   width: 80px;
   flex-shrink: 0;
 }
+.terminal-preferences {
+  min-inline-size: 0;
+  margin: 20px 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+}
+.terminal-preferences legend {
+  padding: 0 8px 0 0;
+  font-weight: 600;
+}
+.settings-content .terminal-preferences label {
+  margin: 8px 0;
+}
+.terminal-preferences p {
+  margin: 8px 0 0;
+}
 .settings-content footer {
   border-top: 1px solid var(--ui-border);
   margin-top: 32px;
@@ -2904,15 +3033,6 @@ select:focus-visible {
 .settings-error {
   color: #f5b5aa;
 }
-@media (max-width: 650px) {
-  .settings-layout {
-    grid-template-columns: 112px minmax(0, 1fr);
-  }
-  .settings-content {
-    padding: 12px;
-  }
-}
-
 .settings-dialog > header h2 {
   flex: 1;
 }
@@ -4151,6 +4271,11 @@ textarea:focus-visible {
 }
 .settings-content {
   padding: 24px 28px;
+}
+@container settings-layout (max-width: 650px) {
+  .settings-content {
+    padding: 16px 20px 26px;
+  }
 }
 .settings-content h3 {
   font-size: 16px;
@@ -5960,6 +6085,49 @@ textarea:focus-visible {
 .database-components p {
   overflow-wrap: anywhere;
   color: var(--ui-muted);
+}
+.database-component-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.database-component-overview > p {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+.database-component-overview p {
+  margin: 0;
+  line-height: 1.5;
+}
+.database-component-help {
+  margin-inline-start: auto;
+  color: var(--ui-muted);
+}
+.database-component-help[open] {
+  flex-basis: 100%;
+}
+.database-component-help > summary {
+  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+}
+.database-component-help > summary::-webkit-details-marker {
+  display: none;
+}
+.database-component-help > summary::before {
+  content: "›";
+  display: inline-block;
+  margin-inline-end: 5px;
+}
+.database-component-help[open] > summary::before {
+  transform: rotate(90deg);
+}
+.database-component-help-content {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 4px;
+  padding-inline-start: 14px;
 }
 .database-component-list {
   margin-block: 10px;

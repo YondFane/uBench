@@ -206,6 +206,11 @@
   border-block: 1px solid var(--ui-border);
 }
 
+.agent-config-file-actions {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
 .agent-config-file label {
   display: flex;
   gap: 8px;

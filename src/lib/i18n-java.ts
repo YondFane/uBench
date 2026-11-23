@@ -69,6 +69,7 @@ export const javaMessages: Record<string, string> = {
   选择: "Choose",
   "Java 构建与运行": "Java build and run",
   "Maven 设置": "Maven settings",
+  "正在读取 Maven 配置…": "Loading Maven configuration…",
   "Java 开发环境": "Java development tools",
   构建与运行: "Build and run",
   运行配置: "Run configuration",
