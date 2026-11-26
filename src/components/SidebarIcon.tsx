@@ -64,7 +64,6 @@ type IconName =
   | "file"
   | "refresh"
   | "sidebarRight"
-  | "sidebar"
   | "chevron"
   | "plus"
   | "more"
@@ -85,7 +84,6 @@ export function SidebarIcon({ name }: { name: IconName }) {
     file: "M6 3h8l4 4v14H6Zm8 0v5h4M9 12h6m-6 4h6",
     refresh: "M20 6v5h-5m4-1a7 7 0 1 0 0 5",
     sidebarRight: "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5Zm7 0v18",
-    sidebar: "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5Zm1 0v18M5.5 7h1m-1 3h1",
     chevron: "m8 5 7 7-7 7",
     plus: "M12 5v14M5 12h14",
     more: "M5 12h.01M12 12h.01M19 12h.01",

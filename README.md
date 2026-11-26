@@ -59,6 +59,9 @@ main toolbar extends to the window’s right edge, above the editor, tool panel 
 rail. It is 42 px high, matching the width of both side rails. Agent and Settings are at its right
 end.
 
+Drag the divider below the toolbar to resize the left list. The workspace controls and project title
+stay in place.
+
 Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. Select a
 supported Agent to view its usage below the configuration controls. See
 [Agent setup](docs/features.md#agents-and-settings), [TRAE CLI](docs/features.md#trae-cli) and
@@ -98,7 +101,9 @@ In a local Git project, the file editor shows the author, time and subject for t
 
 Select **All** in the sidebar and right-click a project to assign it to a color group. Color groups
 appear above Pinned, Active, Git changes and the collapsible workspace groups. Use the SSH, Redis or
-Database category to browse its connections across all workspaces.
+Database category to browse its connections across all workspaces. The icon rail stays 42 px wide as
+you resize or collapse the sidebar list. Click a navigation category or use Ctrl+B (Cmd+B on macOS)
+to reopen the list.
 
 In Notepad, use the right-hand contents pane to jump between Markdown headings.
 [Notepad guide](docs/features.md#navigate-markdown-headings).

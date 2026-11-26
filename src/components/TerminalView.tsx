@@ -398,7 +398,10 @@ export function TerminalView({
       cursorStyle: settings.cursorStyle,
       cursorBlink: settings.cursorBlink,
       scrollback: settings.scrollback,
-      theme: { ...theme, background: "#00000000" },
+      minimumContrastRatio: light ? 7 : 1,
+      // Keep the selected background's RGB for xterm's contrast and inverse video while the pane supplies opacity.
+      // 保留所选背景的 RGB 值供 xterm 计算对比度和反显，实际不透明度仍由窗格控制。
+      theme: { ...theme, background: light ? `${theme.background}00` : "#00000000" },
     });
     fitLayout.current?.schedule();
     Terminal.strings.promptLabel = tx("终端输入");

@@ -4055,9 +4055,9 @@ Enter activates it, and Escape dismisses the dialog when closing is allowed.
 ### macOS window controls
 
 On macOS, the close, minimize and zoom/full-screen controls use the original system window buttons
-in a 42 px title bar, aligned with the workspace name and toolbar buttons. The native button group
-is inset from the left edge; macOS manages its hit areas, colors, hover symbols, accessibility and
-the green button’s window arrangement and full-screen menu.
+in a 42 px title bar, aligned with the workspace name and toolbar buttons. Each icon is drawn at
+130% of its system size around its original center. macOS manages the buttons’ hit areas, colors,
+hover symbols, accessibility and the green button’s window arrangement and full-screen menu.
 
 Closing hides the window while keeping sessions; the buttons remain usable above application
 dialogs.
@@ -4072,6 +4072,9 @@ controls and workspace name from the navigation and project lists. Collapsed and
 reserve space for the native buttons in the adjacent toolbar.
 
 #### macOS window-button checks
+
+- The button scaling code passes an AppKit API type check for Apple Silicon. Visual verification
+  of the 130% size and hover symbols in the macOS app is pending.
 
 - On macOS, 284 frontend/build-helper tests pass, including the ten focused sidebar layout,
   visibility, navigation and native-menu regressions; ten optional checks are skipped.
@@ -4157,9 +4160,8 @@ accent color as the theme or color mode changes. Older saved settings also use t
 - Choose Follow theme to restore automatic colors. Restore interface and terminal defaults also
   restores this mode. Invalid colors or failed saves show an error and retain the saved highlight.
 
-- The sidebar hide and reopen buttons keep 36 px click targets and a circular hover and focus
-  background. The right rail uses 30 px buttons. Both use the current interface palette and show
-  keyboard focus.
+- The right rail uses 30 px buttons with keyboard focus indicators that follow the interface
+  palette.
 
 #### Tool rail checks
 
@@ -4274,8 +4276,9 @@ previews, without relaxing their sandbox.
 The sidebar and inspector dividers use the same thin, theme-colored highlight on hover or keyboard
 focus, including in both themes. Drag either divider to resize its panel.
 
-The project sidebar and inspector highlight at a requested width of 30 px or less and collapse only
-on pointer release. Drag the inspector divider to the right to narrow or collapse it. Use Left and Right to adjust its width and Enter or double-click to reset it.
+The project sidebar highlights at 72 px or less, and the inspector highlights at 30 px or less. Both
+collapse on pointer release. Drag the inspector divider to the right to narrow it. Use Left and
+Right to adjust its width and Enter or double-click to reset it.
 
 - Dragging back above the threshold while holding cancels the snap. The inspector checks this
   threshold before applying its minimum width, remembers the current panel and reopens through its
@@ -4284,11 +4287,10 @@ on pointer release. Drag the inspector divider to the right to narrow or collaps
 - Release restores the pre-drag width for reopening; pointer cancellation clears the highlight
   without hiding. Window resizing alone does not trigger collapse.
 
-- After a drag is released at the collapse threshold, the sidebar reopen button or the active tool
-  button on the right blinks for three seconds. Reopening stops the hint immediately.
+- After dragging the inspector closed, its active tool button blinks for three seconds. Reduced
+  motion uses a steady highlight. Reopening the inspector stops the hint immediately.
 
-- Manual hiding, cancelled drags and dragging back outside the threshold do not trigger it. Each
-  panel has its own hint timer; reduced-motion mode uses a steady three-second highlight.
+- The hint starts only after releasing a drag that collapses the inspector.
 
 #### Validation and limits
 
@@ -4354,13 +4356,13 @@ settings and restored defaults use the same navigation layout.
   credential references.
 
 - The app remembers the sidebar category during the current run and starts at **All** after restart.
-- Hide sidebar, the sidebar shortcut and drag collapse hide only the content list. The 42 px rail
-  stays visible with its category and footer buttons. Click a category or Show sidebar to restore
-  the list at its previous width, or drag the rail's right edge to expand it.
-- The Add button is at the top left. Its menu starts with New terminal,
-  followed by Add project and enabled Agent chats, then SSH, Redis and database connections. Use the
-  Command Palette shortcut or the macOS View menu to open the palette. Selected navigation icons use
-  the configured Icon highlight color.
+- Use the sidebar shortcut or drag the divider left to hide the content list. The workspace controls
+  and the 42 px rail stay visible. Click a category or press the shortcut to restore the previous
+  width, or drag the rail's right edge below the toolbar to expand it.
+- The Add button is at the top left. Its menu starts with New terminal, followed by Add project and
+  enabled Agent chats, then SSH, Redis and database connections. Use the Command Palette shortcut or
+  the macOS View menu to open the palette. Selected navigation icons use the configured Icon
+  highlight color.
 
 #### Sidebar checks and limits
 
@@ -4401,10 +4403,10 @@ settings and restored defaults use the same navigation layout.
 
 ### Workspace header and sidebar width
 
-At normal widths, the sidebar header places the workspace name and hide button on one row,
-vertically centered with the main toolbar and to the right of the window controls on macOS. There is
-no separate uTerm/Local brand row. The sidebar header, main toolbar and tool-panel header use a
-compact 42 px height, matching the width of the left navigation rail and right tool rail.
+At normal widths, the sidebar header places the workspace name and Add button on one row, vertically
+centered with the main toolbar and to the right of the window controls on macOS. The sidebar header,
+main toolbar and tool-panel header use a compact 42 px height, matching the width of the left
+navigation rail and right tool rail.
 
 - The main toolbar shows up to the last three directories of the selected local project or Worktree.
   Hover over the title to see the full path and right-click it to copy the path. The branch button,
@@ -4416,12 +4418,14 @@ compact 42 px height, matching the width of the left navigation rail and right t
   navigation remain available.
 
 - Long names are truncated in the header with their full name in a tooltip and wrap inside the menu.
-  Drag its right edge to resize, with a minimum of 42 px. The maximum is the smaller of 320 px or
-  30% of the window (with a 180 px floor).
+  Drag the divider below the toolbar to resize the sidebar. The workspace controls and project title
+  stay in place. The 42 px icon rail and its buttons keep their size as the list narrows or
+  collapses. The maximum sidebar width is the smaller of 320 px or 30% of the window (with a 180 px
+  floor).
 
 - Dragging to 72 px or less highlights the collapse threshold. Releasing keeps the navigation rail
-  while hiding its list. The toolbar button reopens the list. Width is retained for the current app
-  run.
+  while hiding its list. Click a navigation category, drag the divider right or use the sidebar
+  shortcut to reopen the list. Width is retained for the current app run.
 
 - The separator also supports arrow keys, Home to hide, End for maximum width and Enter/double-click
   to reset.
@@ -4432,10 +4436,9 @@ compact 42 px height, matching the width of the left navigation rail and right t
   dismiss the floating capsule. The More actions menu remains a fallback when floating controls are
   unavailable.
 
-- Very narrow sidebars stack header controls and use resource/session icons with full names in
-  tooltips and accessible labels. Section actions wrap. The category icons scroll in short windows
-  to keep the run launchers visible at the bottom. SSH host search and its quick-connect button
-  return when the sidebar is widened.
+- Very narrow sidebars use resource/session icons with full names in tooltips and accessible labels.
+  Section actions wrap. The category icons scroll in short windows to keep the run launchers visible
+  at the bottom. SSH host search and its quick-connect button return when the sidebar is widened.
 
 - Add and workspace menus open outside the sidebar with their normal readable widths, bounded by the
   window. Near the collapse threshold, content is hidden to avoid crushed controls. Widening
@@ -4451,7 +4454,22 @@ compact 42 px height, matching the width of the left navigation rail and right t
   Agent and Settings in document views, keyboard resizing and retaining active shortcuts when saving
   older settings. Native checks of the toolbar on macOS and Windows remain pending.
 
-- The frontend suite passed 389 tests with 10 skipped. Source formatting, TypeScript, localization,
+- An isolated Linux desktop run at 1440 and 760 px verified that the sidebar divider starts under
+  the toolbar, and that the workspace controls and project title stay in place through drag,
+  collapse, restore and keyboard resizing. The divider ends above the open Git dock. In a 640 px
+  window it also stays below the wrapped Notepad toolbar. Native validation of this layout on macOS
+  and Windows remains pending.
+
+- An isolated Linux desktop run in a 1100 px window verified that the rail stays 42 px wide and that
+  navigation and run buttons retain their size during drag previews, collapse, reopening and
+  keyboard resizing. At 640 px, dragging still resizes the project list while keeping the rail and
+  buttons at the same size.
+
+- An isolated Linux desktop run verified that the header contains Workspace and Add in both sidebar
+  states. Both menus open, and the list hides and reopens by dragging or pressing Ctrl+B. Clicking a
+  navigation category restores the previous list width.
+
+- The frontend suite passed 390 tests with 10 skipped. Source formatting, TypeScript, localization,
   documentation and the production frontend and isolated Linux desktop builds passed.
 
 - Compact-header validation on macOS: focused sidebar and inspector checks, repository
@@ -4593,11 +4611,17 @@ always use light interface colors without changing terminal color-mode preferenc
 - The other four support dark, light and system color modes. Selection applies immediately and saves
   automatically without changing terminal color selections or recreating sessions.
 
+- Preview cards keep their representative palettes as the color mode changes: Black, Sandstone,
+  Ocean and Moss show dark previews, and Paper and Clear Sky show light previews.
+
 - Missing interface-theme settings default to Black; invalid values are rejected.
 
 In Black's dark mode, the welcome page, file editor, toolbar and side panels share the same base
 background. Dividers, selected items and Git diff highlights still distinguish their respective
 states. Terminal and Agent sessions use the configured terminal colors and background effects.
+
+In light color mode, the renderer improves the contrast of colored, dim and inverse video text
+against the selected terminal background. The selected palette and background opacity stay saved.
 
 Workspace and section names, project entries, branch selectors, panel tabs and settings labels use
 semibold text. Shared buttons and form controls also use heavier text, and navigation and toolbar
@@ -4611,6 +4635,12 @@ changes, including the line-number gutter and added and removed lines. Switching
 and a live terminal retained a custom terminal palette and 72% opacity. Black Light and Paper
 retained their respective palettes. The frontend suite passed 390 tests with 10 skipped. Native
 validation on macOS and Windows remains pending.
+
+An isolated Linux desktop run in Paper compared the six preview cards across color modes and
+replayed fixture output in a live shell. Sampled pixels confirmed stronger contrast for bright ANSI,
+truecolor and inverse video text, with dim text visible on the light background. Switching modes
+retained the session and its output. Background opacity controls still applied to that session.
+Native validation of this rendering on macOS and Windows remains pending.
 
 ### Welcome page and connection actions
 
@@ -4913,21 +4943,20 @@ publication; native platform acceptance remains as recorded below.
 
 ### Panel collapse hints
 
-- Panel collapse hint validation: 143 frontend/build-helper tests pass, including three-second
-  expiry, manual-hide exclusion, cancelled/reversed drags, independent
-  timers, immediate reopen cancellation and repeat-trigger timing. Source formatting, localization,
-  documentation checks, TypeScript/production build and isolated macOS desktop build pass.
+- Layout regressions cover the inspector hint's three-second timeout, cancellation and reversal of
+  drags, and immediate clearing on reopen. They also cover reversing a sidebar drag and reopening
+  from the navigation rail.
 
-- Native QA (`sh.uterm.desktop.qa.collapsehint`) verifies matching icon sizes, hints after dragging
-  each panel closed, return to normal appearance and reopening both panels. Native reduced-motion
-  and Windows acceptance remain pending.
+- Native QA (`sh.uterm.desktop.qa.collapsehint`) verifies the inspector hint after dragging closed
+  and its normal appearance on reopening. Native reduced-motion and Windows acceptance remain
+  pending.
 
 ### Sidebar header and workspace menu
 
 - Sidebar header validation: 143 frontend/build-helper tests, formatting for the changed source
   files, localization, documentation checks, TypeScript/production build and the isolated macOS
   desktop build pass. Native QA (`sh.uterm.desktop.qa.compactheader`) verifies the compact header,
-  workspace menu placement, switching workspaces, long-name truncation and sidebar hide/reopen.
+  workspace menu placement, switching workspaces and long-name truncation.
 
 - Additional native QA (`sh.uterm.desktop.qa.headeralign`) verifies vertical alignment with the main
   toolbar and the menu opening below the aligned header. The text-only workspace trigger and compact
@@ -5051,8 +5080,8 @@ publication; native platform acceptance remains as recorded below.
 
 - Native right-panel acceptance remains pending.
 
-- Sidebar browser acceptance verifies the top-right hide button, the 320 px drag limit and automatic
-  hiding below the collapse threshold. Native desktop and macOS pointer acceptance remain pending.
+- Sidebar browser acceptance verifies the 320 px drag limit and collapse on release within the
+  threshold. Native macOS pointer acceptance remains pending.
 
 ### HTML-preview coverage
 

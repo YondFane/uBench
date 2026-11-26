@@ -118,9 +118,19 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const shell = () => document.querySelector(".app-shell");
     const sidebar = () => document.querySelector("#workspace-sidebar");
     const content = () => document.querySelector(".sidebar-main");
+    const header = document.querySelector(".app-shell > .toolbar .sidebar-header");
+    const headerWidth = () => shell().style.getPropertyValue("--sidebar-header-width");
+    const expandedHeaderWidth = headerWidth();
+    const add = header.querySelector(".sidebar-add");
     const width = () => Number.parseFloat(shell().style.getPropertyValue("--sidebar-width"));
     const click = (selector) => act(async () => document.querySelector(selector).click());
     const separator = () => document.querySelector(".sidebar-resizer");
+    const toggleSidebar = () =>
+      act(async () =>
+        window.dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", { code: "KeyB", ctrlKey: true, bubbles: true }),
+        ),
+      );
     const key = (code) =>
       act(async () =>
         separator().dispatchEvent(
@@ -133,6 +143,13 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
           new dom.window.MouseEvent(type, { bubbles: true, clientX: x, button: 0 }),
         ),
       );
+    const checkHeader = () =>
+      assert.deepEqual(
+        Array.from(header.querySelectorAll("button"), (button) =>
+          button.getAttribute("aria-label"),
+        ),
+        ["Switch workspace", "Add project or session"],
+      );
     const collapsed = () => {
       assert.equal(sidebar().hidden, false);
       assert.equal(content().hidden, true);
@@ -140,21 +157,19 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       assert.equal(shell().style.getPropertyValue("--workspace-bar-size"), "42px");
       assert.equal(shell().classList.contains("sidebar-hidden"), false);
       assert.equal(shell().dataset.sidebarCollapsed, "true");
-      assert.ok(document.querySelector(".sidebar-top-actions .sidebar-add"));
+      assert.equal(document.querySelector(".app-shell > .toolbar .sidebar-add"), add);
+      assert.equal(headerWidth(), expandedHeaderWidth);
       assert.ok(
         document.querySelector(
           '.app-shell > .toolbar .toolbar-global-actions [aria-label="Settings"]',
         ),
       );
-      assert.ok(document.querySelector(".app-shell > .toolbar .sidebar-reopen"));
+      checkHeader();
     };
+    checkHeader();
     await click(".sidebar-add");
     assert.ok(document.querySelector('[aria-label="Add menu"]'));
-    await act(async () =>
-      window.dispatchEvent(
-        new dom.window.KeyboardEvent("keydown", { code: "KeyB", ctrlKey: true, bubbles: true }),
-      ),
-    );
+    await toggleSidebar();
     assert.ok(document.querySelector('[aria-label="Add menu"]'));
     await act(async () =>
       window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" })),
@@ -163,9 +178,8 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     await click('.sidebar-rail [aria-label="Projects and sessions"]');
     assert.equal(content().hidden, false);
     assert.equal(width(), 248);
-    await click(".sidebar-toggle");
+    await toggleSidebar();
     collapsed();
-    assert.equal(document.activeElement.getAttribute("aria-label"), "Projects and sessions");
     await click(".sidebar-add");
     assert.ok(document.querySelector('[aria-label="Add menu"]'));
     await act(async () =>
@@ -175,15 +189,11 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     assert.ok(shell().classList.contains("with-inspector"));
     assert.ok(document.querySelector(".app-shell > .file-panel"));
     for (const hidden of [false, true]) {
-      await act(async () =>
-        window.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { code: "KeyB", ctrlKey: true, bubbles: true }),
-        ),
-      );
+      await toggleSidebar();
       assert.equal(content().hidden, hidden);
     }
     collapsed();
-    await click(".app-shell > .toolbar .sidebar-reopen");
+    await toggleSidebar();
     await key("Home");
     collapsed();
     await key("ArrowRight");
@@ -206,12 +216,13 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     await pointer("pointerup", 180);
     assert.equal(content().hidden, false);
     assert.equal(width(), 180);
+    assert.equal(headerWidth(), expandedHeaderWidth);
     await key("Home");
     await click('.sidebar-rail [aria-label="Projects and sessions"]');
     assert.equal(width(), 180);
     await key("Home");
     collapsed();
-    await click(".app-shell > .toolbar .sidebar-reopen");
+    await toggleSidebar();
     assert.equal(width(), 180);
     assert.equal(content().hidden, false);
     assert.equal(localStorage.getItem(workspaceKey), savedWorkspace);

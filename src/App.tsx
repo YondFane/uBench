@@ -136,6 +136,8 @@ import type {
 } from "./lib/workspace";
 
 import { sidebarLayout, workspaceBarSize } from "./lib/sidebar-layout";
+
+const defaultSidebarWidth = 248;
 const javaPanelNavigationCommands = new Set<CommandId>([
   "splitRight",
   "splitDown",
@@ -166,6 +168,7 @@ export function App() {
   const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [activeRunKey, setActiveRun] = useState<string | null>(null);
   const [runDockExpanded, setRunDockExpanded] = useState(false);
@@ -200,7 +203,7 @@ export function App() {
     }
     setActiveRun((previous) => (previous === key ? null : previous));
   }
-  const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(248);
+  const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(defaultSidebarWidth);
   const sidebarDrag = useRef<{
     x: number;
     width: number;
@@ -210,7 +213,6 @@ export function App() {
     expanded: boolean;
     collapse?: boolean;
   } | null>(null);
-  const [sidebarCollapseHint, setSidebarCollapseHint] = useState(false);
   const [inspectorCollapseHint, setInspectorCollapseHint] = useState(false);
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [gitDockOpen, setGitDockOpen] = useState(false);
@@ -228,6 +230,7 @@ export function App() {
   }, []);
   const [gitDiffTarget, setGitDiffTarget] = useState<HTMLDivElement | null>(null);
   const shellElement = useRef<HTMLDivElement>(null);
+  const toolbarElement = useRef<HTMLElement>(null);
   const [shellWidth, setShellWidth] = useState(window.innerWidth);
   const [inspectorRatio, setInspectorRatio] = useState(0.35);
   const [resizingInspector, setResizingInspector] = useState(false);
@@ -250,11 +253,23 @@ export function App() {
     },
     [],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shell = shellElement.current;
-    if (!shell) return;
-    const observer = new ResizeObserver(() => setShellWidth(shell.clientWidth));
+    const toolbar = toolbarElement.current;
+    if (!shell || !toolbar) return;
+    const updateToolbarHeight = () => {
+      shell.style.setProperty(
+        "--workspace-header-height",
+        `${toolbar.getBoundingClientRect().height}px`,
+      );
+    };
+    updateToolbarHeight();
+    const observer = new ResizeObserver(() => {
+      setShellWidth(shell.clientWidth);
+      updateToolbarHeight();
+    });
     observer.observe(shell);
+    observer.observe(toolbar);
     return () => observer.disconnect();
   }, []);
   const sidebarSize = sidebarLayout(shellWidth, requestedSidebarWidth);
@@ -393,7 +408,6 @@ export function App() {
         if (drag.collapse) {
           setRequestedSidebarWidth(drag.restoreWidth);
           setSidebarVisible(false);
-          setSidebarCollapseHint(true);
         } else setRequestedSidebarWidth(drag.nextWidth);
         sidebarDrag.current = null;
         setResizingSidebar(false);
@@ -402,7 +416,7 @@ export function App() {
       }}
       onLostPointerCapture={cancelSidebarResize}
       onPointerCancel={cancelSidebarResize}
-      onDoubleClick={() => resizeSidebar(248)}
+      onDoubleClick={() => resizeSidebar(defaultSidebarWidth)}
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
         event.preventDefault();
@@ -412,7 +426,7 @@ export function App() {
             : event.key === "End"
               ? sidebarSize.maximum
               : event.key === "Enter"
-                ? 248
+                ? defaultSidebarWidth
                 : !sidebarVisible && event.key === "ArrowRight"
                   ? sidebarSize.collapseWidth + 24
                   : (sidebarDrag.current?.nextWidth ?? sidebarWidth) +
@@ -2264,15 +2278,6 @@ export function App() {
     setError,
   );
   useEffect(() => {
-    if (!sidebarCollapseHint) return;
-    if (sidebarVisible) {
-      setSidebarCollapseHint(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setSidebarCollapseHint(false), 3000);
-    return () => window.clearTimeout(timer);
-  }, [sidebarCollapseHint, sidebarVisible]);
-  useEffect(() => {
     if (!inspectorCollapseHint) return;
     if (inspectorVisible) {
       setInspectorCollapseHint(false);
@@ -2587,6 +2592,8 @@ export function App() {
   const showTerminalBackground =
     showToolRail && !!activeSessionId && !editor.document && !gitDiffActive;
   const workspaceError = error || sessionSyncError;
+  const sidebarHeaderWidth =
+    sidebarLayout(shellWidth, defaultSidebarWidth).width - workspaceBarSize;
   return (
     <div
       ref={shellElement}
@@ -2594,6 +2601,7 @@ export function App() {
         {
           "--inspector-width": `${inspectorSize.width}px`,
           "--sidebar-width": `${agentConfig.active ? sidebarSize.minimum : sidebarWidth}px`,
+          "--sidebar-header-width": `${sidebarHeaderWidth}px`,
           "--workspace-bar-size": `${workspaceBarSize}px`,
         } as CSSProperties
       }
@@ -2614,6 +2622,7 @@ export function App() {
         </Suspense>
       )}
       <Sidebar
+        headerHost={sidebarHeaderHost}
         notes={notes}
         agentConfig={agentConfig}
         resizeHandle={agentConfig.active ? undefined : sidebarResizeHandle}
@@ -3101,25 +3110,18 @@ export function App() {
       )}
       {runtime && <RemoteTransferShelf />}
       <header
+        ref={toolbarElement}
         className={notes.active && !agentConfig.active ? "toolbar notes-toolbar-header" : "toolbar"}
         data-file-drop-target={localDropDirectory ? "open" : undefined}
         data-tauri-drag-region
       >
+        <div
+          className="workspace-sidebar-toolbar"
+          ref={setSidebarHeaderHost}
+          data-tauri-drag-region
+        />
         <div className="workspace-toolbar-content" data-tauri-drag-region>
           <div className="workspace-heading" data-tauri-drag-region>
-            {!sidebarVisible && !agentConfig.active && (
-              <button
-                className="sidebar-reopen"
-                data-collapse-hint={sidebarCollapseHint || undefined}
-                aria-label={tx("显示侧栏")}
-                title={tx("显示侧栏")}
-                aria-expanded={false}
-                aria-controls="workspace-sidebar"
-                onClick={() => setSidebarVisible(true)}
-              >
-                <SidebarIcon name="sidebar" />
-              </button>
-            )}
             <h1
               title={projectTitlePath ? displayLocalPath(projectTitlePath) : undefined}
               onContextMenu={

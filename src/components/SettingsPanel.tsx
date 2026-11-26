@@ -491,7 +491,7 @@ export function SettingsPanel({
                 <legend>{t("界面主题")}</legend>
                 <div className="interface-theme-options">
                   {interfaceThemes.map((theme) => {
-                    const palette = interfacePalette(theme.id, light);
+                    const palette = theme.dark;
                     return (
                       <button
                         type="button"

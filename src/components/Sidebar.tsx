@@ -62,6 +62,7 @@ type ConnectionRemoval = { workspaceId: string } & (
 type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
 export function Sidebar({
   resizeHandle,
+  headerHost,
   notes,
   agentConfig,
   visible,
@@ -147,6 +148,7 @@ export function Sidebar({
   canRemoveSsh?: (connection: SshConnection) => boolean;
   canEditSsh?: (connection: SshConnection) => boolean;
   resizeHandle?: ReactNode;
+  headerHost?: HTMLElement | null;
   closeSession: (id: string) => void;
   visible: boolean;
   toggleVisibility: () => void;
@@ -183,7 +185,6 @@ export function Sidebar({
 
   const { settings, save } = useSettings();
   const [sidebarView, setSidebarView] = useState<SidebarView>("all");
-  const navigationRef = useRef<HTMLElement>(null);
   const floatingActions = useRef<HTMLDivElement | null>(null);
   const viewAvailable = {
     all: true,
@@ -272,8 +273,8 @@ export function Sidebar({
     };
   }, [visible, workspace?.selectedWorkspace]);
   useEffect(() => {
-    if (!visible && popover === "workspace") setPopover(null);
-  }, [visible, popover]);
+    if (!visible && !headerHost && popover === "workspace") setPopover(null);
+  }, [visible, headerHost, popover]);
   useEffect(() => {
     setPopover((value) => (value === "workspace" ? null : value));
   }, [workspace?.selectedWorkspace, activityDisabled]);
@@ -287,7 +288,7 @@ export function Sidebar({
     const bounds = popup.getBoundingClientRect();
     const anchor = triggerRef.current.getBoundingClientRect();
     popup.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - bounds.width - 8))}px`;
-    const top = popover === "workspace" ? anchor.bottom + 4 : anchor.top - bounds.height - 4;
+    const top = anchor.bottom + 4;
     popup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - bounds.height - 8))}px`;
   });
   useEffect(() => {
@@ -1358,6 +1359,22 @@ export function Sidebar({
     </button>
   );
   const addAction = <div className="sidebar-top-actions">{addButton}</div>;
+  const header = (
+    <div className="sidebar-header" data-tauri-drag-region>
+      <button
+        className="workspace-switcher"
+        disabled={!workspace}
+        aria-label={tx("切换工作区")}
+        aria-haspopup="menu"
+        aria-expanded={popover === "workspace"}
+        title={group?.name}
+        onClick={(event) => togglePopover(event, "workspace")}
+      >
+        <span>{group?.name ?? tx("工作区")}</span>
+      </button>
+      {addAction}
+    </div>
+  );
   return (
     <aside
       id="workspace-sidebar"
@@ -1366,9 +1383,10 @@ export function Sidebar({
       data-sidebar-collapsed={!visible || undefined}
       aria-label={tx("工作区")}
     >
+      {headerHost && createPortal(header, headerHost)}
       {resizeHandle}
-      <nav ref={navigationRef} className="sidebar-rail" aria-label={tx("侧栏导航")}>
-        {!visible && addAction}
+      <nav className="sidebar-rail" aria-label={tx("侧栏导航")}>
+        {!visible && headerHost === undefined && addAction}
         <div className="sidebar-rail-items">
           {navigationButton("all", tx("全部"), <SidebarIcon name="home" />)}
           {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
@@ -1385,35 +1403,7 @@ export function Sidebar({
         {runActions && <div className="sidebar-rail-footer">{runActions}</div>}
       </nav>
       <div className="sidebar-main" hidden={!visible}>
-        <header className="sidebar-header" data-tauri-drag-region>
-          <button
-            className="workspace-switcher"
-            disabled={!workspace}
-            aria-label={tx("切换工作区")}
-            aria-haspopup="menu"
-            aria-expanded={popover === "workspace"}
-            title={group?.name}
-            onClick={(event) => togglePopover(event, "workspace")}
-          >
-            <span>{group?.name ?? tx("工作区")}</span>
-          </button>
-          {visible && addAction}
-          <button
-            className="icon-button sidebar-toggle"
-            aria-label={tx("隐藏侧栏")}
-            title={tx("隐藏侧栏")}
-            aria-expanded={true}
-            aria-controls="workspace-sidebar"
-            onClick={() => {
-              navigationRef.current
-                ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-                ?.focus();
-              act(toggleVisibility);
-            }}
-          >
-            <SidebarIcon name="sidebar" />
-          </button>
-        </header>
+        {headerHost === undefined && visible && header}
         {notes?.active ? (
           <div id="sidebar-sections" className="notes-sidebar-container">
             {visible && <NotesList notes={notes} />}

@@ -15,6 +15,8 @@ mod github;
 mod global_agent_config;
 mod java;
 mod java_components;
+#[cfg(target_os = "macos")]
+mod macos_window;
 mod notes;
 mod projects;
 mod python;
@@ -302,6 +304,10 @@ fn main() {
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
             global_agent_config::recover_at_startup(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                macos_window::enlarge_title_buttons(&window.as_ref().window());
+            }
             #[cfg(windows)]
             {
                 let window = app.get_webview_window("main").ok_or("找不到应用窗口。")?;
@@ -392,6 +398,13 @@ fn main() {
         .manage(files::DroppedFiles::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                #[cfg(target_os = "macos")]
+                if matches!(
+                    event,
+                    tauri::WindowEvent::Focused(true) | tauri::WindowEvent::Resized(_)
+                ) {
+                    macos_window::enlarge_title_buttons(window);
+                }
                 if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) =
                     event
                 {

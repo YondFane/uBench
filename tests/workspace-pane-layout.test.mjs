@@ -391,6 +391,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       });
     const retainedTerminal = document.querySelector(".terminal-test");
     let activity = 0;
+    const headerWidth = shell().style.getPropertyValue("--sidebar-header-width");
     for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
       const node = document.querySelector(selector);
       const property = selector === ".sidebar-resizer" ? "--sidebar-width" : "--inspector-width";
@@ -405,6 +406,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         if (index % 6 === 5) await paint();
       }
       assert.notEqual(shell().style.getPropertyValue(property), initialWidth);
+      assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
       assert.equal(globalThis.paneRenders, renders, "pointer moves must not render sessions");
       const preview = shell().style.getPropertyValue(property);
       await act(async () =>
@@ -418,6 +420,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       assert.equal(frames.size, 0, "release cancels the pending frame");
       await paint();
       assert.equal(shell().style.getPropertyValue(property), committed);
+      assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
       assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
       assert.equal(
         Number(document.querySelector(selector).getAttribute("aria-valuenow")),
@@ -454,8 +457,10 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       assert.equal(shell().hasAttribute("data-sidebar-snap"), false);
       assert.equal(shell().hasAttribute("data-inspector-snap"), false);
     }
-    await click(document.querySelector(".sidebar-toggle"));
     let divider = document.querySelector(".sidebar-resizer");
+    await act(async () =>
+      divider.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Home", bubbles: true })),
+    );
     await pointer(divider, "pointerdown", 600);
     await pointer(divider, "pointermove", 760);
     await paint();
@@ -470,8 +475,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(shell().style.getPropertyValue("--sidebar-width"), "212px");
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const hint = (selector) => document.querySelector(`${selector}[data-collapse-hint]`) !== null;
-    const inspectorHint = ".inspector-switcher button";
+    const inspectorHint = () => inspectorRail().querySelector("[data-collapse-hint]");
+    const sidebarHidden = () => document.querySelector(".sidebar-main").hidden;
     const drag = async (selector, end, finish = "pointerup", back) => {
       if (selector === ".inspector-resizer") lastInspector = activeInspector().title;
       const node = document.querySelector(selector);
@@ -484,68 +489,37 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         ),
         true,
       );
-      assert.equal(
-        hint(selector === ".sidebar-resizer" ? ".sidebar-reopen" : inspectorHint),
-        false,
-      );
+      if (selector === ".inspector-resizer") assert.equal(inspectorHint(), null);
       if (back !== undefined) await pointer(node, "pointermove", back);
       await pointer(node, finish, back ?? end);
     };
-    await click(document.querySelector(".sidebar-toggle"));
-    assert.equal(hint(".sidebar-reopen"), false);
-    await click(document.querySelector(".sidebar-reopen"));
     await clickInspector();
-    assert.equal(hint(inspectorHint), false);
+    assert.equal(inspectorHint(), null);
     await clickInspector();
     await drag(".sidebar-resizer", -1000, "pointercancel");
-    assert.equal(document.querySelector(".sidebar-reopen"), null);
+    assert.equal(sidebarHidden(), false);
     await drag(".sidebar-resizer", -1000, "pointerup", 800);
-    assert.equal(document.querySelector(".sidebar-reopen"), null);
+    assert.equal(sidebarHidden(), false);
     await drag(".inspector-resizer", 2000, "pointercancel");
-    assert.equal(hint(inspectorHint), false);
+    assert.equal(inspectorHint(), null);
     await drag(".inspector-resizer", 2000, "pointerup", 400);
-    assert.equal(hint(inspectorHint), false);
+    assert.equal(inspectorHint(), null);
     await drag(".sidebar-resizer", -1000);
-    assert.equal(hint(".sidebar-reopen"), true);
+    assert.equal(sidebarHidden(), true);
+    assert.equal(inspectorHint(), null);
+    await click(document.querySelector('.sidebar-rail-button[aria-pressed="true"]'));
+    assert.equal(sidebarHidden(), false);
+    await drag(".inspector-resizer", 2000);
+    assert.equal(inspectorHint()?.title, lastInspector);
     await act(async () => t.mock.timers.tick(2999));
-    assert.equal(hint(".sidebar-reopen"), true);
+    assert.ok(inspectorHint());
     await act(async () => t.mock.timers.tick(1));
-    assert.equal(hint(".sidebar-reopen"), false);
-    await click(document.querySelector(".sidebar-reopen"));
-    await drag(".inspector-resizer", 2000);
-    assert.equal(inspectorRail().querySelector("[data-collapse-hint]").title, lastInspector);
-    await act(async () => t.mock.timers.tick(2999));
-    assert.equal(hint(inspectorHint), true);
-    await act(async () => t.mock.timers.tick(1));
-    assert.equal(hint(inspectorHint), false);
-    await clickInspector();
-    await drag(".sidebar-resizer", -1000);
-    await act(async () => t.mock.timers.tick(1000));
-    await click(document.querySelector(".sidebar-reopen"));
-    await click(document.querySelector(".sidebar-toggle"));
-    assert.equal(hint(".sidebar-reopen"), false);
-    await click(document.querySelector(".sidebar-reopen"));
-    await drag(".sidebar-resizer", -1000);
-    await act(async () => t.mock.timers.tick(2000));
-    assert.equal(hint(".sidebar-reopen"), true);
-    await act(async () => t.mock.timers.tick(1000));
-    assert.equal(hint(".sidebar-reopen"), false);
-    await click(document.querySelector(".sidebar-reopen"));
-    await drag(".sidebar-resizer", -1000);
-    await act(async () => t.mock.timers.tick(1000));
-    await drag(".inspector-resizer", 2000);
-    assert.equal(hint(".sidebar-reopen"), true);
-    assert.equal(hint(inspectorHint), true);
-    await act(async () => t.mock.timers.tick(2000));
-    assert.equal(hint(".sidebar-reopen"), false);
-    assert.equal(hint(inspectorHint), true);
-    await act(async () => t.mock.timers.tick(1000));
-    assert.equal(hint(inspectorHint), false);
+    assert.equal(inspectorHint(), null);
     await clickInspector();
     await drag(".inspector-resizer", 2000);
     await clickInspector();
     await clickInspector();
-    assert.equal(hint(inspectorHint), false);
+    assert.equal(inspectorHint(), null);
     t.mock.timers.reset();
     await act(async () => globalThis.paneEditor.open("/test", "shortcut.txt"));
     await act(async () => globalThis.paneEditor.open("/test", "another.txt"));

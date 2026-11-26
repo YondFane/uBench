@@ -85,12 +85,18 @@ test("highlight settings follow palettes, persist custom colors and retain them 
     assert.equal(context.settings.sidebarStyle, "navigation");
     assert.equal(mode().value, "theme");
     assert.equal(document.querySelector('input[type="color"]'), null);
+    const previews = () =>
+      [...document.querySelectorAll(".interface-theme-option")].map((card) =>
+        card.style.getPropertyValue("--preview-canvas"),
+      );
+    const previewCanvases = interfaceThemes.map((theme) => theme.dark.canvas);
     for (const theme of interfaceThemes)
       for (const appearance of ["dark", "light"]) {
         await act(async () =>
           context.save({ ...context.settings, interfaceTheme: theme.id, appearance }, false),
         );
         assert.equal(color(), interfacePalette(theme.id, appearance === "light").accent);
+        assert.deepEqual(previews(), previewCanvases);
       }
     await select("custom");
     assert.equal(mode().value, "custom");

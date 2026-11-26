@@ -228,7 +228,7 @@ test("native App actions retain session identity, guard dialogs and synchronize 
       dom.window.Storage.prototype.setItem = originalSetItem;
     }
     await action("command:toggleSidebar");
-    assert.ok(document.querySelector('[aria-label="Show sidebar"]'));
+    assert.equal(document.querySelector(".sidebar-main").hidden, true);
     assert.equal(item("app-menu:command:toggleSidebar").checked, false);
     await action("workspace:other");
     assert.equal(state().selectedWorkspace, "other");
