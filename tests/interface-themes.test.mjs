@@ -66,3 +66,10 @@ test("Paper and Clear Sky stay light without changing terminal appearance prefer
   }
   assert.equal(isLightInterfaceTheme("black", false), false);
 });
+
+test("Black in dark mode uses the sidebar background for its canvas", () => {
+  const dark = interfacePalette("black", false);
+  assert.equal(dark.canvas, dark.sidebar);
+  const light = interfacePalette("black", true);
+  assert.notEqual(light.canvas, light.sidebar);
+});

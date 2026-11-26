@@ -2584,6 +2584,8 @@ export function App() {
     </div>
   );
   const showToolRail = !documentMode && !activeRedis && !activeDatabase;
+  const showTerminalBackground =
+    showToolRail && !!activeSessionId && !editor.document && !gitDiffActive;
   const workspaceError = error || sessionSyncError;
   return (
     <div
@@ -3272,6 +3274,7 @@ export function App() {
         </div>
       </header>
       <main
+        data-terminal-background={showTerminalBackground || undefined}
         data-file-drop-target={localDropDirectory ? "open" : undefined}
         data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
       >

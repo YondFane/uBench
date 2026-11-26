@@ -1,6 +1,6 @@
 :root {
   --java-panel-height: 380px;
-  --ui-canvas: #101010;
+  --ui-canvas: #090909;
   --ui-sidebar: #090909;
   --ui-surface: #191919;
   --ui-hover: #272727;
@@ -3840,6 +3840,10 @@ select:focus-visible {
 }
 .app-shell > main {
   background: var(--window-background);
+}
+:root[data-interface-theme="black"][data-appearance="dark"]
+  :is(.app-shell > main:not([data-terminal-background]), .sidebar-rail) {
+  background: var(--ui-canvas);
 }
 .toolbar {
   min-height: var(--workspace-bar-size);

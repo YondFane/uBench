@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-23
+updated: 2026-11-26
 ---
 
 # uTerm feature guide
@@ -4595,16 +4595,27 @@ always use light interface colors without changing terminal color-mode preferenc
 
 - Missing interface-theme settings default to Black; invalid values are rejected.
 
+In Black's dark mode, the welcome page, file editor, toolbar and side panels share the same base
+background. Dividers, selected items and Git diff highlights still distinguish their respective
+states. Terminal and Agent sessions use the configured terminal colors and background effects.
+
 Workspace and section names, project entries, branch selectors, panel tabs and settings labels use
 semibold text. Shared buttons and form controls also use heavier text, and navigation and toolbar
 icons use thicker outlines. Secondary text has stronger contrast in both dark and light themes;
 selected icons retain the configured Icon highlight color.
 
+#### Theme validation
+
+An isolated Linux desktop run checked the shared Black background with a local Java file and Git
+changes, including the line-number gutter and added and removed lines. Switching between the file
+and a live terminal retained a custom terminal palette and 72% opacity. Black Light and Paper
+retained their respective palettes. The frontend suite passed 390 tests with 10 skipped. Native
+validation on macOS and Windows remains pending.
+
 ### Welcome page and connection actions
 
-The interface uses warm charcoal surfaces, a restrained sand accent, fine dividers and compact
-controls, with a matching light palette. Sidebar selection, terminal pane focus and inspector tabs
-use consistent states.
+The welcome page uses the active interface palette, fine dividers and compact controls. Sidebar
+selection, terminal pane focus and inspector tabs use consistent states.
 
 - A welcome page offers project, terminal and chat actions with configured shortcut hints;
   unavailable actions are disabled. Below these actions, compact Add SSH connection, Add Redis

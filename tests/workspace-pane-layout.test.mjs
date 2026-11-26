@@ -198,6 +198,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       );
     };
     const shell = () => document.querySelector(".app-shell");
+    const hasTerminalBackground = () =>
+      document.querySelector(".app-shell > main").hasAttribute("data-terminal-background");
     const swap = () => document.querySelector(".pane-swap-button");
     const inspectorRail = () => document.querySelector(".app-shell > .inspector-switcher");
     const activeInspector = () => inspectorRail().querySelector('[aria-pressed="true"]');
@@ -221,6 +223,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         ),
       );
     await render();
+    assert.equal(hasTerminalBackground(), true);
     assert.equal(swap(), null);
     assert.equal(shell().dataset.inspectorPosition, undefined);
     assert.equal(prefs.settings.inspectorPosition, undefined);
@@ -274,6 +277,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     const terminal = document.querySelector(".terminal-test");
     await click(document.querySelector('.file-row[title="src"]'));
     await click(document.querySelector('.file-row[title="src/a.txt"]'));
+    assert.equal(hasTerminalBackground(), false);
     // Freeze autosave to check that the retired shortcut leaves the current draft alone.
     // 冻结自动保存，验证旧快捷键不会影响当前草稿。
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -307,6 +311,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(activeInspector().title, "Files");
     await click(document.querySelector('button[aria-label="Git"]'));
     await click(document.querySelector(".git-files button"));
+    assert.equal(hasTerminalBackground(), false);
     assert.equal(shell().dataset.expandedInspector, "true");
     assert.ok(document.querySelector(".git-main-diff .git-diff"));
     assert.equal(document.querySelector(".git-panel .git-diff"), null);
@@ -314,9 +319,11 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(diffTab().getAttribute("aria-selected"), "true");
     await click(document.querySelector('[role="tab"][id^="workspace-session-"]'));
     assert.equal(document.querySelector(".git-main-diff").hidden, true);
+    assert.equal(hasTerminalBackground(), true);
     assert.equal(diffTab().getAttribute("aria-selected"), "false");
     await click(diffTab());
     assert.equal(document.querySelector(".git-main-diff").hidden, false);
+    assert.equal(hasTerminalBackground(), false);
     assert.equal(diffTab().getAttribute("aria-selected"), "true");
     assert.ok(document.querySelector(".git-panel .git-list-area"));
     const openGitFile = async () => {

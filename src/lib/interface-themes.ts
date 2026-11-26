@@ -25,7 +25,7 @@ export const interfaceThemes = [
     name: "暗黑",
     description: "纯黑与银灰，简洁沉浸。",
     dark: {
-      canvas: "#101010",
+      canvas: "#090909",
       sidebar: "#090909",
       surface: "#191919",
       hover: "#272727",
