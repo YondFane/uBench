@@ -1380,6 +1380,20 @@ HTTP/HTTPS 远程地址保留网页端口；SSH 远程地址打开对应站点�
 
 - 需认证的 GitLab 访问与 Windows 运行验收仍未验证。
 
+### 在 PyCharm 中打开工作目录
+
+点击右侧工具栏的「工作目录」，再点击「在 PyCharm 中打开」，即可打开当前本地项目或 Worktree。uTerm 检测到 PyCharm 后显示此入口。
+
+- macOS 在 `/Applications` 或 `~/Applications` 中检测 `PyCharm.app` 和 `PyCharm CE.app`。
+- Windows 在常用 JetBrains 或 Programs 安装目录中检测 `pycharm64.exe`，也在 `PATH` 中查找
+  `pycharm.exe` 或 `pycharm64.exe`。
+- Linux 在 `PATH` 中查找 `pycharm`、`pycharm.sh`、`pycharm-community` 或 `pycharm-professional`。
+
+#### 验证与限制
+
+- 组件测试验证中英文入口和传给打开命令的目录。隔离 Linux 桌面使用模拟启动器，验证检测到启动器时才显示入口，以及含中文和空格的路径作为一个参数传递。
+- 真实 PyCharm 启动及 macOS、Windows 原生检查仍待完成。
+
 ## 记事本
 
 点击左侧导航栏中数据库下方的记事本图标。侧栏显示所有工作区共享的笔记，打开笔记后可在中栏编辑。通过导航栏切回项目，可继续使用原来的项目标签和会话。

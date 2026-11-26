@@ -2298,6 +2298,23 @@ visible.
 
 - Authenticated GitLab access and Windows runtime acceptance remain unverified.
 
+### Open the working directory in PyCharm
+
+Select **Working directory** in the right tool rail, then select **Open in PyCharm** to open the
+current local project or Worktree. The action appears when uTerm detects PyCharm.
+
+- macOS detects `PyCharm.app` and `PyCharm CE.app` in `/Applications` or `~/Applications`.
+- Windows detects `pycharm64.exe` in standard JetBrains or Programs installation folders, and looks
+  for `pycharm.exe` or `pycharm64.exe` on `PATH`.
+- Linux looks for `pycharm`, `pycharm.sh`, `pycharm-community` or `pycharm-professional` on `PATH`.
+
+#### Validation and limits
+
+- The component test verifies the Chinese and English labels and the directory passed to the open
+  command. An isolated Linux desktop run with a fixture launcher verifies that the entry appears
+  only when detected and passes a path containing Chinese characters and a space as one argument.
+- Opening a real PyCharm installation and native macOS and Windows checks remain pending.
+
 ## Notepad
 
 Select the notebook icon below Databases in the left navigation rail. The sidebar shows notes shared

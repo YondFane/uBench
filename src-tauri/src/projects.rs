@@ -506,6 +506,7 @@ fn editor_path(id: &str) -> Option<std::path::PathBuf> {
         "vscode" => ("Visual Studio Code", "code"),
         "xcode" => ("Xcode", "xed"),
         "idea" => ("IntelliJ IDEA", "idea"),
+        "pycharm" => ("PyCharm", "pycharm"),
         _ => return None,
     };
     if cfg!(target_os = "macos") {
@@ -534,18 +535,22 @@ fn editor_path(id: &str) -> Option<std::path::PathBuf> {
                 let relative = match id {
                     "cursor" => "Programs/cursor/Cursor.exe",
                     "vscode" => "Programs/Microsoft VS Code/Code.exe",
+                    "pycharm" => "JetBrains/PyCharm/bin/pycharm64.exe",
                     _ => "JetBrains/IntelliJ IDEA/bin/idea64.exe",
                 };
                 candidates.push(root.join(relative));
-                if id == "idea" {
-                    if let Ok(entries) = std::fs::read_dir(root.join("JetBrains")) {
-                        for entry in entries.take(100).flatten() {
-                            if entry
-                                .file_name()
-                                .to_string_lossy()
-                                .starts_with("IntelliJ IDEA")
-                            {
-                                candidates.push(entry.path().join("bin/idea64.exe"));
+                if matches!(id, "idea" | "pycharm") {
+                    let (locations, binary): (&[&str], _) = if id == "pycharm" {
+                        (&["JetBrains", "Programs"], "bin/pycharm64.exe")
+                    } else {
+                        (&["JetBrains"], "bin/idea64.exe")
+                    };
+                    for location in locations {
+                        if let Ok(entries) = std::fs::read_dir(root.join(location)) {
+                            for entry in entries.take(100).flatten() {
+                                if entry.file_name().to_string_lossy().starts_with(app) {
+                                    candidates.push(entry.path().join(binary));
+                                }
                             }
                         }
                     }
@@ -561,12 +566,18 @@ fn editor_path(id: &str) -> Option<std::path::PathBuf> {
         }
     }
     if let Some(paths) = std::env::var_os("PATH") {
+        let alternatives: &[&str] = match id {
+            "pycharm" if cfg!(windows) => &["pycharm64.exe"],
+            "pycharm" => &["pycharm.sh", "pycharm-community", "pycharm-professional"],
+            _ => &[],
+        };
         for root in std::env::split_paths(&paths) {
             candidates.push(root.join(if cfg!(windows) {
                 format!("{executable}.exe")
             } else {
                 executable.into()
             }));
+            candidates.extend(alternatives.iter().map(|name| root.join(name)));
         }
     }
     candidates.into_iter().find(|path| path.is_file())
@@ -579,6 +590,7 @@ pub async fn directory_tools() -> Result<Vec<DirectoryTool>, String> {
             ("vscode", "VS Code"),
             ("xcode", "Xcode"),
             ("idea", "IntelliJ IDEA"),
+            ("pycharm", "PyCharm"),
         ]
         .into_iter()
         .filter(|(id, _)| editor_path(id).is_some())

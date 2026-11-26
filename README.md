@@ -90,6 +90,9 @@ Open **Git history** from the bottom left for branches and commits. The **Git** 
 shows only the selected project or Worktree's uncommitted changes.
 [Git history guide](docs/features.md#git-commit-history).
 
+With PyCharm detected, choose **Working directory → Open in PyCharm** to open the selected local
+project or Worktree.
+
 In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
 files and folders. File tabs wrap onto new rows at their natural width. A name is shortened only
 when its tab cannot fit on a row. The file-tab context menu can close all, other, left or right file

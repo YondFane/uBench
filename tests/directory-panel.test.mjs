@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("directory GitLab action follows GitHub and handles pending requests and localized errors", async () => {
+test("directory actions include detected IDEs and handle pending requests and localized errors", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
@@ -22,7 +22,11 @@ test("directory GitLab action follows GitHub and handles pending requests and lo
   let resolveOpen;
   let fail = false;
   mockIPC((command, args) => {
-    if (command === "directory_tools") return [{ id: "idea", name: "IntelliJ IDEA" }];
+    if (command === "directory_tools")
+      return [
+        { id: "idea", name: "IntelliJ IDEA" },
+        { id: "pycharm", name: "PyCharm" },
+      ];
     assert.equal(command, "directory_open");
     calls.push(args);
     if (fail) throw "此工作目录没有 GitLab 远程仓库。";
@@ -44,9 +48,11 @@ test("directory GitLab action follows GitHub and handles pending requests and lo
     });
     const buttons = () => [...document.querySelectorAll(".directory-actions button")];
     const gitlab = () => buttons().find((button) => button.textContent.includes("GitLab"));
+    const pycharm = () => buttons().find((button) => button.textContent.includes("PyCharm"));
     const labels = buttons().map((button) => button.textContent);
     assert.equal(labels[labels.indexOf("在 GitHub 上查看") + 1], "在 GitLab 上查看");
     assert.ok(labels.indexOf("在 GitLab 上查看") < labels.indexOf("在 IntelliJ IDEA 中打开"));
+    assert.equal(labels[labels.indexOf("在 IntelliJ IDEA 中打开") + 1], "在 PyCharm 中打开");
     await act(async () => gitlab().click());
     assert.deepEqual(calls, [{ directory: String.raw`\\?\D:\项目\a b`, target: "gitlab" }]);
     assert.equal(document.querySelector("footer").textContent, String.raw`D:\项目\a b`);
@@ -64,12 +70,14 @@ test("directory GitLab action follows GitHub and handles pending requests and lo
     );
     await act(async () => setUiLanguage("en"));
     assert.equal(gitlab().textContent, "View on GitLab");
+    assert.equal(pycharm().textContent, "Open in PyCharm");
     assert.equal(
       document.querySelector('[role="alert"]').textContent,
       "This working directory has no GitLab remote.",
     );
     fail = false;
-    await act(async () => gitlab().click());
+    await act(async () => pycharm().click());
+    assert.deepEqual(calls.at(-1), { directory: String.raw`\\?\D:\项目\a b`, target: "pycharm" });
     assert.equal(document.querySelector('[role="alert"]'), null);
     await act(async () => resolveOpen());
   } finally {
