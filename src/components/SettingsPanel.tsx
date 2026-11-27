@@ -302,12 +302,12 @@ export function SettingsPanel({
           {t("设置")}
         </h2>
         <button
-          className="settings-close"
+          className="settings-close dialog-close"
           disabled={updates.phase === "installing" || mavenBusy}
           onClick={close}
           aria-label={t("关闭设置")}
         >
-          <ToolbarIcon name="close" />
+          <ToolbarIcon name="close" plain />
         </button>
       </header>
       <div className="settings-layout" inert={updates.phase === "installing"}>
@@ -333,95 +333,106 @@ export function SettingsPanel({
           ) : null}
           {tab === "通用" && (
             <>
-              <label>
-                {t("应用语言")}
-                <select
-                  value={settings.language}
-                  onChange={(event) =>
-                    change({ language: event.target.value as Settings["language"] })
-                  }
-                >
-                  {languageOptions.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {value === "system" ? t("跟随系统") : label}
-                    </option>
-                  ))}
-                </select>
-                <span className="muted">{t("语言切换立即生效。")}</span>
-              </label>
-              <label>
-                {t("开机自启动")}
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={autostart === true}
-                  disabled={autostartBusy || autostart === null}
-                  onChange={(event) => void configureAutostart(event.target.checked)}
-                />
-                <span className="muted">{t("登录系统后驻留系统托盘，不打开主界面。")}</span>
-              </label>
-              {autostartError && (
-                <p role="alert" className="settings-error">
-                  {tx("无法设置自启动：{p0}", { p0: autostartError })}
-                  <button disabled={autostartBusy} onClick={() => void configureAutostart()}>
-                    {t("重试")}
-                  </button>
-                </p>
-              )}
-              <label>
-                {t("文件标签数量上限")}
-                <input
-                  type="number"
-                  min={1}
-                  step={1}
-                  key={settings.fileTabLimit}
-                  defaultValue={settings.fileTabLimit}
-                  onBlur={(event) => {
-                    const value = event.target.valueAsNumber;
-                    if (Number.isSafeInteger(value) && value >= 1) change({ fileTabLimit: value });
-                    else {
-                      event.target.value = String(settings.fileTabLimit);
-                      setMessage(t("标签数量必须为至少 1 的整数。"));
-                    }
-                  }}
-                />
-                <span className="muted">
-                  {t("超过上限时关闭最早打开的文件标签，保留终端和会话。")}
-                </span>
-              </label>
-              <div className="break-reminder-settings-row">
+              <div
+                className="dialog-field-group"
+                role="group"
+                aria-labelledby="settings-application"
+              >
+                <h3 id="settings-application">{tx("应用设置")}</h3>
                 <label>
-                  {t("休息提醒")}
+                  {t("应用语言")}
+                  <select
+                    value={settings.language}
+                    onChange={(event) =>
+                      change({ language: event.target.value as Settings["language"] })
+                    }
+                  >
+                    {languageOptions.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {value === "system" ? t("跟随系统") : label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="muted">{t("语言切换立即生效。")}</span>
+                </label>
+                <label>
+                  {t("开机自启动")}
                   <input
                     type="checkbox"
                     role="switch"
-                    checked={settings.breakReminder}
-                    onChange={(event) => change({ breakReminder: event.target.checked })}
+                    checked={autostart === true}
+                    disabled={autostartBusy || autostart === null}
+                    onChange={(event) => void configureAutostart(event.target.checked)}
                   />
+                  <span className="muted">{t("登录系统后驻留系统托盘，不打开主界面。")}</span>
                 </label>
+                {autostartError && (
+                  <p role="alert" className="settings-error">
+                    {tx("无法设置自启动：{p0}", { p0: autostartError })}
+                    <button disabled={autostartBusy} onClick={() => void configureAutostart()}>
+                      {t("重试")}
+                    </button>
+                  </p>
+                )}
+              </div>
+              <div className="dialog-field-group" role="group" aria-labelledby="settings-workspace">
+                <h3 id="settings-workspace">{tx("工作区")}</h3>
                 <label>
-                  {t("提醒间隔（分钟）")}
+                  {t("文件标签数量上限")}
                   <input
                     type="number"
                     min={1}
-                    max={1440}
                     step={1}
-                    disabled={!settings.breakReminder}
-                    defaultValue={settings.breakInterval}
-                    key={settings.breakInterval}
+                    key={settings.fileTabLimit}
+                    defaultValue={settings.fileTabLimit}
                     onBlur={(event) => {
                       const value = event.target.valueAsNumber;
-                      if (Number.isInteger(value) && value >= 1 && value <= 1440)
-                        change({ breakInterval: value });
+                      if (Number.isSafeInteger(value) && value >= 1)
+                        change({ fileTabLimit: value });
                       else {
-                        event.target.value = String(settings.breakInterval);
-                        setMessage(t("提醒间隔必须为 1 至 1440 分钟的整数。"));
+                        event.target.value = String(settings.fileTabLimit);
+                        setMessage(t("标签数量必须为至少 1 的整数。"));
                       }
                     }}
                   />
+                  <span className="muted">
+                    {t("超过上限时关闭最早打开的文件标签，保留终端和会话。")}
+                  </span>
                 </label>
+                <div className="break-reminder-settings-row">
+                  <label>
+                    {t("休息提醒")}
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={settings.breakReminder}
+                      onChange={(event) => change({ breakReminder: event.target.checked })}
+                    />
+                  </label>
+                  <label>
+                    {t("提醒间隔（分钟）")}
+                    <input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      step={1}
+                      disabled={!settings.breakReminder}
+                      defaultValue={settings.breakInterval}
+                      key={settings.breakInterval}
+                      onBlur={(event) => {
+                        const value = event.target.valueAsNumber;
+                        if (Number.isInteger(value) && value >= 1 && value <= 1440)
+                          change({ breakInterval: value });
+                        else {
+                          event.target.value = String(settings.breakInterval);
+                          setMessage(t("提醒间隔必须为 1 至 1440 分钟的整数。"));
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
-              <fieldset className="terminal-preferences">
+              <fieldset className="terminal-preferences settings-field-group">
                 <legend>{t("终端")}</legend>
                 <label>
                   {tx("光标样式")}
@@ -487,7 +498,7 @@ export function SettingsPanel({
           )}
           {tab === "外观" && (
             <>
-              <fieldset className="interface-theme-picker">
+              <fieldset className="interface-theme-picker settings-field-group">
                 <legend>{t("界面主题")}</legend>
                 <div className="interface-theme-options">
                   {interfaceThemes.map((theme) => {
@@ -530,229 +541,262 @@ export function SettingsPanel({
                 </div>
                 <p className="muted">{t("即时生效并自动保存，不改变终端配色。")}</p>
               </fieldset>
-              <label>
-                {t("图标高亮")}
-                <select
-                  value={settings.activeIconColor ? "custom" : "theme"}
-                  onChange={(event) =>
-                    change({
-                      activeIconColor:
-                        event.target.value === "theme"
-                          ? ""
-                          : interfacePalette(settings.interfaceTheme, light).accent,
-                    })
-                  }
-                >
-                  <option value="theme">{t("跟随主题")}</option>
-                  <option value="custom">{t("自定义颜色")}</option>
-                </select>
-              </label>
-              {settings.activeIconColor && (
+              <div
+                className="dialog-field-group"
+                role="group"
+                aria-labelledby="settings-interface-options"
+              >
+                <h3 id="settings-interface-options">{tx("界面设置")}</h3>
                 <label>
-                  {t("自定义高亮颜色")}
-                  <span className="active-icon-color">
-                    <input
-                      type="color"
-                      value={settings.activeIconColor}
-                      onChange={(event) => change({ activeIconColor: event.target.value })}
-                    />
-                    <input
-                      aria-label={t("高亮颜色值")}
-                      key={settings.activeIconColor}
-                      defaultValue={settings.activeIconColor}
-                      maxLength={7}
-                      spellCheck={false}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") event.currentTarget.blur();
-                      }}
-                      onBlur={(event) => change({ activeIconColor: event.target.value.trim() })}
-                    />
-                  </span>
-                </label>
-              )}
-              <p className="muted">{t("用于侧栏导航和工具面板切换，立即生效并自动保存。")}</p>
-              <label>
-                {t("颜色模式")}
-                <select
-                  value={settings.appearance}
-                  onChange={(e) => change({ appearance: e.target.value as Settings["appearance"] })}
-                >
-                  <option value="system">{t("跟随系统")}</option>
-                  <option value="dark">{t("深色")}</option>
-                  <option value="light">{t("浅色")}</option>
-                </select>
-              </label>
-              {(["darkTheme", "lightTheme"] as const).map((key) => (
-                <label key={key}>
-                  {key === "darkTheme" ? tx("终端深色配色") : tx("终端浅色配色")}
+                  {t("图标高亮")}
                   <select
-                    value={settings[key]}
-                    onChange={(event) => change({ [key]: event.target.value })}
+                    value={settings.activeIconColor ? "custom" : "theme"}
+                    onChange={(event) =>
+                      change({
+                        activeIconColor:
+                          event.target.value === "theme"
+                            ? ""
+                            : interfacePalette(settings.interfaceTheme, light).accent,
+                      })
+                    }
                   >
-                    {[...themes, ...settings.customThemes].map((theme) => (
-                      <option key={theme.id} value={theme.id}>
-                        {theme.name}
-                      </option>
-                    ))}
+                    <option value="theme">{t("跟随主题")}</option>
+                    <option value="custom">{t("自定义颜色")}</option>
                   </select>
                 </label>
-              ))}
-              <label>
-                {tx("导入 Ghostty 主题")}
-                <button type="button" onClick={() => themeFile.current?.click()}>
-                  {tx("选择主题文件…")}
-                </button>
-                <input
-                  ref={themeFile}
-                  hidden
-                  aria-label={tx("导入 Ghostty 主题")}
-                  type="file"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 32000) {
-                      setMessage(tx("主题文件不能超过 32 KB。"));
-                      return;
+                {settings.activeIconColor && (
+                  <label>
+                    {t("自定义高亮颜色")}
+                    <span className="active-icon-color">
+                      <input
+                        type="color"
+                        value={settings.activeIconColor}
+                        onChange={(event) => change({ activeIconColor: event.target.value })}
+                      />
+                      <input
+                        aria-label={t("高亮颜色值")}
+                        key={settings.activeIconColor}
+                        defaultValue={settings.activeIconColor}
+                        maxLength={7}
+                        spellCheck={false}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.currentTarget.blur();
+                        }}
+                        onBlur={(event) => change({ activeIconColor: event.target.value.trim() })}
+                      />
+                    </span>
+                  </label>
+                )}
+                <p className="muted">{t("用于侧栏导航和工具面板切换，立即生效并自动保存。")}</p>
+                <label>
+                  {t("颜色模式")}
+                  <select
+                    value={settings.appearance}
+                    onChange={(e) =>
+                      change({ appearance: e.target.value as Settings["appearance"] })
                     }
-                    void file
-                      .text()
-                      .then((source) => {
-                        const theme = importTheme(source, file.name.replace(/\.(conf|txt)$/i, ""));
-                        change({
-                          customThemes: [
-                            ...settings.customThemes.filter((item) => item.id !== theme.id),
-                            theme,
-                          ],
-                          darkTheme: theme.id,
-                        });
-                      })
-                      .catch((reason) => setMessage(String(reason)));
-                    event.target.value = "";
-                  }}
-                />
-              </label>
-              <label>
-                {tx("界面字体")}
-                <FontSelect
-                  value={settings.interfaceFont}
-                  options={interfaceFonts}
-                  onChange={(interfaceFont) => change({ interfaceFont })}
-                />
-              </label>
-              {(
-                [
-                  ["interfaceSize", tx("界面字号"), 10, 20],
-                  ["rowPadding", tx("侧栏行间距"), 0, 8],
-                  ["windowPadding", tx("终端内边距"), 0, 40],
-                ] as const
-              ).map(([key, label, min, max]) => (
-                <label key={key}>
-                  {label}
+                  >
+                    <option value="system">{t("跟随系统")}</option>
+                    <option value="dark">{t("深色")}</option>
+                    <option value="light">{t("浅色")}</option>
+                  </select>
+                </label>
+              </div>
+              <div
+                className="dialog-field-group"
+                role="group"
+                aria-labelledby="settings-terminal-themes"
+              >
+                <h3 id="settings-terminal-themes">{tx("终端配色")}</h3>
+                {(["darkTheme", "lightTheme"] as const).map((key) => (
+                  <label key={key}>
+                    {key === "darkTheme" ? tx("终端深色配色") : tx("终端浅色配色")}
+                    <select
+                      value={settings[key]}
+                      onChange={(event) => change({ [key]: event.target.value })}
+                    >
+                      {[...themes, ...settings.customThemes].map((theme) => (
+                        <option key={theme.id} value={theme.id}>
+                          {theme.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <label>
+                  {tx("导入 Ghostty 主题")}
+                  <button type="button" onClick={() => themeFile.current?.click()}>
+                    {tx("选择主题文件…")}
+                  </button>
                   <input
-                    type="number"
-                    min={min}
-                    max={max}
-                    key={settings[key]}
-                    defaultValue={settings[key]}
-                    onBlur={(event) => change({ [key]: Number(event.target.value) })}
+                    ref={themeFile}
+                    hidden
+                    aria-label={tx("导入 Ghostty 主题")}
+                    type="file"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 32000) {
+                        setMessage(tx("主题文件不能超过 32 KB。"));
+                        return;
+                      }
+                      void file
+                        .text()
+                        .then((source) => {
+                          const theme = importTheme(
+                            source,
+                            file.name.replace(/\.(conf|txt)$/i, ""),
+                          );
+                          change({
+                            customThemes: [
+                              ...settings.customThemes.filter((item) => item.id !== theme.id),
+                              theme,
+                            ],
+                            darkTheme: theme.id,
+                          });
+                        })
+                        .catch((reason) => setMessage(String(reason)));
+                      event.target.value = "";
+                    }}
                   />
                 </label>
-              ))}
-              <label>
-                {tx("背景不透明度")}
-                <input
-                  type="range"
-                  onClick={(event) => event.currentTarget.focus()}
-                  min="0.3"
-                  max="1"
-                  step="0.05"
-                  value={settings.opacity}
-                  onChange={(event) => change({ opacity: Number(event.target.value) })}
-                />
-                <output>{Math.round(settings.opacity * 100)}%</output>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={!["macos", "windows"].includes(runtime.platform)}
-                  checked={settings.blur}
-                  onChange={(event) => change({ blur: event.target.checked })}
-                />
-                {tx("背景模糊")}
-              </label>
-              <label>
-                {tx("终端字体")}
-                <FontSelect
-                  value={settings.fontFamily}
-                  options={terminalFonts}
-                  onChange={(fontFamily) => change({ fontFamily })}
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={settings.fontThicken}
-                  onChange={(event) => change({ fontThicken: event.target.checked })}
-                />
-                {tx("加粗字形")}
-              </label>
-              <label>
-                {tx("字号")}
-                <input
-                  type="number"
-                  min="10"
-                  max="32"
-                  key={settings.fontSize}
-                  defaultValue={settings.fontSize}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  onBlur={(e) => change({ fontSize: Number(e.target.value) })}
-                />
-              </label>
-              <label>
-                {tx("行高")}
-                <input
-                  type="number"
-                  min="1"
-                  max="2"
-                  step="0.1"
-                  key={settings.lineHeight}
-                  defaultValue={settings.lineHeight}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  onBlur={(e) => change({ lineHeight: Number(e.target.value) })}
-                />
-              </label>
-              <p className="muted">{tx("更改会立即应用到已有终端。")}</p>
-              {(
-                [
-                  ["fileFontSize", tx("文件查看字号")],
-                  ["gitDiffFontSize", tx("Git 对比字号")],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key}>
-                  {label}
+              </div>
+              <div
+                className="dialog-field-group"
+                role="group"
+                aria-labelledby="settings-interface-layout"
+              >
+                <h3 id="settings-interface-layout">{tx("字体与布局")}</h3>
+                <label>
+                  {tx("界面字体")}
+                  <FontSelect
+                    value={settings.interfaceFont}
+                    options={interfaceFonts}
+                    onChange={(interfaceFont) => change({ interfaceFont })}
+                  />
+                </label>
+                {(
+                  [
+                    ["interfaceSize", tx("界面字号"), 10, 20],
+                    ["rowPadding", tx("侧栏行间距"), 0, 8],
+                    ["windowPadding", tx("终端内边距"), 0, 40],
+                  ] as const
+                ).map(([key, label, min, max]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="number"
+                      min={min}
+                      max={max}
+                      key={settings[key]}
+                      defaultValue={settings[key]}
+                      onBlur={(event) => change({ [key]: Number(event.target.value) })}
+                    />
+                  </label>
+                ))}
+                <label>
+                  {tx("背景不透明度")}
+                  <input
+                    type="range"
+                    onClick={(event) => event.currentTarget.focus()}
+                    min="0.3"
+                    max="1"
+                    step="0.05"
+                    value={settings.opacity}
+                    onChange={(event) => change({ opacity: Number(event.target.value) })}
+                  />
+                  <output>{Math.round(settings.opacity * 100)}%</output>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={!["macos", "windows"].includes(runtime.platform)}
+                    checked={settings.blur}
+                    onChange={(event) => change({ blur: event.target.checked })}
+                  />
+                  {tx("背景模糊")}
+                </label>
+              </div>
+              <div
+                className="dialog-field-group"
+                role="group"
+                aria-labelledby="settings-terminal-font"
+              >
+                <h3 id="settings-terminal-font">{tx("终端字体")}</h3>
+                <label>
+                  {tx("终端字体")}
+                  <FontSelect
+                    value={settings.fontFamily}
+                    options={terminalFonts}
+                    onChange={(fontFamily) => change({ fontFamily })}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settings.fontThicken}
+                    onChange={(event) => change({ fontThicken: event.target.checked })}
+                  />
+                  {tx("加粗字形")}
+                </label>
+                <label>
+                  {tx("字号")}
                   <input
                     type="number"
                     min="10"
                     max="32"
-                    step="1"
-                    key={settings[key]}
-                    defaultValue={settings[key]}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.currentTarget.blur();
+                    key={settings.fontSize}
+                    defaultValue={settings.fontSize}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
                     }}
-                    onBlur={(event) => change({ [key]: Number(event.target.value) })}
+                    onBlur={(e) => change({ fontSize: Number(e.target.value) })}
                   />
                 </label>
-              ))}
-              <p className="muted">
-                {tx(
-                  "文件字号用于文本编辑和 Markdown 预览；对比字号用于 Git 差异。更改立即生效并自动保存。",
-                )}
-              </p>
+                <label>
+                  {tx("行高")}
+                  <input
+                    type="number"
+                    min="1"
+                    max="2"
+                    step="0.1"
+                    key={settings.lineHeight}
+                    defaultValue={settings.lineHeight}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => change({ lineHeight: Number(e.target.value) })}
+                  />
+                </label>
+                <p className="muted">{tx("更改会立即应用到已有终端。")}</p>
+                {(
+                  [
+                    ["fileFontSize", tx("文件查看字号")],
+                    ["gitDiffFontSize", tx("Git 对比字号")],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="number"
+                      min="10"
+                      max="32"
+                      step="1"
+                      key={settings[key]}
+                      defaultValue={settings[key]}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                      onBlur={(event) => change({ [key]: Number(event.target.value) })}
+                    />
+                  </label>
+                ))}
+                <p className="muted">
+                  {tx(
+                    "文件字号用于文本编辑和 Markdown 预览；对比字号用于 Git 差异。更改立即生效并自动保存。",
+                  )}
+                </p>
+              </div>
             </>
           )}
           {tab === "工作区" && (

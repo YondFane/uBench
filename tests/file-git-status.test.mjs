@@ -212,7 +212,7 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
         assert.equal(directory.dataset.path, "src");
         assert.notEqual(directory.title, "src");
 
-        for (const cancelWith of ["button", "escape", "native-cancel"]) {
+        for (const cancelWith of ["button", "close", "escape", "native-cancel"]) {
           await act(async () =>
             directory.dispatchEvent(
               new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
@@ -225,12 +225,13 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
           await act(async () => remove.click());
           const dialog = document.querySelector(".file-delete-dialog");
           assert.equal(dialog.open, true);
-          const cancel = dialog.querySelector('button[type="button"]');
+          const cancel = dialog.querySelector('footer button[type="button"]');
           assert.equal(cancel.textContent, "Cancel");
           assert.equal(document.activeElement, cancel);
 
           await act(async () => {
             if (cancelWith === "button") cancel.click();
+            else if (cancelWith === "close") dialog.querySelector(".dialog-close").click();
             else if (cancelWith === "escape")
               cancel.dispatchEvent(
                 new window.KeyboardEvent("keydown", {
@@ -432,12 +433,10 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
         await fireTimer(250);
         assert.equal(gitCalls().length, 0);
         assert.equal(timerCount(4000), 0);
-        await render({ mode: "search" });
-        await fireTimer(250);
         await focused();
         await visibility();
         assert.equal(gitCalls().length, 0);
-        assert.equal(calls.filter((call) => call.command === "files_search").length, 2);
+        assert.equal(calls.filter((call) => call.command === "files_search").length, 1);
 
         const remote =
           "uterm-ssh:" +

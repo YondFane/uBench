@@ -1027,8 +1027,14 @@ export function JavaBuildPanel({
         >
           <header>
             <h2>{mavenOpen ? tx("Maven 设置") : tx("Java 开发环境")}</h2>
-            <button type="button" aria-label={tx("关闭")} disabled={busy} onClick={dismissDialog}>
-              <ToolbarIcon name="close" />
+            <button
+              type="button"
+              className="dialog-close"
+              aria-label={tx("关闭")}
+              disabled={busy}
+              onClick={dismissDialog}
+            >
+              <ToolbarIcon name="close" plain />
             </button>
           </header>
           {mavenOpen && savedConfiguration ? (

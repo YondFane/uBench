@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 
 # uTerm feature guide
@@ -1393,8 +1393,8 @@ repository subdirectory marks only paths inside that selection; Worktree roots a
 Repeated manual refreshes wait for an unfinished status read of the same root before querying again.
 
 Only the first 2,000 selected-root Git changes are marked. A notice identifies truncated results.
-Read failures clear stale colors and show an error while leaving the file list usable. Non-Git
-directories, SSH files, Quick open and Project search keep their existing presentation.
+Read failures clear stale colors and show an error while leaving the file list usable. Git change
+colors apply to the local Git file tree.
 
 #### Validation and limits
 
@@ -2093,8 +2093,7 @@ menu. Arrow keys move between actions; Escape closes the menu and returns focus 
 - **Open in File Manager** reveals the local file in its containing folder; it is disabled for SSH
   files. Clipboard and opening failures remain visible.
 
-The menu targets the result that opened it without opening the file. It is available in Quick open;
-content-search results keep their existing behavior.
+The menu targets the result that opened it and keeps the current editor in view.
 
 #### Validation and limits
 
@@ -2106,6 +2105,42 @@ content-search results keep their existing behavior.
   file in that root. Chinese/dark and English/light menus were visually inspected, including a 1000
   × 700 viewport. Clipboard and file-manager calls use fixtures; this check does not launch
   Explorer. macOS/Linux runtime acceptance remains pending.
+
+### Project search
+
+Select a local project or Worktree, then choose **Project search** in the top toolbar or Files
+panel. The command palette also offers Search project. The default shortcut is Cmd+Shift+F on macOS
+and Ctrl+Alt+F on Windows and Linux. The dialog shows the selected root, including when the project
+is a subdirectory of a Git repository.
+
+- **Contents** searches saved text. Use Match case, Whole word, Regular expression or a file filter
+  such as `*.py,*.md`. Each result shows a highlighted excerpt on the left and its file name and
+  line number on the right. Hover over a result for its relative path.
+- **File name** searches names and relative paths. Exact names and name prefixes appear first among
+  the returned results. Files → Quick open remains available with its own shortcut.
+- Results appear above a full-width, read-only code preview. Press Up or Down to select, Enter or
+  double-click to open in the editor, and Esc to close and return focus. When a match has moved or
+  changed, use Search again to refresh its location. Opening a result uses the editor's existing
+  tabs and draft protection.
+
+Search reads one file at a time after a short typing delay and displays results in batches. One
+search worker handles the latest request. Changing the query, switching projects or closing the
+dialog cancels the old search. The scan respects Git ignore rules, skips hidden files and uses the
+selected root. It reads up to 512 KiB per text file, with a 32 MiB cumulative read budget, a
+three-second scan budget and a 300-result cap. The dialog identifies partial results and unreadable
+or oversized files.
+
+#### Validation and limits
+
+- JavaScript and Rust tests cover matching, Unicode highlights, stale queries and previews, and
+  opening the selected line. The frontend suite passes 391 tests with 10 skipped. The Rust backend
+  passes 170 with 10 ignored.
+- An isolated Linux desktop app verifies the toolbar, shortcut, Files panel and command palette
+  entries, a linked Git Worktree, an external edit that moves a match, and dark and narrow light
+  layouts. Native macOS and Windows acceptance remains pending.
+- In the Linux run with 10,000 fixture files, the first visible result took 257–397 ms across two
+  queries, including the typing delay. The desktop process RSS peaked about 2.4 MiB above its
+  baseline and remained about 2.3 MiB above it 300 ms after closing the dialog.
 
 ### Copying files and folders
 
@@ -3648,6 +3683,15 @@ The settings sidebar pairs each category with an icon and keeps its label on one
 lower-right handle to resize the dialog within the app window. With the handle focused, use the
 arrow keys to resize or press Enter to restore the default size.
 
+App dialogs use compact titles, thin separators and the active interface theme. Search results and
+previews keep most of the dialog space. Destructive file confirmations highlight the affected path
+and the delete action.
+
+**General** groups application, workspace and terminal options. **Appearance** groups interface
+settings, terminal colors, and font and layout controls. SSH, Redis and database forms group
+connection details and authentication, with network and security options in a separate section when
+available. At narrow window widths, connection groups stack vertically.
+
 Open **Settings → General** and find the **Terminal** group to change the cursor style, blinking,
 scrollback limit, or copy on selection. Changes save automatically. Press Enter or leave the field
 to apply a new scrollback limit.
@@ -3659,6 +3703,11 @@ the four terminal preferences. An isolated Linux x64 app verified mouse resizing
 limits, keyboard reset, and single-line navigation in a 1,150-pixel English/dark window and a
 640-pixel Chinese/light window. The same platform verified that terminal preferences survive
 relaunch and can be restored to their defaults. macOS and Windows layouts remain unverified.
+
+The isolated Linux WebKit app verified the compact settings and search headers, results with source
+previews, and cancellation from the file deletion dialog with the file left intact. The SSH, Redis
+and database dialogs were checked at desktop width and at 640 pixels, including initial field focus
+and stacked groups. These layout checks used local fixtures.
 
 ### Terminal text selection and rendering
 

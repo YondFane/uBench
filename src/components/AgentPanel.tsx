@@ -49,8 +49,8 @@ export function AgentPanel({
         <h2 id="agent-dialog-title" ref={title} tabIndex={-1}>
           Agent
         </h2>
-        <button onClick={close} aria-label={tx("关闭 Agent 设置")}>
-          <ToolbarIcon name="close" />
+        <button className="dialog-close" onClick={close} aria-label={tx("关闭 Agent 设置")}>
+          <ToolbarIcon name="close" plain />
         </button>
       </header>
       <AgentSettings runtime={runtime} reload={reload} />

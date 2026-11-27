@@ -18,6 +18,7 @@ mod java_components;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod notes;
+mod project_search;
 mod projects;
 mod python;
 mod redis;
@@ -396,6 +397,7 @@ fn main() {
         .manage(notes::NotesGuard::default())
         .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
+        .manage(project_search::ProjectSearch::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 #[cfg(target_os = "macos")]
@@ -511,6 +513,9 @@ fn main() {
             files::file_read,
             files::file_save,
             files::files_search,
+            project_search::project_search_start,
+            project_search::project_search_cancel,
+            project_search::project_search_preview,
             files::editor_guard,
             files::editor_exit,
             global_agent_config::agent_config_guard,

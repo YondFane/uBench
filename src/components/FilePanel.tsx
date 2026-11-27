@@ -11,6 +11,7 @@ import { clipboardPath } from "../lib/file-document";
 import { setFileClipboard, useFileClipboard } from "../lib/file-clipboard";
 import { gitFileKey, type GitFileState } from "../lib/git-file-status";
 import { useGitFileStatus } from "../lib/useGitFileStatus";
+import { DialogHeader } from "./DialogHeader";
 const gitSymbols: Record<GitFileState, string> = {
   modified: "M",
   added: "A",
@@ -44,11 +45,11 @@ interface Listing {
   skipped: number;
 }
 interface Matches {
-  matches: { path: string; line: number; text: string }[];
+  matches: { path: string }[];
   partial: boolean;
   skipped: number;
 }
-export type FileMode = "tree" | "quick" | "search";
+export type FileMode = "tree" | "quick";
 function Folder({
   directory,
   path,
@@ -203,6 +204,8 @@ export function FilePanel({
   mode,
   request,
   setMode,
+  openProjectSearch,
+  projectSearchEnabled,
   open,
   beforeMutation,
   beforeDelete,
@@ -217,6 +220,8 @@ export function FilePanel({
   mode: FileMode;
   request: number;
   setMode: (mode: FileMode) => void;
+  openProjectSearch?: () => void;
+  projectSearchEnabled?: boolean;
   open: (path: string, line?: number) => void;
   beforeMutation: (action: () => void) => void;
   beforeDelete?: (action: () => void) => void;
@@ -396,7 +401,6 @@ export function FilePanel({
   }
   const [query, setQuery] = useState("");
   useEffect(() => setMenu(null), [mode, query]);
-  const [sensitive, setSensitive] = useState(false);
   const [result, setResult] = useState<Matches | null>(null);
   const [notice, setNotice] = useState({ message: "", transient: false });
   const error = notice.message;
@@ -432,8 +436,8 @@ export function FilePanel({
         await invoke<Matches>("files_search", {
           directory,
           query,
-          content: mode === "search",
-          sensitive,
+          content: false,
+          sensitive: false,
           hidden,
         })
           .then((value) => {
@@ -451,7 +455,7 @@ export function FilePanel({
       disposed = true;
       clearTimeout(timer);
     };
-  }, [directory, query, mode, sensitive, hidden, revision]);
+  }, [directory, query, mode, hidden, revision]);
   const cancelMutation = (
     <button
       ref={confirmingDelete ? cancelDelete : undefined}
@@ -464,7 +468,7 @@ export function FilePanel({
   );
   const confirmMutation = (
     <button
-      className={confirmingDelete ? "danger" : undefined}
+      className={confirmingDelete ? "danger" : creatingFile ? "primary" : undefined}
       disabled={mutating || target?.symlink || (action !== "delete" && !name.trim())}
     >
       {confirmingDelete ? tx("确认删除") : creatingFile ? tx("创建") : tx("确定")}
@@ -543,24 +547,32 @@ export function FilePanel({
         else beforeMutation(mutate);
       }}
     >
-      {confirmingDelete && (
-        <>
-          <h2 id={mutationTitle}>{tx(target.directory ? "删除目录" : "删除文件")}</h2>
-          <p className="file-delete-path">
-            {clipboardPath(`${displayDirectory(directory).replace(/[\\/]+$/, "")}/${target.path}`)}
-          </p>
-        </>
+      {hasMutationDialog && (
+        <DialogHeader id={mutationTitle} close={dismissMutation} disabled={mutating}>
+          {tx(creatingFile ? "新建文件" : target.directory ? "删除目录" : "删除文件")}
+        </DialogHeader>
       )}
-      {creatingFile && <h2 id={mutationTitle}>{tx("新建文件")}</h2>}
       {action === "delete" ? (
-        <p id={`${mutationTitle}-warning`}>
-          {tx(
-            target.directory
-              ? "永久删除目录“{p0}”及其全部子目录和文件？此操作无法撤销。"
-              : "永久删除文件“{p0}”？此操作无法撤销。",
-            { p0: target.path },
-          )}
-        </p>
+        <section className="dialog-warning">
+          <span className="dialog-warning-icon" aria-hidden="true">
+            !
+          </span>
+          <div>
+            <p className="file-delete-path">
+              {clipboardPath(
+                `${displayDirectory(directory).replace(/[\\/]+$/, "")}/${target.path}`,
+              )}
+            </p>
+            <p id={`${mutationTitle}-warning`}>
+              {tx(
+                target.directory
+                  ? "永久删除目录“{p0}”及其全部子目录和文件？此操作无法撤销。"
+                  : "永久删除文件“{p0}”？此操作无法撤销。",
+                { p0: target.path },
+              )}
+            </p>
+          </div>
+        </section>
       ) : (
         <input
           autoFocus={!creatingFile}
@@ -580,19 +592,18 @@ export function FilePanel({
         />
       )}
       {hasMutationDialog && error && <p role="alert">{localizeMessage(error)}</p>}
-      {creatingFile ? (
-        <div>
+      {target.symlink && <p>{tx("链接不能在此修改。")}</p>}
+      {hasMutationDialog ? (
+        <footer>
           {cancelMutation}
           {confirmMutation}
-        </div>
+        </footer>
       ) : (
         <>
-          {confirmingDelete && cancelMutation}
           {confirmMutation}
-          {!confirmingDelete && cancelMutation}
+          {cancelMutation}
         </>
       )}
-      {target.symlink && <p>{tx("链接不能在此修改。")}</p>}
     </form>
   );
   return (
@@ -604,30 +615,41 @@ export function FilePanel({
     >
       {resizeHandle}
       <header className="inspector-header">{headerActions}</header>
-      <div role="tablist" aria-label={tx("文件视图")} className="inspector-tabs">
-        {(
-          [
-            ["tree", tx("文件树")],
-            ["quick", tx("快速打开")],
-            ["search", tx("项目搜索")],
-          ] as const
-        )
-          .filter(([value]) => !remote || value === "tree")
-          .map(([value, label]) => (
-            <button
-              className="toolbar-icon-button"
-              title={label}
-              aria-label={label}
-              key={value}
-              role="tab"
-              aria-selected={mode === value}
-              onClick={() => setMode(value)}
-            >
-              <ToolbarIcon
-                name={value === "tree" ? "tree" : value === "quick" ? "quick" : "search"}
-              />
-            </button>
-          ))}
+      <div className="inspector-tabs">
+        <div role="tablist" aria-label={tx("文件视图")} className="file-view-modes">
+          {(
+            [
+              ["tree", tx("文件树")],
+              ["quick", tx("快速打开")],
+            ] as const
+          )
+            .filter(([value]) => !remote || value === "tree")
+            .map(([value, label]) => (
+              <button
+                className="toolbar-icon-button"
+                title={label}
+                aria-label={label}
+                key={value}
+                role="tab"
+                aria-selected={mode === value}
+                onClick={() => setMode(value)}
+              >
+                <ToolbarIcon name={value === "tree" ? "tree" : "quick"} />
+              </button>
+            ))}
+        </div>
+        {!remote && openProjectSearch && (
+          <button
+            className="toolbar-icon-button"
+            title={tx("项目搜索")}
+            aria-label={tx("项目搜索")}
+            aria-haspopup="dialog"
+            disabled={!projectSearchEnabled}
+            onClick={openProjectSearch}
+          >
+            <ToolbarIcon name="search" />
+          </button>
+        )}
       </div>
       <div className="file-options">
         {transfer && (
@@ -666,16 +688,6 @@ export function FilePanel({
         >
           <ToolbarIcon name="restart" />
         </button>
-        {mode === "search" && (
-          <label>
-            <input
-              type="checkbox"
-              checked={sensitive}
-              onChange={(event) => setSensitive(event.target.checked)}
-            />
-            {tx("区分大小写")}
-          </label>
-        )}
       </div>
       {hasMutationDialog &&
         createPortal(
@@ -712,8 +724,8 @@ export function FilePanel({
         <input
           ref={input}
           className="file-query"
-          aria-label={mode === "quick" ? tx("搜索文件路径") : tx("搜索项目内容")}
-          placeholder={mode === "quick" ? tx("输入文件名或路径") : tx("输入要查找的文本")}
+          aria-label={tx("搜索文件路径")}
+          placeholder={tx("输入文件名或路径")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -732,7 +744,7 @@ export function FilePanel({
             if (event.key === "Enter") {
               event.preventDefault();
               const hit = result?.matches[selected];
-              if (hit) open(hit.path, hit.line || undefined);
+              if (hit) open(hit.path);
             }
           }}
         />
@@ -808,37 +820,31 @@ export function FilePanel({
             {result?.matches.map((hit, index) => (
               <button
                 className={`file-hit${index === selected ? " selected" : ""}`}
-                key={`${hit.path}:${hit.line}`}
+                key={hit.path}
                 title={hit.path}
                 onFocus={() => setSelected(index)}
-                aria-haspopup={mode === "quick" ? "menu" : undefined}
+                aria-haspopup="menu"
                 onContextMenu={(event) => {
-                  if (mode !== "quick" || mutating) return;
+                  if (mutating) return;
                   event.preventDefault();
                   event.stopPropagation();
                   resultMenu(hit.path, index, event.clientX, event.clientY);
                 }}
                 onKeyDown={(event) => {
-                  if (mode !== "quick" || mutating) return;
+                  if (mutating) return;
                   if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
                     event.preventDefault();
                     const bounds = event.currentTarget.getBoundingClientRect();
                     resultMenu(hit.path, index, bounds.left, bounds.bottom);
                   }
                 }}
-                onClick={() => open(hit.path, hit.line || undefined)}
+                onClick={() => open(hit.path)}
               >
-                <span>
-                  {hit.path}
-                  {hit.line ? `:${hit.line}` : ""}
-                </span>
-                {hit.text && <small>{hit.text}</small>}
+                <span>{hit.path}</span>
               </button>
             ))}
             {result && !result.matches.length && (
-              <p className="inspector-message">
-                {mode === "search" && !query ? tx("输入文本以搜索项目。") : tx("没有匹配的文件。")}
-              </p>
+              <p className="inspector-message">{tx("没有匹配的文件。")}</p>
             )}
             {result?.partial && (
               <p className="inspector-message">{tx("已达到搜索上限，请缩小搜索范围。")}</p>

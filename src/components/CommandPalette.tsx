@@ -74,8 +74,8 @@ export function CommandPalette({
             }
           }}
         />
-        <button aria-label={tx("关闭命令面板")} onClick={close}>
-          <ToolbarIcon name="close" />
+        <button className="dialog-close" aria-label={tx("关闭命令面板")} onClick={close}>
+          <ToolbarIcon name="close" plain />
         </button>
       </header>
       <div className="command-results" role="listbox" aria-label={tx("命令")}>

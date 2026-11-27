@@ -1,3 +1,4 @@
+import { DialogHeader } from "./DialogHeader";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -54,11 +55,13 @@ export function DatabaseConnectionDialog({
   const [notice, setNotice] = useState("");
   const [componentsOpen, setComponentsOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const initialField = useRef<HTMLInputElement>(null);
   const backdrop = useDialogBackdrop(() => {
     if (!busy) close();
   });
   useEffect(() => {
     dialog.current?.showModal();
+    initialField.current?.focus();
   }, []);
   const field = <K extends keyof DatabaseConfig>(key: K, value: DatabaseConfig[K]) =>
     setConfig((previous) => ({ ...previous, [key]: value }));
@@ -185,164 +188,175 @@ export function DatabaseConnectionDialog({
           void submit();
         }}
       >
-        <h2 id="database-dialog-title">
+        <DialogHeader id="database-dialog-title" close={close} disabled={busy}>
           {connection ? tx("编辑数据库连接") : tx("添加数据库连接")}
-        </h2>
-        <fieldset disabled={busy}>
-          <label>
-            {tx("数据库类型")}
-            <select
-              value={config.kind}
-              onChange={(event) => {
-                const kind = event.target.value as DatabaseKind;
-                setConfig((previous) => ({
-                  ...previous,
-                  kind,
-                  port: databasePorts[kind],
-                  credential_id: null,
-                  auth_source: undefined,
-                  auth_mode: undefined,
-                }));
-              }}
-            >
-              {databaseKinds.map((kind) => (
-                <option value={kind} key={kind}>
-                  {databaseNames[kind]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {tx("名称")}
-            <input
-              autoFocus
-              value={config.name}
-              onChange={(event) => field("name", event.target.value)}
-              maxLength={200}
-            />
-          </label>
-          <label>
-            {tx("主机地址")}
-            <input
-              required
-              value={config.host}
-              placeholder={config.kind === "elasticsearch" ? "https://example.com" : undefined}
-              onChange={(event) => {
-                field("host", event.target.value);
-                setError("");
-              }}
-              onBlur={() => {
-                if (config.kind === "elasticsearch") normalizeAddress();
-              }}
-            />
-          </label>
-          <label>
-            {tx("端口")}
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              required
-              value={config.port}
-              onChange={(event) => field("port", Number(event.target.value))}
-            />
-          </label>
-          <label>
-            {config.kind === "oracle"
-              ? tx("Oracle 服务名")
-              : config.kind === "elasticsearch"
-                ? tx("默认索引（可选）")
-                : tx("数据库名称（可选）")}
-            <input
-              required={config.kind === "oracle"}
-              value={config.database}
-              onChange={(event) => field("database", event.target.value)}
-            />
-          </label>
-          {config.kind === "mongodb" && (
+        </DialogHeader>
+        <fieldset className="connection-form-fields" disabled={busy}>
+          <div className="dialog-field-group" role="group" aria-labelledby="database-address-title">
+            <h3 id="database-address-title">{tx("连接地址")}</h3>
             <label>
-              {tx("认证数据库")}
-              <input
-                value={config.auth_source ?? "admin"}
-                onChange={(event) => field("auth_source", event.target.value)}
-              />
-            </label>
-          )}
-          {config.kind === "elasticsearch" && (
-            <label>
-              {tx("认证方式")}
+              {tx("数据库类型")}
               <select
-                value={config.auth_mode ?? "basic"}
-                onChange={(event) => field("auth_mode", event.target.value as "basic" | "api_key")}
+                value={config.kind}
+                onChange={(event) => {
+                  const kind = event.target.value as DatabaseKind;
+                  setConfig((previous) => ({
+                    ...previous,
+                    kind,
+                    port: databasePorts[kind],
+                    credential_id: null,
+                    auth_source: undefined,
+                    auth_mode: undefined,
+                  }));
+                }}
               >
-                <option value="basic">{tx("用户名和密码")}</option>
-                <option value="api_key">{tx("API Key")}</option>
+                {databaseKinds.map((kind) => (
+                  <option value={kind} key={kind}>
+                    {databaseNames[kind]}
+                  </option>
+                ))}
               </select>
             </label>
-          )}
-          <label>
-            {tx("用户名")}
-            <input
-              value={config.username}
-              onChange={(event) => field("username", event.target.value)}
-              autoComplete="off"
-            />
-          </label>
-          <label>
-            {config.kind === "elasticsearch" && config.auth_mode === "api_key"
-              ? "API Key"
-              : tx("密码")}
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={config.credential_id ? tx("留空使用已保存密码") : ""}
-              autoComplete="new-password"
-            />
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
-            />
-            {tx("记住密码（系统凭据库）")}
-          </label>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={config.tls}
-              onChange={(event) => field("tls", event.target.checked)}
-            />
-            {tx("启用 TLS")}
-          </label>
-          {config.tls && (
             <label>
-              {tx("CA 证书路径（可选）")}
+              {tx("名称")}
               <input
-                value={config.ca_file}
-                onChange={(event) => field("ca_file", event.target.value)}
+                ref={initialField}
+                value={config.name}
+                onChange={(event) => field("name", event.target.value)}
+                maxLength={200}
               />
             </label>
-          )}
-          <label>
-            {tx("SSH 隧道")}
-            <select
-              value={config.ssh_target?.connection_id ?? ""}
-              onChange={(event) => {
-                const selected = ssh.find((item) => item.id === event.target.value);
-                field("ssh_target", selected ? sshTargetFor(selected, workspaceId) : undefined);
-              }}
-            >
-              <option value="">{tx("直连")}</option>
-              {ssh.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>{tx("TLS 验证服务器证书和主机名。SSH 隧道由所选 SSH 服务器访问数据库地址。")}</p>
+            <label>
+              {tx("主机地址")}
+              <input
+                required
+                value={config.host}
+                placeholder={config.kind === "elasticsearch" ? "https://example.com" : undefined}
+                onChange={(event) => {
+                  field("host", event.target.value);
+                  setError("");
+                }}
+                onBlur={() => {
+                  if (config.kind === "elasticsearch") normalizeAddress();
+                }}
+              />
+            </label>
+            <label>
+              {tx("端口")}
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                required
+                value={config.port}
+                onChange={(event) => field("port", Number(event.target.value))}
+              />
+            </label>
+            <label>
+              {config.kind === "oracle"
+                ? tx("Oracle 服务名")
+                : config.kind === "elasticsearch"
+                  ? tx("默认索引（可选）")
+                  : tx("数据库名称（可选）")}
+              <input
+                required={config.kind === "oracle"}
+                value={config.database}
+                onChange={(event) => field("database", event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="dialog-field-group" role="group" aria-labelledby="database-auth-title">
+            <h3 id="database-auth-title">{tx("身份验证")}</h3>
+            {config.kind === "mongodb" && (
+              <label>
+                {tx("认证数据库")}
+                <input
+                  value={config.auth_source ?? "admin"}
+                  onChange={(event) => field("auth_source", event.target.value)}
+                />
+              </label>
+            )}
+            {config.kind === "elasticsearch" && (
+              <label>
+                {tx("认证方式")}
+                <select
+                  value={config.auth_mode ?? "basic"}
+                  onChange={(event) =>
+                    field("auth_mode", event.target.value as "basic" | "api_key")
+                  }
+                >
+                  <option value="basic">{tx("用户名和密码")}</option>
+                  <option value="api_key">{tx("API Key")}</option>
+                </select>
+              </label>
+            )}
+            <label>
+              {tx("用户名")}
+              <input
+                value={config.username}
+                onChange={(event) => field("username", event.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              {config.kind === "elasticsearch" && config.auth_mode === "api_key"
+                ? "API Key"
+                : tx("密码")}
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={config.credential_id ? tx("留空使用已保存密码") : ""}
+                autoComplete="new-password"
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+              />
+              {tx("记住密码（系统凭据库）")}
+            </label>
+          </div>
+          <div className="dialog-field-group" role="group" aria-labelledby="database-options-title">
+            <h3 id="database-options-title">{tx("网络与安全")}</h3>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={config.tls}
+                onChange={(event) => field("tls", event.target.checked)}
+              />
+              {tx("启用 TLS")}
+            </label>
+            {config.tls && (
+              <label>
+                {tx("CA 证书路径（可选）")}
+                <input
+                  value={config.ca_file}
+                  onChange={(event) => field("ca_file", event.target.value)}
+                />
+              </label>
+            )}
+            <label>
+              {tx("SSH 隧道")}
+              <select
+                value={config.ssh_target?.connection_id ?? ""}
+                onChange={(event) => {
+                  const selected = ssh.find((item) => item.id === event.target.value);
+                  field("ssh_target", selected ? sshTargetFor(selected, workspaceId) : undefined);
+                }}
+              >
+                <option value="">{tx("直连")}</option>
+                {ssh.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>{tx("TLS 验证服务器证书和主机名。SSH 隧道由所选 SSH 服务器访问数据库地址。")}</p>
+          </div>
         </fieldset>
         <details onToggle={(event) => setComponentsOpen(event.currentTarget.open)}>
           <summary>{tx("安装或管理连接组件")}</summary>
@@ -357,7 +371,9 @@ export function DatabaseConnectionDialog({
           <button type="button" disabled={busy} onClick={close}>
             {tx("取消")}
           </button>
-          <button disabled={busy}>{tx("保存连接")}</button>
+          <button className="primary" disabled={busy}>
+            {tx("保存连接")}
+          </button>
         </footer>
       </form>
     </dialog>

@@ -158,7 +158,7 @@ test("local and SSH deletion retain tabs, active content and save-conflict prote
       );
       assert.equal(editor.document.id, active);
       await act(async () =>
-        document.querySelector('.file-management button[type="button"]').click(),
+        document.querySelector('.file-management footer button[type="button"]').click(),
       );
       fail = false;
       conflict = true;

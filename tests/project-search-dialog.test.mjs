@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+import { createServer } from "vite";
+import React, { act } from "react";
+import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+
+test("project search streams results, discards superseded queries and opens the selected line", async () => {
+  const dom = new JSDOM('<button id="launcher">Search</button><div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"]) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  dom.window.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  dom.window.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  const launcher = document.getElementById("launcher");
+  const started = [];
+  const cancelled = [];
+  const opened = [];
+  let previewChanged = false;
+  const first = { path: "src/中文 文件.txt", line: 4, text: "needle", range: [0, 6] };
+  const second = { path: "tests/document.txt", line: 12, text: "another needle", range: [8, 14] };
+  mockIPC((command, args) => {
+    if (command === "project_search_start") {
+      started.push(args);
+      return;
+    }
+    if (command === "project_search_cancel") {
+      cancelled.push(args.id);
+      return;
+    }
+    if (command === "project_search_preview") {
+      return {
+        lines: [{ line: args.line || 1, text: args.expected, range: null }],
+        changed: previewChanged,
+      };
+    }
+    throw Error(command);
+  });
+  try {
+    const { ProjectSearchDialog } = await server.ssrLoadModule(
+      "/src/components/ProjectSearchDialog.tsx",
+    );
+    const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+    const fallbackFocus = () => launcher;
+    const close = () => root.render(null);
+    const mount = () =>
+      root.render(
+        React.createElement(ProjectSearchDialog, {
+          directory: "/repo/worktree",
+          label: "Project / Worktree",
+          light: false,
+          close,
+          open: (...args) => opened.push(args),
+          fallbackFocus,
+        }),
+      );
+    const input = () => document.querySelector('[role="combobox"]');
+    const fill = (value) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+          input(),
+          value,
+        );
+        input().dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      });
+    const key = (key) =>
+      act(async () =>
+        input().dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true })),
+      );
+    const queryDelay = () => act(async () => new Promise((resolve) => setTimeout(resolve, 280)));
+    const emit = (request, message) => act(async () => request.events.onmessage(message));
+    const resultRows = () => [...document.querySelectorAll('[role="option"]')];
+
+    setUiLanguage("en");
+    launcher.focus();
+    await act(async () => mount());
+    assert.equal(document.activeElement, input());
+    assert.equal(started.length, 0);
+    await fill("old");
+    await queryDelay();
+    assert.equal(started[0].directory, "/repo/worktree");
+    await fill("needle");
+    assert.deepEqual(cancelled, [started[0].id]);
+    await emit(started[0], { kind: "results", matches: [first] });
+    assert.equal(resultRows().length, 0);
+    await queryDelay();
+
+    const request = started[1];
+    assert.equal(request.options.query, "needle");
+    assert.equal(request.options.content, true);
+    assert.equal(request.options.hidden, false);
+    await emit(request, { kind: "results", matches: [first] });
+    assert.equal(resultRows().length, 1);
+    assert.equal(resultRows()[0].querySelector("mark").textContent, "needle");
+    await emit(request, { kind: "results", matches: [second] });
+    await emit(request, { kind: "finished", summary: { partial: true, skipped: 0 } });
+    assert.match(document.querySelector('[role="status"]').textContent, /Partial results/);
+    assert.equal(resultRows().length, 2);
+    await key("ArrowDown");
+    assert.equal(resultRows()[1].getAttribute("aria-selected"), "true");
+    previewChanged = true;
+    await key("Enter");
+    assert.deepEqual(opened, []);
+    assert.match(
+      document.querySelector(".project-search-preview [role=status]").textContent,
+      /file has changed/,
+    );
+    previewChanged = false;
+    await act(async () => document.querySelector(".project-search-preview button").click());
+    await queryDelay();
+    const refreshed = started.at(-1);
+    await emit(refreshed, { kind: "results", matches: [second] });
+    await emit(refreshed, { kind: "finished", summary: { partial: false, skipped: 0 } });
+    await key("Enter");
+    assert.deepEqual(opened, [[second.path, second.line]]);
+    assert.equal(document.querySelector("dialog"), null);
+    assert.deepEqual(cancelled, [started[0].id]);
+
+    launcher.focus();
+    await act(async () => mount());
+    const nameMode = [...document.querySelectorAll(".project-search-modes button")].find(
+      (button) => button.textContent === "File name",
+    );
+    await act(async () => nameMode.click());
+    await fill("document.txt");
+    await queryDelay();
+    const names = started.at(-1);
+    assert.equal(names.options.content, false);
+    await emit(names, {
+      kind: "results",
+      matches: [
+        { path: "my-document.txt", line: 0, text: "", range: null },
+        { path: "docs/document.txt", line: 0, text: "", range: null },
+      ],
+    });
+    assert.equal(resultRows()[0].title, "docs/document.txt");
+    assert.equal(resultRows()[0].querySelector("mark").textContent, "document.txt");
+    await act(async () =>
+      document
+        .querySelector("dialog")
+        .dispatchEvent(new dom.window.Event("cancel", { cancelable: true })),
+    );
+    assert.equal(document.activeElement, launcher);
+    assert.deepEqual(cancelled, [started[0].id, names.id]);
+  } finally {
+    await act(async () => root.unmount());
+    clearMocks();
+    await server.close();
+    dom.window.close();
+  }
+});

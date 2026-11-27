@@ -161,6 +161,11 @@ const AgentConfigExit = lazy(() =>
   import("./components/AgentConfigPanel").then((module) => ({ default: module.AgentConfigExit })),
 );
 const NotesEditor = lazy(() => import("./components/NotesEditor"));
+const ProjectSearchDialog = lazy(() =>
+  import("./components/ProjectSearchDialog").then((module) => ({
+    default: module.ProjectSearchDialog,
+  })),
+);
 
 export function App() {
   useUiLanguage();
@@ -661,6 +666,13 @@ export function App() {
   const [gitOpen, setGitOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(true);
   const [fileMode, setFileMode] = useState<FileMode>("tree");
+  const [searchScope, setSearchScope] = useState<{
+    directory: string;
+    project: string;
+    label: string;
+  } | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const searchFallbackFocus = useCallback(() => searchButton.current, []);
   const [fileRequest, setFileRequest] = useState(0);
   const notes = useNotes();
   const agentConfig = useAgentConfig(notes.beforeExit);
@@ -1620,6 +1632,15 @@ export function App() {
   const [fileImportRevision, setFileImportRevision] = useState(0);
   const projectTitlePath =
     !documentMode && !activeRedis && !activeDatabase && !activeSsh ? selectedRunDirectory : null;
+  const projectSearch =
+    searchScope &&
+    searchScope.directory === projectTitlePath &&
+    searchScope.project === selected?.id
+      ? searchScope
+      : null;
+  useEffect(() => {
+    if (searchScope && !projectSearch) setSearchScope(null);
+  }, [searchScope, projectSearch]);
   const activeGitComparison =
     projectTitlePath && gitComparison?.directory === fileDirectory ? gitComparison.request : null;
   const gitDiffActive = activeGitComparison
@@ -1785,7 +1806,8 @@ export function App() {
       return !!activeGroup && !editor.document;
     if (id === "close") return !!editor.document || !!activeSsh || !!nextSessionToClose(workspace);
     if (id === "link") return !!activeSessionId && !editor.document;
-    if (["git", "github", "quick", "search", "chat"].includes(id) && activeSsh) return false;
+    if (id === "search") return !!projectTitlePath && !!selected;
+    if (["git", "github", "quick", "chat"].includes(id) && activeSsh) return false;
     if (id === "github") return !!selected;
     if (id === "toggleInspector") return !!fileDirectory || !!activeSsh;
     if (id === "chat") return !!chatAgent;
@@ -1879,7 +1901,13 @@ export function App() {
       setDirectoryOpen(false);
       setFilesOpen(false);
       setGitOpen((value) => !value);
-    } else if (id === "quick" || id === "search") {
+    } else if (id === "search" && projectTitlePath && selected) {
+      setSearchScope({
+        directory: projectTitlePath,
+        project: selected.id,
+        label: selectedWorktree ? `${selected.name} / ${selectedWorktree.name}` : selected.name,
+      });
+    } else if (id === "quick") {
       setGithubOpen(false);
       setDirectoryOpen(false);
       setGitOpen(false);
@@ -2209,6 +2237,7 @@ export function App() {
   const nativeMenuBlocked = !!(
     settingsOpen ||
     paletteOpen ||
+    projectSearch ||
     agentOpen ||
     editing ||
     menu ||
@@ -2592,6 +2621,10 @@ export function App() {
   const showTerminalBackground =
     showToolRail && !!activeSessionId && !editor.document && !gitDiffActive;
   const workspaceError = error || sessionSyncError;
+  const searchShortcut = shortcutLabel(
+    binding(settings, "search", runtime?.platform === "macos"),
+    runtime?.platform === "macos",
+  );
   const sidebarHeaderWidth =
     sidebarLayout(shellWidth, defaultSidebarWidth).width - workspaceBarSize;
   return (
@@ -3253,6 +3286,19 @@ export function App() {
         )}
         <div className="toolbar-global-actions">
           <button
+            ref={searchButton}
+            type="button"
+            className="toolbar-icon-button project-search-trigger"
+            aria-label={tx("项目搜索")}
+            aria-haspopup="dialog"
+            title={tx("项目搜索") + (searchShortcut ? ` (${searchShortcut})` : "")}
+            disabled={!commandAvailable("search")}
+            onClick={() => runCommand("search")}
+          >
+            <ToolbarIcon name="search" />
+            <span>{tx("项目搜索")}</span>
+          </button>
+          <button
             type="button"
             className="toolbar-icon-button"
             aria-label="Agent"
@@ -3907,6 +3953,8 @@ export function App() {
           dropEnabled={!!importDirectory && fileMode === "tree"}
           dropActive={fileDropTarget === "import"}
           setMode={setFileMode}
+          openProjectSearch={() => runCommand("search")}
+          projectSearchEnabled={commandAvailable("search")}
           open={(path, line) => void editor.open(fileDirectory, path, line)}
           beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
           beforeDelete={(action) => void editor.guardMutation(action)}
@@ -3979,6 +4027,18 @@ export function App() {
           run={runCommand}
           close={() => setPaletteOpen(false)}
         />
+      )}
+      {projectSearch && (
+        <Suspense>
+          <ProjectSearchDialog
+            directory={projectSearch.directory}
+            label={projectSearch.label}
+            light={isLightInterfaceTheme(settings.interfaceTheme, light)}
+            fallbackFocus={searchFallbackFocus}
+            close={() => setSearchScope(null)}
+            open={(path, line) => void editor.open(projectSearch.directory, path, line)}
+          />
+        </Suspense>
       )}
       {updates.confirmation !== null && <UpdateInstallDialog updates={updates} />}
       {settingsOpen && runtime && (

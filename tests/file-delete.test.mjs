@@ -134,7 +134,7 @@ test("file deletion requires explicit confirmation, preserves save guards and re
         );
         assert.match(message, language === "en" ? /cannot be undone/ : /无法撤销/);
         assert.equal(writes.length, 0);
-        await click(document.querySelector('.file-management button[type="button"]'));
+        await click(document.querySelector('.file-management footer button[type="button"]'));
         assert.equal(document.querySelector(".file-management"), null);
         assert.equal(writes.length, 0);
         assert.equal(document.activeElement.title, "folder");
@@ -159,7 +159,7 @@ test("file deletion requires explicit confirmation, preserves save guards and re
         assert.match(fileWarning.textContent, /file\.txt/);
         assert.doesNotMatch(fileWarning.textContent, /subdirectories|子目录/);
         assert.equal(document.activeElement.textContent, language === "en" ? "Cancel" : "取消");
-        await click(document.querySelector('.file-management button[type="button"]'));
+        await click(document.querySelector('.file-management footer button[type="button"]'));
         assert.equal(document.activeElement.dataset.path, "file.txt");
         assert.equal(writes.length, 0);
         await click(await menuFor("file.txt"));

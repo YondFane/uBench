@@ -232,7 +232,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       [...document.querySelectorAll(".app-shell > .toolbar .toolbar-global-actions button")].map(
         (button) => button.title,
       ),
-      ["Agent", "Settings"],
+      ["Project search (⌘+⇧+F)", "Agent", "Settings"],
     );
     assert.equal(
       document.querySelector(".sidebar-top-actions button").classList.contains("sidebar-add"),

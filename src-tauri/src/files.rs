@@ -1,8 +1,8 @@
+use crate::project_search::{scan, ProjectSearch, SearchMatch, SearchOptions, SearchSummary};
 use base64::Engine;
 use ignore::WalkBuilder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -10,7 +10,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
 };
-use std::time::{Duration, Instant};
 use tauri::Manager;
 
 pub(crate) const TEXT_LIMIT: usize = 2 * 1024 * 1024;
@@ -400,7 +399,7 @@ pub async fn file_reveal(
 pub(crate) fn version(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore::Walk {
+pub(crate) fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore::Walk {
     WalkBuilder::new(path)
         .hidden(!hidden)
         .git_ignore(true)
@@ -687,17 +686,12 @@ fn save(
     Ok(version(text.as_bytes()))
 }
 #[derive(Serialize)]
-pub struct Match {
-    path: String,
-    line: usize,
-    text: String,
-}
-#[derive(Serialize)]
 pub struct Search {
-    matches: Vec<Match>,
-    partial: bool,
-    skipped: usize,
+    matches: Vec<SearchMatch>,
+    #[serde(flatten)]
+    summary: SearchSummary,
 }
+
 fn search(
     directory: &str,
     query: &str,
@@ -705,120 +699,31 @@ fn search(
     sensitive: bool,
     hidden: bool,
 ) -> Result<Search, String> {
-    let (root, _) = resolve(directory, "")?;
-    if query.len() > 500 {
-        return Err("搜索内容过长。".into());
-    }
-    let mut result = Search {
-        matches: vec![],
-        partial: false,
-        skipped: 0,
+    let options = SearchOptions {
+        query: query.into(),
+        content,
+        sensitive,
+        hidden,
+        whole_word: false,
+        regex: false,
+        mask: String::new(),
     };
-    if content && query.is_empty() {
-        return Ok(result);
-    }
-    let needle = if sensitive {
-        query.to_owned()
-    } else {
-        query.to_lowercase()
-    };
-    let started = Instant::now();
-    let mut bytes_remaining = 32 * 1024 * 1024usize;
-    for (index, item) in walker(&root, hidden, Some(40)).enumerate() {
-        if index >= 30000 || started.elapsed() > Duration::from_secs(3) {
-            result.partial = true;
-            break;
-        }
-        let item = match item {
-            Ok(item) => item,
-            Err(_) => {
-                result.skipped += 1;
-                continue;
-            }
-        };
-        if !item.file_type().is_some_and(|kind| kind.is_file()) {
-            continue;
-        }
-        let Some(path) = item.path().strip_prefix(&root).ok().and_then(Path::to_str) else {
-            result.skipped += 1;
-            continue;
-        };
-        let path = path.replace(std::path::MAIN_SEPARATOR, "/");
-        if !content {
-            let candidate = if sensitive {
-                Cow::Borrowed(path.as_str())
-            } else {
-                Cow::Owned(path.to_lowercase())
-            };
-            if needle
-                .split_whitespace()
-                .all(|part| candidate.contains(part))
-            {
-                result.matches.push(Match {
-                    path,
-                    line: 0,
-                    text: String::new(),
-                });
-            }
-        } else {
-            let bytes = match read_bytes(item.path(), 512 * 1024) {
-                Ok(bytes) => bytes,
-                Err(_) => {
-                    result.skipped += 1;
-                    continue;
-                }
-            };
-            if bytes.len() > bytes_remaining {
-                result.partial = true;
-                break;
-            }
-            bytes_remaining -= bytes.len();
-            if bytes.contains(&0) {
-                continue;
-            }
-            let Ok(text) = std::str::from_utf8(&bytes) else {
-                continue;
-            };
-            // Match the editor's line numbering for LF, CRLF, and CR files.
-            // 对 LF、CRLF 和 CR 文件使用与编辑器一致的行号。
-            let normalized = if text.contains('\r') {
-                Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
-            } else {
-                Cow::Borrowed(text)
-            };
-            for (line, value) in normalized.lines().enumerate() {
-                let candidate = if sensitive {
-                    Cow::Borrowed(value)
-                } else {
-                    Cow::Owned(value.to_lowercase())
-                };
-                if candidate.contains(&needle) {
-                    result.matches.push(Match {
-                        path: path.clone(),
-                        line: line + 1,
-                        text: value.chars().take(240).collect(),
-                    });
-                    if result.matches.len() >= 300 {
-                        break;
-                    }
-                }
-            }
-        }
-        if result.matches.len() >= 300 {
-            result.partial = true;
-            break;
-        }
-    }
+    let mut matches = Vec::new();
+    let summary = scan(directory, &options, &AtomicBool::new(false), |batch| {
+        matches.extend(batch);
+        true
+    })?;
     if !content {
-        result.matches.sort_by(|a, b| {
+        matches.sort_by(|a, b| {
             a.path
                 .len()
                 .cmp(&b.path.len())
                 .then_with(|| a.path.cmp(&b.path))
         });
     }
-    Ok(result)
+    Ok(Search { matches, summary })
 }
+
 #[tauri::command]
 pub async fn files_list(directory: String, path: String, hidden: bool) -> Result<Listing, String> {
     tauri::async_runtime::spawn_blocking(move || list(&directory, &path, hidden))
@@ -845,12 +750,14 @@ pub async fn file_save(
 }
 #[tauri::command]
 pub async fn files_search(
+    state: tauri::State<'_, ProjectSearch>,
     directory: String,
     query: String,
     content: bool,
     sensitive: bool,
     hidden: bool,
 ) -> Result<Search, String> {
+    let _worker = state.search_worker.lock().await;
     tauri::async_runtime::spawn_blocking(move || {
         search(&directory, &query, content, sensitive, hidden)
     })

@@ -719,7 +719,9 @@ export function UnsavedDialog({ editor }: { editor: ReturnType<typeof useFileDoc
         <button onClick={editor.cancel} autoFocus>
           {tx("保留编辑")}
         </button>
-        <button onClick={() => void editor.discard()}>{tx("放弃修改并继续")}</button>
+        <button className="danger" onClick={() => void editor.discard()}>
+          {tx("放弃修改并继续")}
+        </button>
       </div>
     </dialog>
   );

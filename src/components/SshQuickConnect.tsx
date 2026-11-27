@@ -1,3 +1,4 @@
+import { DialogHeader } from "./DialogHeader";
 import { useEffect, useRef, useState } from "react";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -14,11 +15,13 @@ export function SshQuickConnect({
 }) {
   useUiLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
+  const initialField = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const backdrop = useDialogBackdrop(close);
   useEffect(() => {
     dialog.current?.showModal();
+    initialField.current?.focus();
   }, []);
   return (
     <dialog
@@ -45,11 +48,13 @@ export function SshQuickConnect({
           else setError(tx("无法保存连接，未启动 SSH 登录。"));
         }}
       >
-        <h2 id="ssh-quick-title">{tx("快速 SSH 连接")}</h2>
+        <DialogHeader id="ssh-quick-title" close={close}>
+          {tx("快速 SSH 连接")}
+        </DialogHeader>
         <label>
           {tx("SSH 地址")}
           <input
-            autoFocus
+            ref={initialField}
             required
             value={address}
             maxLength={800}

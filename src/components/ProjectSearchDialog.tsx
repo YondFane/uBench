@@ -1,0 +1,667 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { highlightCode } from "@lezer/highlight";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { fileCodeHighlightStyle, fileLanguage } from "../lib/file-code";
+import { displayLocalPath } from "../lib/file-target";
+import { localizeMessage, tx } from "../lib/i18n";
+import { useDialogBackdrop } from "../lib/useDialogBackdrop";
+import { useUiLanguage } from "../lib/useUiLanguage";
+import { FileTypeIcon } from "./FileTypeIcon";
+import { ToolbarIcon } from "./SidebarIcon";
+
+type Mode = "content" | "name";
+type Snippet = { text: string; range: [number, number] | null };
+type Hit = Snippet & { path: string; line: number };
+type PreviewLine = Snippet & { line: number };
+type Preview = { lines: PreviewLine[]; changed: boolean };
+type SearchOptions = {
+  query: string;
+  content: boolean;
+  sensitive: boolean;
+  hidden: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+  mask: string;
+};
+type Summary = { partial: boolean; skipped: number };
+type SearchEvent =
+  | { kind: "results"; matches: Hit[] }
+  | { kind: "finished"; summary: Summary }
+  | { kind: "failed"; error: string };
+type SearchResult = {
+  options: SearchOptions;
+  revision: number;
+  matches: Hit[];
+  summary?: Summary;
+  error?: string;
+};
+
+const styles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
+const emptyMatches: Hit[] = [];
+let requestSequence = 0;
+
+function basename(path: string) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+function rank(path: string, query: string, sensitive: boolean) {
+  const name = sensitive ? basename(path) : basename(path).toLowerCase();
+  const needle = sensitive ? query : query.toLowerCase();
+  if (name === needle) return 0;
+  if (name.startsWith(needle)) return 1;
+  if (name.includes(needle)) return 2;
+  return 3;
+}
+
+function hitKey(hit: Hit) {
+  return hit.path + ":" + hit.line;
+}
+
+function marked(text: string, range: Snippet["range"], offset = 0) {
+  if (!range || range[1] <= offset || range[0] >= offset + text.length) return text;
+  const start = Math.max(0, range[0] - offset);
+  const end = Math.min(text.length, range[1] - offset);
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark>{text.slice(start, end)}</mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
+function PreviewCode({
+  path,
+  lines,
+  selectedLine,
+  light,
+}: {
+  path: string;
+  lines: PreviewLine[];
+  selectedLine: number;
+  light: boolean;
+}) {
+  const language = fileLanguage(path);
+  const style = light ? styles.light : styles.dark;
+  type Token = { text: string; classes: string; offset: number };
+  const [highlighted, setHighlighted] = useState<{
+    lines: PreviewLine[];
+    style: typeof style;
+    tokens: Token[][];
+  }>();
+  useEffect(() => {
+    if (!language) return;
+    let current = true;
+    void language.load().then(
+      (support) => {
+        if (!current) return;
+        const source = lines.map((row) => row.text).join("\n");
+        const tokens: Token[][] = lines.map(() => []);
+        let line = 0;
+        let offset = 0;
+        try {
+          highlightCode(
+            source,
+            support.language.parser.parse(source),
+            style,
+            (text, classes) => {
+              tokens[line]?.push({ text, classes, offset });
+              offset += text.length;
+            },
+            () => {
+              line++;
+              offset = 0;
+            },
+          );
+          setHighlighted({ lines, style, tokens });
+        } catch {
+          // Keep the plain preview when a parser cannot read a cropped snippet.
+          // 语法分析器无法处理截取片段时，继续显示纯文本预览。
+        }
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [language, lines, style]);
+  const tokens =
+    highlighted?.lines === lines && highlighted.style === style ? highlighted.tokens : null;
+  return (
+    <div className="project-search-code">
+      {tokens && <style>{style.module?.getRules()}</style>}
+      {lines.map((row, index) => (
+        <div key={row.line} data-current={row.line === selectedLine || undefined}>
+          <span aria-hidden="true">{row.line}</span>
+          <code>
+            {tokens?.[index]?.length
+              ? tokens[index].map((token) => (
+                  <span className={token.classes} key={token.offset}>
+                    {marked(token.text, row.range, token.offset)}
+                  </span>
+                ))
+              : marked(row.text || " ", row.range)}
+          </code>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ProjectSearchDialog({
+  directory,
+  label,
+  light,
+  close,
+  open,
+  fallbackFocus,
+}: {
+  directory: string;
+  label: string;
+  light: boolean;
+  close: () => void;
+  open: (path: string, line?: number) => void;
+  fallbackFocus: () => HTMLElement | null;
+}) {
+  useUiLanguage();
+  const title = useId();
+  const resultId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const maskInput = useRef<HTMLInputElement>(null);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const opening = useRef(false);
+  const activation = useRef<AbortController | null>(null);
+  const backdrop = useDialogBackdrop(close);
+  const [mode, setMode] = useState<Mode>("content");
+  const [queries, setQueries] = useState({ content: "", name: "" });
+  const [composing, setComposing] = useState(false);
+  const [sensitive, setSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const [mask, setMask] = useState("");
+  const [showMask, setShowMask] = useState(false);
+  const [result, setResult] = useState<SearchResult>();
+  const [revision, setRevision] = useState(0);
+  const [selectedKey, setSelectedKey] = useState("");
+  const [preview, setPreview] = useState<{
+    hit: Hit;
+    revision: number;
+    data?: Preview;
+    error?: string;
+  }>();
+  const previewQueue = useRef(Promise.resolve());
+  const query = queries[mode];
+  const content = mode === "content";
+  const options = useMemo<SearchOptions>(
+    () => ({
+      query: content ? query : query.trim(),
+      content,
+      sensitive,
+      hidden: false,
+      wholeWord: content && wholeWord,
+      regex: content && regex,
+      mask,
+    }),
+    [query, content, sensitive, wholeWord, regex, mask],
+  );
+  const current =
+    !composing && result?.options === options && result.revision === revision ? result : null;
+  const pending = !!options.query && !composing && !current?.summary && !current?.error;
+  const hits = useMemo(() => {
+    const matches = current?.matches ?? emptyMatches;
+    if (content) return matches;
+    return [...matches].sort(
+      (a, b) =>
+        rank(a.path, options.query, sensitive) - rank(b.path, options.query, sensitive) ||
+        a.path.length - b.path.length ||
+        a.path.localeCompare(b.path),
+    );
+  }, [current?.matches, content, options.query, sensitive]);
+  const namePattern = useMemo(() => {
+    if (content || !options.query) return null;
+    const words = options.query
+      .split(/\s+/)
+      .map((word) => word.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
+    return new RegExp(words.join("|"), sensitive ? "u" : "iu");
+  }, [content, options.query, sensitive]);
+  const selected = hits.find((hit) => hitKey(hit) === selectedKey) ?? hits[0];
+  const selection = selected ? hits.indexOf(selected) : -1;
+  const currentPreview =
+    preview?.hit === selected && preview?.revision === revision ? preview : undefined;
+  const queuePreview = useCallback(
+    (hit: Hit, isCurrent: () => boolean) => {
+      const request = previewQueue.current.then(() =>
+        isCurrent()
+          ? invoke<Preview>("project_search_preview", {
+              directory,
+              path: hit.path,
+              line: hit.line,
+              expected: hit.text,
+              options,
+            })
+          : null,
+      );
+      previewQueue.current = request.then(
+        () => {},
+        () => {},
+      );
+      return request;
+    },
+    [directory, options],
+  );
+  const fileCount = useMemo(() => new Set(hits.map((hit) => hit.path)).size, [hits]);
+
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    const previous = document.activeElement;
+    node.showModal();
+    input.current?.focus();
+    return () => {
+      node.close();
+      if (!opening.current) {
+        if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) {
+          previous.focus({ preventScroll: true });
+        } else {
+          fallbackFocus()?.focus({ preventScroll: true });
+        }
+      }
+    };
+  }, [fallbackFocus]);
+
+  useEffect(() => {
+    if (!options.query || composing) return;
+    let disposed = false;
+    let finished = false;
+    let started: Promise<void> | undefined;
+    const id = String(++requestSequence);
+    const timer = window.setTimeout(() => {
+      const events = new Channel<SearchEvent>();
+      events.onmessage = (event) => {
+        if (disposed) return;
+        if (event.kind !== "results") finished = true;
+        setResult((previous) => {
+          const matches =
+            previous?.options === options && previous.revision === revision ? previous.matches : [];
+          if (event.kind === "results") {
+            return { options, revision, matches: [...matches, ...event.matches] };
+          }
+          return event.kind === "finished"
+            ? { options, revision, matches, summary: event.summary }
+            : { options, revision, matches, error: event.error };
+        });
+      };
+      started = invoke<void>("project_search_start", { id, directory, options, events });
+      void started.catch((error) => {
+        if (!disposed) setResult({ options, revision, matches: [], error: String(error) });
+      });
+    }, 250);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      if (started && !finished) {
+        void started.then(() => invoke("project_search_cancel", { id })).catch(() => {});
+      }
+    };
+  }, [directory, options, revision, composing]);
+
+  useEffect(() => {
+    selectedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selection, selected]);
+
+  useLayoutEffect(
+    () => () => {
+      activation.current?.abort();
+      activation.current = null;
+    },
+    [selected, queuePreview],
+  );
+
+  useEffect(() => {
+    if (!selected) return;
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      void queuePreview(selected, () => !disposed).then(
+        (data) => {
+          if (data && !disposed) setPreview({ hit: selected, revision, data });
+        },
+        (reason) => {
+          if (!disposed) setPreview({ hit: selected, revision, error: String(reason) });
+        },
+      );
+    }, 75);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [queuePreview, revision, selected]);
+
+  async function activate() {
+    if (!selected || currentPreview?.data?.changed || opening.current || activation.current) return;
+    if (selected.line) {
+      const controller = new AbortController();
+      activation.current = controller;
+      try {
+        const data = await queuePreview(selected, () => !controller.signal.aborted);
+        if (!data || controller.signal.aborted) return;
+        if (data.changed) {
+          setPreview({ hit: selected, revision, data });
+          return;
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted)
+          setPreview({ hit: selected, revision, error: String(reason) });
+        return;
+      } finally {
+        if (activation.current === controller) activation.current = null;
+      }
+    }
+    opening.current = true;
+    close();
+    open(selected.path, selected.line || undefined);
+  }
+
+  function changeMode(next: Mode) {
+    setMode(next);
+    setSelectedKey("");
+    input.current?.focus();
+  }
+
+  function markedName(text: string) {
+    const hit = namePattern?.exec(text);
+    return marked(text, hit ? [hit.index, hit.index + hit[0].length] : null);
+  }
+
+  function resultRow(hit: Hit, index: number) {
+    const active = selected === hit;
+    return (
+      <button
+        type="button"
+        id={resultId + "-" + index}
+        role="option"
+        tabIndex={-1}
+        aria-selected={active}
+        className={content ? "project-search-match" : "project-search-file"}
+        ref={active ? selectedRow : undefined}
+        key={hitKey(hit)}
+        title={hit.path + (hit.line ? ":" + hit.line : "")}
+        onClick={() => {
+          setSelectedKey(hitKey(hit));
+          input.current?.focus({ preventScroll: true });
+        }}
+        onDoubleClick={activate}
+      >
+        {content ? (
+          <>
+            <code>{marked(hit.text, hit.range)}</code>
+            <span className="project-search-result-location">
+              <FileTypeIcon filename={basename(hit.path)} />
+              <span>{basename(hit.path)}</span>
+              <span className="project-search-result-line">{hit.line}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            <FileTypeIcon filename={basename(hit.path)} />
+            <strong>{markedName(basename(hit.path))}</strong>
+            <span>
+              {markedName(
+                hit.path.includes("/") ? hit.path.slice(0, hit.path.lastIndexOf("/")) : "",
+              )}
+            </span>
+          </>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <dialog
+      {...backdrop}
+      ref={dialog}
+      className="name-dialog project-search-dialog"
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!composing) close();
+      }}
+    >
+      <header className="project-search-header">
+        <h2 id={title}>{tx("项目搜索")}</h2>
+        <span title={displayLocalPath(directory)}>{label}</span>
+        <button type="button" className="dialog-close" aria-label={tx("关闭搜索")} onClick={close}>
+          <ToolbarIcon name="close" plain />
+        </button>
+      </header>
+      <div className="project-search-controls">
+        <label className="project-search-query">
+          <ToolbarIcon name="search" />
+          <input
+            ref={input}
+            value={query}
+            maxLength={500}
+            autoComplete="off"
+            spellCheck={false}
+            role="combobox"
+            aria-label={content ? tx("搜索项目内容") : tx("搜索文件路径")}
+            aria-autocomplete="none"
+            aria-expanded={hits.length > 0}
+            aria-controls={resultId}
+            aria-activedescendant={selection >= 0 ? resultId + "-" + selection : undefined}
+            placeholder={content ? tx("输入要查找的文本") : tx("输入文件名或路径")}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setQueries((previous) => ({ ...previous, [mode]: value }));
+              setSelectedKey("");
+            }}
+            onKeyDown={(event) => {
+              if (composing || event.nativeEvent.isComposing) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const next =
+                  hits[
+                    Math.max(
+                      0,
+                      Math.min(hits.length - 1, selection + (event.key === "ArrowDown" ? 1 : -1)),
+                    )
+                  ];
+                if (next) setSelectedKey(hitKey(next));
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                activate();
+              }
+            }}
+          />
+        </label>
+        <div className="project-search-options">
+          <button
+            type="button"
+            aria-label={tx("区分大小写")}
+            aria-pressed={sensitive}
+            title={tx("区分大小写")}
+            onClick={() => {
+              setSelectedKey("");
+              setSensitive((value) => !value);
+            }}
+          >
+            Aa
+          </button>
+          {content && (
+            <>
+              <button
+                type="button"
+                aria-label={tx("全词匹配")}
+                aria-pressed={wholeWord}
+                title={tx("全词匹配")}
+                onClick={() => {
+                  setSelectedKey("");
+                  setWholeWord((value) => !value);
+                }}
+              >
+                {tx("全词")}
+              </button>
+              <button
+                type="button"
+                aria-label={tx("正则表达式")}
+                aria-pressed={regex}
+                title={tx("正则表达式")}
+                onClick={() => {
+                  setSelectedKey("");
+                  setRegex((value) => !value);
+                }}
+              >
+                .*
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            aria-expanded={showMask}
+            title={mask || undefined}
+            onClick={() => {
+              setShowMask((value) => !value);
+              if (!showMask) requestAnimationFrame(() => maskInput.current?.focus());
+            }}
+          >
+            {mask ? tx("文件筛选") : tx("全部文件")} <span aria-hidden="true">▾</span>
+          </button>
+        </div>
+        {showMask && (
+          <input
+            className="project-search-mask"
+            ref={maskInput}
+            aria-label={tx("文件筛选")}
+            placeholder={tx("例如 *.py,*.md")}
+            value={mask}
+            maxLength={500}
+            onChange={(event) => {
+              setSelectedKey("");
+              setMask(event.target.value);
+            }}
+          />
+        )}
+      </div>
+      <div className="project-search-modes" role="group" aria-label={tx("搜索方式")}>
+        <button type="button" aria-pressed={content} onClick={() => changeMode("content")}>
+          {tx("内容")}
+        </button>
+        <button type="button" aria-pressed={!content} onClick={() => changeMode("name")}>
+          {tx("文件名")}
+        </button>
+      </div>
+      <div className="project-search-panes">
+        <section aria-label={tx("结果")}>
+          <div className="project-search-pane-title">
+            <strong>{tx("结果")}</strong>
+            <span role="status">
+              {pending && tx("正在搜索…")}
+              {!pending && current?.summary?.partial && tx("部分结果")}
+              {hits.length > 0 && (pending || current?.summary?.partial) && " · "}
+              {hits.length > 0 &&
+                (content
+                  ? tx("{p0} 个匹配行 · {p1} 个文件", { p0: hits.length, p1: fileCount })
+                  : tx("{p0} 个文件", { p0: hits.length }))}
+            </span>
+          </div>
+          <div
+            className="project-search-results"
+            id={resultId}
+            role="listbox"
+            aria-label={tx("结果")}
+            aria-busy={pending}
+          >
+            {hits.map(resultRow)}
+          </div>
+          {!hits.length && !pending && !current?.error && (
+            <p className="project-search-message">
+              {current?.summary?.partial
+                ? tx("已达到搜索上限，请缩小搜索范围。")
+                : current?.summary
+                  ? tx("没有匹配的文件。")
+                  : content
+                    ? tx("输入文本以搜索项目。")
+                    : tx("输入文件名或路径")}
+            </p>
+          )}
+          {current?.error && (
+            <p role="alert" className="project-search-message">
+              {localizeMessage(current.error)}
+            </p>
+          )}
+          {!!current?.summary?.skipped && (
+            <p className="project-search-message">
+              {tx("已跳过 {p0} 个过大或无法读取的文件。", { p0: current.summary.skipped })}
+            </p>
+          )}
+        </section>
+        <section aria-label={tx("预览")} className="project-search-preview">
+          <div className="project-search-pane-title">
+            <div className="project-search-preview-title">
+              <strong>{selected ? basename(selected.path) : tx("预览")}</strong>
+              {selected && (
+                <span className="project-search-location" title={selected.path}>
+                  {selected.path}
+                  {selected.line > 0 && ":" + selected.line}
+                </span>
+              )}
+            </div>
+            <span>{tx("只读预览")}</span>
+          </div>
+          {selected && (
+            <>
+              {currentPreview?.data?.changed ? (
+                <p className="project-search-message" role="status">
+                  {tx("文件内容已变化，请重新搜索。")}{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedKey("");
+                      setRevision((value) => value + 1);
+                    }}
+                  >
+                    {tx("重新搜索")}
+                  </button>
+                </p>
+              ) : currentPreview?.data ? (
+                <PreviewCode
+                  path={selected.path}
+                  lines={currentPreview.data.lines}
+                  selectedLine={selected.line}
+                  light={light}
+                />
+              ) : (
+                <p className="project-search-message" role="status">
+                  {currentPreview?.error
+                    ? localizeMessage(currentPreview.error)
+                    : tx("正在读取预览…")}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+      <footer className="project-search-footer">
+        <span>
+          <kbd>↑</kbd> <kbd>↓</kbd> {tx("选择结果")}
+        </span>
+        <span>
+          <kbd>{tx("回车")}</kbd> {tx("打开")}
+        </span>
+        <span>
+          <kbd>{tx("退出键")}</kbd> {tx("关闭")}
+        </span>
+        <button
+          type="button"
+          className="primary"
+          disabled={!selected || !!currentPreview?.data?.changed}
+          onClick={activate}
+        >
+          {tx("在编辑器中打开")}
+        </button>
+      </footer>
+    </dialog>
+  );
+}

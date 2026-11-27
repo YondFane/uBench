@@ -1771,7 +1771,7 @@ export function Sidebar({
               <button ref={cancelRemoval} type="button" onClick={() => setRemoval(null)}>
                 {tx("取消")}
               </button>
-              <button type="submit" disabled={!removalAllowed}>
+              <button className="danger" type="submit" disabled={!removalAllowed}>
                 {tx("确认移除")}
               </button>
             </div>

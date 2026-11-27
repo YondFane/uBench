@@ -199,14 +199,16 @@ const toolbarPaths = {
 export function ToolbarIcon({
   name,
   running = false,
+  plain = false,
 }: {
   name: keyof typeof toolbarPaths | "git";
   running?: boolean;
+  plain?: boolean;
 }) {
   useUiLanguage();
 
   if (name === "git") return <SidebarIcon name="branch" />;
-  if (name === "close")
+  if (name === "close" && !plain)
     return (
       <svg
         className="toolbar-icon close-icon"
