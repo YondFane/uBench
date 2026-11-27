@@ -1735,6 +1735,42 @@ remount restoration, failed preference writes and narrow layout bounds. The fron
 366 checks, with ten conditional skips. Type checking, production build, localization and
 changed-file format/documentation checks pass.
 
+### Commit selected Git changes
+
+Open **Git** on the right rail and check files in **Staged**, **Changes**, or **Untracked files**.
+Click a file name separately to review its diff. Groups can collapse, and the checkboxes keep their
+state when you switch between the list and directory tree.
+
+1. Expand **Commit** at the bottom of the panel.
+2. Enter a commit message.
+3. Choose **Commit N files**. The local branch advances and the changes and history views refresh.
+
+For a file with both staged and working changes, check one version. **Staged** uses the index
+version, and the working edits remain available afterward. **Changes** uses the whole file on disk.
+Save unsaved editor changes before committing the working version. Checkboxes and messages stay with
+their project, Worktree and branch while the app is open.
+
+Only checked paths enter the commit. Other staged files keep their index entries, including files
+outside the selected project folder. Resolve conflicts or complete an active merge, rebase, cherry
+pick or revert before using the panel.
+
+Git runs configured hooks and signing while preparing the commit with a private HEAD and index. Use
+the terminal for hooks that require the checked-out branch or the published index. If the branch
+advances and the index write fails, the panel shows the new commit and offers **Retry index sync**
+while the app is open.
+
+#### Local commit validation
+
+Real Git fixtures cover staged and working versions of the same file, the first commit, renames,
+deletes, linked Worktrees, other staged files, hook failures and guarded index retries. Component
+tests cover draft retention, keyboard selection, dirty files, failed commits and retrying only the
+index write.
+
+An isolated Linux Tauri window verified a mixed commit and refreshed history. The two selected paths
+entered the commit, an unrelated staged file stayed staged and the later edits to the committed
+staged file remained in the working tree. The compact layout was checked at 640 pixels. macOS and
+Windows runtime validation remains pending.
+
 ### Git commit history
 
 The bottom Git panel opens to the selected checkout. Choose a named branch or tag to preview its

@@ -550,6 +550,8 @@ fn main() {
             git::git_branch_action,
             git::git_switch_branch,
             git::git_snapshot,
+            git::commit::git_commit_selected,
+            git::commit::git_sync_commit_index,
             git::git_file_status,
             git::git_rollback_file,
             git::git_diff,

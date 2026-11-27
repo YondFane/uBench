@@ -44,6 +44,17 @@ test("a narrow desktop keeps the inspector within the actual remaining width", (
   }
 });
 
+test("narrow Git changes panels reserve room for selecting and committing files", () => {
+  for (const available of [392, 406, 448]) {
+    const layout = inspectorLayout(available, 0.35, true);
+    assert.equal(layout.width, 216);
+    assert.ok(available - layout.width >= 160);
+    assert.equal(inspectorDragLayout(available, 30, true).hidden, true);
+    assert.equal(inspectorDragLayout(available, 31, true).width, 216);
+  }
+  assert.equal(inspectorLayout(852, 0.35, true).width, inspectorLayout(852, 0.35).width);
+});
+
 test("inspector columns require renderable content instead of only an open preference", () => {
   const panels = { files: false, directory: false, git: false, github: false };
   for (const key of Object.keys(panels)) {

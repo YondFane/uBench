@@ -76,6 +76,9 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 从左下角打开 **Git 历史**，查看分支和提交。右侧 **Git**
 只显示所选项目或 Worktree 的未提交文件。[Git 历史指南](docs/features.zh-CN.md#git-提交历史)。
 
+在右侧 **Git → 变更** 勾选文件，展开**提交**并填写信息，即可提交到当前本地分支。
+[Git 提交指南](docs/features.zh-CN.md#提交选中的-git-变更)。
+
 点击顶栏「项目搜索」或按 Cmd+Shift+F（Windows、Linux 为 Ctrl+Alt+F），在所选本地项目或 Worktree 中查找内容与文件名，预览后可在编辑器中打开。[项目搜索指南](docs/features.zh-CN.md#项目搜索)。
 
 检测到 PyCharm 后，选择「工作目录 → 在 PyCharm 中打开」即可打开所选的本地项目或 Worktree。

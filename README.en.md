@@ -90,6 +90,9 @@ Open **Git history** from the bottom left for branches and commits. The **Git** 
 shows only the selected project or Worktree's uncommitted changes.
 [Git history guide](docs/features.md#git-commit-history).
 
+Check files in **Git → Changes**, expand **Commit**, and submit to the current local branch.
+[Git commit guide](docs/features.md#commit-selected-git-changes).
+
 Use **Project search** in the toolbar, or press Cmd+Shift+F on macOS or Ctrl+Alt+F on Windows and
 Linux, to search the selected local project or Worktree. Preview a result and open it in the editor.
 [Project search guide](docs/features.md#project-search).

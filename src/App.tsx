@@ -72,6 +72,7 @@ import { AgentPanel, notificationKey } from "./components/AgentPanel";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { DirectoryPanel } from "./components/DirectoryPanel";
 import { GitPanel, type GitComparison } from "./components/GitPanel";
+import type { GitCommitDraft } from "./lib/git-commit";
 import { GitHistoryDock } from "./components/GitHistoryDock";
 import { BranchSelector } from "./components/BranchSelector";
 import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
@@ -220,6 +221,7 @@ export function App() {
   } | null>(null);
   const [inspectorCollapseHint, setInspectorCollapseHint] = useState(false);
   const [resizingSidebar, setResizingSidebar] = useState(false);
+  const [gitOpen, setGitOpen] = useState(false);
   const [gitDockOpen, setGitDockOpen] = useState(false);
   const [gitComparison, setGitComparison] = useState<{
     directory: string;
@@ -282,7 +284,7 @@ export function App() {
   function applyPanelLayout(width: number, ratio: number) {
     const shell = shellElement.current;
     if (!shell) return;
-    const inspector = inspectorLayout(shellWidth - width - workspaceBarSize, ratio);
+    const inspector = inspectorLayout(shellWidth - width - workspaceBarSize, ratio, gitOpen);
     shell.style.setProperty("--sidebar-width", `${width}px`);
     shell.style.setProperty("--inspector-width", `${inspector.width}px`);
     shell
@@ -351,7 +353,11 @@ export function App() {
   function moveInspectorDivider(clientX: number) {
     const drag = inspectorDrag.current;
     if (!drag) return;
-    const next = inspectorDragLayout(inspectorSize.available, drag.width - (clientX - drag.x));
+    const next = inspectorDragLayout(
+      inspectorSize.available,
+      drag.width - (clientX - drag.x),
+      gitOpen,
+    );
     drag.collapse = next.hidden;
     drag.ratio = next.ratio;
     previewPanelLayout(sidebarWidth, next.ratio, "inspector", next.hidden);
@@ -443,6 +449,7 @@ export function App() {
   const inspectorSize = inspectorLayout(
     shellWidth - sidebarWidth - workspaceBarSize,
     inspectorRatio,
+    gitOpen,
   );
   const resizeHandle = (
     <div
@@ -495,7 +502,7 @@ export function App() {
         if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
         event.preventDefault();
         const currentSize = inspectorDrag.current
-          ? inspectorLayout(inspectorSize.available, inspectorDrag.current.ratio)
+          ? inspectorLayout(inspectorSize.available, inspectorDrag.current.ratio, gitOpen)
           : inspectorSize;
         cancelInspectorResize();
         const width =
@@ -507,7 +514,7 @@ export function App() {
                 ? inspectorSize.available * 0.35
                 : currentSize.width + (event.key === "ArrowLeft" ? 16 : -16);
         setInspectorRatio(
-          inspectorLayout(inspectorSize.available, width / inspectorSize.available).ratio,
+          inspectorLayout(inspectorSize.available, width / inspectorSize.available, gitOpen).ratio,
         );
       }}
     />
@@ -660,10 +667,10 @@ export function App() {
   }, []);
   const [repositoryRevision, setRepositoryRevision] = useState(0);
   const [gitBusy, setGitBusy] = useState(false);
+  const gitCommitDrafts = useRef(new Map<string, GitCommitDraft>());
   const lastInspector = useRef<"files" | "git" | "github" | "directory">("files");
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
-  const [gitOpen, setGitOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(true);
   const [fileMode, setFileMode] = useState<FileMode>("tree");
   const [searchScope, setSearchScope] = useState<{
@@ -4065,6 +4072,8 @@ export function App() {
           }}
           headerActions={<strong>{tx("变更")}</strong>}
           changesOnly
+          commitDrafts={gitCommitDrafts.current}
+          dirtyFiles={editor.documents.filter((file) => !file.external && isDirty(file))}
           key={fileDirectory}
           directory={fileDirectory}
           refreshRevision={repositoryRevision}

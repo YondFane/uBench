@@ -189,7 +189,9 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.equal(document.querySelector(".git-branch-tree"), null);
     assert.equal(document.querySelector(".git-navigation"), null);
     const untracked = row("working", ".hidden/中文.txt");
-    assert.match(untracked.parentElement.previousElementSibling.textContent, /Untracked files\s+1/);
+    const group = untracked.closest(".git-change-section");
+    assert.equal(group.querySelector(".git-change-group-name").textContent, "Untracked files");
+    assert.equal(group.querySelector(".git-change-count").textContent, "1");
     assert.equal(
       calls.filter((call) => call.command === "git_snapshot").at(-1).args.selectedOnly,
       true,

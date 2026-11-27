@@ -1174,6 +1174,49 @@ export const messages: Record<string, string> = {
   历史: "History",
   提交详情: "Commit details",
   提交信息: "Commit message",
+  提交: "Commit",
+  本地提交: "Local commit",
+  刷新变更: "Refresh changes",
+  "输入提交信息…": "Enter a commit message…",
+  "已选 {p0} 个文件": "{p0} files selected",
+  "提交 {p0} 个文件": "Commit {p0} files",
+  "正在提交…": "Committing…",
+  "已提交 {p0}": "Committed {p0}",
+  "勾选暂存版本 · {p0}": "Select staged version · {p0}",
+  "勾选磁盘版本 · {p0}": "Select working version · {p0}",
+  "暂存版本和磁盘版本只能勾选其一。": "Select either the staged version or the working version.",
+  "工作目录版本包含该文件当前的全部磁盘内容。":
+    "The working version includes all of the file's current contents on disk.",
+  "请先保存勾选文件中的未保存修改。": "Save unsaved changes in the selected files first.",
+  "部分 Git 变更已改变，请重新勾选。": "Some Git changes have changed. Select them again.",
+  "暂存区同步失败：{p0}": "Could not synchronize the Git index: {p0}",
+  "正在同步暂存区…": "Synchronizing index…",
+  重试同步暂存区: "Retry index sync",
+  "Git 变更已改变，请刷新后重新勾选。":
+    "The Git changes have changed. Refresh and select them again.",
+  "当前分支或提交已改变，请刷新后重试。":
+    "The current branch or commit has changed. Refresh and retry.",
+  "Git 暂存区或分支已改变，请在终端核对暂存区。":
+    "The Git index or branch has changed. Check the index in the terminal.",
+  "Git 暂存区正忙，请稍后重试。": "The Git index is busy. Try again shortly.",
+  "请先切换到本地分支再提交。": "Switch to a local branch before committing.",
+  "Git 操作进行中，请在终端完成后再提交。":
+    "Finish the active Git operation in the terminal before committing.",
+  "请先解决 Git 冲突再提交。": "Resolve Git conflicts before committing.",
+  "提交路径必须位于所选目录内且各自唯一。":
+    "Each commit path must be unique and within the selected directory.",
+  "重命名或复制的两端必须位于所选目录内。":
+    "Both paths of a rename or copy must be within the selected directory.",
+  "请选择文件并填写有效的提交信息。": "Select files and enter a valid commit message.",
+  "请先同步上次提交的暂存区。": "Synchronize the index from the previous commit first.",
+  "请在终端提交子模块或嵌套仓库。": "Commit submodules or nested repositories in the terminal.",
+  "部分勾选的版本没有可提交的内容，请取消勾选后重试。":
+    "Some selected versions offer no changes to commit. Clear those selections and retry.",
+  "Git 提交失败，请检查仓库配置或提交钩子。":
+    "Git could not commit. Check the repository configuration or hooks.",
+  "提交钩子更改了勾选的内容，请检查文件后重试。":
+    "A commit hook changed the selected content. Review the files and retry.",
+  "没有待同步的 Git 暂存区。": "There is no pending Git index synchronization.",
   作者: "Author",
   提交时间: "Commit time",
   提交哈希: "Commit hash",

@@ -13,6 +13,16 @@ import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot"
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitCommitLane } from "./GitHistoryDock";
 import { GitBranchTree } from "./GitBranchTree";
+import { GitCommitForm } from "./GitCommitForm";
+import {
+  canSelectGitChange,
+  emptyGitCommitDraft,
+  gitCommitVersion,
+  reconcileGitChoices,
+  type GitCommitDraft,
+  type GitCommitResult,
+  type GitCommitVersion,
+} from "../lib/git-commit";
 import { GitDiffContent } from "./GitDiffContent";
 import { referenceView, type GitReference } from "../lib/git-references";
 import {
@@ -61,6 +71,8 @@ export function GitPanel({
   onWorktreeCreated,
   changesOnly = false,
   comparison,
+  commitDrafts,
+  dirtyFiles,
 }: {
   resizeHandle?: ReactNode;
   headerActions: ReactNode;
@@ -79,6 +91,8 @@ export function GitPanel({
   onWorktreeCreated?: (root: string) => Promise<void>;
   changesOnly?: boolean;
   comparison?: GitComparison;
+  commitDrafts?: Map<string, GitCommitDraft>;
+  dirtyFiles?: readonly { directory: string; path: string }[];
 }) {
   useUiLanguage();
 
@@ -86,6 +100,14 @@ export function GitPanel({
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
+  const localDrafts = useRef(new Map<string, GitCommitDraft>());
+  const drafts = commitDrafts ?? localDrafts.current;
+  const [, redrawDraft] = useState(0);
+  const [committing, setCommitting] = useState(false);
+  const draftKey =
+    changesOnly && snapshot ? JSON.stringify([directory, snapshot.branch]) : undefined;
+  const draft = (draftKey && drafts.get(draftKey)) || emptyGitCommitDraft;
   const [tab, setTab] = useState<"changes" | "compare" | "history" | "working">(
     comparison?.mode === "commit"
       ? "history"
@@ -136,6 +158,15 @@ export function GitPanel({
     snapshot?.changes.some((change) => change.path === selection.path && isUntrackedChange(change))
       ? "untracked"
       : selection?.mode;
+  useEffect(() => {
+    if (!changeGroup || !changesOnly) return;
+    setClosedGroups((previous) => {
+      if (!previous.has(changeGroup)) return previous;
+      const next = new Set(previous);
+      next.delete(changeGroup);
+      return next;
+    });
+  }, [changeGroup, changesOnly, selection?.path]);
   useEffect(() => {
     if (!treeView || !selection) return;
     setOpenDirectories(
@@ -192,6 +223,20 @@ export function GitPanel({
   );
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const commitBlocked = error
+    ? localizeMessage(error)
+    : snapshot?.branch === "Detached HEAD"
+      ? tx("请先切换到本地分支再提交。")
+      : [...draft.choices.values()].some(
+            ({ version, change }) =>
+              version === "working" &&
+              snapshot &&
+              dirtyFiles?.some(
+                (file) => gitFilePath(file.directory, snapshot.root, change.path) === file.path,
+              ),
+          )
+        ? tx("请先保存勾选文件中的未保存修改。")
+        : "";
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const alive = useRef(false);
@@ -220,6 +265,61 @@ export function GitPanel({
       alive.current = false;
     };
   }, [directory]);
+  function setDraft(key: string, next: GitCommitDraft) {
+    drafts.set(key, next);
+    if (alive.current) redrawDraft((value) => value + 1);
+  }
+  function editDraft(patch: Partial<GitCommitDraft>) {
+    if (draftKey) setDraft(draftKey, { ...draft, ...patch });
+  }
+  function toggleCommitFile(change: Change, version: GitCommitVersion) {
+    if (!draftKey || disabled || changing.current || branchBusy || draft.result?.index_error)
+      return;
+    const choices = new Map(draft.choices);
+    if (choices.get(change.path)?.version === version) choices.delete(change.path);
+    else choices.set(change.path, { change, version });
+    editDraft({ choices, error: undefined, result: undefined });
+  }
+  async function runCommit(sync: boolean) {
+    if (!draftKey || !snapshot || disabled || changing.current || branchBusy) return;
+    if (
+      sync
+        ? !draft.result?.index_error
+        : commitBlocked || !draft.choices.size || !draft.message.trim() || draft.result?.index_error
+    )
+      return;
+    changing.current = true;
+    setCommitting(true);
+    onBusyChange?.(true);
+    editDraft({ error: undefined });
+    try {
+      let result: GitCommitResult;
+      if (sync && draft.result) {
+        await invoke("git_sync_commit_index", { directory, oid: draft.result.oid });
+        result = { oid: draft.result.oid };
+      } else {
+        result = await invoke<GitCommitResult>("git_commit_selected", {
+          directory,
+          branch: snapshot.branch,
+          head: snapshot.head ?? null,
+          choices: [...draft.choices.values()],
+          message: draft.message,
+        });
+      }
+      const current = drafts.get(draftKey) ?? draft;
+      setDraft(draftKey, { ...current, choices: new Map(), message: "", result, error: undefined });
+      onChanged?.();
+    } catch (reason) {
+      setDraft(draftKey, { ...(drafts.get(draftKey) ?? draft), error: String(reason) });
+    } finally {
+      changing.current = false;
+      onBusyChange?.(false);
+      if (alive.current) {
+        setCommitting(false);
+        refresh();
+      }
+    }
+  }
   function closeMenu(focus = false) {
     setMenu(null);
     if (focus) trigger.current?.focus();
@@ -331,6 +431,19 @@ export function GitPanel({
         });
         if (!disposed) {
           setSnapshot((previous) => (sameGitSnapshot(previous ?? null, next) ? previous : next));
+          if (changesOnly && !changing.current) {
+            const key = JSON.stringify([directory, next.branch]);
+            const saved = drafts.get(key);
+            if (saved) {
+              const choices = reconcileGitChoices(saved.choices, next.changes);
+              if (choices !== saved.choices)
+                setDraft(key, {
+                  ...saved,
+                  choices,
+                  error: tx("部分 Git 变更已改变，请重新勾选。"),
+                });
+            }
+          }
           setError("");
           if (selectedChange.current) setDiffRevision((value) => value + 1);
         }
@@ -557,7 +670,14 @@ export function GitPanel({
       conflict: tx("冲突"),
       renamed: tx("已重命名"),
     }[status.state];
-    return (
+    const version = changesOnly && tab === "changes" ? gitCommitVersion(mode) : null;
+    const selectable = version !== null && canSelectGitChange(change, version);
+    const label =
+      version === "staged"
+        ? tx("勾选暂存版本 · {p0}", { p0: change.path })
+        : tx("勾选磁盘版本 · {p0}", { p0: change.path });
+    const mixed = change.index !== " " && change.index !== "?" && change.working !== " ";
+    const row = (
       <button
         key={change.path}
         role={depth ? "treeitem" : undefined}
@@ -565,15 +685,18 @@ export function GitPanel({
         aria-selected={
           depth ? selection?.path === change.path && selection.mode === mode : undefined
         }
+        aria-checked={
+          depth && selectable ? draft.choices.get(change.path)?.version === version : undefined
+        }
         data-path={change.path}
         data-mode={mode}
         tabIndex={depth ? -1 : undefined}
         data-git-status={tab === "changes" ? status.state : undefined}
-        style={depth ? { paddingLeft: 8 + (depth - 1) * 16 } : undefined}
+        style={depth && !version ? { paddingLeft: 8 + (depth - 1) * 16 } : undefined}
         className={`git-file${selection?.path === change.path && selection.mode === mode ? " selected" : ""}`}
         title={change.original ? `${change.original} → ${change.path}` : change.path}
         aria-haspopup={tab === "changes" ? "menu" : undefined}
-        disabled={mutating || branchBusy}
+        disabled={mutating || branchBusy || committing}
         onMouseDown={(event) => {
           if (tab === "changes" && event.button === 1) event.preventDefault();
         }}
@@ -592,6 +715,10 @@ export function GitPanel({
           openMenu(change, event.currentTarget, event.clientX, event.clientY);
         }}
         onKeyDown={(event) => {
+          if (event.key === " " && depth && version && selectable) {
+            event.preventDefault();
+            toggleCommitFile(change, version);
+          }
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault();
             const rect = event.currentTarget.getBoundingClientRect();
@@ -621,6 +748,29 @@ export function GitPanel({
           )}
         </span>
       </button>
+    );
+    return version ? (
+      <div
+        className="git-checkable-row"
+        key={change.path}
+        style={depth ? { paddingInlineStart: 8 + (depth - 1) * 16 } : undefined}
+      >
+        <input
+          className="git-commit-checkbox"
+          type="checkbox"
+          tabIndex={depth ? -1 : undefined}
+          aria-label={label}
+          title={mixed ? tx("暂存版本和磁盘版本只能勾选其一。") : label}
+          checked={draft.choices.get(change.path)?.version === version}
+          disabled={
+            !selectable || disabled || mutating || committing || !!draft.result?.index_error
+          }
+          onChange={() => toggleCommitFile(change, version)}
+        />
+        {row}
+      </div>
+    ) : (
+      row
     );
   }
   function toggleDirectory(key: string, expand?: boolean) {
@@ -712,7 +862,10 @@ export function GitPanel({
               node.querySelector<HTMLElement>('[role="treeitem"]')?.setAttribute("tabindex", "0");
           }}
           onFocus={(event) => {
-            const target = (event.target as HTMLElement).closest('[role="treeitem"]');
+            const focused = event.target as HTMLElement;
+            const target =
+              focused.closest('[role="treeitem"]') ??
+              focused.closest(".git-checkable-row")?.querySelector('[role="treeitem"]');
             for (const item of event.currentTarget.querySelectorAll<HTMLElement>(
               '[role="treeitem"]',
             ))
@@ -733,6 +886,47 @@ export function GitPanel({
         </ul>
       );
     return <div className="git-files">{changes.map((change) => fileRow(change, mode))}</div>;
+  }
+  function changeSection(
+    group: "staged" | "working" | "untracked",
+    title: string,
+    changes: Change[],
+    tree: ChangeDirectory,
+  ) {
+    if (!changes.length) return null;
+    const closed = changesOnly && closedGroups.has(group);
+    const count = <span className="git-change-count">{changes.length}</span>;
+    return (
+      <section className="git-change-section">
+        <h3>
+          {changesOnly ? (
+            <button
+              className="git-change-group-toggle"
+              aria-expanded={!closed}
+              onClick={() =>
+                setClosedGroups((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(group)) next.delete(group);
+                  else next.add(group);
+                  return next;
+                })
+              }
+            >
+              <span className="git-change-chevron" aria-hidden="true">
+                {closed ? "▸" : "▾"}
+              </span>
+              <span className="git-change-group-name">{title}</span>
+              {count}
+            </button>
+          ) : (
+            <>
+              {title} {count}
+            </>
+          )}
+        </h3>
+        {!closed && fileList(changes, group === "staged" ? "staged" : "working", tree, group)}
+      </section>
+    );
   }
   function switchChangesView() {
     const next = changesView === "list" ? "tree" : "list";
@@ -873,6 +1067,18 @@ export function GitPanel({
       {resizeHandle}
       <header className="inspector-header">
         {headerActions}
+        {changesOnly && (
+          <button
+            type="button"
+            className="toolbar-icon-button git-changes-refresh"
+            title={tx("刷新变更")}
+            aria-label={tx("刷新变更")}
+            disabled={committing}
+            onClick={refresh}
+          >
+            <ToolbarIcon name="restart" />
+          </button>
+        )}
         {(changesOnly || comparison) && showFileView && (
           <button
             className="git-changes-view"
@@ -986,33 +1192,14 @@ export function GitPanel({
                   {!scopedChanges.length && (
                     <p className="inspector-message">{tx("没有未提交的变更。")}</p>
                   )}
-                  {stagedChanges.length > 0 && (
-                    <>
-                      <h3>
-                        {tx("已暂存")}{" "}
-                        <span className="git-change-count">{stagedChanges.length}</span>
-                      </h3>
-                      {fileList(stagedChanges, "staged", stagedTree)}
-                    </>
+                  {changeSection("staged", tx("已暂存"), stagedChanges, stagedTree)}
+                  {changeSection(
+                    "working",
+                    changesOnly ? tx("变更") : tx("工作目录"),
+                    workingChanges,
+                    workingTree,
                   )}
-                  {workingChanges.length > 0 && (
-                    <>
-                      <h3>
-                        {changesOnly ? tx("变更") : tx("工作目录")}{" "}
-                        <span className="git-change-count">{workingChanges.length}</span>
-                      </h3>
-                      {fileList(workingChanges, "working", workingTree)}
-                    </>
-                  )}
-                  {untrackedChanges.length > 0 && (
-                    <>
-                      <h3>
-                        {tx("未跟踪文件")}{" "}
-                        <span className="git-change-count">{untrackedChanges.length}</span>
-                      </h3>
-                      {fileList(untrackedChanges, "working", untrackedTree, "untracked")}
-                    </>
-                  )}
+                  {changeSection("untracked", tx("未跟踪文件"), untrackedChanges, untrackedTree)}
                 </>
               )}
               {changesOnly && !snapshot && !error && (
@@ -1171,6 +1358,18 @@ export function GitPanel({
             </div>
             {expanded && diffTarget ? createPortal(diffView, diffTarget) : diffView}
           </div>
+          {changesOnly && snapshot && (
+            <GitCommitForm
+              draft={draft}
+              branch={snapshot.branch}
+              busy={committing || disabled || mutating}
+              blocked={commitBlocked}
+              onToggle={() => editDraft({ expanded: !draft.expanded })}
+              onMessage={(message) => editDraft({ message, error: undefined })}
+              onSubmit={() => void runCommit(false)}
+              onSync={() => void runCommit(true)}
+            />
+          )}
         </div>
       </div>
       {menu &&

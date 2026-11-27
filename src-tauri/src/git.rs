@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 const LIMIT: usize = 2 * 1024 * 1024;
 
 pub(crate) mod blame;
+pub(crate) mod commit;
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     run_command(git_command(directory, arguments))
@@ -32,6 +33,7 @@ fn git_command(directory: &str, arguments: &[&str]) -> Command {
         .stderr(Stdio::piped());
     for variable in [
         "GIT_DIR",
+        "GIT_COMMON_DIR",
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",
         "GIT_CONFIG_COUNT",
