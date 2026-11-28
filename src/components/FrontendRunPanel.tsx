@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
+import { displayLocalPath } from "../lib/file-target";
+import { isConnectionTimeout } from "../lib/session-sync";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import {
   parseJavaArguments,
@@ -48,6 +50,7 @@ export function FrontendRunPanel({
   const [tasks, setTasks] = useState<JavaTask[]>([]),
     [selectedId, setSelectedId] = useState<string | null>(requestedTask ?? null),
     [error, setError] = useState(""),
+    [taskStatusError, setTaskStatusError] = useState(""),
     [busy, setBusy] = useState(false),
     [urls, setUrls] = useState<string[]>([]);
   const pending = useRef(false),
@@ -103,6 +106,7 @@ export function FrontendRunPanel({
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    setTaskStatusError("");
     const refresh = async () => {
       try {
         const snapshot = await invoke<JavaTask[]>("project_task_list");
@@ -116,9 +120,16 @@ export function FrontendRunPanel({
             .sort((a, b) => b.task.created - a.task.created);
           setTasks(list);
           setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
+          setTaskStatusError("");
         }
       } catch (reason) {
-        if (!disposed) setError(frontendError(reason));
+        if (!disposed) {
+          setTaskStatusError(
+            isConnectionTimeout(reason)
+              ? tx("读取本地后台任务状态超时，正在重试。")
+              : tx("无法读取本地后台任务状态：{p0}", { p0: frontendError(reason) }),
+          );
+        }
       } finally {
         if (!disposed) timer = setTimeout(refresh, 1000);
       }
@@ -140,7 +151,7 @@ export function FrontendRunPanel({
     setUrls([]);
     logBuffer.current = "";
   }, [selectedId]);
-  async function operation(action: () => Promise<void>) {
+  async function operation(action: () => Promise<void>, describeError = frontendControlError) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -148,7 +159,7 @@ export function FrontendRunPanel({
     try {
       await action();
     } catch (reason) {
-      if (mounted.current) setError(frontendError(reason));
+      if (mounted.current) setError(describeError(reason));
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -221,6 +232,7 @@ export function FrontendRunPanel({
     restarted.current = restartRequest;
     void start(selected?.task.action === "frontend:install", true, selected?.task.name);
   }, [restartRequest, busy, info, script, selected]);
+  const projectPath = displayLocalPath(directory);
   const taskStatus = (
     <span
       className={dock ? `java-task-state${controlled ? " running" : ""}` : undefined}
@@ -267,8 +279,8 @@ export function FrontendRunPanel({
       <header className="java-panel-header">
         <ToolbarIcon name="frontend" />
         <strong>{tx("前端运行")}</strong>
-        <span className="java-project-path" title={directory}>
-          {directory}
+        <span className="java-project-path" title={projectPath}>
+          {projectPath}
         </span>
         {dock && (
           <>
@@ -289,6 +301,11 @@ export function FrontendRunPanel({
       {error && (
         <p className="error" role="alert">
           {error}
+        </p>
+      )}
+      {!error && taskStatusError && (
+        <p className="error" role="status">
+          {taskStatusError}
         </p>
       )}
       <details
@@ -365,7 +382,9 @@ export function FrontendRunPanel({
       {urls.map((url) => (
         <div className="frontend-url" key={url}>
           <span>{url}</span>
-          <button onClick={() => void operation(() => invoke("open_external", { url }))}>
+          <button
+            onClick={() => void operation(() => invoke("open_external", { url }), frontendError)}
+          >
             {tx("浏览器打开")}
           </button>
         </div>
@@ -418,4 +437,10 @@ function frontendError(reason: unknown) {
   if (text.includes("FRONTEND_START_FAILED")) return tx("前端任务启动失败，请检查运行环境后重试。");
   if (text.includes("FRONTEND_SCRIPT_INVALID")) return tx("运行脚本无效，请重新打开项目。");
   return javaError(reason);
+}
+
+function frontendControlError(reason: unknown) {
+  return isConnectionTimeout(reason)
+    ? tx("连接本地后台服务超时，请先确认任务状态再重试。")
+    : frontendError(reason);
 }

@@ -1409,6 +1409,16 @@ select:focus-visible {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.sidebar-shell-options {
+  margin-block: 3px;
+  padding-block: 3px;
+  border-block: 1px solid var(--ui-border);
+}
+.sidebar-shell-label {
+  padding: 3px 8px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
 .sidebar-popover hr {
   border: 0;
   border-top: 1px solid #ffffff18;
@@ -2773,8 +2783,8 @@ select:focus-visible {
   font-size: 11px;
 }
 .settings-dialog {
-  width: clamp(min(560px, 94vw), var(--settings-width, 760px), 94vw);
-  height: clamp(min(320px, 92vh), var(--settings-height, min(596px, 88vh)), 92vh);
+  width: clamp(min(560px, 94vw), var(--settings-width, 960px), 94vw);
+  height: clamp(min(320px, 92vh), var(--settings-height, min(720px, 90vh)), 92vh);
   max-width: none;
   max-height: none;
   padding: 0;
@@ -3344,9 +3354,6 @@ select:focus-visible {
 }
 .toolbar-actions .workspace-actions {
   min-width: 0;
-}
-.toolbar-actions .workspace-actions > select {
-  max-width: 100%;
 }
 
 .sidebar[hidden] {
@@ -6686,10 +6693,6 @@ button:hover:not(:disabled) > .close-icon > circle {
     gap: 3px;
   }
 }
-.run-status[data-running="false"] {
-  color: var(--ui-muted);
-}
-
 .sidebar .project-list[hidden] {
   display: none;
 }

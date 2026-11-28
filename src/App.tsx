@@ -607,8 +607,6 @@ export function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const projectRuns = useProjectRunSummary(!!runtime);
   const runTasks = useRunTasks(!!runtime);
-  const [removedRunIds, setRemovedRunIds] = useState<string[]>([]);
-  const sidebarRunTasks = runTasks.tasks.filter((task) => !removedRunIds.includes(task.spec.id));
   const javaRunTitle = projectRunTitle("java", projectRuns);
   const pythonRunTitle = projectRunTitle("python", projectRuns);
   const enabledAgents = availableAgents(settings, runtime?.agents ?? []);
@@ -2586,7 +2584,7 @@ export function App() {
         }}
         title="Git"
       >
-        <ToolbarIcon name="git" />
+        <ToolbarIcon name="commit" />
       </button>
       <button
         className="toolbar-icon-button"
@@ -2620,7 +2618,7 @@ export function App() {
           setDirectoryOpen(true);
         }}
       >
-        <ToolbarIcon name="folder" />
+        <ToolbarIcon name="circleAlert" />
       </button>
     </div>
   );
@@ -2678,7 +2676,7 @@ export function App() {
         runtime={runtime}
         projectRuns={projectRuns}
         repositoryRevision={repositoryRevision}
-        runTasks={sidebarRunTasks}
+        runTasks={runTasks.tasks}
         activeRunTask={activeRunTab?.taskId}
         onOpenRun={(task) => revealProjectRun(taskLanguage(task), task)}
         onRestartRun={(task) => revealProjectRun(taskLanguage(task), task, true)}
@@ -2688,9 +2686,6 @@ export function App() {
             generation: task.generation,
             force: true,
           }).catch((reason) => setError(String(reason)));
-        }}
-        onRemoveRun={(task) => {
-          if (!task.running) setRemovedRunIds((previous) => [...previous, task.spec.id]);
         }}
         update={update}
         focus={focusWorkspaceContent}
@@ -2929,6 +2924,9 @@ export function App() {
           if (!editor.transitioning && !editor.pending) revealTaskbarSession(id);
         }}
         addLoose={addLoose}
+        newSessionShell={
+          runtime?.platform === "windows" ? { value: shell, select: setShell } : undefined
+        }
         addSession={(project, worktree, agent) =>
           addSession(undefined, { project, worktree, agent })
         }
@@ -3267,16 +3265,6 @@ export function App() {
                     </div>
                   )}
                 </div>
-              )}
-              {runtime?.platform === "windows" && !activeSsh && (
-                <select
-                  aria-label={tx("新会话 Shell")}
-                  value={shell}
-                  onChange={(event) => setShell(event.target.value as "default" | "cmd")}
-                >
-                  <option value="default">PowerShell</option>
-                  <option value="cmd">{tx("命令提示符")}</option>
-                </select>
               )}
               {activeSessionId && activeGroup && (
                 <button

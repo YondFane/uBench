@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("Git Worktree registration refreshes the owning project, preserves its selection and reports storage failures", async () => {
+test("Git Worktree registration refreshes the owning project, preserves its selection and reports storage failures", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -70,7 +70,8 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
   });
   const { App } = await server.ssrLoadModule("/src/App.tsx");
   const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
-  const { emptyWorkspace, workspaceKey } = await server.ssrLoadModule("/src/lib/workspace.ts");
+  const { emptyWorkspace, sessionEntries, workspaceKey } =
+    await server.ssrLoadModule("/src/lib/workspace.ts");
   const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
   const state = emptyWorkspace();
   const existing = {
@@ -101,7 +102,10 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
   state.selectedWorktree = existing.id;
   state.selectedSession = session.id;
   localStorage.setItem(workspaceKey, JSON.stringify(state));
-  localStorage.setItem(settingsKey, JSON.stringify({ ...defaults, language: "en" }));
+  localStorage.setItem(
+    settingsKey,
+    JSON.stringify({ ...defaults, language: "en", defaultShell: "cmd" }),
+  );
   let created = false;
   const calls = [];
   mockIPC((command, args) => {
@@ -169,6 +173,49 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     );
     assert.equal(localStorage.getItem(workspaceKey), stored);
     dom.window.Storage.prototype.setItem = setItem;
+    await t.test("Windows shell selection in Add applies only to new sessions", async () => {
+      const click = (node) => act(async () => node.click());
+      const key = (name) =>
+        act(async () =>
+          document.activeElement.dispatchEvent(
+            new dom.window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+          ),
+        );
+      const add = document.querySelector(".sidebar-add");
+      const menu = () => document.querySelector('.sidebar-popover.add[role="menu"]');
+      const selectedSession = () => {
+        const workspace = JSON.parse(localStorage.getItem(workspaceKey));
+        return sessionEntries(workspace).find(
+          (entry) => entry.session.id === workspace.selectedSession,
+        )?.session;
+      };
+      assert.equal(
+        document.querySelector(".toolbar select[aria-label='Shell for new sessions']"),
+        null,
+      );
+      await click(add);
+      const terminal = menu().querySelector('button[role="menuitem"]');
+      const [powerShell, commandPrompt] = menu().querySelectorAll('[role="menuitemradio"]');
+      assert.equal(terminal.textContent, "New terminal");
+      assert.equal(commandPrompt.getAttribute("aria-checked"), "true");
+      await key("ArrowDown");
+      assert.equal(document.activeElement, powerShell);
+      await click(powerShell);
+      assert.equal(powerShell.getAttribute("aria-checked"), "true");
+      assert.equal(selectedSession().id, session.id);
+      assert.equal(JSON.parse(localStorage.getItem(settingsKey)).defaultShell, "cmd");
+      await click(terminal);
+      assert.equal(menu(), null);
+      const first = selectedSession();
+      assert.equal(first.shell, "default");
+
+      await click(add);
+      await click(menu().querySelectorAll('[role="menuitemradio"]')[1]);
+      await click(menu().querySelector('button[role="menuitem"]'));
+      const second = selectedSession();
+      assert.equal(second.shell, "cmd");
+      assert.notEqual(second.id, first.id);
+    });
   } finally {
     await act(async () => root.unmount());
     clearMocks();

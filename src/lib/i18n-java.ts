@@ -8,6 +8,11 @@ export const javaMessages: Record<string, string> = {
     "This running project was removed from the workspace. Add the project again first.",
   "正在切换运行项目…": "Switching run projects…",
   运行状态暂不可用: "Run status is temporarily unavailable",
+  "读取本地后台任务状态超时，正在重试。":
+    "Timed out reading local background task status. Retrying.",
+  "无法读取本地后台任务状态：{p0}": "Could not read local background task status: {p0}",
+  "连接本地后台服务超时，请先确认任务状态再重试。":
+    "Connection to the local background service timed out. Check the task status before retrying.",
   "上次确认：{count} 个项目运行中": "Last confirmed running projects: {count}",
   "正在读取运行状态…": "Reading run status…",
   "运行中：{count} 个项目": "Running projects: {count}",

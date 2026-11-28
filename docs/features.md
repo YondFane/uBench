@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # uTerm feature guide
@@ -488,17 +488,17 @@ retains its existing mouse behavior. Close failures remain visible and retain th
 
 ### Active project tree
 
-The sidebar’s Active section shows complete project trees for projects in the current workspace with
-unclosed terminal or Agent sessions, including idle and Worktree sessions. Each project appears only
-once, with its sessions and all Worktrees beneath it; no session count is shown.
+**Active** shows complete project trees for projects with open terminal or Agent sessions or running
+tasks. Idle sessions and tasks in Worktrees also count. **All** shows active projects across
+workspaces. **Projects and sessions** shows active projects in the current workspace.
 
-- Pinned projects, Worktrees and sessions join the same active tree while retaining their pin flags
-  and ordering. Closing the last session returns the project and its children to their original
-  Projects/Pinned sections.
+- When a project becomes active, its tree moves to **Active**, including its sessions, running tasks
+  and Worktrees. When its sessions close and tasks exit, the tree returns to its workspace group in
+  **All** or to its Projects/Pinned section in **Projects and sessions**.
 
-- Active is hidden when no projects have sessions; standalone terminals and chats stay in their own
-  sections. Active projects and Worktrees with sessions initially expand, with separate in-memory
-  folding that does not overwrite the original folder settings.
+- Active is hidden when no projects qualify. Standalone terminals and chats stay in their own
+  sections. Active projects and Worktrees with sessions or running tasks initially expand. Their
+  folding preferences apply while the project is active.
 
 - Section-wide folding affects only that section; project dragging stays within the same section and
   pin status. Selecting an active project retains its selected session or opens its first stored
@@ -2634,18 +2634,23 @@ The Frontend icon stays gray before a task starts, even when its panel is select
 panel changes only the button background. The icon turns green when the host reports a running
 frontend task and returns to gray after the last frontend task exits, including in light appearance.
 
-Started tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
-Click a task to open its panel and log. The context menu offers Open, Restart, Stop and Remove;
-Remove is disabled while running. Stopped and failed tasks retain output. Each language and
-directory retains its own configuration and log view during the app session. Closing the panel saves
-its Java/Python configuration and the task continues in the background. Reopening the app discovers
-existing host tasks. Removed history rows stay hidden for the current app session.
+Running tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
+Click a task to open its panel and log. The context menu offers Open, Restart and Stop. Task rows
+disappear from the sidebar after exit, and the run panel keeps their output in its task history.
+Each language and directory retains its own configuration and log view during the app session.
+Closing the panel saves its Java/Python configuration and the task continues in the background.
+Reopening the app discovers tasks still running on the host.
 
 Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
 `packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
 Yarn or Bun. On macOS, uTerm checks PATH and common install directories, including
 `/opt/homebrew/bin` and `/usr/local/bin`. It passes those directories to frontend tasks so package
 managers started from the desktop can find Node.js.
+
+The Frontend title and tooltip show regular Windows drive-letter or UNC paths. Project detection and
+task operations keep the original directory value. When the panel times out while reading task
+status from the local background service, it retries and clears the status notice once the next read
+succeeds. If a manual operation times out, check the task status before retrying it.
 
 Windows supports native executables and the standard npm/pnpm/Yarn JavaScript entry points beside
 PATH directories. Corepack shims and custom installations may require an ordinary project terminal.
@@ -2676,6 +2681,14 @@ light layouts. It opens all three launchers, checks the default height, drags th
 and restores the dock, and opens files and Git diffs above it. An executable Java JAR, a Python
 script and an npm script start, produce live logs and stop through the dock. The Python process
 keeps running when the dock is hidden and reopened. Native macOS and Windows checks remain pending.
+
+A Frontend component test covers timeout recovery, manual-operation errors and Windows drive and UNC
+path display. A Linux desktop check confirms that the notice clears when the local task service
+becomes available and that the panel can then launch and stop an npm script.
+
+Sidebar tests cover running tasks in project roots and Worktrees, including when another task exits.
+The Linux desktop verifies that stopping an npm script and letting a Java JAR exit remove their
+sidebar rows and leave the logs available in the run panel.
 
 ## Java and Maven builds
 
@@ -3715,9 +3728,11 @@ acknowledged.
 Settings include appearance, color themes, fonts, terminal cursor and scrollback, keyboard
 shortcuts, default shell and Agent. Theme import accepts supported color fields only.
 
-The settings sidebar pairs each category with an icon and keeps its label on one line. Drag the
-lower-right handle to resize the dialog within the app window. With the handle focused, use the
-arrow keys to resize or press Enter to restore the default size.
+The settings dialog opens at 960 × 720 pixels when space allows. Its default size is capped at 94%
+of the app viewport width and 90% of its height. The settings sidebar pairs each category with an
+icon and keeps its label on one line. Drag the lower-right handle to resize the dialog within the
+app window. With the handle focused, use the arrow keys to resize or press Enter to restore the
+default size.
 
 App dialogs use compact titles, thin separators and the active interface theme. Search results and
 previews keep most of the dialog space. Destructive file confirmations highlight the affected path
@@ -3732,13 +3747,24 @@ Open **Settings → General** and find the **Terminal** group to change the curs
 scrollback limit, or copy on selection. Changes save automatically. Press Enter or leave the field
 to apply a new scrollback limit.
 
+On Windows, open **Add** at the top left and choose **PowerShell** or **Command Prompt** under
+**Shell for new sessions**. The menu stays open so you can choose **New terminal** next. The
+selection applies to new local sessions opened through the interface. To set the default for future
+app launches, use **Settings → Workspace → Shell for new sessions**.
+
 #### Validation
 
 The settings integration test covers both languages, navigation icons, keyboard resizing and saving
-the four terminal preferences. An isolated Linux x64 app verified mouse resizing to both size
-limits, keyboard reset, and single-line navigation in a 1,150-pixel English/dark window and a
-640-pixel Chinese/light window. The same platform verified that terminal preferences survive
-relaunch and can be restored to their defaults. macOS and Windows layouts remain unverified.
+the four terminal preferences. An isolated Linux x64 app verified the 960 × 720 default in a
+1,150-pixel window, mouse resizing to both size limits and keyboard reset. In a 1,024-pixel window,
+all database component rows were visible on opening Development Tools. In a 640-pixel Chinese/light
+window, the navigation stayed on single lines and the content scrolled vertically. The same platform
+verified that terminal preferences survive relaunch and can be restored to their defaults. macOS and
+Windows layouts remain unverified.
+
+A simulated Windows runtime verifies the Add menu, keyboard navigation and the shell recorded for
+new terminals. The Linux desktop app verifies that the Add menu opens without the Windows options.
+Launching the two shells on Windows remains unverified.
 
 The isolated Linux WebKit app verified the compact settings and search headers, results with source
 previews, and cancellation from the file deletion dialog with the file left intact. The SSH, Redis
@@ -4242,9 +4268,10 @@ changes. File switching and Quit retain the existing draft, conflict and exit sa
 
 ### Inspector tools and panel toggles
 
-The right rail stacks Files, Git, GitHub and Working directory vertically. Select a tool to open its
-panel to the left of the rail. Select the highlighted tool again to hide it. The inspector shortcut
-reopens the last available tool. Add is at the top left.
+The right rail stacks Files, Git, GitHub and Working directory vertically. The Git Changes button
+uses a horizontal line with a circle in the middle. Working directory uses a circled exclamation
+mark. Select a tool to open its panel to the left of the rail. Select the highlighted tool again to
+hide it. The inspector shortcut reopens the last available tool. Add is at the top left.
 
 The main toolbar extends to the window’s right edge. The tool panel and rail start below it. Agent
 and Settings sit at the right end, with Settings last.
@@ -4270,7 +4297,8 @@ accent color as the theme or color mode changes. Older saved settings also use t
 The isolated Linux desktop verifies all four tools open and close from the right rail in a temporary
 project. With the inspector closed, the rail stays visible and the keyboard shortcut reopens the
 last tool. Component checks verify the reopen hint after dragging the inspector closed on either
-side. The current rail layout awaits native macOS and Windows checks.
+side. Linux desktop inspection also verifies the Changes and Working directory icons and panel
+toggles in dark and light themes. The current rail layout awaits native macOS and Windows checks.
 
 #### Highlight-color checks on Windows
 
@@ -4429,28 +4457,31 @@ settings and restored defaults use the same navigation layout.
 - The rail offers All, Projects and sessions, SSH connections, Redis connections and Database
   connections. Connection categories, lists, Add actions and welcome actions stay available
   regardless of saved connection-visibility preferences.
-- **All** groups projects by workspace, in workspace menu order. Each group starts expanded and
-  keeps its collapse state during this run. Select a project's row or session to open its workspace,
-  with the usual editor save and conflict checks. **Projects and sessions** shows the current
-  workspace. Standalone terminals and chats follow the current workspace in both views.
+- **All** groups projects without open sessions or running tasks by workspace, in workspace menu
+  order. Each group starts expanded and keeps its collapse state during this run. Select a project's
+  row or session to open its workspace, with the usual editor save and conflict checks. **Projects
+  and sessions** shows the current workspace. Standalone terminals and chats follow the current
+  workspace in both views.
 
 - Right-click a project in **All** and choose **Temporary color group**. The presets appear in this
   order: red, orange, yellow, green, cyan, blue, purple and gray. A project has one color at a time.
   Choose a different color to replace it, or choose **Clear color** to remove the mark.
 
 - Color groups appear first, in preset order. Each can be collapsed independently and appears while
-  it contains projects. A project can also appear in its workspace, **Pinned**, **Active** and **Git
-  changes**. The color persists across restarts, renaming and moving to another workspace.
+  it contains projects. Marked projects can also be reached through their workspace group or
+  **Active**, as well as any applicable **Pinned** and **Git changes** shortcuts. The color persists
+  across restarts, renaming and moving to another workspace.
 
 - **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
   Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects
   and Worktrees across workspaces, plus pinned standalone sessions in the current workspace.
-  **Active** includes projects with open sessions or running tasks.
+  **Active** shows each active project's complete tree, including its terminal and Agent sessions
+  and its running Java, Python and frontend tasks.
 
 - **Git changes** lists local project directories and Worktrees with staged, unstaged or untracked
   changes. It refreshes while **All** is visible, including when the app regains focus. Select a row
-  to open the corresponding project or Worktree. Projects remain available in their workspace group
-  and can appear in more than one list.
+  to open the corresponding project or Worktree. The same project's tree can be reached through its
+  workspace group or **Active**, depending on its activity.
 
 - Use the dedicated SSH, Redis and Database categories to browse profiles from all workspaces.
   Opening a connection keeps the current workspace selected. Add stores a profile in the workspace
@@ -4468,9 +4499,13 @@ settings and restored defaults use the same navigation layout.
 
 #### Sidebar checks and limits
 
+- An isolated Linux desktop verifies a new terminal, a restored Agent entry from another workspace,
+  and real Java, Python and frontend tasks in **All → Active**. Each active project tree appears
+  there, and projects with no remaining activity return to their workspace group. Component tests
+  also cover Worktree tasks, closing the last session and shortcuts for pinned or marked projects.
+
 - An isolated Linux x86-64 app verifies the color menu with mouse and keyboard, the dark and Paper
-  themes, and the submenu in a 780 px window. A marked project appears in the color group, its
-  workspace, Pinned, Active and Git changes. Recoloring and clearing hide empty groups. Moving the
+  themes, and the submenu in a 780 px window. Recoloring and clearing hide empty groups. Moving the
   project and reopening the app preserve its color. Opening it from the color group keeps the file
   editor's unsaved-change protection.
 

@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 import React, { act } from "react";
 
-test("active project trees move between sections without duplicating pinned children", async () => {
+test("active project trees move between sections without duplicating pinned children", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
@@ -107,9 +107,11 @@ test("active project trees move between sections without duplicating pinned chil
     const menus = [];
     const closed = [];
     const created = [];
+    const openedTasks = [];
     const noop = () => {};
     let disabled = false;
     let providerKey = 0;
+    let runTasks = [];
     const render = () =>
       act(async () =>
         root.render(
@@ -121,6 +123,8 @@ test("active project trees move between sections without duplicating pinned chil
               toggleVisibility: noop,
               closeSession: (id) => closed.push(id),
               workspace,
+              runTasks,
+              onOpenRun: (task) => openedTasks.push(task.spec.id),
               runtime: { platform: "windows", agents: ["claude", "codex"], agent_definitions: [] },
               update: (change) => {
                 workspace = change(workspace);
@@ -156,6 +160,12 @@ test("active project trees move between sections without duplicating pinned chil
         (button) => button.textContent === name,
       );
     await render();
+    assert.ok(sessions().some((row) => row.title === "Zulu / shell"));
+    assert.ok(sessions().some((row) => row.title === "Zulu / agent"));
+    assert.equal(
+      document.querySelector(`[data-workspace-group="${local}"] [data-project-id="z"]`),
+      null,
+    );
     await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
     for (const name of ["shell", "agent", "wt", "loose", "chat"]) {
       const label = [...document.querySelectorAll(".session-row > .row-label")].find(
@@ -424,6 +434,20 @@ test("active project trees move between sections without duplicating pinned chil
     workspace = { ...workspace, selectedWorkspace: "other" };
     await render();
     assert.deepEqual(names(), ["Elsewhere", "Zulu"]);
+    await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+    assert.deepEqual(names(), ["Alpha", "Elsewhere", "Zulu"]);
+    const otherWorkspace = document.querySelector('[data-workspace-group="other"]');
+    assert.equal(otherWorkspace.querySelector("[data-project-id]"), null);
+    await click(otherWorkspace.querySelector(".section-toggle"));
+    await click(section().querySelector('[data-project-id="z"] .row-more'));
+    assert.equal(document.querySelector('[role="menuitem"]').textContent, "New terminal");
+    await click(document.querySelector('[role="menuitem"]'));
+    assert.deepEqual(created.at(-1), ["z", undefined]);
+    workspace = removeSession(workspace, "wt-again");
+    await render();
+    assert.deepEqual(names(), ["Alpha", "Elsewhere"]);
+    await click(otherWorkspace.querySelector(".section-toggle"));
+    assert.ok(otherWorkspace.querySelector('[data-project-id="z"]'));
     await act(async () => setUiLanguage("zh-Hans"));
     assert.ok(document.querySelector('section[aria-label="活动"] .session-row'));
     workspace = { ...workspace, selectedWorkspace: local, projects: [] };
@@ -431,6 +455,91 @@ test("active project trees move between sections without duplicating pinned chil
     assert.equal(document.querySelector('section[aria-label="活动"]'), null);
     assert.ok(document.querySelector('section[aria-label="独立终端"]'));
     assert.ok(document.querySelector('section[aria-label="聊天"]'));
+
+    await t.test("only live root and Worktree tasks contribute to sidebar activity", async () => {
+      const worktree = {
+        id: "worktree",
+        name: "Java worktree",
+        path: String.raw`D:\Worktrees\toolkits-java`,
+        branch: "java",
+        pinned: true,
+        collapsed: true,
+      };
+      const project = {
+        id: "toolkits",
+        name: "toolkits",
+        directory: String.raw`D:\Projects\toolkits`,
+        workspaceId: local,
+        pinned: true,
+        collapsed: true,
+        sessions: [],
+        worktrees: [worktree],
+      };
+      const task = (id, root, action) => ({
+        spec: { id, directory: root, shell: "default", agent: null },
+        generation: "fixture",
+        task: { root, action, name: id, created: 1 },
+        running: true,
+        code: null,
+      });
+      const java = task("compile Java", String.raw`\\?\d:\worktrees\toolkits-java`, "package");
+      const frontend = task("dev script", project.directory, "frontend:dev");
+      const python = task("serve Python", project.directory, "python:run");
+      const failed = {
+        ...task("failed Python", project.directory, "python:run"),
+        running: false,
+        code: 1,
+      };
+      workspace = { ...workspace, projects: [project], selectedProject: project.id };
+      providerKey++;
+      runTasks = [failed];
+      await render();
+      assert.equal(section(), null);
+      const workspaceProject = () =>
+        document.querySelector(`[data-workspace-group="${local}"] [data-project-id="toolkits"]`);
+      assert.ok(workspaceProject());
+
+      runTasks = [java, failed];
+      await render();
+      const taskNames = () =>
+        sessions().map((row) => row.querySelector(".sidebar-row-name").textContent);
+      assert.deepEqual(names(), [project.name]);
+      assert.equal(workspaceProject(), null);
+      assert.deepEqual(taskNames(), ["Java · compile Java"]);
+      runTasks = [java, frontend, python, failed];
+      await render();
+      assert.deepEqual(taskNames(), [
+        "Frontend · dev script",
+        "Python · serve Python",
+        "Java · compile Java",
+      ]);
+      await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
+      assert.deepEqual(names(), [project.name]);
+      assert.equal(document.querySelectorAll('[data-project-id="toolkits"]').length, 1);
+      assert.equal(toggle(worktree.name).getAttribute("aria-expanded"), "true");
+      await click(sessions()[2]);
+      assert.deepEqual(openedTasks, ["compile Java"]);
+
+      runTasks = [{ ...java, running: false, code: 0 }, frontend, failed];
+      await render();
+      assert.deepEqual(names(), [project.name]);
+      assert.deepEqual(taskNames(), ["Frontend · dev script"]);
+      assert.equal(toggle(worktree.name).getAttribute("aria-expanded"), "false");
+      runTasks = runTasks.map((item) => ({ ...item, running: false }));
+      await render();
+      assert.equal(section(), null);
+      assert.ok(
+        document.querySelector('section[aria-label="Pinned"] [data-project-id="toolkits"]'),
+      );
+      assert.equal(
+        projectRow(project.id).querySelector(".row-label").getAttribute("aria-expanded"),
+        "false",
+      );
+      assert.equal(document.querySelector(".run-status"), null);
+      await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+      assert.ok(workspaceProject());
+      assert.equal(section(), null);
+    });
   } finally {
     await act(async () => root.unmount());
     await server.close();

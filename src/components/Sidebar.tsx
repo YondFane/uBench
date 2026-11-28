@@ -77,6 +77,7 @@ export function Sidebar({
   newWorkspace,
   renameWorkspace,
   addLoose,
+  newSessionShell,
   addSession,
   agentStates,
   detectedAgents,
@@ -113,7 +114,6 @@ export function Sidebar({
   onOpenRun,
   onStopRun,
   onRestartRun,
-  onRemoveRun,
   projectRuns,
   repositoryRevision = 0,
 }: {
@@ -124,7 +124,6 @@ export function Sidebar({
   onOpenRun?: (task: JavaTask) => void;
   onStopRun?: (task: JavaTask) => void;
   onRestartRun?: (task: JavaTask) => void;
-  onRemoveRun?: (task: JavaTask) => void;
   projectRuns?: ProjectRunStatus;
   repositoryRevision?: number;
   addDatabase?: () => void;
@@ -171,10 +170,39 @@ export function Sidebar({
   newWorkspace: () => void;
   renameWorkspace: () => void;
   addLoose: (kind: "terminals" | "chats", agent?: SessionConfig["agent"]) => void;
+  newSessionShell?: {
+    value: SessionConfig["shell"];
+    select: (value: SessionConfig["shell"]) => void;
+  };
   addSession: (project: string, worktree?: string, agent?: SessionConfig["agent"]) => void;
 }) {
   const [sshQuery, setSshQuery] = useState("");
   useUiLanguage();
+  const runningTasksByRoot = useMemo(() => {
+    const roots = new Map<string, JavaTask[]>();
+    for (const task of runTasks) {
+      if (!task.running) continue;
+      const root = projectRunRootKey(task.task.root);
+      const tasks = roots.get(root);
+      if (tasks) tasks.push(task);
+      else roots.set(root, [task]);
+    }
+    return roots;
+  }, [runTasks]);
+  const activeProjectIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of workspace?.projects ?? []) {
+      if (
+        project.sessions.length ||
+        runningTasksByRoot.has(projectRunRootKey(project.directory)) ||
+        project.worktrees?.some((worktree) =>
+          runningTasksByRoot.has(projectRunRootKey(worktree.path)),
+        )
+      )
+        ids.add(project.id);
+    }
+    return ids;
+  }, [workspace?.projects, runningTasksByRoot]);
   const runRoots = useMemo(() => {
     const roots = new Map<string, RunLanguage>(runningProjectRoots(projectRuns?.summary));
     for (const task of runTasks)
@@ -327,7 +355,7 @@ export function Sidebar({
   useEffect(() => {
     const keys = new Set(
       (workspace?.projects ?? [])
-        .filter((project) => project.sessions.length > 0)
+        .filter((project) => activeProjectIds.has(project.id))
         .flatMap((project) => [
           activeKey(project),
           ...(project.worktrees ?? []).map((worktree) => activeKey(project, worktree)),
@@ -339,12 +367,14 @@ export function Sidebar({
         ? previous
         : Object.fromEntries(entries);
     });
-  }, [workspace?.projects]);
+  }, [workspace?.projects, activeProjectIds]);
   function folderCollapsed(project: Project, worktree?: Worktree) {
-    if (!project.sessions.length) return !!(worktree ?? project).collapsed;
+    if (!activeProjectIds.has(project.id)) return !!(worktree ?? project).collapsed;
     return (
       activeFolded[activeKey(project, worktree)] ??
-      (worktree && !project.sessions.some((session) => session.worktreeId === worktree.id)
+      (worktree &&
+      !project.sessions.some((session) => session.worktreeId === worktree.id) &&
+      !runningTasksByRoot.has(projectRunRootKey(worktree.path))
         ? !!worktree.collapsed
         : false)
     );
@@ -393,7 +423,9 @@ export function Sidebar({
       (menuDatabase && shownView === "database" && !collapsed.database) ||
       (quickProject &&
         (shownView === "all"
-          ? !foldedWorkspaces.has(quickProject.workspaceId ?? "local")
+          ? activeProjectIds.has(quickProject.id)
+            ? !collapsed.active
+            : !foldedWorkspaces.has(quickProject.workspaceId ?? "local")
           : shownView === "projects" && quickProject.workspaceId === group?.id)))
   );
   const redisRetained = menuRedis && redisStatuses[menuRedis.id];
@@ -758,7 +790,7 @@ export function Sidebar({
         target.id !== sourceId &&
         target.workspaceId === source.workspaceId &&
         !!target.pinned === !!source.pinned &&
-        target.sessions.length > 0 === source.sessions.length > 0 &&
+        activeProjectIds.has(target.id) === activeProjectIds.has(source.id) &&
         x >= box.left &&
         x <= box.right &&
         y >= box.top &&
@@ -808,10 +840,10 @@ export function Sidebar({
     const runLabel = runLanguage
       ? `${languageLabel(runLanguage)} · ${tx("运行中")}${projectRuns?.stale ? ` · ${tx("运行状态暂不可用")}` : ""}`
       : undefined;
-    const active = project.sessions.length > 0;
+    const active = activeProjectIds.has(project.id);
     const hasOpenSessions = worktree
       ? project.sessions.some((session) => session.worktreeId === worktree.id)
-      : active;
+      : project.sessions.length > 0;
     const folded = folderCollapsed(project, worktree);
     const selected =
       workspace?.selectedProject === project.id &&
@@ -892,7 +924,13 @@ export function Sidebar({
                       save({ ...settings, projectOrder: "manual" }, runtime?.platform === "macos");
                     update((previous) => {
                       if (settings.projectOrder === "manual")
-                        return reorderProject(previous, drag.id, target.id, target.after);
+                        return reorderProject(
+                          previous,
+                          drag.id,
+                          target.id,
+                          target.after,
+                          activeProjectIds,
+                        );
                       // Preserve the visible order when switching from alphabetical to manual sorting.
                       // 从按名称排序切换为手动排序时保留已显示的顺序。
                       const owner = projectById.get(drag.id)?.workspaceId;
@@ -912,7 +950,13 @@ export function Sidebar({
                           visibleIds.has(item.id) ? ordered[index++] : item,
                         ),
                       };
-                      return reorderProject(baseline, drag.id, target.id, target.after);
+                      return reorderProject(
+                        baseline,
+                        drag.id,
+                        target.id,
+                        target.after,
+                        activeProjectIds,
+                      );
                     });
                     setDragError("");
                   } catch (reason) {
@@ -962,7 +1006,7 @@ export function Sidebar({
           <span
             className="sidebar-resource-icon"
             title={runLabel}
-            data-resource-active={hasOpenSessions || undefined}
+            data-resource-active={(worktree ? hasOpenSessions : active) || undefined}
             aria-hidden="true"
           >
             {runLanguage ? (
@@ -989,9 +1033,9 @@ export function Sidebar({
     );
   }
   function runRows(directory: string, depth: number) {
-    return runTasks
-      .filter((task) => projectRunRootKey(task.task.root) === projectRunRootKey(directory))
-      .map((task) => (
+    return runningTasksByRoot
+      .get(projectRunRootKey(directory))
+      ?.map((task) => (
         <RunTaskRow
           key={task.spec.id}
           task={task}
@@ -1000,7 +1044,6 @@ export function Sidebar({
           onOpen={() => onOpenRun?.(task)}
           onStop={() => onStopRun?.(task)}
           onRestart={() => onRestartRun?.(task)}
-          onRemove={() => onRemoveRun?.(task)}
         />
       ));
   }
@@ -1046,7 +1089,7 @@ export function Sidebar({
               (project.worktrees ?? []).filter(
                 (worktree) =>
                   shownView === "all" ||
-                  project.sessions.length > 0 ||
+                  activeProjectIds.has(project.id) ||
                   project.pinned ||
                   !worktree.pinned,
               ),
@@ -1058,7 +1101,7 @@ export function Sidebar({
       </div>
     );
   }
-  function projectShortcut(project: Project, worktree?: Worktree, activity = false) {
+  function projectShortcut(project: Project, worktree?: Worktree) {
     const name = worktree ? `${project.name} / ${worktree.name}` : project.name;
     const path = displayLocalPath(worktree?.path ?? project.directory);
     return (
@@ -1073,9 +1116,9 @@ export function Sidebar({
           className="row-label"
           disabled={activityDisabled}
           title={`${name} — ${path}`}
-          onClick={() => (activity ? openActiveProject(project) : selectFolder(project, worktree))}
+          onClick={() => selectFolder(project, worktree)}
         >
-          <span className="sidebar-resource-icon" data-resource-active={activity || undefined}>
+          <span className="sidebar-resource-icon">
             <SidebarIcon name={worktree ? "branch" : "folderClosed"} />
           </span>
           <span className="sidebar-row-name">{name}</span>
@@ -1089,8 +1132,10 @@ export function Sidebar({
       </div>
     );
   }
-  const inactiveProjects = projects.filter((project) => !project.sessions.length);
-  const activeProjects = projects.filter((project) => project.sessions.length > 0);
+  const inactiveProjects = projects.filter((project) => !activeProjectIds.has(project.id));
+  const activeProjects = (shownView === "all" ? allProjects : projects).filter((project) =>
+    activeProjectIds.has(project.id),
+  );
   const pinned: ReactNode[] = inactiveProjects
     .filter((project) => project.pinned)
     .map(projectBlock);
@@ -1121,7 +1166,6 @@ export function Sidebar({
     }
   }
   const allPinned: ReactNode[] = [];
-  const allActive: ReactNode[] = [];
   const allChanged: ReactNode[] = [];
   const projectsByColor = new Map<ProjectColor, ReactNode[]>();
   if (shownView === "all") {
@@ -1135,12 +1179,6 @@ export function Sidebar({
       if (project.pinned) allPinned.push(projectShortcut(project));
       for (const worktree of worktrees)
         if (worktree.pinned) allPinned.push(projectShortcut(project, worktree));
-      if (
-        project.sessions.length ||
-        runRoots.has(projectRunRootKey(project.directory)) ||
-        worktrees.some((worktree) => runRoots.has(projectRunRootKey(worktree.path)))
-      )
-        allActive.push(projectShortcut(project, undefined, true));
       if (gitChanges?.paths.has(project.directory)) allChanged.push(projectShortcut(project));
       for (const worktree of worktrees)
         if (gitChanges?.paths.has(worktree.path))
@@ -1164,7 +1202,7 @@ export function Sidebar({
     update((previous) => ({
       ...previous,
       projects: previous.projects.map((project) => {
-        if (project.workspaceId !== previous.selectedWorkspace || project.sessions.length)
+        if (project.workspaceId !== previous.selectedWorkspace || activeProjectIds.has(project.id))
           return project;
         const inSection = !!project.pinned === (section === "pinned");
         return {
@@ -1242,7 +1280,7 @@ export function Sidebar({
   }
   function overviewSection(
     name: string,
-    section: "pinned" | "active" | "git" | `color-${ProjectColor}`,
+    section: "pinned" | "git" | `color-${ProjectColor}`,
     rows: ReactNode[],
     color?: ProjectColor,
   ) {
@@ -1258,6 +1296,20 @@ export function Sidebar({
           color && <span className="project-color-dot" data-color={color} aria-hidden="true" />,
         )}
         {!collapsed[section] && rows}
+      </section>
+    );
+  }
+  function activeSection() {
+    if (!activeProjects.length) return null;
+    return (
+      <section className="sidebar-section" aria-label={tx("活动")}>
+        {sectionHeader(
+          tx("活动"),
+          !!collapsed.active,
+          () => setCollapsed((value) => ({ ...value, active: !value.active })),
+          "active",
+        )}
+        {!collapsed.active && activeProjects.map(projectBlock)}
       </section>
     );
   }
@@ -1426,21 +1478,11 @@ export function Sidebar({
                 ),
               )}
               {overviewSection(tx("已固定"), "pinned", allPinned)}
-              {overviewSection(tx("活动"), "active", allActive)}
+              {activeSection()}
               {overviewSection(tx("Git 改动"), "git", allChanged)}
             </>
           )}
-          {shownView === "projects" && activeProjects.length > 0 && (
-            <section className="sidebar-section" aria-label={tx("活动")}>
-              {sectionHeader(
-                tx("活动"),
-                !!collapsed.active,
-                () => setCollapsed((value) => ({ ...value, active: !value.active })),
-                "active",
-              )}
-              {!collapsed.active && activeProjects.map(projectBlock)}
-            </section>
-          )}
+          {shownView === "projects" && activeSection()}
           {shownView === "projects" && pinned.length + pinnedLoose.length > 0 && (
             <section className="sidebar-section" aria-label={tx("已固定")}>
               {sectionHeader(
@@ -1455,11 +1497,9 @@ export function Sidebar({
           {shownView === "all" &&
             workspace?.groups?.map((owner) => {
               const folded = foldedWorkspaces.has(owner.id);
-              const owned = projectsByWorkspace.get(owner.id) ?? [];
-              const orderedProjects = [
-                ...owned.filter((project) => project.sessions.length),
-                ...owned.filter((project) => !project.sessions.length),
-              ];
+              const owned = (projectsByWorkspace.get(owner.id) ?? []).filter(
+                (project) => !activeProjectIds.has(project.id),
+              );
               return (
                 <section
                   key={owner.id}
@@ -1476,8 +1516,8 @@ export function Sidebar({
                     }),
                   )}
                   {!folded &&
-                    (orderedProjects.length ? (
-                      orderedProjects.map(projectBlock)
+                    (owned.length ? (
+                      owned.map(projectBlock)
                     ) : (
                       <p className="sidebar-workspace-empty">{tx("暂无项目")}</p>
                     ))}
@@ -1928,6 +1968,35 @@ export function Sidebar({
                   <SessionIcon />
                   {tx("新建终端")}
                 </button>
+                {newSessionShell && (
+                  <div
+                    className="sidebar-shell-options"
+                    role="group"
+                    aria-label={tx("新会话 Shell")}
+                  >
+                    <div className="sidebar-shell-label" aria-hidden="true">
+                      {tx("新会话 Shell")}
+                    </div>
+                    {(
+                      [
+                        ["default", "PowerShell"],
+                        ["cmd", tx("命令提示符")],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        role="menuitemradio"
+                        aria-checked={newSessionShell.value === value}
+                        onClick={() => newSessionShell.select(value)}
+                      >
+                        <span className="menu-check" aria-hidden="true">
+                          {newSessionShell.value === value ? "✓" : ""}
+                        </span>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button role="menuitem" onClick={() => act(addProject)}>
                   <SidebarIcon name="folder" />
                   {tx("添加项目…")}

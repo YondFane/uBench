@@ -32,11 +32,14 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
   const { FrontendRunPanel } = await server.ssrLoadModule("/src/components/FrontendRunPanel.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("en");
+  const directory = String.raw`\\?\D:\Projects\Web`;
+  const displayPath = String.raw`D:\Projects\Web`;
   const tasks = [],
     calls = [];
   let finish,
     prepare,
-    fail = false;
+    launchError = "",
+    statusTimedOut = true;
   mockIPC((cmd, args) => {
     calls.push([cmd, args]);
     if (cmd === "frontend_project")
@@ -46,16 +49,19 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
         managers: ["pnpm", "npm"],
         node_version: "Node.js",
       };
-    if (cmd === "project_task_list") return [...tasks];
+    if (cmd === "project_task_list") {
+      if (statusTimedOut) throw new Error("connection timed out");
+      return [...tasks];
+    }
     if (cmd === "frontend_start") {
-      if (fail) throw new Error("FRONTEND_MANAGER_MISSING");
+      if (launchError) throw new Error(launchError);
       return new Promise((resolve) => {
         finish = () => {
           const task = {
-            spec: { id: `task${tasks.length}`, directory: "/web" },
+            spec: { id: `task${tasks.length}`, directory },
             generation: "g",
             task: {
-              root: "/web",
+              root: displayPath,
               action: `frontend:${args.script ?? "install"}`,
               name: args.script ?? "install",
               created: Date.now(),
@@ -85,7 +91,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     act(async () =>
       root.render(
         React.createElement(FrontendRunPanel, {
-          directory: "/web",
+          directory,
           visible: true,
           close: () => {},
           registerClose,
@@ -111,7 +117,19 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     });
   try {
     await render();
+    const path = () => document.querySelector(".java-project-path");
+    assert.equal(path().textContent, displayPath);
+    assert.equal(path().title, displayPath);
+    assert.equal(calls.find(([cmd]) => cmd === "frontend_project")[1].directory, directory);
     assert.equal(document.querySelector("select").value, "pnpm");
+    const statusError = () => document.querySelector('.error[role="status"]');
+    assert.match(
+      statusError().textContent,
+      /Timed out reading local background task status. Retrying/,
+    );
+    statusTimedOut = false;
+    await act(async () => new Promise((r) => setTimeout(r, 1050)));
+    assert.equal(statusError(), null);
     await input("Extra arguments", '--port 5173 "literal & 中文"');
     await act(async () => button("Start").click());
     assert.equal(await prepare(), false);
@@ -119,6 +137,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     const launch = calls.find(([cmd]) => cmd === "frontend_start")[1];
     assert.deepEqual(launch.arguments, ["--port", "5173", "literal & 中文"]);
     assert.equal(launch.script, "dev");
+    assert.equal(launch.directory, directory);
     await act(async () => finish());
     assert.equal(await prepare(), true);
     await act(async () =>
@@ -149,11 +168,24 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     await render({ visible: false });
     assert.ok(document.querySelector("[data-output]"), "switching tabs retains output");
     await act(async () => button("Stop").click());
-    fail = true;
+    launchError = "FRONTEND_MANAGER_MISSING";
     await act(async () => new Promise((r) => setTimeout(r, 1100)));
     await act(async () => button("Start").click());
     assert.match(document.querySelector('[role="alert"]').textContent, /Package manager not found/);
-    assert.equal(JSON.parse(localStorage.getItem("frontend:/web")).environment, undefined);
+    assert.equal(JSON.parse(localStorage.getItem(`frontend:${directory}`)).environment, undefined);
+
+    launchError = "connection timed out";
+    await act(async () => button("Start").click());
+    const actionError = () => document.querySelector('[role="alert"]')?.textContent;
+    assert.match(actionError(), /local background service timed out.*Check the task status/i);
+    await act(async () => new Promise((r) => setTimeout(r, 1050)));
+    assert.match(actionError(), /local background service timed out/i);
+
+    const unc = String.raw`\\?\UNC\server\share\Web`;
+    await render({ directory: unc });
+    assert.equal(path().textContent, String.raw`\\server\share\Web`);
+    assert.equal(path().title, String.raw`\\server\share\Web`);
+    assert.equal(calls.filter(([cmd]) => cmd === "frontend_project").at(-1)[1].directory, unc);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

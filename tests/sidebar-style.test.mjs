@@ -170,7 +170,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     const localRow = '.row-label[title$="D:\\\\fixture"]';
     for (const label of ["黄色", "已固定", "活动", "Git 改动"])
       assert.ok(section(label)?.querySelector(localRow), label);
-    assert.ok(document.querySelector(`[data-workspace-group="local"] ${localRow}`));
+    assert.equal(document.querySelector(`[data-workspace-group="local"] ${localRow}`), null);
     assert.equal(document.querySelectorAll("[data-color-group]").length, 2);
     await contextMenu(section("黄色").querySelector(localRow));
     assert.equal(menus.at(-1).id, "project");
@@ -180,7 +180,9 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     assert.ok(section("红色").querySelector(".row-label"));
     await click(section("黄色").querySelector(".section-toggle"));
     await click(section("红色").querySelector(".row-label"));
-    await click(section("活动").querySelector(".row-label"));
+    const activeSession = section("活动").querySelector(".session-row > .row-label");
+    assert.equal(activeSession.textContent, "Shell");
+    await click(activeSession);
     await click(section("Git 改动").querySelector('.row-label[title^="Project / Review"]'));
     assert.deepEqual(opened, [["other-project", undefined], "shell", ["other-project", "review"]]);
     changed.clear();
@@ -194,7 +196,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     );
     await click(other.querySelector(".section-toggle"));
     assert.equal(other.querySelector('[data-project-id="other-project"]'), null);
-    assert.ok(document.querySelector('[data-workspace-group="local"] [data-project-id="project"]'));
+    assert.ok(section("活动").querySelector('[data-project-id="project"]'));
     await click(nav("项目与会话"));
     assert.equal(document.querySelectorAll("[data-color-group]").length, 0);
     await contextMenu(section("活动").querySelector(localRow));

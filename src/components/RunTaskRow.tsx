@@ -13,7 +13,6 @@ export function RunTaskRow({
   onOpen,
   onStop,
   onRestart,
-  onRemove,
 }: {
   task: JavaTask;
   depth: number;
@@ -21,7 +20,6 @@ export function RunTaskRow({
   onOpen?: () => void;
   onStop?: () => void;
   onRestart?: () => void;
-  onRemove?: () => void;
 }) {
   useUiLanguage();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -67,7 +65,7 @@ export function RunTaskRow({
         <button
           ref={trigger}
           className="row-label"
-          title={`${task.task.name} · ${task.running ? tx("运行中") : tx("已退出，退出码 {code}", { code: task.code ?? tx("未知") })}`}
+          title={`${task.task.name} · ${tx("运行中")}`}
           onClick={onOpen}
           onKeyDown={(event) => {
             if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
@@ -77,24 +75,15 @@ export function RunTaskRow({
             }
           }}
         >
-          <ToolbarIcon name={taskLanguage(task)} running={task.running} />
+          <ToolbarIcon name={taskLanguage(task)} running />
           <span className="sidebar-row-name">
             {runLabel(taskLanguage(task))} · {task.task.name}
           </span>
-          <span
-            className="run-status"
-            data-running={task.running}
-            aria-label={task.running ? tx("运行中") : tx("已退出")}
-          >
-            {task.running ? "●" : task.code === 0 ? "✓" : "!"}
+          <span className="run-status" aria-label={tx("运行中")}>
+            ●
           </span>
         </button>
-        <button
-          className="icon-button"
-          title={task.running ? tx("停止") : tx("移除")}
-          aria-label={task.running ? tx("停止") : tx("移除")}
-          onClick={task.running ? onStop : onRemove}
-        >
+        <button className="icon-button" title={tx("停止")} aria-label={tx("停止")} onClick={onStop}>
           <ToolbarIcon name="close" />
         </button>
       </div>
@@ -144,23 +133,12 @@ export function RunTaskRow({
             </button>
             <button
               role="menuitem"
-              disabled={!task.running}
               onClick={() => {
                 setMenu(null);
                 onStop?.();
               }}
             >
               {tx("停止")}
-            </button>
-            <button
-              role="menuitem"
-              disabled={task.running}
-              onClick={() => {
-                setMenu(null);
-                onRemove?.();
-              }}
-            >
-              {tx("移除")}
             </button>
           </div>,
           document.body,

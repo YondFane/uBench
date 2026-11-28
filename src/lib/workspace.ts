@@ -810,6 +810,7 @@ export function reorderProject(
   id: string,
   target: string,
   after: boolean,
+  activeProjectIds?: ReadonlySet<string>,
 ): Workspace {
   const source = workspace.projects.find((item) => item.id === id);
   const destination = workspace.projects.find((item) => item.id === target);
@@ -819,7 +820,8 @@ export function reorderProject(
     id === target ||
     source.workspaceId !== destination.workspaceId ||
     !!source.pinned !== !!destination.pinned ||
-    source.sessions.length > 0 !== destination.sessions.length > 0
+    (activeProjectIds?.has(id) ?? source.sessions.length > 0) !==
+      (activeProjectIds?.has(target) ?? destination.sessions.length > 0)
   )
     return workspace;
   const projects = workspace.projects.filter((item) => item.id !== id);
