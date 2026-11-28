@@ -7310,19 +7310,49 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .git-history-dock-body {
   display: grid;
-  grid-template-columns: minmax(130px, 23%) minmax(0, 1fr);
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
-.git-history-dock .git-branch-tree {
-  border: 0;
-  border-right: 1px solid var(--ui-border);
-}
-.git-dock-history {
+.git-dock-column {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+}
+.git-history-dock-body[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+.git-dock-divider {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+.git-dock-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 2px;
+  background: var(--ui-border);
+}
+.git-dock-divider:is(:hover, :focus-visible, [data-dragging])::before {
+  background: var(--ui-accent);
+}
+.git-history-dock .git-branch-tree {
+  flex: 1;
+  border: 0;
+}
+.git-dock-history,
+.git-dock-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.git-dock-history {
+  container: git-dock-history / inline-size;
 }
 .git-dock-history-header {
   display: flex;
@@ -7342,8 +7372,8 @@ button:hover:not(:disabled) > .close-icon > circle {
   color: var(--ui-muted);
 }
 .git-dock-history-header input {
-  width: min(210px, 48%);
-  min-width: 0;
+  flex: 0 1 min(210px, 48%);
+  min-width: 42px;
   margin-left: auto;
   padding: 4px 7px;
 }
@@ -7386,9 +7416,20 @@ button:hover:not(:disabled) > .close-icon > circle {
   padding: 3px 7px;
   font-size: 11px;
 }
+.git-dock-commit-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.git-dock-commit-files h3 {
+  margin: 6px 12px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
 .git-dock-commit-details {
-  max-height: 30%;
-  padding: 4px 10px;
+  max-height: 45%;
+  padding: 7px 10px;
   border-top: 1px solid var(--ui-border);
   overflow: auto;
   overflow-wrap: anywhere;
@@ -7398,6 +7439,12 @@ button:hover:not(:disabled) > .close-icon > circle {
   margin: 4px 0 0;
   white-space: pre-wrap;
   font: inherit;
+}
+.git-dock-commit-details :is(code, pre) {
+  user-select: text;
+}
+.git-history-dock-body[data-resizing] .git-dock-commit-details :is(code, pre) {
+  user-select: none;
 }
 .git-main-diff > .git-working-diff:not([hidden]) {
   display: flex;
@@ -7419,13 +7466,19 @@ button:hover:not(:disabled) > .close-icon > circle {
 .git-comparison-view .git-diff {
   min-width: 0;
 }
-@container (max-width: 720px) {
+@container git-dock-history (max-width: 470px) {
   .git-dock-commits .git-dock-commit-author {
     display: none;
   }
 }
-@container (max-width: 510px) {
+@container git-dock-history (max-width: 340px) {
   .git-dock-commits time {
+    display: none;
+  }
+}
+@container git-dock-history (max-width: 240px) {
+  .git-dock-history-header span,
+  .git-dock-commits code {
     display: none;
   }
 }

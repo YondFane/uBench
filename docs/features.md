@@ -1778,11 +1778,15 @@ history. The graph shows commit relationships and merges. The search field filte
 subject or hash, and the graph returns when the search is cleared. Use **Load earlier commits** to
 load another page of up to 100 commits.
 
-Select a commit to read its full message, hash, author and time below the history. The bottom panel
-contains commit information only. To review files, right-click the commit or press Shift+F10 and
-choose **View commit diff**. This opens a comparison tab with the commit files and diff in the
-center. For a branch, use **Compare with current branch** or **Compare with working directory** in
-the branch menu.
+The panel has branches on the left, commit history in the middle and commit details on the right.
+Drag either divider to resize the two neighboring columns. With a divider focused, use the Left and
+Right arrows to resize or Home and End to reach the limits. Double-click a divider to restore the
+default widths.
+
+Select a commit to see its changed files, full message, hash, author and time on the right. Click a
+file to open its diff in the center. To open the commit comparison, right-click the commit or press
+Shift+F10 and choose **View commit diff**. For a branch, use **Compare with current branch** or
+**Compare with working directory** in the branch menu.
 
 Switching projects or Worktrees keeps the Git panel open and loads the destination history. An
 oversized history page displays an error and can be read in the terminal with `git log`.
@@ -1793,9 +1797,10 @@ The isolated Linux desktop uses temporary repositories and a linked Worktree. It
 branch preview leaves the selected Changes file and diff in place, commit and branch comparisons
 open in the center, and the right rail follows projects, subdirectories and Worktrees. The wide dark
 and 760 px light views retain the history, file list and diff together. Pointer and keyboard
-resizing, expanding, restoring and closing the dock are also checked. A backend regression verifies
-that project scoping takes effect before the 2,000-entry limit. Native macOS and Windows checks of
-this layout remain pending.
+resizing, expanding, restoring and closing the dock are also checked. A separate fixture verifies
+dragging both column dividers, opening a renamed file’s diff from the selected commit, and resizing
+the columns with the keyboard at 760 px. A backend regression verifies that project scoping takes
+effect before the 2,000-entry limit. Native macOS and Windows checks of this layout remain pending.
 
 ### Git comparison tabs
 

@@ -10,8 +10,11 @@ import {
   type GraphRow,
 } from "../lib/git-history";
 import { referenceView, type GitReference } from "../lib/git-references";
-import { gitReadError } from "../lib/git-snapshot";
+import { gitReadError, type GitChange } from "../lib/git-snapshot";
+import { changeStatus } from "../lib/git-changes";
 import { GitBranchTree } from "./GitBranchTree";
+import { GitChangeLabel } from "./GitChangeLabel";
+import { GitHistoryLayout } from "./GitHistoryLayout";
 import type { GitComparison } from "./GitPanel";
 import type { RunDockControls } from "./RunDock";
 import { ToolbarIcon } from "./SidebarIcon";
@@ -61,6 +64,89 @@ export function GitCommitLane({
       ))}
       <circle cx={x(row.lane)} cy={mid} r={merge ? 4 : 3} fill={color(row.color)} />
     </svg>
+  );
+}
+
+function CommitDetails({
+  directory,
+  commit,
+  disabled,
+  onComparison,
+}: {
+  directory: string;
+  commit: GitCommit;
+  disabled: boolean;
+  onComparison: (comparison: GitComparison) => void;
+}) {
+  const language = useUiLanguage();
+  const [result, setResult] = useState<{ files: GitChange[]; error: string }>();
+  const [file, setFile] = useState<string>();
+  useEffect(() => {
+    let disposed = false;
+    void invoke<GitChange[]>("git_files", { directory, reference: commit.id, compare: false })
+      .then((files) => {
+        if (!disposed) setResult({ files, error: "" });
+      })
+      .catch((reason) => {
+        if (!disposed) setResult({ files: [], error: gitReadError(reason) });
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [directory, commit.id]);
+
+  return (
+    <>
+      <div className="git-dock-commit-files">
+        {!result ? (
+          <p className="inspector-message" role="status">
+            {tx("正在读取…")}
+          </p>
+        ) : result.error ? (
+          <p className="inspector-message" role="alert">
+            {localizeMessage(result.error)}
+          </p>
+        ) : result.files.length ? (
+          <>
+            <h3>{tx("变动文件（{p0}）", { p0: result.files.length })}</h3>
+            {result.files.map((change) => (
+              <button
+                key={change.path}
+                type="button"
+                className={`git-file${file === change.path ? " selected" : ""}`}
+                aria-pressed={file === change.path}
+                title={change.original ? `${change.original} → ${change.path}` : change.path}
+                disabled={disabled}
+                onClick={() => {
+                  setFile(change.path);
+                  onComparison({
+                    mode: "commit",
+                    reference: commit.id,
+                    title: commit.id.slice(0, 8),
+                    file: { path: change.path, original: change.original },
+                  });
+                }}
+              >
+                <GitChangeLabel
+                  change={change}
+                  status={changeStatus(change, "commit")}
+                  showDirectory
+                />
+              </button>
+            ))}
+          </>
+        ) : (
+          <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
+        )}
+      </div>
+      <div className="git-dock-commit-details">
+        <div>
+          {commit.author} · {formatCommitTimestamp(commit.timestamp, language)}
+        </div>
+        <code>{commit.id}</code>
+        <pre>{commit.message || commit.subject}</pre>
+      </div>
+    </>
   );
 }
 
@@ -188,106 +274,125 @@ export function GitHistoryDock({
           </button>
         </div>
       </header>
-      <div className="git-history-dock-body">
-        <GitBranchTree
-          directory={directory}
-          hideHead
-          disabled={disabled}
-          refreshRevision={revision}
-          beforeMutation={beforeMutation}
-          onBusyChange={onBusyChange}
-          onChanged={onChanged}
-          onWorktreeCreated={onWorktreeCreated}
-          onPreview={preview}
-          onCompare={(item) =>
-            onComparison({ mode: "reference-working", reference: item.full_name, title: item.name })
-          }
-          onCompareBranches={(item) =>
-            onComparison({ mode: "compare", reference: item.full_name, title: item.name })
-          }
-        />
-        <div className="git-dock-history">
-          <header className="git-dock-history-header">
-            <strong>{tx("提交历史")}</strong>
-            {reference.full_name !== "HEAD" && <span title={reference.name}>{reference.name}</span>}
-            <input
-              type="search"
-              aria-label={tx("搜索已加载的提交")}
-              placeholder={tx("提交标题或哈希")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </header>
-          <div className="git-dock-commits">
-            {commits.map((item, index) => (
-              <button
-                type="button"
-                key={item.id}
-                className="git-commit"
-                aria-pressed={selected?.id === item.id}
-                aria-haspopup="menu"
-                title={`${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`}
-                onClick={() => setSelected(item)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  showCommitMenu(item, event.currentTarget, event.clientX, event.clientY);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
-                    return;
-                  event.preventDefault();
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  showCommitMenu(item, event.currentTarget, rect.left, rect.bottom);
-                }}
-              >
-                {!filter && (
-                  <GitCommitLane
-                    row={graph[index]}
-                    width={graphWidth}
-                    merge={item.parents.length > 1}
-                  />
-                )}
-                <span className="git-dock-commit-subject">{item.subject}</span>
-                <code>{item.id.slice(0, 8)}</code>
-                <span className="git-dock-commit-author">{item.author}</span>
-                <time dateTime={item.timestamp}>
-                  {formatCommitTimestamp(item.timestamp, language)}
-                </time>
-              </button>
-            ))}
-            {needsFetch && <p className="inspector-message">{tx("获取后预览")}</p>}
-            {error && (
-              <p className="inspector-message" role="alert">
-                {localizeMessage(error)}
-              </p>
-            )}
-            {history.loading && <p className="inspector-message">{tx("正在读取…")}</p>}
-            {!history.loading && !needsFetch && !error && !commits.length && (
-              <p className="inspector-message">
-                {tx(filter ? "没有匹配的提交。" : "还没有提交。")}
-              </p>
-            )}
-            {history.more && (history.items.length > 0 || error) && (
-              <button
-                className="git-history-more"
-                disabled={history.loading}
-                onClick={() => void pager.current.load(requestPage, setHistory)}
-              >
-                {tx(history.items.length ? "加载更早的提交" : "重试")}
-              </button>
-            )}
+      <GitHistoryLayout
+        branches={
+          <GitBranchTree
+            directory={directory}
+            hideHead
+            disabled={disabled}
+            refreshRevision={revision}
+            beforeMutation={beforeMutation}
+            onBusyChange={onBusyChange}
+            onChanged={onChanged}
+            onWorktreeCreated={onWorktreeCreated}
+            onPreview={preview}
+            onCompare={(item) =>
+              onComparison({
+                mode: "reference-working",
+                reference: item.full_name,
+                title: item.name,
+              })
+            }
+            onCompareBranches={(item) =>
+              onComparison({ mode: "compare", reference: item.full_name, title: item.name })
+            }
+          />
+        }
+        history={
+          <div className="git-dock-history">
+            <header className="git-dock-history-header">
+              <strong>{tx("提交历史")}</strong>
+              {reference.full_name !== "HEAD" && (
+                <span title={reference.name}>{reference.name}</span>
+              )}
+              <input
+                type="search"
+                aria-label={tx("搜索已加载的提交")}
+                placeholder={tx("提交标题或哈希")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </header>
+            <div className="git-dock-commits">
+              {commits.map((item, index) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  className="git-commit"
+                  aria-pressed={selected?.id === item.id}
+                  aria-haspopup="menu"
+                  title={`${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`}
+                  onClick={() => setSelected(item)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    showCommitMenu(item, event.currentTarget, event.clientX, event.clientY);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+                      return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    showCommitMenu(item, event.currentTarget, rect.left, rect.bottom);
+                  }}
+                >
+                  {!filter && (
+                    <GitCommitLane
+                      row={graph[index]}
+                      width={graphWidth}
+                      merge={item.parents.length > 1}
+                    />
+                  )}
+                  <span className="git-dock-commit-subject">{item.subject}</span>
+                  <code>{item.id.slice(0, 8)}</code>
+                  <span className="git-dock-commit-author">{item.author}</span>
+                  <time dateTime={item.timestamp}>
+                    {formatCommitTimestamp(item.timestamp, language)}
+                  </time>
+                </button>
+              ))}
+              {needsFetch && <p className="inspector-message">{tx("获取后预览")}</p>}
+              {error && (
+                <p className="inspector-message" role="alert">
+                  {localizeMessage(error)}
+                </p>
+              )}
+              {history.loading && <p className="inspector-message">{tx("正在读取…")}</p>}
+              {!history.loading && !needsFetch && !error && !commits.length && (
+                <p className="inspector-message">
+                  {tx(filter ? "没有匹配的提交。" : "还没有提交。")}
+                </p>
+              )}
+              {history.more && (history.items.length > 0 || error) && (
+                <button
+                  className="git-history-more"
+                  disabled={history.loading}
+                  onClick={() => void pager.current.load(requestPage, setHistory)}
+                >
+                  {tx(history.items.length ? "加载更早的提交" : "重试")}
+                </button>
+              )}
+            </div>
           </div>
-          {selected && (
-            <footer className="git-dock-commit-details" aria-label={tx("提交详情")}>
-              <div>
-                <code>{selected.id}</code> · {selected.author} ·{" "}
-                {formatCommitTimestamp(selected.timestamp, language)}
-              </div>
-              {selected.message && <pre>{selected.message}</pre>}
-            </footer>
-          )}
-        </div>
-      </div>
+        }
+        details={
+          <aside className="git-dock-details" aria-label={tx("提交详情")}>
+            <header className="git-dock-history-header">
+              <strong>{tx("提交详情")}</strong>
+            </header>
+            {selected ? (
+              <CommitDetails
+                key={JSON.stringify([directory, selected.id])}
+                directory={directory}
+                commit={selected}
+                disabled={disabled}
+                onComparison={onComparison}
+              />
+            ) : (
+              <p className="inspector-message">{tx("请选择提交。")}</p>
+            )}
+          </aside>
+        }
+      />
       {menu &&
         createPortal(
           <div

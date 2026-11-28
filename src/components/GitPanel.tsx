@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { GitChangeLabel } from "./GitChangeLabel";
 import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
@@ -51,6 +52,7 @@ export type GitComparison = {
   mode: "compare" | "commit" | "reference-working";
   reference: string;
   title: string;
+  file?: Pick<GitChange, "path" | "original">;
 };
 
 export function GitPanel({
@@ -135,6 +137,8 @@ export function GitPanel({
   const [selectedCommit, setCommit] = useState<(Commit & { directory: string }) | null>(null);
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
   const commitReference = comparison?.mode === "commit" ? comparison.reference : commit?.id;
+  const requestedFile = comparison?.mode === "commit" ? comparison.file : undefined;
+  const workingComparisonReference = comparison?.reference ?? workingReference?.full_name;
   useEffect(() => setCommit(null), [directory]);
   useEffect(() => {
     setOpenDirectories((previous) => {
@@ -487,10 +491,10 @@ export function GitPanel({
     };
   }, [directory, revision, tab, refreshRevision, branchBusy, comparison, changesOnly]);
   useEffect(() => {
-    setSelection(null);
+    setSelection(requestedFile ? { path: requestedFile.path, mode: "commit" } : null);
     setDiff(null);
     setError("");
-  }, [tab, base, commit, preview.full_name, workingReference]);
+  }, [tab, base, commit, preview.full_name, workingReference, requestedFile]);
   useEffect(() => {
     if (tab !== "history" || comparison) return;
     const pager = historyPager.current;
@@ -512,7 +516,7 @@ export function GitPanel({
       (tab === "compare"
         ? !base
         : tab === "working"
-          ? !(comparison || workingReference)
+          ? !workingComparisonReference
           : !commitReference)
     ) {
       setFiles([]);
@@ -525,7 +529,7 @@ export function GitPanel({
     (tab === "working"
       ? invoke<Change[]>("git_working_comparison", {
           directory,
-          reference: comparison?.reference ?? workingReference?.full_name,
+          reference: workingComparisonReference,
         })
       : invoke<Change[]>("git_files", {
           directory,
@@ -556,12 +560,12 @@ export function GitPanel({
     snapshot,
     revision,
     refreshRevision,
-    workingReference,
-    comparison,
+    workingComparisonReference,
   ]);
   const commitOriginal =
     selection?.mode === "commit"
-      ? files.find((file) => file.path === selection.path)?.original
+      ? (files.find((file) => file.path === selection.path)?.original ??
+        (requestedFile?.path === selection.path ? requestedFile.original : null))
       : null;
   useEffect(() => {
     const current = ++request.current;
@@ -585,7 +589,7 @@ export function GitPanel({
           : tab === "history"
             ? commitReference
             : tab === "working"
-              ? (comparison?.reference ?? workingReference?.full_name)
+              ? workingComparisonReference
               : null,
     })
       .then((result) => {
@@ -616,9 +620,8 @@ export function GitPanel({
     commitReference,
     tab,
     scopedChanges,
-    comparison,
     diffRefresh,
-    workingReference,
+    workingComparisonReference,
   ]);
   const navigableFiles =
     tab === "changes"
@@ -658,18 +661,6 @@ export function GitPanel({
   }
   function fileRow(change: Change, mode: string, depth?: number) {
     const status = changeStatus(change, mode);
-    const name = change.path.replace(/\/$/, "").split("/").at(-1) ?? change.path;
-    const parent = change.path.includes("/")
-      ? change.path.slice(0, change.path.lastIndexOf("/"))
-      : "";
-    const description = {
-      modified: tx("已修改"),
-      added: tx("已新增"),
-      untracked: tx("未跟踪"),
-      deleted: tx("已删除"),
-      conflict: tx("冲突"),
-      renamed: tx("已重命名"),
-    }[status.state];
     const version = changesOnly && tab === "changes" ? gitCommitVersion(mode) : null;
     const selectable = version !== null && canSelectGitChange(change, version);
     const label =
@@ -731,22 +722,7 @@ export function GitPanel({
           onExpandedChange(true);
         }}
       >
-        <span
-          className={`git-status status-${status.letter}`}
-          title={description}
-          aria-label={description}
-        >
-          {status.letter}
-        </span>
-        <FileTypeIcon filename={name} directory={change.path.endsWith("/")} />
-        <span className="git-file-label">
-          <span className="git-file-name">{name}</span>
-          {(change.original || (!depth && parent)) && (
-            <span className="git-file-directory">
-              {change.original ? `${change.original} → ${change.path}` : parent}
-            </span>
-          )}
-        </span>
+        <GitChangeLabel change={change} status={status} showDirectory={!depth} />
       </button>
     );
     return version ? (

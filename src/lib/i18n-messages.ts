@@ -1173,6 +1173,8 @@ export const messages: Record<string, string> = {
   对比: "Compare",
   历史: "History",
   提交详情: "Commit details",
+  调整分支与提交历史宽度: "Resize branches and commit history",
+  调整提交历史与详情宽度: "Resize commit history and details",
   提交信息: "Commit message",
   提交: "Commit",
   本地提交: "Local commit",

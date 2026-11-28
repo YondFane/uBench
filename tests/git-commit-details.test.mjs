@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("Git history shows full messages, metadata and files without stale commit responses", async () => {
+test("Git history shows full messages, metadata and files without stale commit responses", async (context) => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
@@ -16,6 +16,7 @@ test("Git history shows full messages, metadata and files without stale commit r
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   const { GitPanel } = await server.ssrLoadModule("/src/components/GitPanel.tsx");
+  const { GitHistoryDock } = await server.ssrLoadModule("/src/components/GitHistoryDock.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { gitChangesViewKey } = await server.ssrLoadModule("/src/lib/git-changes.ts");
   const { createRoot } = await import("react-dom/client");
@@ -166,6 +167,86 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(document.querySelector(".git-commit-details"), null);
     await act(async () => render("/repo"));
     assert.equal(document.querySelector(".git-commit-details"), null);
+
+    await context.test(
+      "the three-column dock loads the selected files and opens the chosen rename diff",
+      async () => {
+        const noop = () => {};
+        function DockHarness() {
+          const [comparison, setComparison] = React.useState();
+          return React.createElement(
+            React.Fragment,
+            null,
+            React.createElement(GitHistoryDock, {
+              directory: "/repo",
+              name: "repo",
+              revision: 0,
+              disabled: false,
+              dock: { expanded: false, toggleExpanded: noop, close: noop },
+              beforeMutation: noop,
+              onBusyChange: noop,
+              onChanged: noop,
+              onWorktreeCreated: noop,
+              onComparison: setComparison,
+            }),
+            comparison &&
+              React.createElement(GitPanel, {
+                directory: "/repo",
+                comparison,
+                expanded: false,
+                onExpandedChange: noop,
+              }),
+          );
+        }
+        await act(async () => {
+          setUiLanguage("en");
+          root.render(React.createElement(DockHarness));
+        });
+        assert.equal(
+          document.querySelectorAll(".git-history-dock-body > [role=separator]").length,
+          2,
+        );
+        const right = () =>
+          document.querySelector('.git-dock-details[aria-label="Commit details"]');
+        assert.match(right().textContent, /Select a commit/);
+        const first = ".git-dock-commits .git-commit:nth-child(1)";
+        pending = Promise.withResolvers();
+        await click(first);
+        assert.match(right().textContent, /Loading/);
+        await click(".git-dock-commits .git-commit:nth-child(2)");
+        await act(async () =>
+          pending.resolve([{ path: "stale-dock.txt", index: "M", working: " " }]),
+        );
+        assert.doesNotMatch(right().textContent, /stale-dock.txt/);
+        assert.match(right().textContent, /This commit has no changed files/);
+        await click(".git-dock-commits .git-commit:nth-child(3)");
+        assert.match(
+          right().querySelector('[role="alert"]').textContent,
+          /Commit file read failed/,
+        );
+        pending = undefined;
+        await click(first);
+        assert.equal(right().querySelector("pre").textContent, message);
+        assert.equal(document.querySelectorAll(".git-dock-commits .git-commit").length, 3);
+        await click(".git-dock-details .git-file:nth-of-type(2)");
+        assert.equal(
+          right().querySelector('.git-file[aria-pressed="true"]').title,
+          "old.js → src/中文 file.ts",
+        );
+        const args = calls.filter((call) => call.command === "git_diff").at(-1).args;
+        assert.deepEqual(args, {
+          directory: "/repo",
+          path: files[1].path,
+          original: "old.js",
+          mode: "commit",
+          reference: commits[0].id,
+        });
+        assert.equal(
+          document.querySelector(".git-comparison-view .git-diff-path").textContent,
+          files[1].path,
+        );
+      },
+    );
   } finally {
     await act(async () => root.unmount());
     clearMocks();
