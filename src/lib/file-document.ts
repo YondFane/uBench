@@ -27,12 +27,11 @@ export function clipboardPath(path: string): string {
   if (isRemoteDirectory(path)) return displayDirectory(path);
   return displayLocalPath(path);
 }
-export function openFilePath(file: OpenFile): string {
-  return clipboardPath(
-    file.external
-      ? file.path
-      : `${displayDirectory(file.directory).replace(/[\\/]+$/, "")}/${file.path}`,
-  );
+export function openFilePath(file: Pick<OpenFile, "directory" | "path" | "external">): string {
+  if (file.external) return clipboardPath(file.path);
+  const directory = displayDirectory(file.directory);
+  const trailingSeparators = /^[a-z]:\\|^\\\\/i.test(directory) ? /[\\/]+$/ : /\/+$/;
+  return clipboardPath(`${directory.replace(trailingSeparators, "")}/${file.path}`);
 }
 export function openFileLocation(file: OpenFile): { directory: string; path: string } {
   if (!file.external) return { directory: file.directory, path: file.path };

@@ -1,14 +1,23 @@
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx, getUiLanguage } from "../lib/i18n";
-import type { ReactNode, KeyboardEvent } from "react";
+import type { ReactNode, KeyboardEvent, Ref } from "react";
 import { HistoryPager, commitGraph, formatCommitTimestamp } from "../lib/git-history";
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitChangeLabel } from "./GitChangeLabel";
+import { openFilePath } from "../lib/file-document";
 import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
@@ -54,8 +63,10 @@ export type GitComparison = {
   title: string;
   file?: Pick<GitChange, "path" | "original">;
 };
+export type GitPanelHandle = { closeDiff: () => void };
 
 export function GitPanel({
+  ref,
   resizeHandle,
   headerActions,
   directory,
@@ -76,6 +87,7 @@ export function GitPanel({
   commitDrafts,
   dirtyFiles,
 }: {
+  ref?: Ref<GitPanelHandle>;
   resizeHandle?: ReactNode;
   headerActions: ReactNode;
   directory: string;
@@ -204,15 +216,21 @@ export function GitPanel({
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
   const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
   const [preferredSideBySide, setPreferredSideBySide] = useState(false);
-  const [sideBySideChange, setSideBySideChange] = useState<typeof selection>(null);
-  // A Changes file opens unified, and refreshes retain its manually selected layout.
-  // 变更文件默认使用统一 Diff，刷新时保留手动选择的布局。
-  const sideBySide =
-    tab === "changes" ? selection !== null && selection === sideBySideChange : preferredSideBySide;
+  const [unifiedChange, setUnifiedChange] = useState<typeof selection>(null);
+  // A Changes file opens side by side, and refreshes retain its manually selected layout.
+  // 变更文件默认使用左右对比，刷新时保留手动选择的布局。
+  const sideBySide = tab === "changes" ? selection !== unifiedChange : preferredSideBySide;
   const [diffWrap, setDiffWrap] = useState(false);
   const [diffFocused, setDiffFocused] = useState(false);
+  const closeDiff = useCallback(() => {
+    setSelection(null);
+    setDiff(null);
+    setDiffFocused(false);
+    onExpandedChange(false);
+  }, [onExpandedChange]);
+  useImperativeHandle(ref, () => ({ closeDiff }), [closeDiff]);
   const [error, setError] = useState("");
-  const [mutationError, setMutationError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [viewError, setViewError] = useState("");
   const [mutating, setMutating] = useState(false);
   const [menu, setMenu] = useState<{
@@ -328,6 +346,13 @@ export function GitPanel({
     setMenu(null);
     if (focus) trigger.current?.focus();
   }
+  useLayoutEffect(() => {
+    const element = popup.current;
+    if (!menu || !element) return;
+    const bounds = element.getBoundingClientRect();
+    element.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - bounds.width - 8))}px`;
+    element.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - bounds.height - 8))}px`;
+  });
   useEffect(() => {
     if (!menu) return;
     popup.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -364,9 +389,24 @@ export function GitPanel({
       change,
       head: snapshot?.head ?? null,
       path: snapshot ? gitFilePath(directory, snapshot.root, change.path) : null,
-      x: Math.max(4, Math.min(x, window.innerWidth - 224)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 96)),
+      x,
+      y,
     });
+  }
+  async function runFileAction(action: "copy" | "reveal") {
+    const path = menu?.path;
+    if (path == null) return;
+    closeMenu(true);
+    setActionError("");
+    try {
+      if (action === "copy") await navigator.clipboard.writeText(openFilePath({ directory, path }));
+      else await invoke("file_reveal", { directory, path });
+    } catch (reason) {
+      if (alive.current)
+        setActionError(
+          action === "copy" ? tx("复制失败：{p0}", { p0: String(reason) }) : String(reason),
+        );
+    }
   }
   function closeConfirmation() {
     dialog.current?.close();
@@ -383,7 +423,7 @@ export function GitPanel({
       if (!alive.current || changing.current) return;
       changing.current = true;
       setMutating(true);
-      setMutationError("");
+      setActionError("");
       try {
         await invoke("git_rollback_file", {
           directory,
@@ -395,7 +435,7 @@ export function GitPanel({
           setDiff(null);
         }
       } catch (reason) {
-        if (alive.current) setMutationError(String(reason));
+        if (alive.current) setActionError(String(reason));
       } finally {
         changing.current = false;
         if (alive.current) {
@@ -940,7 +980,7 @@ export function GitPanel({
             aria-pressed={sideBySide}
             onClick={() => {
               setPreferredSideBySide(!sideBySide);
-              if (tab === "changes") setSideBySideChange(sideBySide ? null : selection);
+              if (tab === "changes") setUnifiedChange(sideBySide ? selection : null);
             }}
           >
             <ToolbarIcon name="compare" />
@@ -1000,12 +1040,7 @@ export function GitPanel({
             className="icon-button"
             title={tx("关闭差异")}
             aria-label={tx("关闭差异")}
-            onClick={() => {
-              setSelection(null);
-              setDiff(null);
-              setDiffFocused(false);
-              onExpandedChange(false);
-            }}
+            onClick={closeDiff}
           >
             <ToolbarIcon name="close" />
           </button>
@@ -1140,12 +1175,12 @@ export function GitPanel({
               )}
             </div>
           )}
-          {(mutationError ||
+          {(actionError ||
             viewError ||
             error ||
             (tab === "history" && gitReadError(history.error))) && (
             <p role="alert" className="inspector-message">
-              {localizeMessage(mutationError || viewError || error || gitReadError(history.error))}
+              {localizeMessage(actionError || viewError || error || gitReadError(history.error))}
             </p>
           )}
           {mutating && (
@@ -1389,6 +1424,20 @@ export function GitPanel({
               }}
             >
               {tx("打开文件")}
+            </button>
+            <button
+              role="menuitem"
+              disabled={disabled || mutating || menu.path === null}
+              onClick={() => void runFileAction("copy")}
+            >
+              {tx("复制文件路径")}
+            </button>
+            <button
+              role="menuitem"
+              disabled={disabled || mutating || menu.path === null}
+              onClick={() => void runFileAction("reveal")}
+            >
+              {tx("在文件管理器中打开")}
             </button>
             <button
               role="menuitem"

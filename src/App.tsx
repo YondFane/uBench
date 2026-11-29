@@ -71,7 +71,7 @@ import { agentNames, SidebarIcon, ToolbarIcon } from "./components/SidebarIcon";
 import { AgentPanel, notificationKey } from "./components/AgentPanel";
 import { GitHubPanel } from "./components/GitHubPanel";
 import { DirectoryPanel } from "./components/DirectoryPanel";
-import { GitPanel, type GitComparison } from "./components/GitPanel";
+import { GitPanel, type GitComparison, type GitPanelHandle } from "./components/GitPanel";
 import type { GitCommitDraft } from "./lib/git-commit";
 import { GitHistoryDock } from "./components/GitHistoryDock";
 import { BranchSelector } from "./components/BranchSelector";
@@ -230,6 +230,7 @@ export function App() {
   const [gitExpanded, setGitExpanded] = useState(false);
   const [gitDiffSource, setGitDiffSource] = useState<"working" | "comparison" | null>(null);
   const [gitDiffPath, setGitDiffPath] = useState<string | null>(null);
+  const changesPanel = useRef<GitPanelHandle>(null);
   const changeGitExpanded = useCallback((expanded: boolean) => {
     setGitExpanded(expanded);
     setGitDiffSource((current) => (expanded ? "working" : current === "working" ? null : current));
@@ -3489,7 +3490,9 @@ export function App() {
               if (activeGitComparison) setGitDiffSource("comparison");
               else void editor.hide(() => setGitDiffSource("working"));
             }}
-            closeDiff={activeGitComparison ? closeGitComparison : () => changeGitExpanded(false)}
+            closeDiff={
+              activeGitComparison ? closeGitComparison : () => changesPanel.current?.closeDiff()
+            }
             closeFile={(id) => void editor.close(undefined, id)}
             closeFiles={(ids, keepId) => void editor.closeFiles(ids, keepId)}
           />
@@ -4048,6 +4051,7 @@ export function App() {
       )}
       {inspectorVisible && gitOpen && workspace && !activeSsh && (
         <GitPanel
+          ref={changesPanel}
           resizeHandle={resizeHandle}
           light={isLightInterfaceTheme(settings.interfaceTheme, light)}
           diffTarget={gitDiffTarget}

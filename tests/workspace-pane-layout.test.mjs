@@ -310,6 +310,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await clickInspector();
     assert.equal(activeInspector().title, "Files");
     await click(document.querySelector('button[aria-label="Git"]'));
+    const changesPanel = document.querySelector(".git-panel");
     await click(document.querySelector(".git-files button"));
     assert.equal(hasTerminalBackground(), false);
     assert.equal(shell().dataset.expandedInspector, "true");
@@ -356,16 +357,31 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       ),
     );
     assert.equal(shell().dataset.expandedInspector, undefined);
+    assert.ok(changesPanel.querySelector(".git-diff"));
     await click(document.querySelector('button[aria-label="Close diff"]'));
     await openGitFile();
     await click(document.querySelector(".git-files button"));
     assert.ok(document.querySelector(".git-main-diff .git-diff"));
     assert.equal(diffTab().getAttribute("aria-selected"), "true");
-    await click(document.querySelector('button[aria-label="Close diff"]'));
+    await click(document.querySelector('.workspace-tab-close[aria-label="Close diff"]'));
     assert.equal(diffTab(), null);
+    assert.equal(document.querySelector(".git-diff"), null);
+    assert.equal(changesPanel.querySelector(".git-file.selected"), null);
+    assert.equal(document.querySelector(".git-panel"), changesPanel);
     assert.equal(globalThis.paneEditor.document.id, fileId);
     assert.equal(document.querySelector(".editor-test").value, "unsaved draft");
     assert.equal(document.querySelector(".editor-test").parentElement.hidden, false);
+    await click(changesPanel.querySelector(".git-files button"));
+    assert.ok(document.querySelector(".git-main-diff .git-diff"));
+    await click(document.querySelector('[role="tab"][id^="workspace-session-"]'));
+    await act(async () =>
+      diffTab().dispatchEvent(
+        new dom.window.MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }),
+      ),
+    );
+    assert.equal(diffTab(), null);
+    assert.equal(document.querySelector(".git-diff"), null);
+    assert.equal(hasTerminalBackground(), true);
     await act(async () => prefs.save({ ...prefs.settings, language: "zh-Hans" }, true));
     assert.equal(
       document.querySelector(".app-shell > .toolbar .toolbar-global-actions button:last-child")

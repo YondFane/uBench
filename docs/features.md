@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # uTerm feature guide
@@ -1416,10 +1416,13 @@ colors apply to the local Git file tree.
 
 ### Opening changed files
 
-In **Git → Changes**, middle-click a file under **Staged** or **Working directory** to open its
-current contents in a file tab. You can also right-click and choose **Open file**. Left-click opens
-the staged or working diff in the central workspace. If the file is already open, the editor focuses
-its existing tab.
+In **Git → Changes**, middle-click a file to open its current contents in a file tab. You can also
+right-click and choose **Open file**. Left-click opens the diff in the central workspace. If the
+file is already open, the editor focuses its existing tab.
+
+The file menu also offers **Copy file path** and **Open in File Manager** for staged, working and
+untracked files. The first copies the absolute path. The second reveals the file in the system file
+manager when it exists on disk. Deleted files still have a path you can copy.
 
 The menu supports Shift+F10, arrow keys, Home/End and Escape. Opening uses the existing editor tabs,
 save-conflict protection and file-size limits. Missing or unreadable files show an error and retain
@@ -1434,19 +1437,23 @@ including when it is a repository subdirectory.
   verifies returning from an expanded diff to the same cached file while retaining its draft.
 
 - An isolated Windows Tauri/WebView2 app (`sh.uterm.desktop.qa.gitopenfile`) uses a disposable local
-  Git repository and real file reads. Native inspection verifies the two-item Chinese menu, clicking
-  for a staged diff, opening full current content including unstaged lines, and returning from an
-  expanded diff to an existing editor tab.
+  Git repository and real file reads. Native inspection verifies opening files from the Chinese
+  menu, clicking for a staged diff, opening full current content including unstaged lines, and
+  returning from an expanded diff to an existing editor tab.
 
 - Linux component checks cover middle-click for staged and untracked files, read errors, a pending
   save decision, and the selected project boundary. An isolated Linux desktop run used a disposable
   Git repository to verify left-click diff, middle-click file opening from both lists, and reuse of
   the existing file tab. Native middle-click checks on macOS and Windows remain pending.
 
-- Frozen dependency installation, repository formatting, localization, documentation,
-  TypeScript/production and isolated desktop builds pass. The full frontend/build-helper suite
-  reports 292 passed and 11 optional/platform checks skipped. The production build retains its
-  existing large-chunk warning.
+- A Linux Tauri run with a temporary repository verified the four menu items fit near the window
+  edge, the clipboard contains a full path with Chinese characters and spaces, and Thunar selects
+  the file. A missing file shows an error. A component check covers Windows UNC path conversion.
+  Native checks for the two menu actions on macOS and Windows remain pending.
+
+- Repository formatting, localization, documentation, TypeScript/production and isolated desktop
+  builds pass. The full frontend/build-helper suite reports 397 passed and 10 optional/platform
+  checks skipped. The production build retains its existing large-chunk warning.
 
 ### Rolling back one file
 
@@ -1684,9 +1691,9 @@ switches between a list and a directory tree. The list is the default, and resta
 restores the last view choice. Switching views keeps the selected file, its group and the
 center-pane diff.
 
-Opening a file in Changes starts with a unified diff, including when using **Previous file** or
-**Next file**. Use the diff toolbar to switch the current file to side-by-side comparison. Refreshes
-and list/tree switches keep its layout.
+Opening a file in Changes starts with a side-by-side diff, including when using **Previous file** or
+**Next file**. Use the diff toolbar to switch the current file to a unified diff. Refreshes and
+list/tree switches keep its layout.
 
 File names and status letters use the file sidebar's dark/light colors:
 
@@ -1716,10 +1723,9 @@ Changes heading with a tooltip. Preference-save failures remain visible.
 
 #### Changes-view validation
 
-An isolated Linux x86_64 Tauri app with a temporary Git repository verified unified diffs on file
-clicks and previous/next navigation. Side-by-side comparison for the current file survived snapshot
-refresh and switching to the directory tree. The check also covered selecting staged and working
-changes for the same path.
+An isolated Linux x86_64 Tauri app with a temporary Git repository verified side-by-side diffs for
+untracked files, previous/next navigation, and staged and working changes for the same path. A
+manually selected unified diff survived a snapshot refresh and a switch to the directory tree.
 
 Linux x86_64, Debian 13, runs the isolated Tauri app `sh.uterm.desktop.qa.gitchanges` against a real
 temporary Git repository. Real-window checks cover all six colors in dark and light themes,
@@ -1732,7 +1738,7 @@ Windows runtime acceptance.
 
 Focused model/component checks also cover 2,000 leaves, list/tree order, identity, selection,
 remount restoration, failed preference writes and narrow layout bounds. The frontend suite passes
-366 checks, with ten conditional skips. Type checking, production build, localization and
+397 checks, with ten conditional skips. Type checking, production build, localization and
 changed-file format/documentation checks pass.
 
 ### Commit selected Git changes
@@ -1778,6 +1784,8 @@ history. The graph shows commit relationships and merges. The search field filte
 subject or hash, and the graph returns when the search is cleared. Use **Load earlier commits** to
 load another page of up to 100 commits.
 
+The header and its tooltip show standard drive-letter and UNC paths on Windows.
+
 The panel has branches on the left, commit history in the middle and commit details on the right.
 Drag either divider to resize the two neighboring columns. With a divider focused, use the Left and
 Right arrows to resize or Home and End to reach the limits. Double-click a divider to restore the
@@ -1802,14 +1810,18 @@ dragging both column dividers, opening a renamed file’s diff from the selected
 the columns with the keyboard at 760 px. A backend regression verifies that project scoping takes
 effect before the 2,000-entry limit. Native macOS and Windows checks of this layout remain pending.
 
+The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
+Git history requests retain the original path.
+
 ### Git comparison tabs
 
 File comparisons open by default as a closable Git/file-name tab in the central tab bar. Selecting a
 terminal or file hides the comparison while retaining its tab; selecting the comparison tab restores
 it.
 
-Closing a branch or commit comparison tab returns to the previous center-pane content. Working-tree
-file diffs can also be moved back to the Changes inspector from their toolbar.
+Closing a Git diff tab clears the diff and restores the workspace underneath. Closing a Changes
+file’s diff leaves the file list and commit form in the right inspector. To move the diff into the
+inspector, use **Expand in inspector** in the diff toolbar.
 
 #### Validation and limits
 
@@ -1817,6 +1829,12 @@ file diffs can also be moved back to the Changes inspector from their toolbar.
   returning through terminal/file tabs, retained diff content and closing back to a cached editor
   draft. TypeScript, production/desktop builds, formatting, localization and documentation checks
   pass.
+
+- An isolated Linux Tauri app with a temporary Git repository verified tab-button and middle-click
+  closure. Both clear the diff in the center and the inspector, restore the file editor, and retain
+  checked files and the commit message. The App regression also covers middle-clicking a background
+  diff tab while a terminal is visible. Native macOS and Windows checks for this behavior are
+  pending.
 
 - Native terminal/file/diff tab switching remains pending on Windows, macOS and Linux. Native diff
   placement is covered under [Expanded Git diffs](#expanded-git-diffs).
@@ -1911,7 +1929,7 @@ Middle clicks never close terminal or Agent sessions, and disabled transitions i
   macOS desktop builds pass.
 
 - Native QA (`sh.uterm.desktop.qa.middletab`) verifies current/background file closing and keeping a
-  terminal session. Native Git diff middle-click and Windows runtime acceptance remain pending.
+  terminal session. Native Git diff middle-click checks on macOS and Windows remain pending.
 
 ### Central tab bar
 

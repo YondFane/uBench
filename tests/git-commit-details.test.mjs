@@ -172,13 +172,14 @@ test("Git history shows full messages, metadata and files without stale commit r
       "the three-column dock loads the selected files and opens the chosen rename diff",
       async () => {
         const noop = () => {};
-        function DockHarness() {
+        function DockHarness({ directory }) {
           const [comparison, setComparison] = React.useState();
           return React.createElement(
             React.Fragment,
             null,
             React.createElement(GitHistoryDock, {
-              directory: "/repo",
+              key: directory,
+              directory,
               name: "repo",
               revision: 0,
               disabled: false,
@@ -191,7 +192,7 @@ test("Git history shows full messages, metadata and files without stale commit r
             }),
             comparison &&
               React.createElement(GitPanel, {
-                directory: "/repo",
+                directory,
                 comparison,
                 expanded: false,
                 onExpandedChange: noop,
@@ -200,8 +201,21 @@ test("Git history shows full messages, metadata and files without stale commit r
         }
         await act(async () => {
           setUiLanguage("en");
-          root.render(React.createElement(DockHarness));
         });
+        for (const [directory, displayed] of [
+          [String.raw`\\?\D:\workspace\repo`, String.raw`D:\workspace\repo`],
+          ["//?/UNC/server/share/repo", String.raw`\\server\share\repo`],
+          ["/repo", "/repo"],
+        ]) {
+          await act(async () => root.render(React.createElement(DockHarness, { directory })));
+          const path = document.querySelector(".git-history-dock .java-project-path");
+          assert.equal(path.textContent, displayed);
+          assert.equal(path.title, displayed);
+          assert.equal(
+            calls.filter((call) => call.command === "git_history").at(-1)?.args.directory,
+            directory,
+          );
+        }
         assert.equal(
           document.querySelectorAll(".git-history-dock-body > [role=separator]").length,
           2,

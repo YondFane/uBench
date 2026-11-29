@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { displayLocalPath } from "../lib/file-target";
 import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import {
@@ -247,13 +248,14 @@ export function GitHistoryDock({
   }
   const error = gitReadError(history.error);
   const needsFetch = reference.oid === null && reference.full_name !== "HEAD";
+  const projectPath = displayLocalPath(directory);
   return (
     <section className="git-history-dock" aria-label={tx("Git 历史")}>
       <header className="java-panel-header">
         <ToolbarIcon name="git" />
         <strong>{tx("Git · {p0}", { p0: name })}</strong>
-        <span className="java-project-path" title={directory}>
-          {directory}
+        <span className="java-project-path" title={projectPath}>
+          {projectPath}
         </span>
         <div className="run-dock-header-actions">
           <button

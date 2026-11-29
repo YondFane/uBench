@@ -13,6 +13,16 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
   for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const copied = [];
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (path) => copied.push(path) },
+  });
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return this.classList.contains("git-file-menu")
+      ? new dom.window.DOMRect(0, 0, 220, 134)
+      : measure.call(this);
+  };
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");
   };
@@ -32,11 +42,13 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
   const tracked = { path: "中文 file.txt", original: null, index: "M", working: "M" };
   const added = { path: "new.txt", original: null, index: "?", working: "?" };
   let changes = [tracked, added];
+  let repositoryRoot = "/repo";
   let editor,
     finish,
     readFails = false,
     savedFails = false,
     rollbackFails = false,
+    revealFails = false,
     changed = 0;
   const calls = [];
   mockIPC((command, args) => {
@@ -46,7 +58,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     calls.push({ command, args });
     if (command === "git_snapshot")
       return {
-        root: "/repo",
+        root: repositoryRoot,
         branch: "release",
         head: "a".repeat(40),
         references: ["release", "feature"],
@@ -54,6 +66,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
         truncated: false,
       };
     if (command === "git_diff") return { text: "file diff", truncated: false };
+    if (command === "file_reveal" && revealFails) throw new Error("file is missing");
     if (command === "file_read") {
       if (readFails) throw new Error("file is missing");
       return {
@@ -141,9 +154,11 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     assert.equal(menu.getAttribute("aria-label"), "Git file actions");
     assert(Number.parseFloat(menu.style.left) <= window.innerWidth - 220);
     assert.equal(document.activeElement, button("Open file"));
-    assert.equal(menu.querySelectorAll('[role="menuitem"]').length, 2);
-    assert(Number.parseFloat(menu.style.top) <= window.innerHeight - 96);
+    assert.equal(menu.querySelectorAll('[role="menuitem"]').length, 4);
+    assert(Number.parseFloat(menu.style.top) + 134 <= window.innerHeight - 8);
     for (const [key, label] of [
+      ["ArrowDown", "Copy file path"],
+      ["ArrowDown", "Open in File Manager"],
       ["ArrowDown", "Roll back file"],
       ["ArrowDown", "Open file"],
       ["ArrowUp", "Roll back file"],
@@ -160,6 +175,18 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     );
     assert.equal(document.querySelector('[role="menu"]'), null);
     assert.equal(document.activeElement, row);
+
+    await openMenu();
+    await act(async () => button("Copy file path").click());
+    assert.deepEqual(copied, [`/repo/${tracked.path}`]);
+    assert.equal(document.activeElement, row);
+    await openMenu(added.path);
+    await act(async () => button("Open in File Manager").click());
+    assert.deepEqual(calls.find((call) => call.command === "file_reveal")?.args, {
+      directory: "/repo",
+      path: added.path,
+    });
+    assert.equal(document.querySelector('[role="menu"]'), null);
 
     await act(async () => row.click());
     assert.equal(editor.document, null);
@@ -274,7 +301,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     await openMenu(added.path);
     assert.deepEqual(
       [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ["打开文件", "回滚文件"],
+      ["打开文件", "复制文件路径", "在文件管理器中打开", "回滚文件"],
     );
     await act(async () => button("回滚文件").click());
     assert.match(document.querySelector("dialog").textContent, /将删除此新增文件/);
@@ -313,6 +340,27 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     const countOutside = calls.length;
     assert.equal(await auxiliaryClick(fileRow(added.path)), true);
     assert.equal(calls.length, countOutside);
+    await openMenu(added.path);
+    assert.equal(button("复制文件路径").disabled, true);
+    assert.equal(button("在文件管理器中打开").disabled, true);
+
+    repositoryRoot = "\\\\?\\UNC\\server\\share\\repo";
+    const directory = `${repositoryRoot}\\sub`;
+    const relative = "空 格.txt";
+    const inside = { ...added, path: `sub/${relative}` };
+    changes = [inside];
+    await act(async () => root.render(React.createElement(Harness, { directory })));
+    await openMenu(inside.path);
+    await act(async () => button("复制文件路径").click());
+    assert.equal(copied.at(-1), `\\\\server\\share\\repo\\sub\\${relative}`);
+    await openMenu(inside.path);
+    revealFails = true;
+    await act(async () => button("在文件管理器中打开").click());
+    assert.deepEqual(calls.filter((call) => call.command === "file_reveal").at(-1)?.args, {
+      directory,
+      path: relative,
+    });
+    assert.match(document.querySelector('[role="alert"]').textContent, /file is missing/);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

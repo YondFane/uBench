@@ -8,6 +8,7 @@ import {
   editorText,
   documentText,
   clipboardPath,
+  openFilePath,
 } from "../src/lib/file-document.ts";
 import { displayDirectory, displayProjectPath } from "../src/lib/file-target.ts";
 test("displayed directories remove Windows prefixes without changing POSIX paths", () => {
@@ -52,6 +53,10 @@ test("copied Windows paths omit extended prefixes and preserve UNC shares", () =
   );
   assert.equal(clipboardPath("/home/user/file.txt"), "/home/user/file.txt");
   assert.equal(clipboardPath(String.raw`\\?\Volume{test}\file`), String.raw`\\?\Volume{test}\file`);
+});
+test("joining file paths handles Windows roots and preserves literal POSIX backslashes", () => {
+  assert.equal(openFilePath({ directory: "C:\\", path: "code/file.txt" }), "C:\\code\\file.txt");
+  assert.equal(openFilePath({ directory: "/project\\/", path: "file.txt" }), "/project\\/file.txt");
 });
 const original = {
   id: 1,
