@@ -6426,6 +6426,7 @@ button:hover:not(:disabled) > .close-icon > circle {
 .run-workspace {
   display: flex;
   flex: 1 1 0;
+  container: run-panel / inline-size;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -6590,10 +6591,83 @@ button:hover:not(:disabled) > .close-icon > circle {
   container: run-dock / inline-size;
   background: var(--ui-canvas);
 }
-.run-dock[hidden],
-.run-dock .java-run-configuration[hidden],
-.run-dock .java-run-configuration > summary[hidden] {
+.run-dock[hidden] {
   display: none;
+}
+.run-dock-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.run-dock-task-list {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(133px, 22%, 250px);
+  min-height: 0;
+  min-width: 0;
+  border-inline-end: 1px solid var(--ui-border);
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-canvas);
+}
+.run-dock-task-list > h2 {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 12px;
+  font-weight: 650;
+}
+.run-dock-task-groups {
+  min-height: 0;
+  overflow: auto;
+  padding: 5px;
+}
+.run-dock-task-groups section + section {
+  margin-top: 8px;
+}
+.run-dock-task-groups h3,
+.run-dock-task-groups p {
+  margin: 3px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.run-dock-task-list .sidebar-row {
+  min-height: 28px;
+  height: 28px;
+}
+.run-dock-task-list .row-label {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+}
+.run-dock-task-list :is(.toolbar-icon, .run-status) {
+  flex-shrink: 0;
+}
+.run-dock-task-list .sidebar-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-dock-task-list .icon-button {
+  flex: 0 0 22px;
+  height: 22px;
+  padding: 2px;
 }
 .run-dock-divider {
   position: absolute;
@@ -6634,7 +6708,8 @@ button:hover:not(:disabled) > .close-icon > circle {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.run-dock-header-actions button {
+.run-dock-header-actions button,
+.run-configuration-footer button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -6646,16 +6721,16 @@ button:hover:not(:disabled) > .close-icon > circle {
   border-color: transparent;
   background: transparent;
 }
-.run-dock-header-actions .toolbar-icon {
+:is(.run-dock-header-actions, .run-configuration-footer) .toolbar-icon {
   width: 14px;
   height: 14px;
 }
-.run-dock-header-actions .primary:not(:disabled) {
+:is(.run-dock-header-actions, .run-configuration-footer) .primary:not(:disabled) {
   color: white;
   background: #287744;
   border-color: #4a9b64;
 }
-.run-dock-header-actions .primary:disabled {
+:is(.run-dock-header-actions, .run-configuration-footer) .primary:disabled {
   background: var(--ui-surface);
   border-color: var(--ui-border);
   color: var(--ui-muted);
@@ -6668,13 +6743,6 @@ button:hover:not(:disabled) > .close-icon > circle {
   padding: 3px 7px;
   font-size: 11px;
 }
-.run-dock .java-run-configuration {
-  border-bottom: 1px solid var(--ui-border);
-  max-height: 45%;
-}
-.run-dock .java-fields select {
-  padding-block: 0;
-}
 .run-dock .java-task-output {
   min-height: 0;
   overflow: hidden;
@@ -6685,12 +6753,22 @@ button:hover:not(:disabled) > .close-icon > circle {
 .run-dock .java-panel-header > .java-task-state {
   white-space: nowrap;
 }
-@container run-dock (max-width: 610px) {
+@container run-panel (max-width: 610px) {
   .run-dock .java-panel-header > .java-task-state {
     display: none;
   }
   .run-dock-header-actions {
     gap: 3px;
+  }
+}
+@container run-panel (max-width: 450px) {
+  .run-dock .java-panel-header {
+    gap: 5px;
+    padding-inline: 6px;
+  }
+  .run-dock .java-panel-header strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 .sidebar .project-list[hidden] {
@@ -7914,6 +7992,51 @@ dialog > footer > button {
 dialog.settings-dialog > header,
 dialog.project-search-dialog > header {
   margin: 0;
+}
+dialog.run-configuration-dialog {
+  width: min(900px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+.run-configuration-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.run-configuration-dialog > header {
+  margin: 0;
+  flex-shrink: 0;
+}
+.run-configuration-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px var(--dialog-inset) var(--dialog-inset);
+}
+dialog.run-configuration-dialog > .run-configuration-footer {
+  flex-shrink: 0;
+  padding: var(--dialog-footer-padding) var(--dialog-inset);
+  border-top: 1px solid var(--ui-border);
+}
+.run-configuration-path {
+  margin: 0 0 10px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.run-configuration-dialog .java-fields select {
+  height: auto;
+  min-height: 30px;
+  padding-block: 0;
+}
+@media (max-width: 720px) {
+  .run-configuration-dialog .java-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 460px) {
+  .run-configuration-dialog .java-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 dialog.project-search-dialog > footer {
   justify-content: flex-start;

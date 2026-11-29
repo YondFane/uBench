@@ -17,6 +17,7 @@ export const javaMessages: Record<string, string> = {
   "正在读取运行状态…": "Reading run status…",
   "运行中：{count} 个项目": "Running projects: {count}",
   暂无运行项目: "No running projects",
+  运行列表: "Running tasks",
   "任务日志读取失败，请停止任务后重新运行。 {p0}":
     "Could not read task logs. Stop the task and run it again. {p0}",
   自动检测: "Detected automatically",

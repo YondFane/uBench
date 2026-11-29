@@ -9,6 +9,12 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  dom.window.HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute("open", "");
+  };
+  dom.window.HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute("open");
+  };
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const server = await createServer({
     configFile: false,
@@ -58,10 +64,10 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
       return new Promise((resolve) => {
         finish = () => {
           const task = {
-            spec: { id: `task${tasks.length}`, directory },
+            spec: { id: `task${tasks.length}`, directory: args.directory },
             generation: "g",
             task: {
-              root: displayPath,
+              root: args.directory === directory ? displayPath : args.directory,
               action: `frontend:${args.script ?? "install"}`,
               name: args.script ?? "install",
               created: Date.now(),
@@ -99,8 +105,8 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
         }),
       ),
     );
-  const button = (text) =>
-    [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+  const button = (text, parent = document) =>
+    [...parent.querySelectorAll("button")].find((b) => b.textContent === text);
   const input = (label, value) =>
     act(async () => {
       const el = [...document.querySelectorAll("label")]
@@ -186,6 +192,39 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     assert.equal(path().textContent, String.raw`\\server\share\Web`);
     assert.equal(path().title, String.raw`\\server\share\Web`);
     assert.equal(calls.filter(([cmd]) => cmd === "frontend_project").at(-1)[1].directory, unc);
+
+    const dock = { expanded: false, toggleExpanded() {}, close() {} };
+    await render({ dock, directory: unc });
+    const configure = button("Configure");
+    const dialog = document.getElementById(configure.getAttribute("aria-controls"));
+    assert.equal(dialog.open, false);
+    await act(async () => configure.click());
+    assert.equal(dialog.open, true);
+    assert.equal(dialog.parentElement, document.body);
+    await input("Extra arguments", "--port 5199");
+    await act(async () =>
+      dialog.dispatchEvent(new dom.window.Event("cancel", { cancelable: true })),
+    );
+    assert.equal(dialog.open, false);
+    assert.equal(document.activeElement, configure);
+
+    await act(async () => configure.click());
+    assert.ok([...dialog.querySelectorAll("input")].some((el) => el.value === "--port 5199"));
+    await act(async () => button("Run", dialog).click());
+    assert.equal(dialog.open, true);
+    assert.match(
+      dialog.querySelector('[role="alert"]').textContent,
+      /local background service timed out/i,
+    );
+    launchError = "";
+    await act(async () => button("Run", dialog).click());
+    assert.equal(dialog.open, true);
+    await act(async () => finish());
+    assert.equal(dialog.open, false);
+    assert.equal(document.querySelector("[data-output]").dataset.output, tasks.at(-1).spec.id);
+    await act(async () => configure.click());
+    await render({ dock, visible: false });
+    assert.equal(dialog.open, false);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

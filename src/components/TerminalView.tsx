@@ -25,6 +25,8 @@ import { attachTerminalScrollInput } from "../lib/terminal-scroll";
 import { attachTerminalFit, createTerminalResizeQueue } from "../lib/terminal-resize";
 import { terminalRendererPool } from "../lib/terminal-renderer";
 import { attachTerminalAccessibilityLimit } from "../lib/terminal-accessibility";
+import { attachTaskLogHighlighting } from "../lib/task-log-highlighting";
+import type { RunLanguage } from "../lib/run-tabs";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import type { PointerEventHandler } from "react";
@@ -53,6 +55,7 @@ const action = (id: string, action: string, values = {}) =>
 export function TerminalView({
   existingOnly = false,
   logView = false,
+  taskLogLanguage,
   onLogData,
   directory,
   allowSshCreate = false,
@@ -75,6 +78,7 @@ export function TerminalView({
 }: {
   existingOnly?: boolean;
   logView?: boolean;
+  taskLogLanguage?: RunLanguage;
   onLogData?: (text: string) => void;
   allowSshCreate?: boolean;
   onSshRestart?: () => void;
@@ -149,6 +153,7 @@ export function TerminalView({
   activeRef.current = active;
   const container = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
+  const logHighlighting = useRef<ReturnType<typeof attachTaskLogHighlighting> | null>(null);
   const renderer = useRef<ReturnType<typeof terminalRendererPool.register> | null>(null);
   const fitLayout = useRef<ReturnType<typeof attachTerminalFit> | null>(null);
   const connection = useRef<Connection | null>(null);
@@ -214,6 +219,8 @@ export function TerminalView({
       theme: { background: "#212121", foreground: "#c8cdd3" },
     });
     const fit = new FitAddon();
+    const highlights = taskLogLanguage ? attachTaskLogHighlighting(term, taskLogLanguage) : null;
+    logHighlighting.current = highlights;
     term.loadAddon(fit);
     const searchAddon = new SearchAddon();
     term.loadAddon(searchAddon);
@@ -378,6 +385,8 @@ export function TerminalView({
       disposeAccessibility();
       renderer.current?.dispose();
       renderer.current = null;
+      highlights?.dispose();
+      logHighlighting.current = null;
       term.dispose();
       terminal.current = null;
     };
@@ -403,6 +412,7 @@ export function TerminalView({
       // 保留所选背景的 RGB 值供 xterm 计算对比度和反显，实际不透明度仍由窗格控制。
       theme: { ...theme, background: light ? `${theme.background}00` : "#00000000" },
     });
+    logHighlighting.current?.setTheme(theme);
     fitLayout.current?.schedule();
     Terminal.strings.promptLabel = tx("终端输入");
     Terminal.strings.tooMuchOutput = tx("输出过多，请移动到各行以读取。");
@@ -418,6 +428,7 @@ export function TerminalView({
     // 小型空闲缓存避免每次切换标签都重建 WebGL。
     renderer.current ??= terminalRendererPool.register(term, () => new WebglAddon());
     renderer.current.setVisible(visible);
+    logHighlighting.current?.setVisible(visible);
   }, [visible]);
   useEffect(() => {
     const find = (event: Event) => {
@@ -710,7 +721,10 @@ export function TerminalView({
               type="button"
               aria-label={tx("清空日志")}
               title={tx("清空日志")}
-              onClick={() => terminal.current?.clear()}
+              onClick={() => {
+                terminal.current?.clear();
+                logHighlighting.current?.schedule();
+              }}
             >
               {tx("清空日志")}
             </button>

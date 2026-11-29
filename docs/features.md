@@ -465,13 +465,16 @@ retains its existing mouse behavior. Close failures remain visible and retain th
 
 ### Active project tree
 
-**Active** shows complete project trees for projects with open terminal or Agent sessions or running
-tasks. Idle sessions and tasks in Worktrees also count. **All** shows active projects across
-workspaces. **Projects and sessions** shows active projects in the current workspace.
+**Active** shows complete project trees for projects with open terminal or Agent sessions, standalone
+builds or dependency installs. Activity in a Worktree also counts. **All** shows active projects
+across workspaces. **Projects and sessions** shows active projects in the current workspace.
 
-- When a project becomes active, its tree moves to **Active**, including its sessions, running tasks
-  and Worktrees. When its sessions close and tasks exit, the tree returns to its workspace group in
-  **All** or to its Projects/Pinned section in **Projects and sessions**.
+- Projects with a running Java, Python or frontend launch appear in the bottom panel's **Running
+  tasks** list, outside the regular workspace trees. Open sessions and standalone builds or installs
+  are still accessible under **Active**. In **All**, pinned, color and Git shortcuts stay available.
+
+- When the last launch exits and any remaining sessions, builds and installs end, the tree returns
+  to its workspace group in **All** or to Projects/Pinned in **Projects and sessions**.
 
 - Active is hidden when no projects qualify. Standalone terminals and chats stay in their own
   sections. Active projects and Worktrees with sessions or running tasks initially expand. Their
@@ -2612,10 +2615,11 @@ Click the highlighted launcher again or use the close button to hide it. Drag it
 resize, double-click the edge for the default height or use the expand and restore buttons. With the
 divider focused, use the Up and Down arrows to resize, Home for the minimum and End for the maximum.
 
-The run panel opens with the configuration collapsed. Choose **Configure** in its header to change
-project settings and reach actions such as Maven build goals, Python re-detection and frontend
-dependency installation. **Run** and **Stop** sit beside **Configure**. During a run, use **Stop**
-or open **Configure** for the available restart action.
+Choose **Configure** in the run panel to open a centered dialog for the selected project or
+Worktree. Edit launch settings or use Maven build goals, Python re-detection and frontend dependency
+installation. Start or restart from the dialog. A successful launch closes it and selects the new
+log. Failed operations show their error inside the dialog and keep your edits. Use Escape or Close
+to dismiss the dialog and return focus to **Configure**.
 
 Files, Git, GitHub and Working directory open from the right rail. While the run panel is open, you
 can continue working in the editor or terminal and open Git diffs above it.
@@ -2634,12 +2638,15 @@ The Frontend icon stays gray before a task starts, even when its panel is select
 panel changes only the button background. The icon turns green when the host reports a running
 frontend task and returns to gray after the last frontend task exits, including in light appearance.
 
-Running tasks appear beneath their own project or Worktree alongside terminal and Agent sessions.
-Click a task to open its panel and log. The context menu offers Open, Restart and Stop. Task rows
-disappear from the sidebar after exit, and the run panel keeps their output in its task history.
-Each language and directory retains its own configuration and log view during the app session.
-Closing the panel saves its Java/Python configuration and the task continues in the background.
-Reopening the app discovers tasks still running on the host.
+The left side of the bottom run panel lists running launches across workspaces, grouped by project
+or Worktree. Select a task to switch the log on the right while the editor and workspace above stay
+in place. The context menu offers Open, Restart and Stop. A task leaves the list after exit, and
+its output remains in the run panel's task history. A failed status read keeps the last confirmed
+list until the next successful read.
+
+Each language and directory retains its configuration and log view during the app session. Closing
+the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
+discovers tasks still running on the host.
 
 Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
 `packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
@@ -2671,7 +2678,7 @@ rejected by the host. A running install blocks other frontend launches for that 
 ### Validation and limits
 
 Linux component checks cover dock selection by project and Worktree, preserving the editor and
-inspector, keyboard resizing, draft-safe closing, sidebar task navigation, frontend launch
+inspector, keyboard resizing, draft-safe closing, run list navigation, frontend launch
 arguments, operation guards, URL extraction and restart. Host tests cover package metadata,
 package-manager precedence, escaped package paths and task concurrency. A Linux regression test uses
 a simulated Homebrew layout and starts an npm shim that resolves Node.js through the task's PATH.
@@ -2686,17 +2693,23 @@ A Frontend component test covers timeout recovery, manual-operation errors and W
 path display. A Linux desktop check confirms that the notice clears when the local task service
 becomes available and that the panel can then launch and stop an npm script.
 
-Sidebar tests cover running tasks in project roots and Worktrees, including when another task exits.
-The Linux desktop verifies that stopping an npm script and letting a Java JAR exit remove their
-sidebar rows and leave the logs available in the run panel.
+Component tests cover switching to a task in another workspace while keeping the editor selected,
+Worktree grouping, returning projects to the sidebar and retaining the dialog after a failed launch.
+xterm tests cover wrapped log lines, explicit ANSI colors, scrolling and viewport updates.
+
+An isolated Linux desktop verifies the launch dialogs with a Java JAR, Python script and npm script.
+It checks Escape focus return, selection of the new log after launch, switching logs from the left
+list and removal after both a natural exit and Stop. The dark and narrow light views show
+highlighting alongside program-supplied ANSI colors. Native checks for this layout and highlighting
+on Windows and macOS remain pending.
 
 ## Java and Maven builds
 
 ### Build and run a project
 
-Open a local project and choose **Java build and run** at the bottom of the left rail. Configuration
-and task output open in the bottom run panel. Closing it saves its configuration and leaves tasks
-running on the background host.
+Open a local project and choose **Java build and run** at the bottom of the left rail. The bottom
+panel shows the task output. Closing it saves its configuration and leaves tasks running on the
+background host.
 
 The toolbar summarizes running projects across all local projects and Worktrees managed by this
 app's background host. The Java icon turns Spring green while any Development run or JAR run task is
@@ -2732,7 +2745,7 @@ ordinary terminal are excluded. Reopening the app reads the host's current state
 run panel. A failed status query keeps the last confirmed colors and marks the tooltip unavailable,
 with the last confirmed count; a later successful query updates both.
 
-Collapse the configuration section to give task logs more space.
+Choose **Configure** in the Java run panel to open its launch settings.
 
 1. Select a module declared by the root `pom.xml`. Project discovery reads at most 200 modules
    inside the selected root; aggregator POMs can build but cannot run.
@@ -2900,9 +2913,11 @@ encoding remains configurable through JVM arguments. Output already discarded by
 cannot be reconstructed. Starting tasks requires a host with pipe-output support; an older host
 reports the existing upgrade instruction while its running tasks remain accessible and stoppable.
 
-Java and Python log areas use the selected terminal palette's foreground and opaque background.
-Change terminal palettes independently of the interface theme under **Settings → Appearance**; the
-colors update existing logs while tasks keep running.
+Java, Python and frontend logs use the selected terminal palette. Common uncolored output gets
+highlights for log levels, exceptions and HTTP or HTTPS addresses. Timestamps and Spring Boot
+process and logger details are muted. Program-supplied ANSI colors and copied log text are
+preserved, and the same highlighting applies to retained logs. Change the palette under
+**Settings → Appearance** to update the colors while tasks keep running.
 
 Task log replay shows the most recent retained text when the host snapshot ends in a blank screen
 after a terminal resize. Reopening the panel or switching task history does not require new output
@@ -4469,14 +4484,14 @@ settings and restored defaults use the same navigation layout.
 
 - Color groups appear first, in preset order. Each can be collapsed independently and appears while
   it contains projects. Marked projects can also be reached through their workspace group or
-  **Active**, as well as any applicable **Pinned** and **Git changes** shortcuts. The color persists
-  across restarts, renaming and moving to another workspace.
+  **Active** when displayed there, as well as any applicable **Pinned** and **Git changes**
+  shortcuts. The color persists across restarts, renaming and moving to another workspace.
 
 - **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
   Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects
   and Worktrees across workspaces, plus pinned standalone sessions in the current workspace.
-  **Active** shows each active project's complete tree, including its terminal and Agent sessions
-  and its running Java, Python and frontend tasks.
+  **Active** shows terminal and Agent sessions, standalone builds and dependency installs within
+  their project trees. Java, Python and frontend launches appear in the bottom run panel.
 
 - **Git changes** lists local project directories and Worktrees with staged, unstaged or untracked
   changes. It refreshes while **All** is visible, including when the app regains focus. Select a row
@@ -4499,10 +4514,9 @@ settings and restored defaults use the same navigation layout.
 
 #### Sidebar checks and limits
 
-- An isolated Linux desktop verifies a new terminal, a restored Agent entry from another workspace,
-  and real Java, Python and frontend tasks in **All → Active**. Each active project tree appears
-  there, and projects with no remaining activity return to their workspace group. Component tests
-  also cover Worktree tasks, closing the last session and shortcuts for pinned or marked projects.
+- An isolated Linux desktop verifies a new terminal and a restored Agent entry from another
+  workspace in **All → Active**. Component tests cover Worktree activity, closing the last session
+  and shortcuts for pinned or marked projects.
 
 - An isolated Linux x86-64 app verifies the color menu with mouse and keyboard, the dark and Paper
   themes, and the submenu in a 780 px window. Recoloring and clearing hide empty groups. Moving the

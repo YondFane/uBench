@@ -456,7 +456,7 @@ test("active project trees move between sections without duplicating pinned chil
     assert.ok(document.querySelector('section[aria-label="独立终端"]'));
     assert.ok(document.querySelector('section[aria-label="聊天"]'));
 
-    await t.test("only live root and Worktree tasks contribute to sidebar activity", async () => {
+    await t.test("launches leave the workspace project tree until exit", async () => {
       const worktree = {
         id: "worktree",
         name: "Java worktree",
@@ -483,8 +483,8 @@ test("active project trees move between sections without duplicating pinned chil
         code: null,
       });
       const java = task("compile Java", String.raw`\\?\d:\worktrees\toolkits-java`, "package");
-      const frontend = task("dev script", project.directory, "frontend:dev");
-      const python = task("serve Python", project.directory, "python:run");
+      const frontend = task("dev script", project.directory, "frontend:run|dev");
+      const python = task("serve Python", worktree.path, "python:run");
       const failed = {
         ...task("failed Python", project.directory, "python:run"),
         running: false,
@@ -508,23 +508,23 @@ test("active project trees move between sections without duplicating pinned chil
       assert.deepEqual(taskNames(), ["Java · compile Java"]);
       runTasks = [java, frontend, python, failed];
       await render();
-      assert.deepEqual(taskNames(), [
-        "Frontend · dev script",
-        "Python · serve Python",
-        "Java · compile Java",
-      ]);
+      assert.deepEqual(taskNames(), ["Java · compile Java"]);
+      assert.match(document.querySelector('section[aria-label="Pinned"]').textContent, /toolkits/);
       await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
       assert.deepEqual(names(), [project.name]);
       assert.equal(document.querySelectorAll('[data-project-id="toolkits"]').length, 1);
       assert.equal(toggle(worktree.name).getAttribute("aria-expanded"), "true");
-      await click(sessions()[2]);
+      await click(sessions()[0]);
       assert.deepEqual(openedTasks, ["compile Java"]);
 
-      runTasks = [{ ...java, running: false, code: 0 }, frontend, failed];
+      runTasks = [{ ...java, running: false, code: 0 }, frontend, python, failed];
       await render();
-      assert.deepEqual(names(), [project.name]);
-      assert.deepEqual(taskNames(), ["Frontend · dev script"]);
-      assert.equal(toggle(worktree.name).getAttribute("aria-expanded"), "false");
+      assert.equal(section(), null);
+      assert.equal(projectRow(project.id), null);
+      await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+      assert.equal(workspaceProject(), null);
+      assert.match(document.querySelector('section[aria-label="Pinned"]').textContent, /toolkits/);
+      await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
       runTasks = runTasks.map((item) => ({ ...item, running: false }));
       await render();
       assert.equal(section(), null);

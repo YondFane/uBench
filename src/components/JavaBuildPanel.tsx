@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -16,7 +16,12 @@ import {
 } from "../lib/java-build";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
-import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
+import {
+  RunConfiguration,
+  RunDockHeaderActions,
+  useRunConfiguration,
+  type RunDockControls,
+} from "./RunDock";
 import { MavenSettings } from "./MavenSettings";
 import { JavaComponents } from "./JavaComponents";
 import { displayLocalPath } from "../lib/file-target";
@@ -79,8 +84,8 @@ export function JavaBuildPanel({
     [componentsOpen, setComponentsOpen] = useState(false),
     [stopping, setStopping] = useState(false),
     [expanded, setExpanded] = useState(false);
-  const [configurationOpen, setConfigurationOpen] = useState(false);
-  const configurationId = useId();
+  const runConfiguration = useRunConfiguration(visible);
+  const configurationOpen = !!dock && runConfiguration.open;
   const [buildGoal, setBuildGoal] = useState("build"),
     [jvmArgumentsText, setJvmArgumentsText] = useState(""),
     [applicationArgumentsText, setApplicationArgumentsText] = useState(""),
@@ -167,6 +172,7 @@ export function JavaBuildPanel({
   }, [registerClose]);
   function dismissDialog() {
     if (operationPending.current) return;
+    dialog.current?.close();
     setMavenOpen(false);
     setComponentsOpen(false);
   }
@@ -237,8 +243,15 @@ export function JavaBuildPanel({
     };
   }, [directory, setOperationBusy]);
   useEffect(() => {
-    if (visible && (mavenOpen || componentsOpen)) dialog.current?.showModal();
-    else dialog.current?.close();
+    if (visible && (mavenOpen || componentsOpen)) {
+      if (!dialog.current?.open) dialog.current?.showModal();
+    } else {
+      dialog.current?.close();
+      if (!visible) {
+        setMavenOpen(false);
+        setComponentsOpen(false);
+      }
+    }
   }, [mavenOpen, componentsOpen, visible]);
   const selectedTask = tasks.find((value) => value.spec.id === selectedTaskId);
   const runningTask = tasks.find((value) => value.running);
@@ -397,6 +410,7 @@ export function JavaBuildPanel({
       setTasks((previous) => [task, ...previous.filter((value) => value.spec.id !== task.spec.id)]);
       setSelectedTaskId(task.spec.id);
       setStopping(false);
+      if (configurationOpen) runConfiguration.setOpen(false);
     });
   }
   async function prepareClose() {
@@ -529,6 +543,32 @@ export function JavaBuildPanel({
       )}
     </>
   );
+  const configurationFeedback = (
+    <>
+      {error && (
+        <div className="java-error" role="alert">
+          {error}
+          <button type="button" disabled={busy} onClick={() => void refreshProjectDetection()}>
+            {tx("重新检测")}
+          </button>
+          {projectDraft && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void refreshProjectDetection(true)}
+            >
+              {tx("重新读取已保存的配置")}
+            </button>
+          )}
+        </div>
+      )}
+      {statusNotice && (
+        <p className="java-panel-notice" role="status">
+          {statusNotice}
+        </p>
+      )}
+    </>
+  );
   return (
     <section
       ref={panel}
@@ -603,9 +643,9 @@ export function JavaBuildPanel({
             {taskState}
             <RunDockHeaderActions
               dock={dock}
-              id={configurationId}
+              id={runConfiguration.id}
               configurationOpen={configurationOpen}
-              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              toggleConfiguration={() => runConfiguration.setOpen(true)}
               closeDisabled={busy}
             >
               {runActions}
@@ -637,22 +677,29 @@ export function JavaBuildPanel({
         )}
       </header>
       {(dock || (projectDraft && savedConfiguration)) && (
-        <details
-          id={configurationId}
-          className="java-run-configuration"
-          hidden={!!dock && !configurationOpen}
-          open
+        <RunConfiguration
+          dock={dock}
+          configuration={runConfiguration}
+          title={tx("Java 构建与运行")}
+          directory={directory}
+          busy={busy}
+          runAction={
+            <button
+              type="button"
+              className="primary"
+              disabled={!canRun}
+              onClick={() => void startTask("run")}
+            >
+              <ToolbarIcon name={runningTask ? "restart" : "play"} />
+              {tx(runningTask ? "重新运行" : "运行")}
+            </button>
+          }
         >
-          <summary hidden={!!dock}>{tx("运行配置")}</summary>
+          {configurationOpen && configurationFeedback}
           {dock && (
             <div className="run-dock-configuration-actions">
               {environmentButton}
               {buildActions}
-              {runningTask && (
-                <button type="button" disabled={!canRun} onClick={() => void startTask("run")}>
-                  {tx("重新运行")}
-                </button>
-              )}
             </div>
           )}
           {projectDraft && savedConfiguration && (
@@ -939,7 +986,7 @@ export function JavaBuildPanel({
               </details>
             </>
           )}
-        </details>
+        </RunConfiguration>
       )}
       {!dock && (
         <div className="java-task-toolbar">
@@ -949,28 +996,7 @@ export function JavaBuildPanel({
           {runActions}
         </div>
       )}
-      {error && (
-        <div className="java-error" role="alert">
-          {error}
-          <button type="button" disabled={busy} onClick={() => void refreshProjectDetection()}>
-            {tx("重新检测")}
-          </button>
-          {projectDraft && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void refreshProjectDetection(true)}
-            >
-              {tx("重新读取已保存的配置")}
-            </button>
-          )}
-        </div>
-      )}
-      {statusNotice && (
-        <p className="java-panel-notice" role="status">
-          {statusNotice}
-        </p>
-      )}
+      {!configurationOpen && configurationFeedback}
       {tasks.length > 1 && (
         <div className="java-task-history">
           <label>
@@ -994,6 +1020,7 @@ export function JavaBuildPanel({
           <TerminalView
             key={selectedTask.spec.id}
             existingOnly
+            taskLogLanguage="java"
             directory={selectedTask.spec.directory}
             session={{ id: selectedTask.spec.id, name: selectedTask.task.name, shell: "default" }}
             active={visible}
@@ -1017,10 +1044,7 @@ export function JavaBuildPanel({
           className="java-settings-dialog"
           aria-label={mavenOpen ? tx("Maven 设置") : tx("Java 开发环境")}
           onCancel={(event) => {
-            if (operationPending.current) {
-              event.preventDefault();
-              return;
-            }
+            event.preventDefault();
             dismissDialog();
           }}
           {...backdrop}
@@ -1050,7 +1074,7 @@ export function JavaBuildPanel({
                 applySavedConfiguration(next);
                 setNotice(tx("配置已保存，下次构建和运行生效。"));
               }}
-              close={() => setMavenOpen(false)}
+              close={dismissDialog}
             />
           ) : (
             <JavaComponents changed={() => void refreshProjectDetection()} />

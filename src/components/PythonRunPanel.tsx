@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -20,7 +20,12 @@ import {
 } from "../lib/python-run";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
-import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
+import {
+  RunConfiguration,
+  RunDockHeaderActions,
+  useRunConfiguration,
+  type RunDockControls,
+} from "./RunDock";
 
 const modes: PythonMode[] = ["script", "module", "fastapi", "flask", "django"];
 const modeLabel = (mode: PythonMode) =>
@@ -68,8 +73,8 @@ export function PythonRunPanel({
   const [busy, setBusy] = useState(true);
   const [stopping, setStopping] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [configurationOpen, setConfigurationOpen] = useState(false);
-  const configurationId = useId();
+  const runConfiguration = useRunConfiguration(visible);
+  const configurationOpen = !!dock && runConfiguration.open;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const mounted = useRef(true);
@@ -310,6 +315,7 @@ export function PythonRunPanel({
       setTasks((previous) => [task, ...previous.filter((value) => value.spec.id !== task.spec.id)]);
       setSelectedId(task.spec.id);
       setStopping(false);
+      if (configurationOpen) runConfiguration.setOpen(false);
     });
   }
   function changeMode(mode: PythonMode) {
@@ -392,6 +398,23 @@ export function PythonRunPanel({
       )}
     </>
   );
+  const configurationFeedback = (
+    <>
+      {error && (
+        <div className="java-error" role="alert">
+          {error}
+          <button type="button" disabled={busy} onClick={() => void operation(() => load(true))}>
+            {tx("重新读取已保存的配置")}
+          </button>
+        </div>
+      )}
+      {statusNotice && (
+        <p className="java-panel-notice" role="status">
+          {statusNotice}
+        </p>
+      )}
+    </>
+  );
   return (
     <section
       ref={panel}
@@ -464,9 +487,9 @@ export function PythonRunPanel({
             {taskStatus}
             <RunDockHeaderActions
               dock={dock}
-              id={configurationId}
+              id={runConfiguration.id}
               configurationOpen={configurationOpen}
-              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              toggleConfiguration={() => runConfiguration.setOpen(true)}
               closeDisabled={busy}
             >
               {runActions}
@@ -501,193 +524,199 @@ export function PythonRunPanel({
           </>
         )}
       </header>
-      {draft && (
-        <details
-          id={configurationId}
-          className="java-run-configuration python-configuration"
-          hidden={!!dock && !configurationOpen}
-          open
+      {(dock || draft) && (
+        <RunConfiguration
+          dock={dock}
+          configuration={runConfiguration}
+          title={tx("Python 运行")}
+          directory={directory}
+          busy={busy}
+          className="python-configuration"
+          runAction={
+            <button
+              type="button"
+              className="primary"
+              disabled={!canStart}
+              onClick={() => void start()}
+            >
+              <ToolbarIcon name={running ? "restart" : "play"} />
+              {tx(running ? "重新运行" : "运行")}
+            </button>
+          }
         >
-          <summary hidden={!!dock}>{tx("运行配置")}</summary>
-          {dock && (
-            <div className="run-dock-configuration-actions">
-              {detectButton}
-              {running && (
-                <button type="button" disabled={!canStart} onClick={() => void start()}>
-                  {tx("重新运行")}
-                </button>
-              )}
-            </div>
-          )}
-          <fieldset disabled={busy}>
-            <div className="java-fields python-fields">
-              <label>
-                {tx("Python 解释器")}
-                <span className="java-path-input">
-                  <input
-                    aria-label={tx("Python 解释器")}
-                    list="python-interpreters"
-                    value={draft.interpreter}
-                    placeholder={tx("选择或填写解释器路径")}
-                    onChange={(event) => update({ interpreter: event.target.value })}
-                  />
-                  <button
-                    type="button"
-                    aria-label={tx("选择 Python 解释器")}
-                    onClick={() => void choose("interpreter")}
-                  >
-                    <ToolbarIcon name="folder" />
-                  </button>
-                </span>
-                <datalist id="python-interpreters">
-                  {interpreters.map((value) => (
-                    <option
-                      key={value.path}
-                      value={value.path}
-                    >{`Python ${value.version}${value.virtual_environment ? ` · ${tx("虚拟环境")}` : ""}`}</option>
-                  ))}
-                </datalist>
-                <span className="java-local-path">
-                  {interpreters.find((value) => value.path === draft.interpreter)?.version ??
-                    tx("使用已有 Python 3 环境")}
-                </span>
-              </label>
-              <label>
-                {tx("启动方式")}
-                <select
-                  value={draft.mode}
-                  onChange={(event) => changeMode(event.target.value as PythonMode)}
-                >
-                  {modes.map((mode) => (
-                    <option key={mode} value={mode}>
-                      {modeLabel(mode)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {fileTarget ? tx("启动脚本") : tx("应用入口")}
-                <span className="java-path-input">
-                  <input
-                    aria-label={fileTarget ? tx("启动脚本") : tx("应用入口")}
-                    list="python-targets"
-                    value={draft.target}
-                    placeholder={
-                      fileTarget
-                        ? "main.py"
-                        : draft.mode === "module"
-                          ? "package.main"
-                          : "app.main:app"
-                    }
-                    onChange={(event) => update({ target: event.target.value })}
-                  />
-                  {fileTarget && (
+          {configurationOpen && configurationFeedback}
+          {dock && <div className="run-dock-configuration-actions">{detectButton}</div>}
+          {draft && (
+            <fieldset disabled={busy}>
+              <div className="java-fields python-fields">
+                <label>
+                  {tx("Python 解释器")}
+                  <span className="java-path-input">
+                    <input
+                      aria-label={tx("Python 解释器")}
+                      list={`${runConfiguration.id}-interpreters`}
+                      value={draft.interpreter}
+                      placeholder={tx("选择或填写解释器路径")}
+                      onChange={(event) => update({ interpreter: event.target.value })}
+                    />
                     <button
                       type="button"
-                      aria-label={tx("选择 Python 脚本")}
-                      onClick={() => void choose("script")}
+                      aria-label={tx("选择 Python 解释器")}
+                      onClick={() => void choose("interpreter")}
                     >
                       <ToolbarIcon name="folder" />
                     </button>
-                  )}
-                </span>
-                <datalist id="python-targets">
-                  {info.candidates
-                    .filter((candidate) => candidate.mode === draft.mode)
-                    .map((candidate) => (
-                      <option key={candidate.target} value={candidate.target} />
+                  </span>
+                  <datalist id={`${runConfiguration.id}-interpreters`}>
+                    {interpreters.map((value) => (
+                      <option
+                        key={value.path}
+                        value={value.path}
+                      >{`Python ${value.version}${value.virtual_environment ? ` · ${tx("虚拟环境")}` : ""}`}</option>
                     ))}
-                </datalist>
-              </label>
-              <label>
-                {tx("工作目录")}
-                <span className="java-path-input">
-                  <input
-                    value={draft.working_directory}
-                    onChange={(event) => update({ working_directory: event.target.value })}
-                  />
-                  <button
-                    type="button"
-                    aria-label={tx("选择 Python 工作目录")}
-                    onClick={() => void choose("directory")}
+                  </datalist>
+                  <span className="java-local-path">
+                    {interpreters.find((value) => value.path === draft.interpreter)?.version ??
+                      tx("使用已有 Python 3 环境")}
+                  </span>
+                </label>
+                <label>
+                  {tx("启动方式")}
+                  <select
+                    value={draft.mode}
+                    onChange={(event) => changeMode(event.target.value as PythonMode)}
                   >
-                    <ToolbarIcon name="folder" />
-                  </button>
-                </span>
-              </label>
-              {web && (
-                <>
-                  <label>
-                    {tx("监听地址")}
+                    {modes.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {modeLabel(mode)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {fileTarget ? tx("启动脚本") : tx("应用入口")}
+                  <span className="java-path-input">
                     <input
-                      value={draft.host}
-                      onChange={(event) => update({ host: event.target.value })}
+                      aria-label={fileTarget ? tx("启动脚本") : tx("应用入口")}
+                      list={`${runConfiguration.id}-targets`}
+                      value={draft.target}
+                      placeholder={
+                        fileTarget
+                          ? "main.py"
+                          : draft.mode === "module"
+                            ? "package.main"
+                            : "app.main:app"
+                      }
+                      onChange={(event) => update({ target: event.target.value })}
+                    />
+                    {fileTarget && (
+                      <button
+                        type="button"
+                        aria-label={tx("选择 Python 脚本")}
+                        onClick={() => void choose("script")}
+                      >
+                        <ToolbarIcon name="folder" />
+                      </button>
+                    )}
+                  </span>
+                  <datalist id={`${runConfiguration.id}-targets`}>
+                    {info.candidates
+                      .filter((candidate) => candidate.mode === draft.mode)
+                      .map((candidate) => (
+                        <option key={candidate.target} value={candidate.target} />
+                      ))}
+                  </datalist>
+                </label>
+                <label>
+                  {tx("工作目录")}
+                  <span className="java-path-input">
+                    <input
+                      value={draft.working_directory}
+                      onChange={(event) => update({ working_directory: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      aria-label={tx("选择 Python 工作目录")}
+                      onClick={() => void choose("directory")}
+                    >
+                      <ToolbarIcon name="folder" />
+                    </button>
+                  </span>
+                </label>
+                {web && (
+                  <>
+                    <label>
+                      {tx("监听地址")}
+                      <input
+                        value={draft.host}
+                        onChange={(event) => update({ host: event.target.value })}
+                      />
+                    </label>
+                    <div className="python-web-options">
+                      <label>
+                        {tx("端口")}
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={draft.port}
+                          onChange={(event) => update({ port: Number(event.target.value) })}
+                        />
+                      </label>
+                      <label className="java-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={draft.reload}
+                          onChange={(event) => update({ reload: event.target.checked })}
+                        />
+                        {tx("自动重载")}
+                      </label>
+                    </div>
+                  </>
+                )}
+              </div>
+              <details className="java-advanced">
+                <summary>{tx("高级设置")}</summary>
+                <div className="java-fields">
+                  <label>
+                    {tx("应用参数")}
+                    <textarea
+                      value={argumentsText}
+                      rows={2}
+                      onChange={(event) => setArgumentsText(event.target.value)}
                     />
                   </label>
-                  <div className="python-web-options">
-                    <label>
-                      {tx("端口")}
-                      <input
-                        type="number"
-                        min={1}
-                        max={65535}
-                        value={draft.port}
-                        onChange={(event) => update({ port: Number(event.target.value) })}
-                      />
-                    </label>
-                    <label className="java-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={draft.reload}
-                        onChange={(event) => update({ reload: event.target.checked })}
-                      />
-                      {tx("自动重载")}
-                    </label>
-                  </div>
-                </>
-              )}
-            </div>
-            <details className="java-advanced">
-              <summary>{tx("高级设置")}</summary>
-              <div className="java-fields">
-                <label>
-                  {tx("应用参数")}
-                  <textarea
-                    value={argumentsText}
-                    rows={2}
-                    onChange={(event) => setArgumentsText(event.target.value)}
-                  />
-                </label>
-                <label>
-                  {tx("环境变量")}
-                  <textarea
-                    value={environmentText}
-                    rows={2}
-                    placeholder={tx("例如 KEY=value")}
-                    onChange={(event) => setEnvironmentText(event.target.value)}
-                  />
-                  <span>{tx("仅用于本次运行，不保存环境变量。")}</span>
-                </label>
-              </div>
-              <div className="java-form-actions python-form-actions">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void operation(async () => {
-                      await saveDraft();
-                      if (mounted.current) setNotice(tx("配置已保存，下次运行生效。"));
-                    })
-                  }
-                >
-                  {tx("保存配置")}
-                </button>
-              </div>
-            </details>
-          </fieldset>
+                  <label>
+                    {tx("环境变量")}
+                    <textarea
+                      value={environmentText}
+                      rows={2}
+                      placeholder={tx("例如 KEY=value")}
+                      onChange={(event) => setEnvironmentText(event.target.value)}
+                    />
+                    <span>{tx("仅用于本次运行，不保存环境变量。")}</span>
+                  </label>
+                </div>
+                <div className="java-form-actions python-form-actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void operation(async () => {
+                        await saveDraft();
+                        if (mounted.current) setNotice(tx("配置已保存，下次运行生效。"));
+                      })
+                    }
+                  >
+                    {tx("保存配置")}
+                  </button>
+                </div>
+              </details>
+            </fieldset>
+          )}
           {info.truncated && (
             <p className="java-help">{tx("项目超过入口检测上限，请手动填写入口。")}</p>
           )}
-        </details>
+        </RunConfiguration>
       )}
       {dock ? (
         serviceLink && (
@@ -703,19 +732,7 @@ export function PythonRunPanel({
           {runActions}
         </div>
       )}
-      {error && (
-        <div className="java-error" role="alert">
-          {error}
-          <button type="button" disabled={busy} onClick={() => void operation(() => load(true))}>
-            {tx("重新读取已保存的配置")}
-          </button>
-        </div>
-      )}
-      {statusNotice && (
-        <p className="java-panel-notice" role="status">
-          {statusNotice}
-        </p>
-      )}
+      {!configurationOpen && configurationFeedback}
       {tasks.length > 1 && (
         <div className="java-task-history">
           <label>
@@ -739,6 +756,7 @@ export function PythonRunPanel({
             key={selected.spec.id}
             existingOnly
             logView
+            taskLogLanguage="python"
             directory={selected.spec.directory}
             session={{ id: selected.spec.id, name: selected.task.name, shell: "default" }}
             active={visible}

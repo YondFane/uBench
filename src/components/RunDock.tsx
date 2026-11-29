@@ -1,7 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
+import { displayLocalPath } from "../lib/file-target";
 import { tx } from "../lib/i18n";
+import type { JavaTask } from "../lib/java-build";
+import { isProjectLaunch } from "../lib/run-tabs";
+import { findRunProject, projectRunRootKey } from "../lib/useProjectRunSummary";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import type { Workspace } from "../lib/workspace";
+import { DialogHeader } from "./DialogHeader";
+import { RunTaskRow } from "./RunTaskRow";
 import { ToolbarIcon } from "./SidebarIcon";
 
 const requestedHeight = "--run-dock-requested-height";
@@ -11,11 +19,13 @@ export function RunDock({
   visible,
   expanded,
   children,
+  taskList,
 }: {
   shell: RefObject<HTMLDivElement | null>;
   visible: boolean;
   expanded: boolean;
   children: ReactNode;
+  taskList?: ReactNode;
 }) {
   useUiLanguage();
   const dock = useRef<HTMLElement>(null);
@@ -114,8 +124,73 @@ export function RunDock({
           }}
         />
       )}
-      {children}
+      <div className="run-dock-content">
+        {taskList}
+        {children}
+      </div>
     </section>
+  );
+}
+
+export function RunDockTaskList({
+  tasks,
+  workspace,
+  activeTask,
+  onOpen,
+  onRestart,
+  onStop,
+}: {
+  tasks: JavaTask[];
+  workspace: Workspace | null;
+  activeTask?: string;
+  onOpen: (task: JavaTask) => void;
+  onRestart: (task: JavaTask) => void;
+  onStop: (task: JavaTask) => void;
+}) {
+  const groups = useMemo(() => {
+    const byRoot = new Map<string, { path: string; label: string; tasks: JavaTask[] }>();
+    for (const task of tasks) {
+      if (!task.running || !isProjectLaunch(task)) continue;
+      const root = task.task.root;
+      const key = projectRunRootKey(root);
+      const group = byRoot.get(key);
+      if (group) {
+        group.tasks.push(task);
+      } else {
+        const target = workspace && findRunProject(workspace, root);
+        const path = displayLocalPath(root);
+        const label = target?.worktree
+          ? `${target.project.name} / ${target.worktree.name}`
+          : (target?.project.name ?? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path);
+        byRoot.set(key, { path, label, tasks: [task] });
+      }
+    }
+    return [...byRoot.values()];
+  }, [tasks, workspace]);
+  const id = useId();
+  return (
+    <aside className="run-dock-task-list" aria-labelledby={id}>
+      <h2 id={id}>{tx("运行列表")}</h2>
+      <div className="run-dock-task-groups">
+        {groups.length === 0 && <p>{tx("暂无运行项目")}</p>}
+        {groups.map(({ path, label, tasks }) => (
+          <section key={path} aria-label={label}>
+            <h3 title={path}>{label}</h3>
+            {tasks.map((task) => (
+              <RunTaskRow
+                key={task.spec.id}
+                task={task}
+                depth={0}
+                active={activeTask === task.spec.id}
+                onOpen={() => onOpen(task)}
+                onRestart={() => onRestart(task)}
+                onStop={() => onStop(task)}
+              />
+            ))}
+          </section>
+        ))}
+      </div>
+    </aside>
   );
 }
 
@@ -123,6 +198,80 @@ export interface RunDockControls {
   expanded: boolean;
   toggleExpanded: () => void;
   close: () => void;
+}
+
+export function useRunConfiguration(visible: boolean) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!visible) setOpen(false);
+  }, [visible]);
+  return { id, open: visible && open, visible, setOpen };
+}
+
+export function RunConfiguration({
+  dock,
+  configuration,
+  title,
+  directory,
+  busy,
+  className = "",
+  children,
+  runAction,
+}: {
+  dock?: RunDockControls;
+  configuration: ReturnType<typeof useRunConfiguration>;
+  title: string;
+  directory: string;
+  busy: boolean;
+  className?: string;
+  children: ReactNode;
+  runAction?: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { id, open, visible, setOpen } = configuration;
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!modal) return;
+    if (open && !modal.open) {
+      modal.showModal();
+    } else if (!open && modal.open) {
+      modal.close();
+      if (visible) document.getElementById(`${id}-trigger`)?.focus();
+    }
+  }, [id, open, visible]);
+  if (!dock)
+    return (
+      <details id={id} className={`java-run-configuration ${className}`} open>
+        <summary>{tx("运行配置")}</summary>
+        {children}
+      </details>
+    );
+  const close = () => {
+    if (!busy) setOpen(false);
+  };
+  return createPortal(
+    <dialog
+      id={id}
+      ref={dialog}
+      className="run-configuration-dialog"
+      aria-labelledby={`${id}-title`}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <DialogHeader id={`${id}-title`} close={close} disabled={busy}>
+        {title} · {tx("配置")}
+      </DialogHeader>
+      <div className={`run-configuration-body ${className}`}>
+        <p className="run-configuration-path">{displayLocalPath(directory)}</p>
+        {children}
+      </div>
+      {runAction && <footer className="run-configuration-footer">{runAction}</footer>}
+    </dialog>,
+    document.body,
+  );
 }
 
 export function RunDockHeaderActions({
@@ -143,7 +292,9 @@ export function RunDockHeaderActions({
   return (
     <div className="run-dock-header-actions">
       <button
+        id={`${id}-trigger`}
         type="button"
+        aria-haspopup="dialog"
         aria-expanded={configurationOpen}
         aria-controls={id}
         onClick={toggleConfiguration}

@@ -19,5 +19,9 @@ export function taskLanguage(task: JavaTask): RunLanguage {
       ? "python"
       : "java";
 }
+export function isProjectLaunch(task: JavaTask) {
+  const { action } = task.task;
+  return action === "run" || /^(?:python|frontend):run(?:\||$)/.test(action);
+}
 export const runLabel = (language: RunLanguage) =>
   language === "java" ? "Java" : language === "python" ? "Python" : tx("前端");

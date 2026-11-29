@@ -67,7 +67,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
             const language = name.replace(/(?:Build|Run)Panel$/, "").toLowerCase();
             return `import React from "react"; export function ${name}(props) {
             React.useEffect(() => { props.registerClose(() => globalThis.prepareProjectRun(${JSON.stringify(language)}, props.directory)); return () => props.registerClose(null); }, [props.directory, props.registerClose]);
-            return React.createElement("section", {"data-run-panel":${JSON.stringify(language)}, "data-directory":props.directory, hidden:!props.visible}, React.createElement("button", {"data-test-run-close":true, onClick:props.dock.close}));
+            return React.createElement("section", {"data-run-panel":${JSON.stringify(language)}, "data-directory":props.directory, "data-requested-task":props.requestedTask, hidden:!props.visible}, React.createElement("button", {"data-test-run-close":true, onClick:props.dock.close}));
           }`;
           }
           if (id.endsWith(":TerminalWorkspace"))
@@ -123,6 +123,9 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     task("Python tree", "/one/tree", "python:run|http://127.0.0.1:8000"),
     task("Old run", "/two", "run", false),
     task("Build", "/two", "build"),
+    task("Build One", "/one", "package"),
+    task("Build Third", "/third", "package"),
+    task("Build Tree", "/one/tree", "package"),
   ];
   const saves = [];
   let prepare = async () => true;
@@ -322,6 +325,22 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await settlePanel();
     assert.equal(panel().dataset.directory, "/one");
     assert.equal(activeTab().textContent, "notes.txt", "opening a run leaves the editor selected");
+    const taskList = dock().querySelector("aside[aria-labelledby]");
+    const runningRows = [...taskList.querySelectorAll(".session-row .row-label")];
+    assert.deepEqual(
+      runningRows.map((row) => row.querySelector(".sidebar-row-name").textContent),
+      ["Java · Java third", "Java · Java one", "Python · Python tree"],
+    );
+    assert.ok(taskList.querySelector('section[aria-label="One / Tree"]'));
+    await click(runningRows[0]);
+    await settlePanel();
+    assert.equal(panel().dataset.directory, "/third");
+    assert.equal(panel().dataset.requestedTask, "Java third");
+    assert.equal(runningRows[0].getAttribute("aria-current"), "true");
+    assert.equal(stored().selectedProject, "one");
+    assert.equal(activeTab().textContent, "notes.txt");
+    await click(runningRows[1]);
+    assert.equal(panel().dataset.directory, "/one");
     await click(rail.querySelector('[aria-label="Git"]'));
     const change = document.querySelector(".git-file");
     await click(change);
@@ -353,7 +372,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.ok(originalPanel.isConnected, "switching projects retains the draft panel");
     await click(button("java"));
     assert.equal(panel().dataset.directory, "/two");
-    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
+    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 3);
     await clickProject("One");
     assert.equal(panel(), null);
     await click(button("java"));
@@ -365,7 +384,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     prepare = async () => true;
     await click(panel().querySelector("[data-test-run-close]"));
     assert.equal(dock().hidden, true);
-    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 2);
+    assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 3);
     await click(button("python"));
     await settlePanel();
     assert.equal(panel().dataset.runPanel, "python");
@@ -374,7 +393,12 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(document.querySelector('[data-run-panel="python"]').dataset.directory, "/one");
     assert.ok(
       document.querySelectorAll(".sidebar .session-row").length >= 2,
-      "background tasks appear as project children",
+      "standalone builds appear as project children",
+    );
+    assert.ok(
+      [...document.querySelectorAll(".sidebar .session-row")].every(
+        (row) => !/Java third|Java one|Python tree/.test(row.textContent),
+      ),
     );
 
     await openList("java");

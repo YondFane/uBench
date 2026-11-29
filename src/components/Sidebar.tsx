@@ -1,7 +1,12 @@
 import { NotesList } from "./NotesList";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
-import { taskLanguage, runLabel as languageLabel, type RunLanguage } from "../lib/run-tabs";
+import {
+  isProjectLaunch,
+  taskLanguage,
+  runLabel as languageLabel,
+  type RunLanguage,
+} from "../lib/run-tabs";
 import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
 import type { DatabaseConfig, DatabaseStatus } from "../lib/database";
@@ -178,16 +183,21 @@ export function Sidebar({
 }) {
   const [sshQuery, setSshQuery] = useState("");
   useUiLanguage();
-  const runningTasksByRoot = useMemo(() => {
+  const { runningTasksByRoot, launchedRoots } = useMemo(() => {
     const roots = new Map<string, JavaTask[]>();
+    const launchedRoots = new Set<string>();
     for (const task of runTasks) {
       if (!task.running) continue;
       const root = projectRunRootKey(task.task.root);
+      if (isProjectLaunch(task)) {
+        launchedRoots.add(root);
+        continue;
+      }
       const tasks = roots.get(root);
       if (tasks) tasks.push(task);
       else roots.set(root, [task]);
     }
-    return roots;
+    return { runningTasksByRoot: roots, launchedRoots };
   }, [runTasks]);
   const activeProjectIds = useMemo(() => {
     const ids = new Set<string>();
@@ -203,6 +213,17 @@ export function Sidebar({
     }
     return ids;
   }, [workspace?.projects, runningTasksByRoot]);
+  const runningProjectIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const project of workspace?.projects ?? []) {
+      if (
+        launchedRoots.has(projectRunRootKey(project.directory)) ||
+        project.worktrees?.some((worktree) => launchedRoots.has(projectRunRootKey(worktree.path)))
+      )
+        ids.add(project.id);
+    }
+    return ids;
+  }, [workspace?.projects, launchedRoots]);
   const runRoots = useMemo(() => {
     const roots = new Map<string, RunLanguage>(runningProjectRoots(projectRuns?.summary));
     for (const task of runTasks)
@@ -1132,7 +1153,9 @@ export function Sidebar({
       </div>
     );
   }
-  const inactiveProjects = projects.filter((project) => !activeProjectIds.has(project.id));
+  const inWorkspaceList = (project: Project) =>
+    !activeProjectIds.has(project.id) && !runningProjectIds.has(project.id);
+  const inactiveProjects = projects.filter(inWorkspaceList);
   const activeProjects = (shownView === "all" ? allProjects : projects).filter((project) =>
     activeProjectIds.has(project.id),
   );
@@ -1497,9 +1520,7 @@ export function Sidebar({
           {shownView === "all" &&
             workspace?.groups?.map((owner) => {
               const folded = foldedWorkspaces.has(owner.id);
-              const owned = (projectsByWorkspace.get(owner.id) ?? []).filter(
-                (project) => !activeProjectIds.has(project.id),
-              );
+              const owned = (projectsByWorkspace.get(owner.id) ?? []).filter(inWorkspaceList);
               return (
                 <section
                   key={owner.id}

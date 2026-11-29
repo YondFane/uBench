@@ -122,9 +122,9 @@ a compact resource list beside the editor.
 [Global configuration guide](docs/features.md#global-agent-configuration).
 
 **Run tasks stay with their projects.** The resizable bottom panel shows logs while the editor,
-terminal and inspector remain available above it. Open **Configure** in the panel header to edit the
-launch settings. Started tasks appear beside terminal and Agent sessions in the sidebar. Closing the
-panel leaves the process running.
+terminal and inspector remain available above it. Open **Configure** in the panel header to edit
+launch settings in a dialog. Select a running task from the list on the left to show its highlighted
+log on the right. Closing the panel leaves the process running.
 [Run panel guide](docs/features.md#run-panel-and-frontend-scripts).
 
 - **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and

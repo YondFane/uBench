@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { displayLocalPath } from "../lib/file-target";
@@ -13,7 +13,12 @@ import {
 import { projectRunRootKey } from "../lib/useProjectRunSummary";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
-import { RunDockHeaderActions, type RunDockControls } from "./RunDock";
+import {
+  RunConfiguration,
+  RunDockHeaderActions,
+  useRunConfiguration,
+  type RunDockControls,
+} from "./RunDock";
 interface Info {
   scripts: Record<string, string>;
   manager: string;
@@ -40,8 +45,8 @@ export function FrontendRunPanel({
   close: () => void;
 }) {
   useUiLanguage();
-  const [configurationOpen, setConfigurationOpen] = useState(false);
-  const configurationId = useId();
+  const runConfiguration = useRunConfiguration(visible);
+  const configurationOpen = !!dock && runConfiguration.open;
   const [info, setInfo] = useState<Info | null>(null),
     [manager, setManager] = useState("npm"),
     [script, setScript] = useState(""),
@@ -200,6 +205,7 @@ export function FrontendRunPanel({
       if (!mounted.current) return;
       setTasks((previous) => [task, ...previous]);
       setSelectedId(task.spec.id);
+      if (configurationOpen) runConfiguration.setOpen(false);
     });
   }
   const logBuffer = useRef("");
@@ -261,7 +267,12 @@ export function FrontendRunPanel({
     </button>
   );
   const restartButton = (
-    <button disabled={busy || !running || !script} onClick={() => void start(false, true)}>
+    <button
+      className={dock ? "primary" : undefined}
+      disabled={busy || !running || !script}
+      onClick={() => void start(false, true)}
+    >
+      {dock && <ToolbarIcon name="restart" />}
       {tx("重启")}
     </button>
   );
@@ -270,6 +281,20 @@ export function FrontendRunPanel({
       {dock && <ToolbarIcon name="stop" />}
       {tx("停止")}
     </button>
+  );
+  const configurationFeedback = (
+    <>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!error && taskStatusError && (
+        <p className="error" role="status">
+          {taskStatusError}
+        </p>
+      )}
+    </>
   );
   return (
     <section
@@ -287,9 +312,9 @@ export function FrontendRunPanel({
             {taskStatus}
             <RunDockHeaderActions
               dock={dock}
-              id={configurationId}
+              id={runConfiguration.id}
               configurationOpen={configurationOpen}
-              toggleConfiguration={() => setConfigurationOpen((value) => !value)}
+              toggleConfiguration={() => runConfiguration.setOpen(true)}
               closeDisabled={busy}
             >
               {startButton}
@@ -298,29 +323,17 @@ export function FrontendRunPanel({
           </>
         )}
       </header>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!error && taskStatusError && (
-        <p className="error" role="status">
-          {taskStatusError}
-        </p>
-      )}
-      <details
-        id={configurationId}
-        className="java-run-configuration"
-        hidden={!!dock && !configurationOpen}
-        open
+      {!configurationOpen && configurationFeedback}
+      <RunConfiguration
+        dock={dock}
+        configuration={runConfiguration}
+        title={tx("前端运行")}
+        directory={directory}
+        busy={busy}
+        runAction={running ? restartButton : startButton}
       >
-        <summary hidden={!!dock}>{tx("运行配置")}</summary>
-        {dock && (
-          <div className="run-dock-configuration-actions">
-            {installButton}
-            {restartButton}
-          </div>
-        )}
+        {configurationOpen && configurationFeedback}
+        {dock && <div className="run-dock-configuration-actions">{installButton}</div>}
         <div className="java-fields">
           <label>
             {tx("包管理器")}
@@ -364,12 +377,13 @@ export function FrontendRunPanel({
             {tx("环境变量")}
             <textarea
               value={environment}
+              disabled={busy}
               onChange={(e) => setEnvironment(e.target.value)}
               placeholder={tx("环境变量")}
             />
           </label>
         </details>
-      </details>
+      </RunConfiguration>
       {!dock && (
         <div className="java-form-actions">
           {taskStatus}
@@ -407,6 +421,7 @@ export function FrontendRunPanel({
             key={selected.spec.id}
             existingOnly
             logView
+            taskLogLanguage="frontend"
             directory={selected.spec.directory}
             session={{ id: selected.spec.id, name: selected.task.name, shell: "default" }}
             active={visible}

@@ -1,6 +1,6 @@
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
-import { RunDock } from "./components/RunDock";
+import { RunDock, RunDockTaskList } from "./components/RunDock";
 import { runTabKey, taskLanguage, type RunLanguage, type RunTab } from "./lib/run-tabs";
 import { useRunTasks } from "./lib/useRunTasks";
 import { DatabaseConnectionDialog } from "./components/DatabaseConnectionDialog";
@@ -91,7 +91,12 @@ import { getRuntimeInfo, isDesktop } from "./lib/desktop";
 import type { RuntimeInfo } from "./lib/desktop";
 import { buildTaskbarSnapshot, taskbarSnapshotSignature } from "./lib/taskbar";
 import { useMacosMenu } from "./lib/useMacosMenu";
-import { findRunProject, projectRunTitle, useProjectRunSummary } from "./lib/useProjectRunSummary";
+import {
+  findRunProject,
+  projectRunRootKey,
+  projectRunTitle,
+  useProjectRunSummary,
+} from "./lib/useProjectRunSummary";
 import { ProjectRunButton } from "./components/ProjectRunButton";
 import type { JavaTask } from "./lib/java-build";
 import {
@@ -176,7 +181,9 @@ export function App() {
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
-  const [activeRunKey, setActiveRun] = useState<string | null>(null);
+  const [runSelection, setActiveRun] = useState<{ key: string; workbenchRoot?: string } | null>(
+    null,
+  );
   const [runDockExpanded, setRunDockExpanded] = useState(false);
   const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
   const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
@@ -207,7 +214,7 @@ export function App() {
         ?.querySelector<HTMLButtonElement>('.sidebar-rail-footer button[aria-pressed="true"]')
         ?.focus();
     }
-    setActiveRun((previous) => (previous === key ? null : previous));
+    setActiveRun((previous) => (previous?.key === key ? null : previous));
   }
   const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(defaultSidebarWidth);
   const sidebarDrag = useRef<{
@@ -1690,19 +1697,23 @@ export function App() {
     setFileImportRevision((value) => value + 1);
     if (failures.length) setError(tx("未能导入部分拖入的文件：{p0}", { p0: failures.join("\n") }));
   }
-  const visibleRunTabs =
-    selectedRunDirectory && !activeRedis && !activeDatabase && !activeSsh
-      ? runTabs.filter(
-          (tab) => tab.open && tab.key === runTabKey(tab.language, selectedRunDirectory),
+  const activeRunTab =
+    runSelection && selectedRunDirectory && !activeRedis && !activeDatabase && !activeSsh
+      ? runTabs.find(
+          (tab) =>
+            tab.open &&
+            tab.key === runSelection.key &&
+            (runSelection.workbenchRoot
+              ? runSelection.workbenchRoot === projectRunRootKey(selectedRunDirectory)
+              : tab.key === runTabKey(tab.language, selectedRunDirectory)),
         )
-      : [];
-  const activeRunTab = visibleRunTabs.find((tab) => tab.key === activeRunKey);
+      : undefined;
   const activeRun = activeRunTab?.key ?? null;
   const gitDockVisible = gitDockOpen && !!projectTitlePath;
   const dockVisible = gitDockVisible || (!documentMode && activeRun !== null);
   useEffect(() => {
-    if (activeRunKey && !activeRun) setActiveRun(null);
-  }, [activeRun, activeRunKey]);
+    if (runSelection && !activeRun) setActiveRun(null);
+  }, [activeRun, runSelection]);
   useEffect(() => {
     if (!dockVisible) setRunDockExpanded(false);
   }, [dockVisible]);
@@ -2352,6 +2363,32 @@ export function App() {
     if (editor.document) void editor.hide(reveal);
     else reveal();
   }
+  function showRun(
+    language: RunLanguage,
+    directory: string,
+    taskId?: string,
+    restart = false,
+    workbenchRoot?: string,
+  ) {
+    const key = runTabKey(language, directory);
+    const restartRequest = restart ? Date.now() : undefined;
+    setRunTabs((previous) =>
+      previous.some((tab) => tab.key === key)
+        ? previous.map((tab) =>
+            tab.key === key
+              ? {
+                  ...tab,
+                  open: true,
+                  taskId: taskId ?? tab.taskId,
+                  restartRequest: restartRequest ?? tab.restartRequest,
+                }
+              : tab,
+          )
+        : [...previous, { key, language, directory, open: true, taskId, restartRequest }],
+    );
+    setGitDockOpen(false);
+    setActiveRun({ key, workbenchRoot });
+  }
   async function openRun(
     language: RunLanguage,
     directory: string,
@@ -2388,32 +2425,7 @@ export function App() {
         clearConnectionSelection();
         setGitDiffSource(null);
       }
-      setRunTabs((previous) =>
-        previous.some((tab) => tab.key === key)
-          ? previous.map((tab) =>
-              tab.key === key
-                ? {
-                    ...tab,
-                    open: true,
-                    taskId: taskId ?? tab.taskId,
-                    restartRequest: restart ? Date.now() : tab.restartRequest,
-                  }
-                : tab,
-            )
-          : [
-              ...previous,
-              {
-                key,
-                language,
-                directory,
-                open: true,
-                taskId,
-                restartRequest: restart ? Date.now() : undefined,
-              },
-            ],
-      );
-      setGitDockOpen(false);
-      setActiveRun(key);
+      showRun(language, directory, taskId, restart);
     };
     if (!sameWorkspaceView && (editor.document || documentMode)) await editor.hide(reveal);
     else reveal();
@@ -2492,6 +2504,28 @@ export function App() {
       task.spec.id,
       restart,
     );
+  }
+  async function selectDockRun(task: JavaTask, restart = false) {
+    if (!selectedRunDirectory) return;
+    const language = taskLanguage(task);
+    const state = currentWorkspace.current;
+    const target = state && findRunProject(state, task.task.root);
+    const directory = target?.worktree?.path ?? target?.project.directory ?? task.task.root;
+    const key = runTabKey(language, directory);
+    const prepare =
+      activeRun && activeRun !== key ? runPreparers.current.get(activeRun) : undefined;
+    if (prepare && !(await prepare())) {
+      setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
+      return;
+    }
+    showRun(language, directory, task.spec.id, restart, projectRunRootKey(selectedRunDirectory));
+  }
+  function stopProjectRun(task: JavaTask) {
+    void invoke("python_stop", {
+      id: task.spec.id,
+      generation: task.generation,
+      force: true,
+    }).catch((reason) => setError(String(reason)));
   }
   function clearConnectionSelection() {
     setForeignSsh(null);
@@ -2681,13 +2715,7 @@ export function App() {
         activeRunTask={activeRunTab?.taskId}
         onOpenRun={(task) => revealProjectRun(taskLanguage(task), task)}
         onRestartRun={(task) => revealProjectRun(taskLanguage(task), task, true)}
-        onStopRun={(task) => {
-          void invoke("python_stop", {
-            id: task.spec.id,
-            generation: task.generation,
-            force: true,
-          }).catch((reason) => setError(String(reason)));
-        }}
+        onStopRun={stopProjectRun}
         update={update}
         focus={focusWorkspaceContent}
         menu={setMenu}
@@ -3869,7 +3897,24 @@ export function App() {
         )}
       </main>
       {showToolRail && inspectorActions}
-      <RunDock shell={shellElement} visible={dockVisible} expanded={runDockExpanded}>
+      <RunDock
+        shell={shellElement}
+        visible={dockVisible}
+        expanded={runDockExpanded}
+        taskList={
+          !gitDockVisible &&
+          dockVisible && (
+            <RunDockTaskList
+              tasks={runTasks.tasks}
+              workspace={workspace}
+              activeTask={activeRunTab?.taskId}
+              onOpen={(task) => void selectDockRun(task)}
+              onRestart={(task) => void selectDockRun(task, true)}
+              onStop={stopProjectRun}
+            />
+          )
+        }
+      >
         {gitDockVisible && (
           <GitHistoryDock
             key={fileDirectory}

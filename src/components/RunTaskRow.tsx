@@ -65,6 +65,7 @@ export function RunTaskRow({
         <button
           ref={trigger}
           className="row-label"
+          aria-current={active || undefined}
           title={`${task.task.name} · ${tx("运行中")}`}
           onClick={onOpen}
           onKeyDown={(event) => {
