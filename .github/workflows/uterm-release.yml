@@ -48,10 +48,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Prepare source draft and validate public publishing access
+      - name: Prepare release draft and validate publishing access
         env:
           GH_TOKEN: ${{ github.token }}
-          UTERM_RELEASE_TOKEN: ${{ secrets.UTERM_RELEASE_TOKEN }}
           RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
         run: node scripts/publish-release.mjs prepare "$RELEASE_TAG"
   build:
@@ -165,10 +164,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Publish and verify both release repositories
+      - name: Publish and verify the release
         env:
           GH_TOKEN: ${{ github.token }}
-          UTERM_RELEASE_TOKEN: ${{ secrets.UTERM_RELEASE_TOKEN }}
           DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
           RELEASE_COMMIT: ${{ needs.validate-source.outputs.commit }}
         run: node scripts/publish-release.mjs publish "$RELEASE_TAG" "$RUNNER_TEMP/release"

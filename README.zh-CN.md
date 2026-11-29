@@ -29,13 +29,12 @@ _真实 Windows 工作区，使用临时示例项目和真实本地 Shell 会话
 | macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=zh-CN#download)         |
 
 官网会查找最新稳定版中匹配的安装包，也可以在
-[GitHub Releases](https://github.com/YondFane/uterm-release/releases/latest)
+[GitHub Releases](https://github.com/YondFane/uTerm/releases/latest)
 手动选择。桌面安装包无需 Node.js 或 Rust；下载需要访问 GitHub。
 
 macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 → 隐私与安全**中批准。Windows 按安装向导提示操作。
 
-公开安装包与应用内更新由 `YondFane/uterm-release`
-提供，无需 GitHub 账号。仅认识私有源码地址的旧版，请先手动安装一次公开新版。远程安装脚本仍需要源码仓库访问权限。
+安装包和应用内更新由公开的 `YondFane/uTerm` 仓库提供，无需 GitHub 账号。
 
 ## 快速开始
 

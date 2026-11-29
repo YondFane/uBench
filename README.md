@@ -30,15 +30,14 @@ _An actual Windows workspace with a disposable sample project and real local she
 | macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=en#download)         |
 
 The website finds the matching installers from the latest stable release. You can also choose an
-installer on [GitHub Releases](https://github.com/YondFane/uterm-release/releases/latest). Desktop
+installer on [GitHub Releases](https://github.com/YondFane/uTerm/releases/latest). Desktop
 installers need no Node.js or Rust; downloads require GitHub access.
 
 macOS builds are not Apple-notarized. First launch may require approval in **System Settings →
 Privacy & Security**. On Windows, follow the installation wizard.
 
-Public installers and in-app updates are hosted in `YondFane/uterm-release` and require no GitHub
-account. If an older build only knows the private source address, install the public version
-manually once. Remote installation scripts still require access to the source repository.
+Installers and in-app updates use the public `YondFane/uTerm` repository and require no GitHub
+account.
 
 ## Quick start
 

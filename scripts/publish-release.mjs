@@ -12,14 +12,12 @@ import {
   feedFilename,
   supportedTargets,
   sourceRepository,
-  publicRepository,
   verifyArtifactSignature,
 } from "./release.mjs";
 
 const channelTag = "uTerm-updates";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const marker = (tag, commit) => `<!-- uterm-build: ${tag} ${commit} -->`;
-const mirrorMarker = (tag) => `<!-- uterm-release: ${tag} -->`;
 
 export function assetNames(tag, target) {
   if (!supportedTargets.includes(target)) throw new Error(`Unsupported release target: ${target}`);
@@ -37,7 +35,7 @@ export class GitHubRepository {
     this.token = token;
     this.request = request;
   }
-  async api(path = "", { method = "GET", body, missing = false, binary = false } = {}) {
+  async api(path = "", { method = "GET", body, binary = false } = {}) {
     const response = await this.request(`https://api.github.com/repos/${this.repository}${path}`, {
       method,
       headers: {
@@ -49,7 +47,6 @@ export class GitHubRepository {
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(binary ? 120_000 : 30_000),
     });
-    if (missing && response.status === 404) return null;
     if (!response.ok)
       throw new Error(`GitHub ${method} ${this.repository}${path}: HTTP ${response.status}`);
     if (response.status === 204) return null;
@@ -104,8 +101,8 @@ export class GitHubRepository {
         throw new Error(`Authenticated download differs: ${name}`);
       return bytes;
     }
-    // Public acceptance must not inherit either repository's publishing credential.
-    // 公开下载验收不得携带任一仓库的发布凭证。
+    // Verify public downloads without the publishing credential.
+    // 匿名核对公开下载时不携带发布凭证。
     const response = await this.request(
       `${releaseBase(this.repository)}/${release.tag_name}/${name}`,
       {
@@ -120,30 +117,6 @@ export class GitHubRepository {
   }
 }
 
-async function repositoryState(context) {
-  const source = await context.source.api();
-  const mirror = await context.mirror.api();
-  if (mirror.private || mirror.visibility !== "public")
-    throw new Error("The release repository must be public.");
-  const head = await context.mirror.api(`/commits/${encodeURIComponent(mirror.default_branch)}`);
-  return { source, mirrorCommit: head.sha };
-}
-
-async function mirrorDraft(tag, context) {
-  const draft = await context.mirror.findRelease(tag);
-  const ref = await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true });
-  if (
-    !draft?.draft ||
-    !draft.body?.includes(mirrorMarker(tag)) ||
-    ref?.object?.sha !== draft.target_commitish
-  )
-    throw new Error("The public version or tag already exists without a matching managed draft.");
-  const commit = await context.mirror.api(`/commits/${draft.target_commitish}`);
-  if (commit.sha !== draft.target_commitish)
-    throw new Error("Public tag must reference its own repository commit.");
-  return draft;
-}
-
 async function buildDraft(tag, context) {
   const draft = await context.source.findRelease(tag);
   if (!draft?.draft || !draft.body?.includes(marker(tag, context.commit)))
@@ -156,11 +129,6 @@ export async function prepareRelease(tag, context) {
   validateReleaseNotes(tag, context.notes);
   if (!/^[a-f0-9]{40}$/.test(context.commit))
     throw new Error("Expected an immutable source commit.");
-  const state = await repositoryState(context);
-  const publicExisting = await context.mirror.findRelease(tag);
-  if (publicExisting) await mirrorDraft(tag, context);
-  else if (await context.mirror.api(`/git/ref/tags/${tag}`, { missing: true }))
-    throw new Error("The public version or tag already exists. Choose an unused version.");
   const existing = await context.source.findRelease(tag);
   const sourceDraft = existing
     ? await buildDraft(tag, context)
@@ -180,30 +148,6 @@ export async function prepareRelease(tag, context) {
       method: "PATCH",
       body: { name: sourceDraft.name },
     });
-  if (!publicExisting) {
-    // Creating both drafts proves Contents write access without relying on repository role metadata.
-    // 创建两边的草稿以验证 Contents 写权限，不依赖仓库角色元数据。
-    await context.mirror.api("/git/refs", {
-      method: "POST",
-      body: { ref: `refs/tags/${tag}`, sha: state.mirrorCommit },
-    });
-    await context.mirror.api("/releases", {
-      method: "POST",
-      body: {
-        tag_name: tag,
-        target_commitish: state.mirrorCommit,
-        name: `uTerm ${releaseVersion(tag)}`,
-        body: `${context.notes}\n\n${mirrorMarker(tag)}`,
-        draft: true,
-        make_latest: "false",
-      },
-    });
-  } else {
-    await context.mirror.api(`/releases/${publicExisting.id}`, {
-      method: "PATCH",
-      body: { name: publicExisting.name },
-    });
-  }
   return sourceDraft;
 }
 
@@ -216,7 +160,7 @@ export async function stageRelease(tag, target, directory, context) {
 function releaseBody(tag, repository, notes, privateSource) {
   const root = `${releaseBase(repository)}/${tag}/uTerm-${releaseVersion(tag)}`;
   const access = privateSource
-    ? `\n\n此仓库的下载需要有访问权限的 GitHub 账号。公开安装包和在线更新可从 [uterm-release](https://github.com/${publicRepository}/releases/latest) 获取。\n\nDownloads from this repository require a GitHub account with access. Public installers and online updates are available from [uterm-release](https://github.com/${publicRepository}/releases/latest).`
+    ? "\n\n请使用有仓库访问权限的 GitHub 账号下载安装包。\n\nSign in to GitHub with repository access to download the installer."
     : "";
   return `${notes}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}-windows-x86_64-setup.exe)\n- [macOS Apple Silicon](${root}-darwin-aarch64.dmg)\n- [macOS Intel](${root}-darwin-x86_64.dmg)${access}\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`;
 }
@@ -239,16 +183,16 @@ async function verifyAssets(repository, release, assets, authenticated) {
 
 export async function publishRelease(tag, directory, context) {
   const notes = validateReleaseNotes(tag, context.notes);
-  const state = await repositoryState(context);
-  const draft = await buildDraft(tag, context);
-  const publicDraft = await mirrorDraft(tag, context);
+  const repository = context.source;
+  const { private: privateSource } = await repository.api();
+  let release = await buildDraft(tag, context);
   mkdirSync(directory, { recursive: true });
   const assets = new Map();
   for (const target of supportedTargets) {
     const bundle = join(directory, target);
     mkdirSync(bundle, { recursive: true });
     for (const name of assetNames(tag, target)) {
-      const bytes = await context.source.download(draft, name, true);
+      const bytes = await repository.download(release, name, true);
       assets.set(name, bytes);
       writeFileSync(join(bundle, name), bytes);
     }
@@ -266,76 +210,58 @@ export async function publishRelease(tag, directory, context) {
     Buffer.from([...assets].map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join("")),
   );
   const pubDate = context.pubDate || new Date().toISOString();
-  const plans = [];
-  for (const [repository, privateSource, commit] of [
-    [context.source, state.source.private, context.commit],
-    [context.mirror, false, publicDraft.target_commitish],
-  ]) {
-    const channel = await repository.findRelease(channelTag);
-    if (channel && (!channel.prerelease || channel.draft))
-      throw new Error("The update channel must be a published prerelease.");
-    const feeds = new Map();
-    for (const target of supportedTargets) {
-      const name = feedFilename(target);
-      const previous = channel?.assets.some((asset) => asset.name === name)
-        ? JSON.parse((await repository.download(channel, name, true)).toString("utf8"))
-        : undefined;
-      const feed = manifest(tag, directory, previous, [target], {
-        repository: repository.repository,
-        notes,
-        pubDate,
-      });
-      feeds.set(name, Buffer.from(JSON.stringify(feed, null, 2)));
-    }
-    plans.push({ repository, privateSource, commit, channel, feeds });
-  }
-  for (const plan of plans) {
-    const { repository, privateSource, feeds } = plan;
-    const body = releaseBody(tag, repository.repository, notes, privateSource);
-    let release = repository === context.source ? draft : publicDraft;
-    const allAssets = new Map([...assets, ...feeds]);
-    for (const [name, bytes] of allAssets) await repository.upload(release, name, bytes);
-    await verifyAssets(repository, release, allAssets, true);
-    release = await repository.api(`/releases/${release.id}`, {
-      method: "PATCH",
-      body: { body, draft: false, make_latest: "false" },
+  let channel = await repository.findRelease(channelTag);
+  if (channel && (!channel.prerelease || channel.draft))
+    throw new Error("The update channel must be a published prerelease.");
+  const feeds = new Map();
+  for (const target of supportedTargets) {
+    const name = feedFilename(target);
+    const previous = channel?.assets.some((asset) => asset.name === name)
+      ? JSON.parse((await repository.download(channel, name, true)).toString("utf8"))
+      : undefined;
+    const feed = manifest(tag, directory, previous, [target], {
+      repository: repository.repository,
+      notes,
+      pubDate,
     });
-    await verifyAssets(repository, release, allAssets, privateSource);
-    plan.release = release;
+    feeds.set(name, Buffer.from(JSON.stringify(feed, null, 2)));
   }
-  // Both versioned releases must pass download checks before either stable feed advances.
-  // 两边的版本附件全部通过下载验收后，才推进任一稳定更新清单。
-  const current = await repositoryState(context);
-  if (current.source.private !== state.source.private)
+  const body = releaseBody(tag, repository.repository, notes, privateSource);
+  const allAssets = new Map([...assets, ...feeds]);
+  for (const [name, bytes] of allAssets) await repository.upload(release, name, bytes);
+  await verifyAssets(repository, release, allAssets, true);
+  release = await repository.api(`/releases/${release.id}`, {
+    method: "PATCH",
+    body: { body, draft: false, make_latest: "false" },
+  });
+  await verifyAssets(repository, release, allAssets, privateSource);
+  // Advance the stable feeds only after verifying the versioned release downloads.
+  // 版本附件通过下载验收后才推进稳定更新清单。
+  const current = await repository.api();
+  if (current.private !== privateSource)
     throw new Error("Source repository visibility changed during publication.");
-  for (const plan of plans) {
-    const { repository, feeds, privateSource } = plan;
-    let channel = plan.channel;
-    if (!channel)
-      channel = await repository.api("/releases", {
-        method: "POST",
-        body: {
-          tag_name: channelTag,
-          target_commitish: plan.commit,
-          name: "uTerm update channel",
-          body: "## 中文\n\nuTerm 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uTerm update manifests. Download installers from the matching versioned release.",
-          prerelease: true,
-          make_latest: "false",
-        },
-      });
-    for (const [name, bytes] of feeds) await repository.upload(channel, name, bytes, true);
-    await verifyAssets(repository, channel, feeds, privateSource);
-  }
-  for (const { repository, release } of plans) {
-    await repository.api(`/releases/${release.id}`, {
-      method: "PATCH",
-      body: { make_latest: "true" },
+  if (!channel)
+    channel = await repository.api("/releases", {
+      method: "POST",
+      body: {
+        tag_name: channelTag,
+        target_commitish: context.commit,
+        name: "uTerm update channel",
+        body: "## 中文\n\nuTerm 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uTerm update manifests. Download installers from the matching versioned release.",
+        prerelease: true,
+        make_latest: "false",
+      },
     });
-    const latest = await repository.api("/releases/latest");
-    if (latest.tag_name !== tag)
-      throw new Error(`Latest does not point to ${tag}: ${repository.repository}`);
-    console.log(`Verified ${repository.repository}: ${tag}`);
-  }
+  for (const [name, bytes] of feeds) await repository.upload(channel, name, bytes, true);
+  await verifyAssets(repository, channel, feeds, privateSource);
+  await repository.api(`/releases/${release.id}`, {
+    method: "PATCH",
+    body: { make_latest: "true" },
+  });
+  const latest = await repository.api("/releases/latest");
+  if (latest.tag_name !== tag)
+    throw new Error(`Latest does not point to ${tag}: ${repository.repository}`);
+  console.log(`Verified ${repository.repository}: ${tag}`);
 }
 
 async function main() {
@@ -346,7 +272,6 @@ async function main() {
     notes: releaseNotes(tag),
   };
   if (command === "stage") return stageRelease(tag, first, second, context);
-  context.mirror = new GitHubRepository(publicRepository, process.env.UTERM_RELEASE_TOKEN);
   context.publicKey = process.env.DESKTOP_UPDATER_PUBLIC_KEY;
   if (command === "prepare") {
     const draft = await prepareRelease(tag, context);

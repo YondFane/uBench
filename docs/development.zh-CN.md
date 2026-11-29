@@ -3,7 +3,7 @@ title: uTerm 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # uTerm 开发指南
@@ -141,7 +141,7 @@ npm 安装器已发布为 `@yondfane/uterm-install`。维护者可在 `scripts/i
 `installer.lock` 目录。
 
 脚本位于 `scripts/install/`，远程命令读取 `release` 分支中的脚本。也可从
-[Releases](https://github.com/YondFane/uterm-release/releases) 手动下载安装包。
+[Releases](https://github.com/YondFane/uTerm/releases) 手动下载安装包。
 
 ## 项目官网
 
@@ -206,20 +206,14 @@ macOS 上如果 Rust 构建报告过程宏动态库的 `mis-aligned LINKEDIT str
 `DESKTOP_UPDATER_KEY_PASSWORD`。Windows 证书签名还使用 `DESKTOP_WINDOWS_CERT_P12` 和
 `DESKTOP_WINDOWS_CERT_PASSWORD`。
 
-源码工作流使用本仓库的 `GITHUB_TOKEN`。在源码仓库 Actions Secrets 中设置
-`UTERM_RELEASE_TOKEN`：使用仅选择 `YondFane/uterm-release`
-的细粒度令牌，授予 Contents 读写与 Metadata 只读权限；也可使用同等仓库范围和权限的 GitHub
-App 安装令牌。到期凭证应在下次发布前续期，两类令牌均不得进入客户端构建。
+发布流水线使用仓库提供的 `GITHUB_TOKEN`，通过 Contents 写权限准备草稿、暂存附件并发布。
 
-`scripts/publish-release.mjs prepare TAG`
-核对两仓库并分别创建草稿，通过实际 API 写入验证 Contents 写权限，不依赖仓库角色元数据；
-`stage TAG TARGET DIRECTORY` 通过该草稿传递各平台已签名的文件，不使用 Actions 附件存储；
-`publish TAG DIRECTORY` 读回文件、验证 Minisign 签名、分别生成清单并发布两份。工作流提供
-`RELEASE_COMMIT`、`GH_TOKEN`、`UTERM_RELEASE_TOKEN` 和
-`DESKTOP_UPDATER_PUBLIC_KEY`；平台暂存仅使用源码令牌。公开版本标签指向公开仓库默认分支自己的提交，源码提交和签名密钥不复制到公开仓库。
+`scripts/publish-release.mjs prepare TAG` 创建或验证指向标签提交的草稿。`stage TAG TARGET DIRECTORY`
+将签名包暂存到草稿。`publish TAG DIRECTORY` 验证 Minisign 签名、生成各平台清单并发布版本。工作流提供
+`RELEASE_COMMIT`、`GH_TOKEN` 和 `DESKTOP_UPDATER_PUBLIC_KEY`。
 
-两边版本附件全部通过验收后才推进稳定清单；两套清单均通过后才标记 Latest。 `SHA256SUMS`
-覆盖两边共用的安装包、更新包和独立签名。源码允许私有，公开发布仓库必须公开。私有源码使用认证验收，公开下载不携带发布凭证。失败后先核对残留草稿／发布状态；已发布标签使用新版本，不移动旧标签。
+`SHA256SUMS`
+覆盖安装包、更新包和独立签名。版本附件下载验证通过后才推进稳定清单，清单验证通过后才标记 Latest。公开下载用匿名方式验证，私有仓库通过认证 API 验证下载。失败后先核对草稿或部分发布状态，保留已有版本标签。
 
 不要提交签名密钥。
 

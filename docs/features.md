@@ -127,33 +127,20 @@ establish hosted Pages deployment or desktop runtime acceptance.
 ### Stable releases
 
 Signed Windows x64, macOS Apple Silicon and macOS Intel installers are published to
-[YondFane/uterm-release](https://github.com/YondFane/uterm-release/releases/latest) and the source
-repository from one build per platform. The public repository contains release assets and release
-information; its tags point to its own commits, without copying source history.
+[YondFane/uTerm Releases](https://github.com/YondFane/uTerm/releases/latest). Settings → Software
+update uses the same repository for manual downloads and in-app updates.
 
-Stable builds check the public `uterm-release` feed first and try the original `uTerm` feed if the
-check fails. Both repositories retain `uTerm-updates/latest.json`, `latest-darwin-aarch64.json` and
-`latest-darwin-x86_64.json`. Each feed points to assets in its own repository. The signed bytes,
-signatures, versions and SHA-256 checksums match across repositories. The application identifier and
-updater public key remain unchanged.
+The `uTerm-updates` channel serves `latest.json`, `latest-darwin-aarch64.json` and
+`latest-darwin-x86_64.json`. Each manifest points to the versioned installer and signed updater
+bundle for its platform. The application identifier and updater public key remain unchanged. Earlier
+builds that also check the source repository can use its update feed. GitHub account access is
+unnecessary while the repository is public.
 
-Public downloads and updates require no GitHub account even while the source repository is private.
-The source fallback is anonymously accessible only while that repository is public; repository
-access is required for its authenticated downloads. The client does not store a GitHub token. Manual
-download in Settings → Software update opens the public release page.
-
-An older installation that only knows the source address cannot anonymously find updates after that
-repository becomes private. Install a public build manually once to enable the public update source.
-Keep a public source repository public until clients have received the transition build; visibility
-is never changed by the publishing workflow.
-
-Publication first creates both Release drafts to prove the tokens have Contents write access. It
-then stages signed bundles in the source draft, verifies signatures, uploads the same bundles to
-both repositories and checks their downloads before advancing either stable feed. Private-source
-downloads use authentication; public downloads are checked anonymously. Both feeds must pass
-verification before either version is marked Latest. The prerelease update channel is never marked
-Latest. A failed publication may leave a draft or a version that is not Latest; inspect that state
-before retrying, and never move a published version tag.
+The workflow creates a release draft to verify Contents write access, stages the signed bundles and
+validates their signatures. It verifies the versioned downloads before advancing the stable
+manifests and verifies the manifests before marking the version Latest. The prerelease update
+channel stays separate from Latest. Inspect any draft or partially published version before retrying
+and preserve existing version tags.
 
 The release skill requires notes to start with `# uTerm MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
@@ -187,26 +174,18 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 #### Stable-release checks
 
-- Windows focused checks pass 14 release-helper and publication tests. Fixtures cover matching
-  signed assets in both repositories, separate feed URLs, minisign and signed-version verification,
-  corrupt downloads, authenticated private downloads, anonymous public downloads, occupied tags and
-  preventing feed/Latest changes after failed acceptance. These use local fixtures, not published
-  installers.
-- Frozen dependency installation, formatting, documentation, localization, TypeScript/production
-  build and desktop compilation pass on Windows. All 14 publication fixture checks and four focused
-  checks for the merged Notepad changes pass; backend checks pass 157 tests (ten ignored). Complete
-  frontend CI, remote three-platform builds, public downloads, live signatures, consecutive-version
-  updates and native installation acceptance remain pending. Build and download checks alone do not
-  establish native installation or restart acceptance.
+- Linux fixture checks cover the signed bundles, platform manifest URLs, Minisign verification,
+  authenticated downloads for private repositories and anonymous downloads for public repositories.
+  A failed versioned download prevents changes to the stable manifests and Latest. Native
+  installation and in-app restart are separate from these checks.
 
 ### One-line installation
 
 The [README](../README.md#one-line-installation) provides one-line Terminal and PowerShell commands
 backed by `scripts/install/install.sh` and `scripts/install/install.ps1`. They read the platform
-stable update feed and download the matching versioned installer over HTTPS from the public
-`uterm-release` repository. macOS selects Apple Silicon or Intel, including Rosetta detection,
-mounts the DMG read-only and installs to `~/Applications/uTerm.app` without sudo or launching the
-app.
+stable update feed and download the matching versioned installer over HTTPS from `YondFane/uTerm`.
+macOS selects Apple Silicon or Intel, including Rosetta detection, mounts the DMG read-only and
+installs to `~/Applications/uTerm.app` without sudo or launching the app.
 
 Existing user/system installations are preserved; use in-app updates. Windows x64 opens the
 installation wizard and reports unsuccessful exit codes.
@@ -225,9 +204,7 @@ termination. Failures print the official manual-download page.
 GitHub access is required; no development toolchain is needed. Apple notarization is unavailable,
 and first launch may require Privacy & Security approval.
 
-The remote commands require access to the source scripts on `release`; a private source repository
-does not expose those raw scripts anonymously. Use the public installer page in that case. The
-already-published npm 0.1.0 installer still uses the original source feed.
+The remote commands fetch the installation scripts from the public `release` branch.
 
 ### npm installation command
 

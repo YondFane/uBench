@@ -11,13 +11,7 @@ import {
   stageRelease,
   publishRelease,
 } from "../scripts/publish-release.mjs";
-import {
-  collect,
-  feedFilename,
-  supportedTargets,
-  sourceRepository,
-  publicRepository,
-} from "../scripts/release.mjs";
+import { collect, feedFilename, supportedTargets, sourceRepository } from "../scripts/release.mjs";
 
 class Repository {
   constructor(repository, privateSource, events) {
@@ -25,8 +19,6 @@ class Repository {
     this.private = privateSource;
     this.events = events;
     this.releases = [];
-    this.tags = new Map();
-    this.commit = (privateSource ? "a" : "b").repeat(40);
   }
   async findRelease(tag) {
     return this.releases.find((value) => value.tag_name === tag);
@@ -41,15 +33,6 @@ class Repository {
         default_branch: "main",
         permissions: { push: false },
       };
-    if (path.startsWith("/commits/")) return { sha: this.commit };
-    if (path.startsWith("/git/ref/tags/"))
-      return this.tags.has(path.split("/").at(-1))
-        ? { object: { sha: this.tags.get(path.split("/").at(-1)) } }
-        : null;
-    if (path === "/git/refs") {
-      this.tags.set(body.ref.split("/").at(-1), body.sha);
-      return {};
-    }
     if (path === "/releases" && method === "POST") {
       const release = {
         id: this.releases.length + 1,
@@ -92,19 +75,17 @@ class Repository {
   }
 }
 
-async function fixture(t, privateSource = true) {
-  const root = mkdtempSync(join(tmpdir(), "uterm-dual-release-"));
+async function fixture(t, privateSource = false) {
+  const root = mkdtempSync(join(tmpdir(), "uterm-publish-release-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const tag = "uTerm-v1.2.3";
   const events = [];
   const source = new Repository(sourceRepository, privateSource, events);
-  const mirror = new Repository(publicRepository, false, events);
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const keyId = Buffer.alloc(8, 1);
   const rawKey = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
   const context = {
     source,
-    mirror,
     commit: "a".repeat(40),
     pubDate: "2026-11-20T00:00:00.000Z",
     notes: "# uTerm 1.2.3\n\n## 中文\n\n支持公开更新。\n\n## English\n\nSupport public updates.",
@@ -139,72 +120,50 @@ async function fixture(t, privateSource = true) {
   return { tag, root, output, events, context };
 }
 
-test("one signed build publishes matching assets and repository-specific feeds before Latest", async (t) => {
+test("signed assets and stable feeds are verified before marking the release Latest", async (t) => {
   const { tag, root, events, context } = await fixture(t);
   await publishRelease(tag, join(root, "publish"), context);
-  const sourceRelease = await context.source.findRelease(tag);
-  const publicRelease = await context.mirror.findRelease(tag);
-  assert.equal(context.mirror.tags.get(tag), context.mirror.commit);
-  assert.notEqual(context.mirror.tags.get(tag), context.commit);
+  const published = await context.source.findRelease(tag);
+  const channel = await context.source.findRelease("uTerm-updates");
+  assert.equal(published.target_commitish, context.commit);
+  assert.equal(published.draft, false);
+  assert.ok(published.latest);
+  assert.equal(channel.prerelease, true);
+  assert.ok(published.body.startsWith(context.notes));
   for (const target of supportedTargets) {
-    for (const name of assetNames(tag, target)) {
-      assert.deepEqual(
-        sourceRelease.assets.find((value) => value.name === name).bytes,
-        publicRelease.assets.find((value) => value.name === name).bytes,
-      );
-    }
     const name = feedFilename(target);
-    const sourceFeed = JSON.parse(sourceRelease.assets.find((value) => value.name === name).bytes);
-    const publicFeed = JSON.parse(publicRelease.assets.find((value) => value.name === name).bytes);
-    assert.equal(sourceFeed.version, publicFeed.version);
-    assert.equal(sourceFeed.notes, publicFeed.notes);
-    assert.equal(sourceFeed.pub_date, publicFeed.pub_date);
-    assert.equal(sourceFeed.platforms[target].signature, publicFeed.platforms[target].signature);
-    assert.equal(sourceFeed.platforms[target].sha256, publicFeed.platforms[target].sha256);
-    assert.equal(sourceFeed.installers[target].sha256, publicFeed.installers[target].sha256);
-    assert.ok(
-      sourceFeed.platforms[target].url.startsWith(`https://github.com/${sourceRepository}/`),
+    const versioned = published.assets.find((value) => value.name === name).bytes;
+    assert.deepEqual(channel.assets.find((value) => value.name === name).bytes, versioned);
+    const feed = JSON.parse(versioned);
+    const [bundle, signature] = assetNames(tag, target);
+    assert.equal(feed.version, "1.2.3");
+    assert.equal(feed.notes, context.notes);
+    const prefix = `https://github.com/${sourceRepository}/releases/download/${tag}/`;
+    assert.equal(feed.platforms[target].url, prefix + bundle);
+    assert.equal(
+      feed.platforms[target].signature,
+      published.assets.find((value) => value.name === signature).bytes.toString(),
     );
-    assert.ok(
-      publicFeed.platforms[target].url.startsWith(`https://github.com/${publicRepository}/`),
-    );
-    assert.ok(
-      publicFeed.installers[target].url.startsWith(`https://github.com/${publicRepository}/`),
-    );
+    assert.equal(feed.installers[target].url, prefix + feed.installers[target].filename);
   }
   const feedStart = events.findIndex(
     (event) => event[1] === "upload" && event[2] === "uTerm-updates",
   );
   const publicDownloads = events
     .map((event, index) => [event, index])
-    .filter(
-      ([event]) =>
-        event[0] === publicRepository &&
-        event[1] === "download" &&
-        event[2] === tag &&
-        event[4] === false,
-    );
+    .filter(([event]) => event[1] === "download" && event[2] === tag && event[4] === false);
   assert.equal(publicDownloads.length, 12);
   assert.ok(publicDownloads.every(([, index]) => index < feedStart));
-  const latestStart = events.findIndex((event) => event[2] === "/releases/latest");
+  const latestCheck = events.findIndex((event) => event[2] === "/releases/latest");
   const lastFeedCheck = events.findLastIndex(
     (event) => event[1] === "download" && event[2] === "uTerm-updates",
   );
-  assert.ok(latestStart > lastFeedCheck);
-  assert.ok(sourceRelease.latest && publicRelease.latest);
-  assert.equal(
-    events.filter(
-      (event) => event[0] === sourceRepository && event[1] === "download" && event[4] === false,
-    ).length,
-    0,
-  );
-  assert.match(sourceRelease.body, /require a GitHub account/);
-  assert.ok(publicRelease.body.startsWith(context.notes));
+  assert.ok(latestCheck > lastFeedCheck);
 });
 
-test("failed anonymous acceptance cannot advance either stable feed or Latest", async (t) => {
+test("failed anonymous acceptance cannot advance the stable feed or Latest", async (t) => {
   const { tag, root, context, events } = await fixture(t);
-  context.mirror.failPublicDownload = true;
+  context.source.failPublicDownload = true;
   await assert.rejects(
     publishRelease(tag, join(root, "publish"), context),
     /Public verification failed/,
@@ -217,37 +176,32 @@ test("failed anonymous acceptance cannot advance either stable feed or Latest", 
     context.source.releases.some((value) => value.latest),
     false,
   );
-  assert.equal(
-    context.mirror.releases.some((value) => value.latest),
-    false,
-  );
 });
 
-test("transient stale downloads are rechecked before either feed advances", async (t) => {
+test("transient stale downloads are rechecked before the feed advances", async (t) => {
   const { tag, root, context } = await fixture(t);
-  context.mirror.staleDownloads = 2;
+  context.source.staleDownloads = 2;
   await publishRelease(tag, join(root, "publish"), context);
-  assert.equal(context.mirror.staleDownloads, 0);
-  assert.ok((await context.mirror.findRelease(tag)).latest);
+  assert.equal(context.source.staleDownloads, 0);
+  assert.ok((await context.source.findRelease(tag)).latest);
 });
 
 test("preflight validates token writes even when repository role metadata is read-only", async (t) => {
   const { tag, context } = await fixture(t);
-  context.source.releases = [];
-  context.mirror.releases = [];
-  context.mirror.tags.clear();
-  const api = context.mirror.api.bind(context.mirror);
-  context.mirror.api = (path = "", options = {}) => {
-    if (options.method === "POST") throw new Error("GitHub public write: HTTP 403");
+  const api = context.source.api.bind(context.source);
+  context.source.api = (path = "", options = {}) => {
+    if (options.method === "PATCH" || options.method === "POST") {
+      throw new Error("GitHub release write: HTTP 403");
+    }
     return api(path, options);
   };
   await assert.rejects(prepareRelease(tag, context), /HTTP 403/);
-  assert.equal(context.mirror.releases.length, 0);
-  assert.equal(context.source.releases[0].assets.length, 0);
-  assert.ok(context.source.releases[0].draft);
+  context.source.releases = [];
+  await assert.rejects(prepareRelease(tag, context), /HTTP 403/);
+  assert.equal(context.source.releases.length, 0);
 });
 
-test("corrupt signed artifacts and an occupied public tag stop publication", async (t) => {
+test("corrupt signed artifacts and an already published version stop publication", async (t) => {
   const { tag, root, context } = await fixture(t);
   const draft = await context.source.findRelease(tag);
   draft.assets[0].bytes = Buffer.from("corrupt");
@@ -255,27 +209,22 @@ test("corrupt signed artifacts and an occupied public tag stop publication", asy
     publishRelease(tag, join(root, "publish"), context),
     /signature verification failed/,
   );
-  assert.equal(context.mirror.releases.filter((value) => !value.draft).length, 0);
-  context.mirror.tags.set(tag, "c".repeat(40));
-  await assert.rejects(prepareRelease(tag, context), /already exists/);
-  context.mirror.tags.clear();
-  context.mirror.private = true;
-  await assert.rejects(prepareRelease(tag, context), /must be public/);
+  assert.equal(context.source.releases.filter((value) => !value.draft).length, 0);
+  draft.draft = false;
+  await assert.rejects(prepareRelease(tag, context), /Expected the source draft/);
 });
 
-test("a public source release is verified anonymously as well", async (t) => {
-  const { tag, root, events, context } = await fixture(t, false);
+test("private releases verify downloads through the authenticated API", async (t) => {
+  const { tag, root, events, context } = await fixture(t, true);
   await publishRelease(tag, join(root, "publish"), context);
-  assert.ok(
-    events.some(
-      (event) => event[0] === sourceRepository && event[1] === "download" && event[4] === false,
-    ),
-  );
+  const downloads = events.filter((event) => event[1] === "download");
+  assert.ok(downloads.length > 0 && downloads.every((event) => event[4] === true));
+  assert.match((await context.source.findRelease(tag)).body, /Sign in to GitHub/);
 });
 
 test("anonymous GitHub downloads carry no credential and lookup errors are not absence", async () => {
   const requests = [];
-  const repository = new GitHubRepository(publicRepository, "test-token", async (url, options) => {
+  const repository = new GitHubRepository(sourceRepository, "test-token", async (url, options) => {
     requests.push({ url, options });
     return new Response("payload");
   });
@@ -284,17 +233,17 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
     "payload",
   );
   assert.equal(requests[0].options.headers, undefined);
-  assert.throws(() => new GitHubRepository(publicRepository, ""), /Missing publishing token/);
+  assert.throws(() => new GitHubRepository(sourceRepository, ""), /Missing publishing token/);
   const forbidden = new GitHubRepository(
-    publicRepository,
+    sourceRepository,
     "test-token",
     async () => new Response("", { status: 403 }),
   );
-  await assert.rejects(forbidden.api("/git/ref/tags/uTerm-v1.2.3", { missing: true }), /HTTP 403/);
+  await assert.rejects(forbidden.findRelease("uTerm-v1.2.3"), /HTTP 403/);
   const missing = new GitHubRepository(
-    publicRepository,
+    sourceRepository,
     "test-token",
     async () => new Response("", { status: 404 }),
   );
-  assert.equal(await missing.api("/git/ref/tags/uTerm-v1.2.3", { missing: true }), null);
+  await assert.rejects(missing.findRelease("uTerm-v1.2.3"), /HTTP 404/);
 });

@@ -3,7 +3,7 @@ title: uTerm development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # uTerm development guide
@@ -172,7 +172,7 @@ script, confirm no installer is running before removing its cached `installer.lo
 
 Scripts live in `scripts/install/`; the remote commands read scripts from the `release` branch. You
 can also download installers manually from
-[Releases](https://github.com/YondFane/uterm-release/releases).
+[Releases](https://github.com/YondFane/uTerm/releases).
 
 ## Project website
 
@@ -246,26 +246,20 @@ Configure `DESKTOP_UPDATER_PUBLIC_KEY`, `DESKTOP_UPDATER_PRIVATE_KEY` and
 `DESKTOP_UPDATER_KEY_PASSWORD` in CI. Windows certificate signing additionally uses
 `DESKTOP_WINDOWS_CERT_P12` and `DESKTOP_WINDOWS_CERT_PASSWORD`.
 
-The source workflow uses its own `GITHUB_TOKEN`. Set the source repository's `UTERM_RELEASE_TOKEN`
-Actions Secret to a fine-grained token restricted to `YondFane/uterm-release`, with Contents
-read/write and Metadata read-only. A GitHub App installation token with the same repository scope
-and permissions is also suitable. Renew expiring credentials before the next release; never put
-either token in client builds.
+The release workflow uses the repository-provided `GITHUB_TOKEN` with Contents write access for
+draft preparation, staging and publishing.
 
-`scripts/publish-release.mjs prepare TAG` validates both repositories and creates a draft in each,
-proving Contents write access through actual API writes rather than repository role metadata.
-`stage TAG TARGET DIRECTORY` transfers each platform's already signed bundles through that draft,
-without Actions artifact storage. `publish TAG DIRECTORY` reads them back, validates minisign
-signatures, generates repository-specific feeds and publishes both copies. The workflow supplies
-`RELEASE_COMMIT`, `GH_TOKEN`, `UTERM_RELEASE_TOKEN` and `DESKTOP_UPDATER_PUBLIC_KEY`; platform
-staging uses only the source token. The public tag points to the public repository's own
-default-branch commit. No source commits or signing keys are copied there.
+`scripts/publish-release.mjs prepare TAG` creates or validates the draft for the tag’s immutable
+source commit. `stage TAG TARGET DIRECTORY` stages the signed bundles in that draft.
+`publish TAG DIRECTORY` verifies the Minisign signatures, builds the platform feeds and publishes
+the versioned release. The workflow supplies `RELEASE_COMMIT`, `GH_TOKEN` and
+`DESKTOP_UPDATER_PUBLIC_KEY`.
 
-Both versioned asset sets must pass acceptance before stable feeds advance; both feeds must pass
-before marking Latest. `SHA256SUMS` covers the shared bundles and detached signatures. The source
-may be private; the public release repository must remain public. Private-source checks
-authenticate, and public checks send no publishing credential. Inspect partial drafts/releases after
-a failure; use a new version for an already published tag.
+`SHA256SUMS` covers the bundles and detached signatures. Versioned downloads pass verification
+before the stable feeds advance, and the feeds pass verification before the release is marked
+Latest. Public downloads are verified anonymously. For private repository access, the workflow
+validates downloads through the authenticated API. Inspect any draft or partial release after a
+failure and preserve existing version tags.
 
 Never commit signing keys.
 

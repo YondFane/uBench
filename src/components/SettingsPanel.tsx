@@ -1091,7 +1091,7 @@ export function SettingsPanel({
                 disabled={updates.phase === "installing"}
                 onClick={() => {
                   void invoke("open_external", {
-                    url: "https://github.com/YondFane/uterm-release/releases/latest",
+                    url: "https://github.com/YondFane/uTerm/releases/latest",
                   }).catch((reason) => setMessage(localizeMessage(String(reason))));
                 }}
               >

@@ -16,7 +16,6 @@ export function releaseBase(repository = process.env.GITHUB_REPOSITORY) {
   return `https://github.com/${repository}/releases/download`;
 }
 export const sourceRepository = "YondFane/uTerm";
-export const publicRepository = "YondFane/uterm-release";
 export const targets = ["windows-x86_64"];
 export const supportedTargets = ["windows-x86_64", "darwin-aarch64", "darwin-x86_64"];
 export function feedFilename(target) {
@@ -83,10 +82,9 @@ export function releaseConfig(tag, publicKey, platform, thumbprint) {
     plugins: {
       updater: {
         pubkey: publicKey.trim(),
-        endpoints: [publicRepository, sourceRepository].map(
-          (repository) =>
-            `${releaseBase(repository)}/uTerm-updates/${platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json"}`,
-        ),
+        endpoints: [
+          `${releaseBase(sourceRepository)}/uTerm-updates/${platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json"}`,
+        ],
         windows: { installMode: "passive" },
       },
     },

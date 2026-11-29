@@ -127,7 +127,6 @@ test("release channels reject native tags, prereleases, and invalid Windows vers
   ).toString("base64");
   assert.equal(releaseConfig("uTerm-v1.2.3", key, "darwin").identifier, "sh.uterm.desktop");
   assert.deepEqual(releaseConfig("uTerm-v1.2.3", key, "darwin").plugins.updater.endpoints, [
-    "https://github.com/YondFane/uterm-release/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
     "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
   ]);
   for (const repository of ["", "owner", "owner/repo/other", "../repo", "owner/repo?query"])
@@ -137,6 +136,9 @@ test("release channels reject native tags, prereleases, and invalid Windows vers
   assert.equal(unsigned.bundle.windows, undefined);
   assert.equal(unsigned.bundle.createUpdaterArtifacts, true);
   assert.equal(unsigned.plugins.updater.pubkey, key);
+  assert.deepEqual(unsigned.plugins.updater.endpoints, [
+    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest.json",
+  ]);
   assert.throws(() => releaseConfig("uTerm-v1.2.3", "", "win32"));
   assert.throws(() => releaseConfig("uTerm-v1.2.3", key, "win32", "invalid"));
   const thumbprint = "A".repeat(40);

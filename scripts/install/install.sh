@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-fail() { printf '%s\n' "$*" 'Manual download / 手动下载: https://github.com/YondFane/uterm-release/releases/latest' >&2; exit 1; }
+fail() { printf '%s\n' "$*" 'Manual download / 手动下载: https://github.com/YondFane/uTerm/releases/latest' >&2; exit 1; }
 [[ "$(uname -s)" == Darwin ]] || fail 'macOS only. / 仅支持 macOS。'
 arch=$(uname -m)
 if [[ "$arch" == arm64 ]] || [[ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" == 1 ]]; then
@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-base=https://github.com/YondFane/uterm-release/releases/download
+base=https://github.com/YondFane/uTerm/releases/download
 curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 120 "$base/uTerm-updates/latest-$target.json" -o "$work/feed.json"
 version=$(plutil -extract version raw -o - "$work/feed.json")
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Invalid stable version. / 稳定版本号无效。'

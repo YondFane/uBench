@@ -97,21 +97,13 @@ Intel 下载入口初始指向 GitHub 稳定版发布页。公开的最新发布
 
 ### 稳定版本
 
-Windows x64、macOS Apple Silicon 和 macOS Intel 各构建一次，将同一批签名安装包发布到
-[YondFane/uterm-release](https://github.com/YondFane/uterm-release/releases/latest)
-和源码仓库。公开仓库只保存发布附件与发布信息；标签指向其自己的提交，不复制源码历史。
+Windows x64、macOS Apple Silicon 和 macOS Intel 的签名安装包发布到
+[YondFane/uTerm Releases](https://github.com/YondFane/uTerm/releases/latest)。「设置 → 软件更新」的手动下载和应用内更新都使用该仓库。
 
-正式版优先检查公开 `uterm-release` 更新源，检查失败时尝试原 `uTerm` 地址。两仓库均保留
-`uTerm-updates/latest.json`、`latest-darwin-aarch64.json` 和
-`latest-darwin-x86_64.json`，各自清单指向各自仓库的附件。两边的签名文件、签名值、版本和 SHA-256 校验值相同。应用标识与更新公钥保持不变。
+`uTerm-updates` 通道提供 `latest.json`、`latest-darwin-aarch64.json` 和
+`latest-darwin-x86_64.json`。清单指向对应平台的版本化安装包和已签名更新包。应用标识与更新公钥保持不变。已经支持检查源码仓库的旧版可继续从该地址更新。仓库公开时无需 GitHub 账号。
 
-源码仓库私有时，公开下载和在线更新仍无需 GitHub 账号。源码备用源只有在公开时可匿名访问，认证下载需要仓库访问权限。客户端不保存 GitHub 令牌。「设置 → 软件更新」的手动下载打开公开发布页。
-
-仅认识源码地址的旧安装版，在源码仓库私有后无法匿名检查更新。先手动安装一次公开新版，即可使用公开更新源。如果源码仓库仍公开，应等客户端收到过渡版后再改为私有；发布流水线不修改仓库可见性。
-
-流水线先实际创建两边的 Release 草稿，验证发布令牌的 Contents 写权限；再将已签名文件暂存于源码草稿，验证签名，把同一批文件上传两仓库并核对下载后，才推进任一稳定清单。私有源码附件使用认证下载验收；公开附件使用匿名下载验收。两套稳定清单均验证成功后，才将版本标记为 Latest。预发布更新通道不会标记为 Latest。
-
-发布失败可能留下草稿或未标记 Latest 的版本；重试前先核对现状，不移动已发布版本标签。
+流水线创建 Release 草稿以验证 Contents 写权限，再暂存已签名的安装包和更新包并校验签名。版本附件通过下载校验后才推进稳定清单，清单验证通过后才将版本标记为 Latest。预发布更新通道独立于 Latest。重试前先核对草稿或部分发布状态，保留已有版本标签。
 
 发布技能要求说明以 `# uTerm MAJOR.MINOR.PATCH`
 开头，其后为逐项对应的中英文功能点与使用教程。发版前核对标题版本与应用版本、说明文件名及发布标签一致；发布后还需检查 Release 正文和稳定更新清单中的版本标题。
@@ -135,15 +127,14 @@ ARM64、macOS Intel 和 Windows x64 上编译测试目标及发布版桌面应�
 
 #### 稳定版本检查
 
-- Windows 上 14 项发布工具及发布流程专项测试通过。模拟数据覆盖双仓签名附件一致、清单地址分别生成、Minisign 与签名版本校验、损坏下载、私有认证下载、公开匿名下载、标签占用及验收失败后禁止修改清单／Latest。这些检查使用本地模拟数据，不代表线上安装包验收。
-- Windows 上锁定依赖安装、格式、文档、国际化、TypeScript／生产构建和桌面编译通过。发布逻辑的 14 项模拟检查及合入记事本功能的 4 项专项检查通过；后端通过 157 项（10 项忽略）。完整前端 CI、远端三平台构建、公开匿名下载、真实签名、连续版本更新及原生安装验收仍待完成。构建与下载检查不能代表原生安装／重启验收。
+- Linux 模拟检查覆盖签名包、各平台清单地址、Minisign 校验、私有仓库认证下载和公开仓库匿名下载。版本附件下载失败时维持原稳定清单与 Latest。原生安装和应用内重启需要单独验收。
 
 ### 一行命令安装
 
 [README](../README.zh-CN.md#一行命令安装) 提供终端和 PowerShell 一行安装命令，对应
 `scripts/install/install.sh` 和
-`scripts/install/install.ps1`。脚本读取对应平台的稳定更新清单，并通过 HTTPS 从公开 `uterm-release`
-仓库下载匹配版本的安装包。
+`scripts/install/install.ps1`。脚本读取对应平台的稳定更新清单，并通过 HTTPS 从 `YondFane/uTerm`
+下载匹配版本的安装包。
 
 macOS 自动选择 Apple Silicon 或 Intel（包括 Rosetta 检测），只读挂载 DMG，安装到
 `~/Applications/uTerm.app`，不使用 sudo，也不启动应用。保留已有用户级／系统级安装，请使用应用内更新。
@@ -156,9 +147,7 @@ Windows 使用缓存锁；macOS 使用锁目录，强制终止后可能需要手
 
 需要访问 GitHub，无需开发工具链。应用未经 Apple 公证，首次启动可能需要在“隐私与安全”中批准。
 
-远程命令需要有权限访问源码仓库 `release`
-中的脚本；源码私有时，原始脚本不提供匿名访问，此时请使用公开安装包页面。已发布的 npm
-0.1.0 安装器仍使用原源码更新地址。
+远程命令从公开的 `release` 分支读取安装脚本。
 
 ### npm 安装命令
 
