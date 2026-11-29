@@ -5,6 +5,7 @@ import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { displayLocalPath } from "../lib/file-target";
 import type { JavaTask } from "../lib/java-build";
+import { isProjectLaunch, taskLanguage, type RunLanguage } from "../lib/run-tabs";
 import { ToolbarIcon } from "./SidebarIcon";
 
 export function ProjectRunButton({
@@ -17,7 +18,7 @@ export function ProjectRunButton({
   onClick,
   onSelect,
 }: {
-  language: "java" | "python" | "frontend";
+  language: RunLanguage;
   title: string;
   running: boolean;
   pressed: boolean;
@@ -46,14 +47,7 @@ export function ProjectRunButton({
         setTasks(
           values
             .filter(
-              (task) =>
-                task.running &&
-                (language === "java"
-                  ? task.task.action === "run"
-                  : language === "frontend"
-                    ? task.task.action.startsWith("frontend:")
-                    : task.task.action === "python:run" ||
-                      task.task.action.startsWith("python:run|")),
+              (task) => task.running && isProjectLaunch(task) && taskLanguage(task) === language,
             )
             .sort((a, b) => b.task.created - a.task.created),
         );

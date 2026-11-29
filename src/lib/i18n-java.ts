@@ -18,6 +18,8 @@ export const javaMessages: Record<string, string> = {
   "运行中：{count} 个项目": "Running projects: {count}",
   暂无运行项目: "No running projects",
   运行列表: "Running tasks",
+  查看最近启动的任务: "View the most recently started task",
+  "请选择本地项目。": "Select a local project.",
   "任务日志读取失败，请停止任务后重新运行。 {p0}":
     "Could not read task logs. Stop the task and run it again. {p0}",
   自动检测: "Detected automatically",

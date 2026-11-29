@@ -2624,19 +2624,22 @@ to dismiss the dialog and return focus to **Configure**.
 Files, Git, GitHub and Working directory open from the right rail. While the run panel is open, you
 can continue working in the editor or terminal and open Git diffs above it.
 
-Toolbar run buttons are enabled by the selected project/Worktree: a root `pom.xml` enables Java, a
-root `package.json` enables Frontend, and Python manifests or `.py` sources enable Python. Mixed
-projects can enable several buttons. Python scanning skips dependencies, virtual environments and
-build output, visits at most 2,000 entries and descends four directory levels. If a Python source is
-outside that range, select its package directory. Detection only reads files; it does not install or
-run tools. Buttons stay disabled while initially reading or after a read failure, with a reason in
-the tooltip. Detection refreshes on window focus and every five seconds without overlapping reads;
-switching projects ignores a previous directory's pending result. Existing task rows remain
-available independently of project detection.
+- When the selected project or Worktree supports the language, click its toolbar button to open its
+  run panel. Use **Run** in the panel or the configuration dialog to start the task.
 
-The Frontend icon stays gray before a task starts, even when its panel is selected. Selecting the
-panel changes only the button background. The icon turns green when the host reports a running
-frontend task and returns to gray after the last frontend task exits, including in light appearance.
+- When the selected project cannot run that language or no project is selected, the button opens the
+  most recently started live task for that language. The bottom panel shows its log beneath the
+  current workbench. With no live task of that language, the button is disabled and its tooltip
+  explains why. Live tasks are available during project detection and after a detection failure.
+
+The button background indicates the open panel. A green dot indicates a live launch of that language
+in any workspace. Standalone builds and dependency installs do not light the toolbar run buttons.
+
+Detection enables Java for a root `pom.xml`, Frontend for a root `package.json` and Python for
+Python manifests or `.py` sources. Python scanning skips dependencies, virtual environments and
+build output, visits at most 2,000 entries and descends four directory levels. Select the package
+directory for sources outside that range. Detection reads files and refreshes on window focus and
+every five seconds. Switching projects ignores a previous directory's pending result.
 
 The left side of the bottom run panel lists running launches across workspaces, grouped by project
 or Worktree. Select a task to switch the log on the right while the editor and workspace above stay
@@ -2697,6 +2700,15 @@ Component tests cover switching to a task in another workspace while keeping the
 Worktree grouping, returning projects to the sidebar and retaining the dialog after a failed launch.
 xterm tests cover wrapped log lines, explicit ANSI colors, scrolling and viewport updates.
 
+Launcher tests cover opening a supported project's own panel, choosing the newest live task for an
+unsupported project and disabling an unavailable launcher. They also check that a completed run,
+standalone build or dependency install does not enable a launcher.
+
+The isolated Linux desktop verifies all three launchers with a Java JAR, a Python script and an npm
+script. A project without those runtimes can open the live logs below its editor. An empty workspace
+can also open a live log. After the last task stops, the unavailable buttons dim and the displayed
+log remains accessible. Native launcher checks on Windows and macOS remain pending.
+
 An isolated Linux desktop verifies the launch dialogs with a Java JAR, Python script and npm script.
 It checks Escape focus return, selection of the new log after launch, switching logs from the left
 list and removal after both a natural exit and Stop. The dark and narrow light views show
@@ -2724,15 +2736,14 @@ keeps a running task's icon visible; standalone builds and completed history use
 failed status query retains the last confirmed icon and marks its tooltip unavailable.
 
 Switching projects or closing a run panel keeps these indicators active. Tooltips and accessible
-labels give each language's running project count. Panel selection keeps its separate background
-highlight, and clicking an icon opens the current project's panel. Status refreshes every 1.5
-seconds after the previous request finishes, and immediately on returning to the window. A stop
-request leaves the icon colored until the host confirms exit; other running projects keep it lit.
+labels give each language's running project count. The counts refresh 1.5 seconds after the previous
+request finishes and immediately on returning to the window. A stop request leaves the icon colored
+until the host confirms exit. Other running projects keep it lit.
 
 Each language and project keeps its own run panel state. Switching projects retains existing drafts
 and tasks.
 
-Right-click either toolbar icon to open its running-project list. Each entry shows the task name and
+Right-click a run icon to open its running-project list. Each entry shows the task name and
 project root; choose one to switch to its project or Worktree, including in another workspace, and
 open the matching run panel. Only live run tasks appear, excluding standalone builds and completed
 history. The list refreshes every 1.5 seconds while open, reports empty or failed reads, and retries

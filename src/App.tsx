@@ -1,7 +1,13 @@
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
 import { RunDock, RunDockTaskList } from "./components/RunDock";
-import { runTabKey, taskLanguage, type RunLanguage, type RunTab } from "./lib/run-tabs";
+import {
+  isProjectLaunch,
+  runTabKey,
+  taskLanguage,
+  type RunLanguage,
+  type RunTab,
+} from "./lib/run-tabs";
 import { useRunTasks } from "./lib/useRunTasks";
 import { DatabaseConnectionDialog } from "./components/DatabaseConnectionDialog";
 import { DatabaseWorkspace } from "./components/DatabaseWorkspace";
@@ -39,6 +45,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -181,9 +188,10 @@ export function App() {
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
-  const [runSelection, setActiveRun] = useState<{ key: string; workbenchRoot?: string } | null>(
-    null,
-  );
+  const [runSelection, setActiveRun] = useState<{
+    key: string;
+    workbenchRoot?: string | null;
+  } | null>(null);
   const [runDockExpanded, setRunDockExpanded] = useState(false);
   const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
   const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
@@ -615,8 +623,16 @@ export function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const projectRuns = useProjectRunSummary(!!runtime);
   const runTasks = useRunTasks(!!runtime);
-  const javaRunTitle = projectRunTitle("java", projectRuns);
-  const pythonRunTitle = projectRunTitle("python", projectRuns);
+  const latestRunTasks = useMemo(() => {
+    const latest: Partial<Record<RunLanguage, JavaTask>> = {};
+    for (const task of runTasks.tasks) {
+      if (!task.running || !isProjectLaunch(task)) continue;
+      const language = taskLanguage(task);
+      const previous = latest[language];
+      if (!previous || task.task.created > previous.task.created) latest[language] = task;
+    }
+    return latest;
+  }, [runTasks.tasks]);
   const enabledAgents = availableAgents(settings, runtime?.agents ?? []);
   const chatAgent = enabledAgents.includes(settings.defaultAgent)
     ? settings.defaultAgent
@@ -1345,6 +1361,7 @@ export function App() {
     (item) => item.id === terminalWorkspace?.selectedWorktree,
   );
   const selectedRunDirectory = selectedWorktree?.path ?? selected?.directory ?? null;
+  const workbenchRunRoot = selectedRunDirectory ? projectRunRootKey(selectedRunDirectory) : null;
   const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
   const activeSession = roster?.sessions.find((session) => session.id === activeSessionId);
   const [chatUsageWindows, setChatUsage] = useState<UsageWindow[] | null>(null);
@@ -1698,14 +1715,15 @@ export function App() {
     if (failures.length) setError(tx("未能导入部分拖入的文件：{p0}", { p0: failures.join("\n") }));
   }
   const activeRunTab =
-    runSelection && selectedRunDirectory && !activeRedis && !activeDatabase && !activeSsh
+    runSelection && !activeRedis && !activeDatabase && !activeSsh
       ? runTabs.find(
           (tab) =>
             tab.open &&
             tab.key === runSelection.key &&
-            (runSelection.workbenchRoot
-              ? runSelection.workbenchRoot === projectRunRootKey(selectedRunDirectory)
-              : tab.key === runTabKey(tab.language, selectedRunDirectory)),
+            (runSelection.workbenchRoot !== undefined
+              ? runSelection.workbenchRoot === workbenchRunRoot
+              : selectedRunDirectory !== null &&
+                tab.key === runTabKey(tab.language, selectedRunDirectory)),
         )
       : undefined;
   const activeRun = activeRunTab?.key ?? null;
@@ -2368,7 +2386,7 @@ export function App() {
     directory: string,
     taskId?: string,
     restart = false,
-    workbenchRoot?: string,
+    workbenchRoot?: string | null,
   ) {
     const key = runTabKey(language, directory);
     const restartRequest = restart ? Date.now() : undefined;
@@ -2484,10 +2502,17 @@ export function App() {
     setGitComparison(null);
     setGitDiffSource(null);
   }
-  function toggleProjectRun(language: RunLanguage, directory: string) {
-    const key = runTabKey(language, directory);
-    if (activeRun === key) void closeRun(key);
-    else void openRun(language, directory);
+  function toggleProjectRun(language: RunLanguage) {
+    if (selectedRunDirectory && runCapabilities.available(language)) {
+      const key = runTabKey(language, selectedRunDirectory);
+      if (activeRun === key) void closeRun(key);
+      else void openRun(language, selectedRunDirectory);
+      return;
+    }
+    const task = latestRunTasks[language];
+    if (!task) return;
+    if (activeRunTab?.language === language) void closeRun(activeRunTab.key);
+    else void selectDockRun(task);
   }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
@@ -2506,7 +2531,6 @@ export function App() {
     );
   }
   async function selectDockRun(task: JavaTask, restart = false) {
-    if (!selectedRunDirectory) return;
     const language = taskLanguage(task);
     const state = currentWorkspace.current;
     const target = state && findRunProject(state, task.task.root);
@@ -2518,7 +2542,7 @@ export function App() {
       setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
       return;
     }
-    showRun(language, directory, task.spec.id, restart, projectRunRootKey(selectedRunDirectory));
+    showRun(language, directory, task.spec.id, restart, workbenchRunRoot);
   }
   function stopProjectRun(task: JavaTask) {
     void invoke("python_stop", {
@@ -2882,62 +2906,49 @@ export function App() {
         runActions={
           !documentMode &&
           runtime &&
-          selected &&
-          fileDirectory &&
           !activeSsh &&
           !activeRedis &&
           !activeDatabase && (
             <>
-              <button
-                type="button"
-                className="toolbar-icon-button git-history-launcher"
-                title={tx("Git 历史")}
-                aria-label={tx("Git 历史")}
-                aria-controls="workspace-run-dock"
-                aria-pressed={gitDockVisible}
-                onClick={() => {
-                  if (gitDockVisible) closeGitDock();
-                  else {
-                    setActiveRun(null);
-                    setRunDockExpanded(false);
-                    setGitDockOpen(true);
-                  }
-                }}
-              >
-                <ToolbarIcon name="git" />
-              </button>
-              <ProjectRunButton
-                language="java"
-                disabled={!runCapabilities.available("java")}
-                disabledReason={runCapabilities.reason("java")}
-                title={javaRunTitle}
-                running={!!projectRuns.summary?.java}
-                pressed={activeRunTab?.language === "java"}
-                onClick={() => toggleProjectRun("java", fileDirectory)}
-                onSelect={(task) => revealProjectRun("java", task)}
-              />
-              <ProjectRunButton
-                language="python"
-                disabled={!runCapabilities.available("python")}
-                disabledReason={runCapabilities.reason("python")}
-                title={pythonRunTitle}
-                running={!!projectRuns.summary?.python}
-                pressed={activeRunTab?.language === "python"}
-                onClick={() => toggleProjectRun("python", fileDirectory)}
-                onSelect={(task) => revealProjectRun("python", task)}
-              />
-              <ProjectRunButton
-                language="frontend"
-                disabled={!runCapabilities.available("frontend")}
-                disabledReason={runCapabilities.reason("frontend")}
-                title={tx("前端运行")}
-                running={runTasks.tasks.some(
-                  (task) => task.running && taskLanguage(task) === "frontend",
-                )}
-                pressed={activeRunTab?.language === "frontend"}
-                onClick={() => toggleProjectRun("frontend", fileDirectory)}
-                onSelect={(task) => revealProjectRun("frontend", task)}
-              />
+              {selected && fileDirectory && (
+                <button
+                  type="button"
+                  className="toolbar-icon-button git-history-launcher"
+                  title={tx("Git 历史")}
+                  aria-label={tx("Git 历史")}
+                  aria-controls="workspace-run-dock"
+                  aria-pressed={gitDockVisible}
+                  onClick={() => {
+                    if (gitDockVisible) closeGitDock();
+                    else {
+                      setActiveRun(null);
+                      setRunDockExpanded(false);
+                      setGitDockOpen(true);
+                    }
+                  }}
+                >
+                  <ToolbarIcon name="git" />
+                </button>
+              )}
+              {(["java", "python", "frontend"] as const).map((language) => {
+                const supported = runCapabilities.available(language);
+                const running = !!latestRunTasks[language];
+                const title =
+                  language === "frontend" ? tx("前端运行") : projectRunTitle(language, projectRuns);
+                return (
+                  <ProjectRunButton
+                    key={language}
+                    language={language}
+                    disabled={!supported && !running}
+                    disabledReason={runCapabilities.reason(language)}
+                    title={!supported && running ? `${title} · ${tx("查看最近启动的任务")}` : title}
+                    running={running}
+                    pressed={activeRunTab?.language === language}
+                    onClick={() => toggleProjectRun(language)}
+                    onSelect={(task) => revealProjectRun(language, task)}
+                  />
+                );
+              })}
             </>
           )
         }

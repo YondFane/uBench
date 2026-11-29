@@ -63,6 +63,7 @@ export function useRunCapabilities(directory: string | null, enabled: boolean) {
   return {
     available: (language: RunLanguage) => !!current?.value?.[language],
     reason: (language: RunLanguage) => {
+      if (!directory) return tx("请选择本地项目。");
       if (current?.failed) return tx("无法识别项目类型，返回窗口后重试。");
       if (!current?.value) return tx("正在识别项目类型…");
       if (current.value[language]) return "";
