@@ -109,10 +109,10 @@ In a local Git project, the file editor shows the author, time and subject for t
 [File editor guide](docs/features.md#view-the-current-lines-git-commit).
 
 Select **All** in the sidebar and right-click a project to assign it to a color group. Color groups
-appear above Pinned, Active, Git changes and the collapsible workspace groups. Use the SSH, Redis or
-Database category to browse its connections across all workspaces. The icon rail stays 42 px wide as
-you resize or collapse the sidebar list. Click a navigation category or use Ctrl+B (Cmd+B on macOS)
-to reopen the list.
+appear above Pinned, Active, Git changes and the collapsible workspace groups. Hover over a color
+group heading to clear all its marks. Use the SSH, Redis or Database category to browse its
+connections across all workspaces. The icon rail stays 42 px wide as you resize or collapse the
+sidebar list. Click a navigation category or use Ctrl+B (Cmd+B on macOS) to reopen the list.
 
 In Notepad, use the right-hand contents pane to jump between Markdown headings.
 [Notepad guide](docs/features.md#navigate-markdown-headings).

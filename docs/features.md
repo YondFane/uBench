@@ -4498,6 +4498,10 @@ settings and restored defaults use the same navigation layout.
   **Active** when displayed there, as well as any applicable **Pinned** and **Git changes**
   shortcuts. The color persists across restarts, renaming and moving to another workspace.
 
+- Hover over a color group heading, or reach it with the keyboard, to reveal **Clear all marks**.
+  Use it to clear that group's color from its projects across workspaces, including while the
+  group is collapsed. The empty group disappears.
+
 - **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
   Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects
   and Worktrees across workspaces, plus pinned standalone sessions in the current workspace.
@@ -4533,6 +4537,11 @@ settings and restored defaults use the same navigation layout.
   themes, and the submenu in a 780 px window. Recoloring and clearing hide empty groups. Moving the
   project and reopening the app preserve its color. Opening it from the color group keeps the file
   editor's unsaved-change protection.
+
+- An isolated Linux desktop verifies the bulk-clear button on hover and with a keyboard. Clearing a
+  collapsed group removes just its marks across workspaces, and the result persists after reload.
+  Component tests also cover selection, pinned shortcuts and active sessions. Native bulk-clear
+  checks on Windows and macOS remain pending.
 
 - The isolated Linux x86-64 app verifies the order and empty-state behavior of the three lists. A
   temporary repository and linked Worktree verify staged and untracked changes, navigation to a

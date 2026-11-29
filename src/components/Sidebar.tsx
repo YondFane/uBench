@@ -168,7 +168,7 @@ export function Sidebar({
   activityDisabled?: boolean;
   workspace: Workspace | null;
   runtime: RuntimeInfo | null;
-  update: (change: (state: Workspace) => Workspace) => void;
+  update: (change: (state: Workspace) => Workspace) => boolean | void;
   focus: () => void;
   menu: (menu: SidebarMenu) => void;
   addProject: () => void;
@@ -234,6 +234,7 @@ export function Sidebar({
 
   const { settings, save } = useSettings();
   const [sidebarView, setSidebarView] = useState<SidebarView>("all");
+  const allNavigation = useRef<HTMLButtonElement>(null);
   const floatingActions = useRef<HTMLDivElement | null>(null);
   const viewAvailable = {
     all: true,
@@ -1308,6 +1309,7 @@ export function Sidebar({
     color?: ProjectColor,
   ) {
     if (!rows.length) return null;
+    const clearLabel = color && tx("清除{color}分组的全部标记", { color: name });
     return (
       <section key={section} className="sidebar-section" aria-label={name} data-color-group={color}>
         {sectionHeader(
@@ -1315,7 +1317,26 @@ export function Sidebar({
           !!collapsed[section],
           () => setCollapsed((value) => ({ ...value, [section]: !value[section] })),
           undefined,
-          undefined,
+          color && (
+            <button
+              type="button"
+              className="icon-button section-action color-group-clear"
+              aria-label={clearLabel}
+              title={clearLabel}
+              onClick={(event) => {
+                const saved = update((previous) => ({
+                  ...previous,
+                  projects: previous.projects.map((project) =>
+                    project.colorGroup === color ? { ...project, colorGroup: undefined } : project,
+                  ),
+                }));
+                if (saved !== false && document.activeElement === event.currentTarget)
+                  allNavigation.current?.focus({ preventScroll: true });
+              }}
+            >
+              <ToolbarIcon name="close" plain />
+            </button>
+          ),
           color && <span className="project-color-dot" data-color={color} aria-hidden="true" />,
         )}
         {!collapsed[section] && rows}
@@ -1380,6 +1401,7 @@ export function Sidebar({
   ) {
     return (
       <button
+        ref={view === "all" ? allNavigation : undefined}
         className="sidebar-rail-button"
         aria-label={name}
         title={name}

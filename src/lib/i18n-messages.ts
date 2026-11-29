@@ -1041,6 +1041,7 @@ export const messages: Record<string, string> = {
   已固定: "Pinned",
   临时颜色组: "Temporary color group",
   清除颜色: "Clear color",
+  "清除{color}分组的全部标记": "Clear all marks in the {color} group",
   "项目颜色：{color}": "Project color: {color}",
   红色: "Red",
   橙色: "Orange",

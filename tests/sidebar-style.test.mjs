@@ -41,7 +41,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
     const { emptyWorkspace } = await server.ssrLoadModule("/src/lib/workspace.ts");
     const { translate } = await server.ssrLoadModule("/src/lib/i18n.ts");
-    const workspace = emptyWorkspace();
+    let workspace = emptyWorkspace();
     const group = workspace.groups[0];
     workspace.projects = [
       {
@@ -105,6 +105,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     const opened = [];
     const menus = [];
     const record = () => actions.push("action");
+    let updateWorkspace = record;
     let context;
     let key = 0;
     function Harness() {
@@ -115,7 +116,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
         closeSession: record,
         workspace,
         runtime: { platform: "windows", agents: [], agent_definitions: [] },
-        update: record,
+        update: (change) => updateWorkspace(change),
         focus: record,
         menu: (value) => menus.push(value),
         addProject: record,
@@ -306,6 +307,50 @@ test("sidebar navigation filters existing lists without changing sessions, profi
       assert.equal(context.settings[name], value);
     assert.equal(JSON.stringify(workspace), original);
     assert.deepEqual(actions, []);
+
+    workspace = {
+      ...workspace,
+      projects: [
+        ...workspace.projects,
+        {
+          id: "other-yellow",
+          name: "Another project",
+          directory: "D:/another",
+          workspaceId: "other",
+          colorGroup: "yellow",
+          sessions: [],
+        },
+      ],
+    };
+    let saves = 0;
+    updateWorkspace = (change) => {
+      saves++;
+      workspace = change(workspace);
+      return true;
+    };
+    await render();
+    const yellow = section("黄色");
+    assert.equal(yellow.querySelectorAll(".row-label").length, 2);
+    await click(yellow.querySelector(".section-toggle"));
+    assert.equal(yellow.querySelector(".row-label"), null);
+    const clear = yellow.querySelector('[aria-label="Clear all marks in the Yellow group"]');
+    await act(async () => clear.focus());
+    await click(clear);
+    assert.equal(saves, 1);
+    assert.equal(document.activeElement, nav("全部"));
+    await render();
+    assert.equal(section("黄色"), null);
+    assert.ok(section("红色").querySelector(".row-label"));
+    assert.ok(section("活动").querySelector(".session-row"));
+    assert.ok(section("已固定").querySelector(localRow));
+    assert.equal(workspace.projects.length, 3);
+    assert.deepEqual(
+      workspace.projects.map(({ colorGroup }) => colorGroup),
+      [undefined, "red", undefined],
+    );
+    assert.equal(workspace.selectedWorkspace, group.id);
+    assert.equal(workspace.selectedProject, "project");
+    assert.equal(workspace.selectedSession, "shell");
   } finally {
     dom.window.Storage.prototype.setItem = setItem;
     await act(async () => root.unmount());

@@ -1215,7 +1215,8 @@ select:focus-visible {
   pointer-events: none;
 }
 .section-header:hover .section-action,
-.section-header:focus-within .section-action {
+.section-header:focus-within .section-action:not(.color-group-clear),
+.section-header:has(:focus-visible) .color-group-clear {
   opacity: 1;
   pointer-events: auto;
 }
@@ -4000,17 +4001,24 @@ select:focus-visible {
     min-height: 28px;
     padding: 0;
   }
+  [data-color-group] > .section-header {
+    flex-wrap: nowrap;
+    padding-inline: 2px;
+  }
   .sidebar .section-toggle {
     flex: 0 0 100%;
     justify-content: center;
     height: 28px;
+  }
+  .sidebar [data-color-group] .section-toggle {
+    flex: 1;
   }
   .section-header-actions {
     flex-wrap: wrap;
     justify-content: center;
     max-width: 100%;
   }
-  .section-action {
+  .section-action:not(.color-group-clear) {
     opacity: 1;
     pointer-events: auto;
   }
