@@ -1,9 +1,9 @@
 [package]
 name = "uterm"
-version = "1.0.26"
+version = "1.0.27"
 edition = "2021"
 publish = false
-description = "uTerm cross-platform desktop client"
+description = "uBench cross-platform desktop client"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [[bin]]

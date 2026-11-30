@@ -1,12 +1,12 @@
 ---
 name: uterm-release
-description: Prepare and publish uTerm releases with version headings, concise bilingual feature
-  highlights and usage instructions, then merge the published release into main. Use for uTerm release
+description: Prepare and publish uBench releases with version headings, concise bilingual feature
+  highlights and usage instructions, then merge the published release into main. Use for uBench release
   preparation, tagging, publishing, post-release main synchronization or editing release notes; not for
   unrelated projects or ordinary code changes.
 ---
 
-# uTerm 发布
+# uBench 发布
 
 在当前仓库内执行，遵循根目录
 `AGENTS.md`。仅在用户明确要求时提交、推送、打标签或修改线上 Release；仅调整 Skill 或编写说明不构成这些操作的授权。
@@ -15,11 +15,11 @@ description: Prepare and publish uTerm releases with version headings, concise b
 
 - 核对远端最新稳定版本、当前分支与工作区。以上一个稳定版本标签到目标发布提交的真实差异为依据，包含计划提交的改动，排除更新通道标签、预发布版本及未纳入的改动。无法确认基准时先说明问题，不猜测功能。
 - 在 `release-notes/uTerm-vMAJOR.MINOR.PATCH.md` 编写简短说明，首行使用一级标题
-  `# uTerm MAJOR.MINOR.PATCH`（例如 `# uTerm 0.1.32`），版本号与文件名及发布标签一致。空一行后保留
+  `# uBench MAJOR.MINOR.PATCH`（例如 `# uBench 1.0.27`），版本号与文件名及发布标签一致。空一行后保留
   `## 中文` 和 `## English`，内容逐项对应。
 - 正文只写本次发布的功能点和简短使用教程：新增了什么、在哪里打开、如何操作。每项通常一到两句话，可将功能与用法合写，避免重复介绍。只涉及修复时，简述用户能感知的修复结果，不虚构新增功能。
 - 不写测试数量、QA 过程、CI/构建结果、内部实现、开发记录、完整兼容性清单或“验证与已知限制”章节。确实影响某项功能使用的条件，紧跟该项用法用一句话说明，例如“Push/Pull 需先设置上游分支”。
-- 下载链接、平台信息及必要的安装提示由现有发布流水线附加，不在手写正文中重复铺陈。不以“uTerm
+- 下载链接、平台信息及必要的安装提示由现有发布流水线附加，不在手写正文中重复铺陈。不以“uBench
   x.y.z 发布 / release”替代实际内容，不保留 TODO、模板提示或无依据的宣传。
 
 ## 发版前检查

@@ -82,9 +82,9 @@ fn install(agent: &str) -> Result<bool, String> {
         .try_lock()
         .map_err(|_| "已有 Agent 正在安装。")?;
     let npm = utermd_local::resolve_program("npm")
-        .map_err(|_| "未找到 npm，请先安装 Node.js，再重启 uTerm 后重试。")?;
+        .map_err(|_| "未找到 npm，请先安装 Node.js，再重启 uBench 后重试。")?;
     let node = utermd_local::resolve_program("node")
-        .map_err(|_| "未找到 npm，请先安装 Node.js，再重启 uTerm 后重试。")?;
+        .map_err(|_| "未找到 npm，请先安装 Node.js，再重启 uBench 后重试。")?;
     // Run npm through Node without interpreting executable paths as shell code.
     // 通过 Node 运行 npm，不将可执行文件路径作为 Shell 代码解释。
     #[cfg(windows)]

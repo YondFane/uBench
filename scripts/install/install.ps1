@@ -113,7 +113,7 @@
                 if ($index -ge 3 -or $cached[$index].LastWriteTime -lt (Get-Date).AddDays(-7)) { Remove-Item -LiteralPath $cached[$index].FullName -Force }
             }
         }
-        Write-Host "Downloading uTerm $version / 正在下载 uTerm $version"
+        Write-Host "Downloading uBench $version / 正在下载 uBench $version"
         Get-UtermInstaller "$base/uTerm-v$version/uTerm-$version-windows-x86_64-setup.exe" $installer $hash $size
         $executable = Join-Path $work 'uTerm-setup.exe'
         if ($installer -ne $executable) { Copy-Item -LiteralPath $installer -Destination $executable }

@@ -3391,7 +3391,7 @@ export function App() {
       >
         {updates.available?.version && ["available", "ready"].includes(updates.phase) && (
           <div role="status" className="editor-notice">
-            {tx("新版本 uTerm {p0} 可用。", { p0: updates.available.version })}
+            {tx("新版本 uBench {p0} 可用。", { p0: updates.available.version })}
             <button onClick={() => setSettingsOpen(true)}>{tx("前往设置更新")}</button>
           </div>
         )}
@@ -3646,7 +3646,7 @@ export function App() {
             {!activeSessionId && !activeSsh && (
               <section className="welcome" aria-label={t("开始工作")}>
                 <div className="welcome-content">
-                  <div className="welcome-eyebrow">uTerm / {tx("工作区")}</div>
+                  <div className="welcome-eyebrow">uBench / {tx("工作区")}</div>
                   <h2>{selected ? selected.name : t("专注于下一行。")}</h2>
                   <p className="welcome-description">
                     {!isDesktop()

@@ -160,7 +160,7 @@ test("real settings tabs, commands and panels render in both languages without u
         };
       if (cmd === "install_agent") {
         installedAgent = args.agent;
-        if (installFail) throw new Error("未找到 npm，请先安装 Node.js，再重启 uTerm 后重试。");
+        if (installFail) throw new Error("未找到 npm，请先安装 Node.js，再重启 uBench 后重试。");
         return true;
       }
       if (cmd === "agent_usage") {

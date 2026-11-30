@@ -44,7 +44,7 @@ const ansi = {
 export const themes: Theme[] = [
   {
     id: "default-dark",
-    name: "uTerm Dark",
+    name: "uBench Dark",
     background: "#211f1d",
     foreground: "#f0ebe3",
     selectionBackground: "#584a37",
@@ -53,7 +53,7 @@ export const themes: Theme[] = [
   },
   {
     id: "default-light",
-    name: "uTerm Light",
+    name: "uBench Light",
     background: "#faf8f5",
     foreground: "#302b25",
     selectionBackground: "#e2d5bd",

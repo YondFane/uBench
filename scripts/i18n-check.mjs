@@ -80,7 +80,7 @@ export function checkSource(path, code) {
           report(node, `Wrong message parameters: ${key.value}`);
       }
     }
-    const brand = /^(?:uTerm\s*\/?|Agent|Git|GitHub|PowerShell|Aa|·\s*UTF-8)$/;
+    const brand = /^(?:uBench\s*\/?|Agent|Git|GitHub|PowerShell|Aa|·\s*UTF-8)$/;
     if (node.type === "JSXText" && /[a-zA-Z]/.test(node.value) && !brand.test(node.value.trim()))
       report(node, `Untranslated English JSX: ${node.value.trim()}`);
     if (

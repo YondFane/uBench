@@ -1,16 +1,16 @@
 ---
-title: uTerm development guide
+title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
-# uTerm development guide
+# uBench development guide
 
 [简体中文](development.zh-CN.md) · [Download and quick start](../README.md)
 
-Build, validate and package uTerm from this repository. For feature usage and current acceptance,
+Build, validate and package uBench from this repository. For feature usage and current acceptance,
 see the [feature guide](features.md).
 
 **Contents**
@@ -29,7 +29,7 @@ Agent settings can install OpenCode, Claude, Codex, Gemini, Pi, MiniMax, Qwen Co
 iFlow CLI after confirmation using the local Node.js/npm installation. This requires internet access
 and permission to write npm's global prefix. Hermes uses its official platform installation script.
 
-Agent packages are optional and are not bundled with uTerm; other programs can be installed manually
+Agent packages are optional and are not bundled with uBench; other programs can be installed manually
 and configured by executable path.
 
 Launch at login uses the Rust dependency `tauri-plugin-autostart` and can be toggled in Settings →
@@ -72,7 +72,7 @@ and compiler/build inputs; pnpm dependencies are keyed by OS, architecture, pnpm
 the lockfile.
 
 `.github/workflows/uterm-cache.yml` prewarms debug/test and release dependencies from `release` on
-all three release platforms after `main` is pushed. To prewarm manually, open Actions → uTerm build
+all three release platforms after `main` is pushed. To prewarm manually, open Actions → uBench build
 cache → Run workflow and select `main`. The workflow uses read-only repository permissions, runs no
 tests, creates no installers and needs no signing secrets.
 

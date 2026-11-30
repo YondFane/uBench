@@ -59,8 +59,8 @@ test("native menus localize every application label and retain guarded quit/wind
     assert.deepEqual(
       menu.items.map((item) => item.text),
       language === "en"
-        ? ["uTerm", "File", "Edit", "View", "Session", "Workspace", "Window", "Help"]
-        : ["uTerm", "文件", "编辑", "视图", "会话", "工作区", "窗口", "帮助"],
+        ? ["uBench", "File", "Edit", "View", "Session", "Workspace", "Window", "Help"]
+        : ["uBench", "文件", "编辑", "视图", "会话", "工作区", "窗口", "帮助"],
     );
     assert.ok(entries(menu).every((item) => !item.text?.includes("[Missing translation]")));
     if (language === "en")

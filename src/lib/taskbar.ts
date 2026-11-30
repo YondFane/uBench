@@ -120,9 +120,9 @@ export function buildTaskbarSnapshot(
   return {
     status,
     labels: {
-      open: t("打开 uTerm"),
+      open: t("打开 uBench"),
       empty: t("全部处理完毕"),
-      quit: t("退出 uTerm"),
+      quit: t("退出 uBench"),
       autostart: t("开启自启动"),
       autostartError: t("无法设置自启动"),
       idle: t("空闲"),

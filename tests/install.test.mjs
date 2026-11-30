@@ -18,19 +18,20 @@ function run(options = {}) {
     curl: 'printf "%s\\n" "$*" >> "$TEST_ROOT/downloads"; [ "${TEST_FAIL:-0}" = 0 ] || exit 22; while [ "$1" != -o ]; do shift; done; echo "{}" > "$2"',
     plutil: '[ "$2" = version ] || exit 1; echo "${TEST_VERSION:-0.1.6}"',
     hdiutil:
-      'if [ "$1" = attach ]; then while [ "$1" != -mountpoint ]; do shift; done; mkdir -p "$2/uTerm.app"; echo app > "$2/uTerm.app/payload"; else echo detached > "$TEST_ROOT/detached"; fi',
+      'if [ "$1" = attach ]; then while [ "$1" != -mountpoint ]; do shift; done; bundle="${TEST_BUNDLE:-uBench.app}"; mkdir -p "$2/$bundle"; echo app > "$2/$bundle/payload"; else echo detached > "$TEST_ROOT/detached"; fi',
     ditto: 'cp -R "$1" "$2"',
   };
   for (const [name, body] of Object.entries(mocks)) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   }
-  if (options.existing) mkdirSync(join(home, "Applications/uTerm.app"), { recursive: true });
+  if (options.existing)
+    mkdirSync(join(home, "Applications", options.existing), { recursive: true });
   const fixture = join(root, "install.sh");
   writeFileSync(
     fixture,
     readFileSync(script, "utf8").replace(
-      "! -e /Applications/uTerm.app",
-      `! -e "${root}/system/uTerm.app"`,
+      '"$HOME/Applications" /Applications',
+      `"$HOME/Applications" "${root}/system"`,
     ),
   );
   const result = spawnSync("bash", [fixture], {
@@ -45,7 +46,9 @@ function run(options = {}) {
   });
   const state = {
     ...result,
-    installed: existsSync(join(home, "Applications/uTerm.app/payload")),
+    installed: existsSync(
+      join(home, "Applications", options.env?.TEST_BUNDLE ?? "uBench.app", "payload"),
+    ),
     detached: existsSync(join(root, "detached")),
     downloads: existsSync(join(root, "downloads"))
       ? readFileSync(join(root, "downloads"), "utf8")
@@ -81,7 +84,8 @@ test(
       { env: { TEST_ARCH: "other" } },
       { env: { TEST_VERSION: "../bad" } },
       { env: { TEST_FAIL: "1" } },
-      { existing: true },
+      { existing: "uTerm.app" },
+      { existing: "uBench.app" },
     ]) {
       const result = run(options);
       assert.notEqual(result.status, 0);
@@ -89,6 +93,13 @@ test(
     }
   },
 );
+
+test("macOS installer also accepts the legacy bundle from the stable feed", { skip }, () => {
+  const result = run({ env: { TEST_BUNDLE: "uTerm.app" } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.installed, true);
+  assert.equal(result.detached, true);
+});
 
 const { installerCommand, main } = await import("../scripts/install/cli.mjs");
 test("npm entry point invokes bundled scripts without a shell and propagates failures", () => {

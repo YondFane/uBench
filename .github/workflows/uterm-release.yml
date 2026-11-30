@@ -1,4 +1,4 @@
-name: uTerm release
+name: uBench release
 
 on:
   push:

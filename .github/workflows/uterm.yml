@@ -1,4 +1,4 @@
-name: uTerm
+name: uBench
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-// uTerm ships Simplified Chinese and English only. / uTerm 仅提供简体中文与英文。
+// uBench ships Simplified Chinese and English only. / uBench 仅提供简体中文与英文。
 import { messages } from "./i18n-messages.ts";
 import { agentConfigMessages } from "./i18n-agent-config.ts";
 import { backendMessages } from "./i18n-backend.ts";
@@ -16,7 +16,7 @@ export const languageOptions: ReadonlyArray<readonly [LanguagePreference, string
   ["en", "English"],
 ];
 
-/** Maps browser or WebView tags to uTerm's two shipped languages. / 将浏览器或 WebView 语言映射为 uTerm 的两种内置语言。 */
+/** Maps browser or WebView tags to uBench's two shipped languages. / 将浏览器或 WebView 语言映射为 uBench 的两种内置语言。 */
 export function resolveLanguage(preferred: readonly string[]): SupportedLanguage {
   for (const value of preferred) {
     const parts = value.replaceAll("_", "-").toLowerCase().split("-");
@@ -80,8 +80,8 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     "选择运行脚本后启动，日志显示在这里。": "Select a script and start it. Output appears here.",
     "当前目录未找到 package.json，请选择前端项目目录。":
       "No package.json found. Select a frontend project directory.",
-    "未找到包管理器，请安装后重启 uTerm。":
-      "Package manager not found. Install it and restart uTerm.",
+    "未找到包管理器，请安装后重启 uBench。":
+      "Package manager not found. Install it and restart uBench.",
     "运行脚本无效，请重新打开项目。": "Invalid script. Reopen the project.",
 
     打开文件: "Open file",
@@ -118,8 +118,8 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     "请按发布方说明安装程序，再配置可执行文件路径。":
       "Install using the publisher’s instructions, then configure the executable path.",
     "安装完成，程序已可用。": "Installation complete. The program is available.",
-    "安装命令已完成，但未找到程序。请配置程序路径或重启 uTerm 后重新检测。":
-      "Installation finished, but the program was not found. Configure its path or restart uTerm and check again.",
+    "安装命令已完成，但未找到程序。请配置程序路径或重启 uBench 后重新检测。":
+      "Installation finished, but the program was not found. Configure its path or restart uBench and check again.",
     纸白: "Paper",
     晴空: "Clear Sky",
     "暖白与陶棕，温润清爽。": "Warm white and terracotta. Soft and fresh.",
@@ -211,9 +211,9 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     "无法设置自启动：{p0}": "Unable to configure launch at login: {p0}",
     系统默认: "System default",
     跟随系统: "System default",
-    "打开 uTerm": "Open uTerm",
+    "打开 uBench": "Open uBench",
     全部处理完毕: "All caught up",
-    "退出 uTerm": "Quit uTerm",
+    "退出 uBench": "Quit uBench",
     空闲: "Idle",
     工作中: "Working",
     需要你: "Needs you",

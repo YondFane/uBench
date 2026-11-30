@@ -12,8 +12,16 @@ else
   fail 'Unsupported architecture. / 不支持此芯片架构。'
 fi
 [[ $EUID != 0 ]] || fail 'Run without sudo. / 请勿使用 sudo。'
-destination="$HOME/Applications/uTerm.app"
-[[ ! -e "$destination" && ! -L "$destination" && ! -e /Applications/uTerm.app ]] || fail 'uTerm already exists. Update from Settings. / uTerm 已存在，请在设置中更新。'
+check_install_location() {
+  for directory in "$HOME/Applications" /Applications; do
+    for bundle in uBench.app uTerm.app; do
+      if [[ -e "$directory/$bundle" || -L "$directory/$bundle" ]]; then
+        fail 'An installation already exists. Update from Settings. / 已有安装，请在设置中更新。'
+      fi
+    done
+  done
+}
+check_install_location
 work=$(mktemp -d)
 mounted=false
 locked=false
@@ -29,10 +37,10 @@ base=https://github.com/YondFane/uTerm/releases/download
 curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 120 "$base/uTerm-updates/latest-$target.json" -o "$work/feed.json"
 version=$(plutil -extract version raw -o - "$work/feed.json")
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Invalid stable version. / 稳定版本号无效。'
-printf 'Downloading uTerm %s / 正在下载 uTerm %s\n' "$version" "$version"
+printf 'Downloading uBench %s / 正在下载 uBench %s\n' "$version" "$version"
 hash=$(plutil -extract "installers.$target.sha256" raw -o - "$work/feed.json" 2>/dev/null || true)
 size=$(plutil -extract "installers.$target.size" raw -o - "$work/feed.json" 2>/dev/null || true)
-installer="$work/uTerm.dmg"
+installer="$work/uBench.dmg"
 verified=false
 if [[ -n "$hash$size" ]]; then
   [[ "$hash" =~ ^[a-f0-9]{64}$ && "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -le 536870912 ]] || fail 'Invalid installer information / 安装包信息无效'
@@ -94,11 +102,15 @@ fi
 [[ "$verified" == true ]] || fail 'Download interrupted; retry to continue / 下载中断，请重试继续'
 hdiutil attach "$installer" -readonly -nobrowse -mountpoint "$work/mount" -quiet
 mounted=true
-[[ -d "$work/mount/uTerm.app" ]] || fail 'Missing uTerm.app. / 安装包缺少 uTerm.app。'
+app_bundle=uBench.app
+if [[ ! -d "$work/mount/$app_bundle" ]]; then app_bundle=uTerm.app; fi
+[[ -d "$work/mount/$app_bundle" && ! -L "$work/mount/$app_bundle" ]] || fail 'Missing application bundle. / 安装包缺少应用。'
 mkdir -p "$HOME/Applications"
 staging=$(mktemp -d "$HOME/Applications/.uterm-install.XXXXXX")
 trap 'rm -rf "$staging"; cleanup' EXIT
-ditto "$work/mount/uTerm.app" "$staging/uTerm.app"
-[[ ! -e "$destination" && ! -L "$destination" ]] || fail 'Destination already exists. / 目标已存在。'
-mv -n "$staging/uTerm.app" "$destination"
-printf '%s\n' 'Installed in ~/Applications/uTerm.app. Open it from Finder. / 已安装到 ~/Applications/uTerm.app，请从访达打开。' 'First launch may require approval in Privacy & Security. / 首次启动可能需要在“隐私与安全”中批准。'
+ditto "$work/mount/$app_bundle" "$staging/$app_bundle"
+check_install_location
+mv -n "$staging/$app_bundle" "$HOME/Applications/$app_bundle"
+[[ ! -e "$staging/$app_bundle" ]] || fail 'Destination already exists. / 目标已存在。'
+printf 'Installed in ~/Applications/%s. Open it from Finder. / 已安装到 ~/Applications/%s，请从访达打开。\n' "$app_bundle" "$app_bundle"
+printf '%s\n' 'First launch may require approval in Privacy & Security. / 首次启动可能需要在“隐私与安全”中批准。'

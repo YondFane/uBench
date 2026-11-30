@@ -1009,7 +1009,7 @@ export function SettingsPanel({
           )}
           {tab === "软件更新" && (
             <>
-              <p>uTerm {runtime.version}</p>
+              <p>uBench {runtime.version}</p>
               <label>
                 {tx("自动更新")}
                 <input
@@ -1043,7 +1043,7 @@ export function SettingsPanel({
                             : updates.phase === "installing"
                               ? tx("正在安装，即将重启…")
                               : updates.available.version
-                                ? tx("新版本 uTerm {p0}", { p0: updates.available.version })
+                                ? tx("新版本 uBench {p0}", { p0: updates.available.version })
                                 : ""}
                     </p>
                   )}

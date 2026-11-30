@@ -1,16 +1,16 @@
 ---
-title: uTerm 开发指南
+title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
-# uTerm 开发指南
+# uBench 开发指南
 
 [English](development.md) · [下载与快速开始](../README.zh-CN.md)
 
-在本仓库中构建、验证和打包 uTerm。功能用法与当前验收状态见[功能指南](features.zh-CN.md)。
+在本仓库中构建、验证和打包 uBench。功能用法与当前验收状态见[功能指南](features.zh-CN.md)。
 
 **章节导航**
 
@@ -27,7 +27,7 @@ updated: 2026-11-29
 Agent 设置可在确认后使用本机 Node.js/npm 安装 OpenCode、Claude、Codex、Gemini、Pi、MiniMax、Qwen
 Code、Copilot CLI 和 iFlow CLI，需要网络及 npm 全局目录写入权限。Hermes 使用官方平台安装脚本。
 
-Agent 软件包为可选组件，不随 uTerm 打包；其他程序可手动安装并配置可执行文件路径。
+Agent 软件包为可选组件，不随 uBench 打包；其他程序可手动安装并配置可执行文件路径。
 
 登录自启动由 Rust 依赖 `tauri-plugin-autostart`
 提供，可在设置 → 通用中开关，无需额外 JavaScript 依赖。
@@ -63,7 +63,7 @@ PR／分支及稳定版工作流缓存 pnpm 存储和两个 Cargo
 target 目录，不跳过任何现有检查。Cargo 依赖按运行器镜像、架构及编译器／构建输入区分；pnpm 依赖以操作系统、架构、pnpm 主版本和锁文件为键。
 
 `.github/workflows/uterm-cache.yml` 在推送 `main` 后，从 `release`
-为三个发布平台预热调试／测试及发布依赖。手动预热时，打开 Actions → uTerm build cache → Run
+为三个发布平台预热调试／测试及发布依赖。手动预热时，打开 Actions → uBench build cache → Run
 workflow，选择 `main`。工作流仅使用仓库只读权限，不执行测试、不创建安装器，也不需要签名密钥。
 
 它额外消耗运行器时间，让后续版本标签能够读取默认分支缓存，避开 GitHub 的标签隔离限制。缓存限制与验证状态见[功能指南](features.zh-CN.md#构建依赖缓存)。

@@ -48,5 +48,5 @@ server.on("error", (error) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log(`uTerm website: http://127.0.0.1:${port}/uTerm/?lang=zh-CN`);
+  console.log(`uBench website: http://127.0.0.1:${port}/uTerm/?lang=zh-CN`);
 });

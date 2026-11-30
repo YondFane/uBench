@@ -30,17 +30,24 @@ export function releaseVersion(tag) {
 }
 export function validateReleaseNotes(tag, notes) {
   const version = releaseVersion(tag);
-  if (!notes?.trim().startsWith(`# uTerm ${version}\n`))
-    throw new Error(`Release notes must start with # uTerm ${version}.`);
-  const sections = /^# uTerm [^\n]+\n+## 中文\n+([\s\S]+?)\n+## English\n+([\s\S]+)$/u.exec(
-    notes.trim(),
-  );
+  if (
+    ![`# uBench ${version}\n`, `# uTerm ${version}\n`].some((heading) =>
+      notes?.trim().startsWith(heading),
+    )
+  )
+    throw new Error(`Release notes must start with # uBench ${version}.`);
+  const sections =
+    /^# (?:uBench|uTerm) [^\n]+\n+## 中文\n+([\s\S]+?)\n+## English\n+([\s\S]+)$/u.exec(
+      notes.trim(),
+    );
   if (!sections || sections.slice(1).some((section) => !section.trim()))
     throw new Error(`Release notes for ${tag} must include ## 中文 and ## English content.`);
   if (
     sections
       .slice(1)
-      .some((section) => /^(?:uTerm [\d.]+ (?:发布。|release\.)|TODO|TBD)$/i.test(section.trim()))
+      .some((section) =>
+        /^(?:(?:uBench|uTerm) [\d.]+ (?:发布。|release\.)|TODO|TBD)$/i.test(section.trim()),
+      )
   )
     throw new Error(`Release notes for ${tag} must describe the released changes.`);
   return notes.trim();

@@ -1,12 +1,12 @@
 ---
-title: uTerm feature guide
+title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
 updated: 2026-11-30
 ---
 
-# uTerm feature guide
+# uBench feature guide
 
 [简体中文](features.zh-CN.md) · [Download and quick start](../README.md) ·
 [Development](development.md)
@@ -33,8 +33,8 @@ updated: 2026-11-30
 
 ## Product scope
 
-uTerm is a Windows and macOS desktop terminal. Local terminal and Agent processes run locally; SSH
-remote shells run on their servers.
+uBench is a developer workbench for Windows and macOS. Local terminal and Agent processes run on
+the desktop, and SSH remote shells run on their servers.
 
 The interface supports Simplified Chinese and English.
 
@@ -136,13 +136,18 @@ bundle for its platform. The application identifier and updater public key remai
 builds that also check the source repository can use its update feed. GitHub account access is
 unnecessary while the repository is public.
 
+To upgrade from uTerm, use **Settings → Software update**. The update channel and application
+identifier `sh.uterm.desktop` continue to serve existing installs and data. On macOS, the updater
+uses the original application path, which can be named `uTerm.app`. The Windows NSIS installer
+uses the original installation path and registry key and registers the installed app as uBench.
+
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
 manifests and verifies the manifests before marking the version Latest. The prerelease update
 channel stays separate from Latest. Inspect any draft or partially published version before retrying
 and preserve existing version tags.
 
-The release skill requires notes to start with `# uTerm MAJOR.MINOR.PATCH`, followed by matching
+The release skill requires notes to start with `# uBench MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
 heading matches the application version, notes filename and release tag; publication verification
 also checks the heading in the release body and stable update feed.
@@ -160,7 +165,7 @@ release artifacts remain separate. Cargo cache keys account for the runner image
 Rust compiler, build environment and both workspaces' manifests/lockfiles; pnpm keys include the OS,
 architecture, pnpm major version and `pnpm-lock.yaml`.
 
-The `uTerm build cache` workflow runs after pushes to `main`, or manually with `main` selected. It
+The `uBench build cache` workflow runs after pushes to `main`, or manually with `main` selected. It
 checks out `release` and compiles test targets and the release desktop application without running
 tests or packaging installers on macOS ARM64, macOS Intel and Windows x64.
 
@@ -174,6 +179,11 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 #### Stable-release checks
 
+- Linux desktop validation checked the uBench window, workspace and Software update labels and
+  loaded an existing workspace from the original storage key. Automated checks cover both
+  macOS bundle names and the existing signed update feed. Windows and macOS still need
+  native upgrade validation from an installed uTerm release.
+
 - Linux fixture checks cover the signed bundles, platform manifest URLs, Minisign verification,
   authenticated downloads for private repositories and anonymous downloads for public repositories.
   A failed versioned download prevents changes to the stable manifests and Latest. Native
@@ -185,7 +195,8 @@ The [README](../README.md#one-line-installation) provides one-line Terminal and 
 backed by `scripts/install/install.sh` and `scripts/install/install.ps1`. They read the platform
 stable update feed and download the matching versioned installer over HTTPS from `YondFane/uTerm`.
 macOS selects Apple Silicon or Intel, including Rosetta detection, mounts the DMG read-only and
-installs to `~/Applications/uTerm.app` without sudo or launching the app.
+installs to `~/Applications/uBench.app` without sudo or launching the app. It also accepts
+`uTerm.app` from a legacy release.
 
 Existing user/system installations are preserved; use in-app updates. Windows x64 opens the
 installation wizard and reports unsuccessful exit codes.
@@ -886,7 +897,7 @@ Saves use a same-directory temporary file, content version checks and the server
 Servers without safe replacement allow reading, downloads and new-file uploads but open existing
 files read-only.
 
-Normal permission bits are retained when available; uTerm does not preserve Windows ACLs. Conflict
+Normal permission bits are retained when available; uBench does not preserve Windows ACLs. Conflict
 checks are optimistic and do not lock out other server writers.
 
 Network failure after a commit can leave its result uncertain; retain the draft and reread before
@@ -2028,9 +2039,9 @@ Agent session alone keeps the bar hidden.
   drafts, context menus and focus, in Chinese/dark and English/light at workspace widths of 900, 480
   and 260 px. Native Agent/save-conflict dialogs remain pending.
 
-### Dragging files into uTerm
+### Dragging files into uBench
 
-Drag one or more local files from the system file manager. uTerm highlights the destination as the
+Drag one or more local files from the system file manager. uBench highlights the destination as the
 pointer moves over the workspace.
 
 - Drop onto the center pane to open each supported file in its own tab. Project files keep their
@@ -2177,7 +2188,7 @@ Directory-loading and search errors remain visible.
 Under Files → Quick open, right-click a result or press Shift+F10 on the focused result to open its
 menu. Arrow keys move between actions; Escape closes the menu and returns focus to that result.
 
-- **Copy** keeps the selected local file in uTerm's internal clipboard. Switch to the file tree and
+- **Copy** keeps the selected local file in uBench's internal clipboard. Switch to the file tree and
   choose Paste on the destination folder; the existing copy rules and conflict checks apply.
 
 - **Copy file name** copies the final name to the system text clipboard.
@@ -2435,7 +2446,7 @@ visible.
 ### Open the working directory in PyCharm
 
 Select **Working directory** in the right tool rail, then select **Open in PyCharm** to open the
-current local project or Worktree. The action appears when uTerm detects PyCharm.
+current local project or Worktree. The action appears when uBench detects PyCharm.
 
 - macOS detects `PyCharm.app` and `PyCharm CE.app` in `/Applications` or `~/Applications`.
 - Windows detects `pycharm64.exe` in standard JetBrains or Programs installation folders, and looks
@@ -2518,7 +2529,7 @@ use the editing pane. With text selected, the menu also shows the selection acti
 
 Block edits can be undone and are saved automatically. Collapsible lists and callouts use the
 Markdown quote markers `> [!DETAILS] Title` and `> [!NOTE]`. Other readers can display them as
-quotes. Page links refer to local notes in uTerm.
+quotes. Page links refer to local notes in uBench.
 
 ### Markdown keyboard shortcuts
 
@@ -2640,7 +2651,7 @@ draft, including changes you have yet to save. Switching back keeps the editor a
 **Save** and **Compare** are available in Preview. Images display their alternative text, and HTTP
 or HTTPS links open in the browser when clicked.
 
-**History** opens previews for restores and creation reversals. Deletion also opens a preview. uTerm
+**History** opens previews for restores and creation reversals. Deletion also opens a preview. uBench
 checks the current version when applying each operation. Backups are kept under
 `agent-config/history` in the application's local data directory. Skill files are treated as data
 throughout the workflow. Editable files can be up to 2 MiB, and a whole skill can contain up to
@@ -2713,7 +2724,7 @@ discovers tasks still running on the host.
 
 Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
 `packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
-Yarn or Bun. On macOS, uTerm checks PATH and common install directories, including
+Yarn or Bun. On macOS, uBench checks PATH and common install directories, including
 `/opt/homebrew/bin` and `/usr/local/bin`. It passes those directories to frontend tasks so package
 managers started from the desktop can find Node.js.
 
@@ -3151,7 +3162,7 @@ selection. It skips virtual environments, generated directories and symlinks. Sc
 **Advanced settings** provides literal application arguments and temporary environment variables.
 Arguments respect quoting without shell expansion. Environment variables are not saved; UTF-8 and
 unbuffered Python output are enforced for readable live logs. Missing interpreters or framework
-packages produce visible errors. Prepare Python and dependencies outside the panel: uTerm does not
+packages produce visible errors. Prepare Python and dependencies outside the panel: uBench does not
 download Python, create environments or install packages, and includes none of them in its
 installer.
 
@@ -3159,7 +3170,7 @@ installer.
 
 ### Configuration, logs and task lifetime
 
-Each project root, including each Worktree, saves one run configuration in uTerm's application data.
+Each project root, including each Worktree, saves one run configuration in uBench's application data.
 Atomic saves check revisions. A failed or conflicting save retains the draft and existing file;
 **Check again** refreshes detection without replacing edits or accepting a newer revision. Use
 **Reload saved configuration** explicitly after a conflict. Saves and task preparation block panel
@@ -3183,7 +3194,7 @@ stop before running again.
 Ordinary Stop allows interruption cleanup to finish and retains the process's final logs. The task
 stays running during cleanup, and Force stop remains available.
 
-**Run again** waits for the old task to exit before starting another. Quitting uTerm detaches;
+**Run again** waits for the old task to exit before starting another. Quitting uBench detaches;
 reopen the project's Python panel to reattach to the same task and replay its output. Ordinary
 terminal discovery excludes these tasks.
 
@@ -3421,7 +3432,7 @@ project/chat launch flow and starts disabled.
   visible.
 
 - Completion refreshes program detection; custom npm prefixes may require configuring the executable
-  path or restarting uTerm. Kimi links to official installation instructions; Grok and custom
+  path or restarting uBench. Kimi links to official installation instructions; Grok and custom
   executables require publisher-directed manual installation and path configuration.
 
 - Detection preserves inherited PATH precedence. Default search paths include `~/.local/bin`,
@@ -3435,7 +3446,7 @@ project/chat launch flow and starts disabled.
   MiniMax's npm installation includes optional dependencies and permits its SQLite install scripts.
 
 - Complete provider login and model configuration in the CLI itself. Hermes, Pi, MiniMax, Qwen Code,
-  Copilot CLI, iFlow CLI and TRAE CLI do not provide uTerm usage integration. The iFlow project has
+  Copilot CLI, iFlow CLI and TRAE CLI do not provide uBench usage integration. The iFlow project has
   announced service shutdown; retaining its installer and Hooks does not guarantee that its hosted
   services are available.
 
@@ -3481,7 +3492,7 @@ Sign in and complete any first-run sandbox setup inside the CLI using an account
 access.
 
 TRAE CLI uses its bundled brand icon and generic terminal notifications when emitted by the CLI.
-Automatic uTerm Hooks, precise task-state events and usage/quota integration are unavailable.
+Automatic uBench Hooks, precise task-state events and usage/quota integration are unavailable.
 
 #### Validation and limits
 
@@ -3599,7 +3610,7 @@ handled independently of UI rendering.
 ### Installing and removing Hooks
 
 Settings → Agent → Install Hooks configures Claude, Codex, Gemini, Pi, MiniMax, Qwen Code, Copilot
-CLI and iFlow CLI. Reinstalling keeps one uTerm reporter per supported event, replacing recognized
+CLI and iFlow CLI. Reinstalling keeps one uBench reporter per supported event, replacing recognized
 entries from other release, development or QA installations even when their paths differ.
 
 - Remove Hooks also removes these recognized entries for the selected Agent. Other tools' commands
@@ -3608,7 +3619,7 @@ entries from other release, development or QA installations even when their path
 - Unchanged Hook configurations are not rewritten or backed up again. Removing absent Hooks does not
   create configuration files or extensions; unrelated empty Hook groups are preserved.
 
-- Only literal standalone uTerm reporter commands are managed; double-quoted command substitutions
+- Only literal standalone uBench reporter commands are managed; double-quoted command substitutions
   or variable expressions, custom wrappers and combined shell commands remain untouched.
   Configuration conflict checks and backups remain in effect, and changes apply to new Agent
   sessions.
@@ -3630,12 +3641,12 @@ MiniMax uses a local compatible plugin. If it was manually disabled, enable `ute
 `/plugins`. Custom directories honor `COPILOT_HOME`, `PI_CODING_AGENT_DIR`, `MINIMAX_DATA_DIR` and
 `MAVIS_DATA_DIR`; set the MiniMax data directory to the active custom profile when applicable.
 Existing hook-disable settings and unrelated plugins are preserved. Remove Hooks leaves Pi's
-extension inactive and removes uTerm commands from the JSON configurations, retaining backups.
+extension inactive and removes uBench commands from the JSON configurations, retaining backups.
 
-Hermes provides a Hook setup guide instead of automatic uTerm state integration. Its shared gateway
-can serve multiple terminal clients without their individual uTerm environment, so gateway hooks
+Hermes provides a Hook setup guide instead of automatic uBench state integration. Its shared gateway
+can serve multiple terminal clients without their individual uBench environment, so gateway hooks
 cannot reliably identify a terminal session. Follow its official guide for manual hooks; enabling
-them does not establish uTerm session-state integration.
+them does not establish uBench session-state integration.
 
 ### Windows Hook commands
 
@@ -4309,7 +4320,7 @@ reserve space for the native buttons in the adjacent toolbar.
 
 The macOS menu bar provides the same commands as the application controls and command palette.
 
-- **uTerm** opens Settings, Agent configuration and About, with the standard Services, Hide and Quit
+- **uBench** opens Settings, Agent configuration and About, with the standard Services, Hide and Quit
   actions. **File** adds projects, opens terminals or chats, quickly opens files and closes the
   current session, file or workbench. Close Window hides the window and keeps sessions running.
 

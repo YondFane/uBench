@@ -88,7 +88,7 @@ async function fixture(t, privateSource = false) {
     source,
     commit: "a".repeat(40),
     pubDate: "2026-11-20T00:00:00.000Z",
-    notes: "# uTerm 1.2.3\n\n## 中文\n\n支持公开更新。\n\n## English\n\nSupport public updates.",
+    notes: "# uBench 1.2.3\n\n## 中文\n\n支持公开更新。\n\n## English\n\nSupport public updates.",
     publicKey: Buffer.from(
       `untrusted comment: key\n${Buffer.concat([Buffer.from("Ed"), keyId, rawKey]).toString("base64")}\n`,
     ).toString("base64"),
@@ -126,6 +126,7 @@ test("signed assets and stable feeds are verified before marking the release Lat
   const published = await context.source.findRelease(tag);
   const channel = await context.source.findRelease("uTerm-updates");
   assert.equal(published.target_commitish, context.commit);
+  assert.equal(published.name, "uBench 1.2.3");
   assert.equal(published.draft, false);
   assert.ok(published.latest);
   assert.equal(channel.prerelease, true);

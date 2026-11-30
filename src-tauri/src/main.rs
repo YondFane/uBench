@@ -271,6 +271,10 @@ fn main() {
         return;
     }
     let mut context = tauri::generate_context!();
+    #[cfg(target_os = "windows")]
+    {
+        context.package_info_mut().name = "uBench".into();
+    }
     if starts_in_background(std::env::args_os().skip(1)) {
         for window in &mut context.config_mut().app.windows {
             if window.label == "main" {
@@ -306,8 +310,8 @@ fn main() {
             #[cfg(windows)]
             {
                 let window = app.get_webview_window("main").ok_or("找不到应用窗口。")?;
-                // The native frame follows Windows' system theme unless it is set here.
-                // Keep it dark so a light system title bar does not sit above uTerm.
+                // Keep the native frame dark even when Windows uses a light system theme.
+                // 即使 Windows 使用浅色系统主题，也让原生窗口框架保持深色。
                 window.set_theme(Some(tauri::Theme::Dark))?;
                 // Disable WebView2 menus in every frame, including sandboxed HTML previews.
                 // 禁用所有框架中的 WebView2 菜单，包括沙盒 HTML 预览。
@@ -667,7 +671,7 @@ fn main() {
             }
         }),
         Err(error) => {
-            eprintln!("uTerm could not start: {error}");
+            eprintln!("uBench could not start: {error}");
             std::process::exit(1);
         }
     }

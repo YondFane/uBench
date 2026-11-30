@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>uTerm screenshot tour</title>
+    <title>uBench screenshot tour</title>
     <style>
       * {
         box-sizing: border-box;
@@ -146,14 +146,14 @@
   </head>
   <body>
     <header>
-      <div class="brand"><img src="../icon.svg" alt="" />uTerm</div>
+      <div class="brand"><img src="../icon.svg" alt="" />uBench</div>
       <div class="badge">WINDOWS APP · SAMPLE PROJECT<br />ANNOTATED SCREENSHOT TOUR</div>
     </header>
     <div class="viewport">
       <div class="capture">
         <img
           src="./workspace.png"
-          alt="Actual uTerm Windows app with a disposable sample project"
+          alt="Actual uBench Windows app with a disposable sample project"
         />
         <div class="highlight"></div>
       </div>
@@ -225,11 +225,11 @@
               ],
             ];
       if (language === "zh-CN") {
-        document.title = "uTerm 截图导览";
+        document.title = "uBench 截图导览";
         document.querySelector(".badge").textContent = "Windows 应用 · 演示项目 · 标注截图导览";
         document.querySelector(".note").textContent =
           "真实本地 Shell 输出 · 不请求模型或远程服务 · 截图界面为英文";
-        document.querySelector(".capture > img").alt = "真实 uTerm Windows 应用中的临时演示项目";
+        document.querySelector(".capture > img").alt = "真实 uBench Windows 应用中的临时演示项目";
         document.querySelector("nav").setAttribute("aria-label", "导览步骤");
       }
       const navigation = document.querySelector("nav");

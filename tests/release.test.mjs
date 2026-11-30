@@ -30,7 +30,7 @@ import {
 
 process.env.GITHUB_REPOSITORY = "test-owner/uterm";
 process.env.DESKTOP_RELEASE_NOTES =
-  "# uTerm 1.2.3\n\n## 中文\n\n修复会话重连。\n\n## English\n\nFix session reconnection.";
+  "# uBench 1.2.3\n\n## 中文\n\n修复会话重连。\n\n## English\n\nFix session reconnection.";
 
 function windowsGitBash(gitPaths, exists = existsSync) {
   for (const gitPath of gitPaths) {
@@ -156,6 +156,7 @@ test("release notes load the selected version and reject a missing translation",
   const notes = process.env.DESKTOP_RELEASE_NOTES;
   writeFileSync(join(directory, "uTerm-v1.2.3.md"), notes);
   assert.equal(releaseNotes("uTerm-v1.2.3", root), notes);
+  assert.match(releaseNotes("uTerm-v1.0.26"), /^# uTerm 1\.0\.26\n/);
   assert.throws(() => releaseNotes("uTerm-v1.2.4", root), /Missing release notes/);
   writeFileSync(join(directory, "uTerm-v1.2.3.md"), "# uTerm 1.2.3\n\n## 中文\n\n修复会话重连。");
   assert.throws(() => releaseNotes("uTerm-v1.2.3", root), /## English/);
@@ -165,7 +166,7 @@ test("release notes load the selected version and reject a missing translation",
     () =>
       validateReleaseNotes(
         "uTerm-v1.2.3",
-        "# uTerm 1.2.3\n\n## 中文\n\nuTerm 1.2.3 发布。\n\n## English\n\nuTerm 1.2.3 release.",
+        "# uBench 1.2.3\n\n## 中文\n\nuBench 1.2.3 发布。\n\n## English\n\nuBench 1.2.3 release.",
       ),
     /describe/,
   );

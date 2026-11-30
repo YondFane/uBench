@@ -420,7 +420,7 @@ fn configure_pi_hook(path: &Path, reporter: &Path, enabled: bool) -> Result<(), 
 
 fn configure_minimax_hooks(root: &Path, command: &str, enabled: bool) -> Result<(), String> {
     let plugin = root.join("plugins/uterm-activity");
-    let manifest = json!({"name":"uterm-activity","version":"1.0.0","description":"uTerm","hooks":"hooks/hooks.json"});
+    let manifest = json!({"name":"uterm-activity","version":"1.0.0","description":"uBench","hooks":"hooks/hooks.json"});
     let path = plugin.join(".claude-plugin/plugin.json");
     if enabled {
         update_hook_json(&path, |value| {

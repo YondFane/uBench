@@ -137,7 +137,7 @@ export async function prepareRelease(tag, context) {
         body: {
           tag_name: tag,
           target_commitish: context.commit,
-          name: `uTerm ${releaseVersion(tag)}`,
+          name: `uBench ${releaseVersion(tag)}`,
           body: `${context.notes}\n\n${marker(tag, context.commit)}`,
           draft: true,
           make_latest: "false",
@@ -246,8 +246,8 @@ export async function publishRelease(tag, directory, context) {
       body: {
         tag_name: channelTag,
         target_commitish: context.commit,
-        name: "uTerm update channel",
-        body: "## 中文\n\nuTerm 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uTerm update manifests. Download installers from the matching versioned release.",
+        name: "uBench update channel",
+        body: "## 中文\n\nuBench 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uBench update manifests. Download installers from the matching versioned release.",
         prerelease: true,
         make_latest: "false",
       },

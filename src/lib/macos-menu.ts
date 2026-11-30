@@ -96,19 +96,19 @@ export function buildMacosMenu(state: MacosMenuState) {
   return {
     id: "uterm-app-menu",
     items: [
-      submenu("app-menu-app", "uTerm", [
-        native({ About: { name: "uTerm", version: state.version } }, t("关于 uTerm")),
+      submenu("app-menu-app", "uBench", [
+        native({ About: { name: "uBench", version: state.version } }, t("关于 uBench")),
         separator(),
         command("settings"),
         command("agents"),
         separator(),
         native("Services", t("服务")),
         separator(),
-        native("Hide", t("隐藏 uTerm")),
+        native("Hide", t("隐藏 uBench")),
         native("HideOthers", t("隐藏其他应用")),
         native("ShowAll", t("显示全部")),
         separator(),
-        { id: "editor-quit", text: t("退出 uTerm"), accelerator: "Cmd+Q" },
+        { id: "editor-quit", text: t("退出 uBench"), accelerator: "Cmd+Q" },
       ]),
       submenu("app-menu-file", language === "en" ? "File" : t("文件"), [
         command("project"),
@@ -183,7 +183,7 @@ export function buildMacosMenu(state: MacosMenuState) {
       ]),
       submenu("app-menu-help", t("帮助"), [
         action("guide", t("功能指南"), true),
-        action("website", t("uTerm 官网"), true),
+        action("website", t("uBench 官网"), true),
         action("issues", t("反馈问题"), true),
       ]),
     ],

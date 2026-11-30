@@ -54,7 +54,7 @@ test("website language switching translates copy, metadata and labels with stora
   assert.equal(document.documentElement.lang, "zh-CN");
   document.querySelector("#language-toggle").click();
   assert.equal(document.documentElement.lang, "en");
-  assert.match(document.title, /terminal workspace for coding agents/);
+  assert.equal(document.title, "uBench — Developer workbench");
   for (const element of document.querySelectorAll(
     "[data-i18n], [data-i18n-aria], [data-i18n-alt]",
   )) {
@@ -65,9 +65,10 @@ test("website language switching translates copy, metadata and labels with stora
     assert.doesNotMatch(value, /[\u4e00-\u9fff]/, element.outerHTML);
   }
   assert.match(document.querySelector("[data-guide-link]").href, /features\.md$/);
-  assert.match(document.querySelector('meta[property="og:title"]').content, /terminal workspace/);
+  assert.equal(document.querySelector('meta[property="og:title"]').content, document.title);
   assert.equal(new URL(window.location.href).searchParams.get("lang"), "en");
   document.querySelector("#language-toggle").click();
+  assert.equal(document.title, "uBench — 开发者工作台");
   assert.match(document.querySelector("h1").textContent, /回到项目里/);
   assert.match(document.querySelector("[data-guide-link]").href, /features\.zh-CN\.md$/);
 });

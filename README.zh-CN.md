@@ -1,19 +1,21 @@
 <p align="center">
-  <img src="site/icon.svg" width="64" height="64" alt="uTerm" />
+  <img src="site/icon.svg" width="64" height="64" alt="uBench" />
 </p>
 
-# uTerm
+# uBench
 
 **终端、Agent，回到项目里。**
 
-面向 Windows 与 macOS 的项目式终端工作台，集中管理编程 Agent、Git
+面向 Windows 与 macOS 的开发者工作台，集中管理编程 Agent、Git
 Worktree 与远程开发。让终端、代码、运行任务和数据连接，留在所属项目身边。
 
-**[下载 uTerm](https://yondfane.github.io/uTerm/?lang=zh-CN#download)** ·
+uBench 原名 uTerm。已安装的用户可通过**设置 → 软件更新**升级。
+
+**[下载 uBench](https://yondfane.github.io/uTerm/?lang=zh-CN#download)** ·
 [探索官网](https://yondfane.github.io/uTerm/?lang=zh-CN) · [English](README.md) ·
 [功能指南](docs/features.zh-CN.md)
 
-![Windows 上的 uTerm：示例项目、并排终端、Git 更改和 Worktree](site/media/workspace.png)
+![Windows 上的 uBench：示例项目、并排终端、Git 更改和 Worktree](site/media/workspace.png)
 
 _真实 Windows 工作区，使用临时示例项目和真实本地 Shell 会话。_
 
@@ -38,7 +40,7 @@ macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 �
 
 ## 快速开始
 
-1. **添加项目**。打开 uTerm，选择**添加项目**并选取本地文件夹。已有 Git
+1. **添加项目**。打开 uBench，选择**添加项目**并选取本地文件夹。已有 Git
    Worktree 会显示在所属项目下。
 2. **打开会话**。启动终端，或在**设置 → Agent**中启用已安装的 Agent
    CLI。右击会话，选择**与……分组**，即可分屏工作。各 Agent CLI 使用自己的登录认证。
@@ -63,7 +65,7 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 
 ## 可以做什么
 
-| 把工作放在一起   | 在 uTerm 中                                                                           |
+| 把工作放在一起   | 在 uBench 中                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------- |
 | **项目与 Agent** | 按工作区、项目和 Git Worktree 组织终端与 Agent，分屏处理并行任务。                    |
 | **构建与运行**   | 用 Maven 构建 Java，运行 Java／Python／前端项目，查看可搜索日志，停止或重新启动任务。 |
@@ -142,7 +144,7 @@ npx @yondfane/uterm-install
 命令，不会安装或卸载桌面应用。使用 `uterm-install --help` 查看选项。
 
 macOS 脚本安装至
-`~/Applications/uTerm.app`，无需 sudo，也不会自动启动应用。已有安装会被保留，请使用应用内更新。下载支持有限重试；稳定版源提供大小和 SHA-256 时可校验并复用缓存。
+`~/Applications/uBench.app`，无需 sudo，也不会自动启动应用。已有安装请使用应用内更新。下载支持有限重试；稳定版源提供大小和 SHA-256 时可校验并复用缓存。
 [安装器说明](docs/features.zh-CN.md#一行命令安装)。
 
 ## 开发
@@ -157,8 +159,8 @@ xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本�
 
 ## 许可与反馈
 
-uTerm 按 [PolyForm Noncommercial License 1.0.0](LICENSE)
+uBench 按 [PolyForm Noncommercial License 1.0.0](LICENSE)
 提供源码，在其允许范围内免费使用。超出许可已允许范围的商业用途需另行获得书面授权；条款和授权联系方式见
 [NOTICE](NOTICE)。第三方组件保留各自许可。
 
-[报告问题或提出功能建议](https://github.com/YondFane/uTerm/issues/new)，请附上操作系统、uTerm 版本及复现步骤。
+[报告问题或提出功能建议](https://github.com/YondFane/uTerm/issues/new)，请附上操作系统、uBench 版本及复现步骤。

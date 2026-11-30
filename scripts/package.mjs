@@ -155,7 +155,7 @@ function main() {
     cli = resolve(dirname(require.resolve("@tauri-apps/cli/package.json")), "tauri.js");
   } catch {
     throw new Error(
-      "Tauri CLI is missing. Run pnpm install --frozen-lockfile in the uTerm repository root first.",
+      "Tauri CLI is missing. Run pnpm install --frozen-lockfile in the uBench repository root first.",
     );
   }
   run("cargo", ["--version"]);

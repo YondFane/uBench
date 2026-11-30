@@ -1,9 +1,9 @@
 ---
 name: uterm-commit
-description: "Commit and optionally push uTerm changes with scoped staging, relevant validation, and aligned Simplified Chinese and English descriptions. 在用户要求提交或推送 uTerm 代码时使用，确保暂存范围准确、验证结果真实，并提供对齐的中英文变更说明。"
+description: "Commit and optionally push uBench changes with scoped staging, relevant validation, and aligned Simplified Chinese and English descriptions. 在用户要求提交或推送 uBench 代码时使用，确保暂存范围准确、验证结果真实，并提供对齐的中英文变更说明。"
 ---
 
-# uTerm 代码提交 / uTerm Code Commit
+# uBench 代码提交 / uBench Code Commit
 
 在当前仓库内执行，并遵循根目录 `AGENTS.md`。只有用户明确要求时才提交；只有用户明确要求推送时才推送。提交授权不等于推送授权，也不授权修改远端提交历史。
 

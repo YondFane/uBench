@@ -365,7 +365,7 @@ export function AgentSettings({
                                   available
                                     ? tx("安装完成，程序已可用。")
                                     : tx(
-                                        "安装命令已完成，但未找到程序。请配置程序路径或重启 uTerm 后重新检测。",
+                                        "安装命令已完成，但未找到程序。请配置程序路径或重启 uBench 后重新检测。",
                                       ),
                                 );
                                 await reload();

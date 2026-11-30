@@ -1,19 +1,22 @@
 <p align="center">
-  <img src="site/icon.svg" width="64" height="64" alt="uTerm" />
+  <img src="site/icon.svg" width="64" height="64" alt="uBench" />
 </p>
 
-# uTerm
+# uBench
 
 **Your project. All together.**
 
-A terminal workspace for coding agents, Git Worktrees and remote development on Windows and macOS.
-Keep terminals, code, run tasks and data connections beside the project they belong to.
+A developer workbench for projects, coding agents, Git and remote development on Windows and macOS.
 
-**[Download uTerm](https://yondfane.github.io/uTerm/?lang=en#download)** ·
+uBench was previously called uTerm. Use **Settings → Software update** to upgrade an existing
+installation. Keep terminals, code, run tasks and data connections beside the project they belong
+to.
+
+**[Download uBench](https://yondfane.github.io/uTerm/?lang=en#download)** ·
 [Explore the website](https://yondfane.github.io/uTerm/?lang=en) · [简体中文](README.zh-CN.md) ·
 [Feature guide](docs/features.md)
 
-![uTerm on Windows with a sample project, split terminals, Git changes and a Worktree](site/media/workspace.png)
+![uBench on Windows with a sample project, split terminals, Git changes and a Worktree](site/media/workspace.png)
 
 _An actual Windows workspace with a disposable sample project and real local shell sessions._
 
@@ -41,7 +44,7 @@ account.
 
 ## Quick start
 
-1. **Add your project.** Open uTerm, choose **Add project** and select a local folder. Existing Git
+1. **Add your project.** Open uBench, choose **Add project** and select a local folder. Existing Git
    Worktrees appear under their project.
 2. **Open a session.** Start a terminal, or enable an installed Agent CLI in **Settings → Agent**.
    Right-click a session and choose **Group with …** to work in split panes. Each Agent CLI uses its
@@ -75,7 +78,7 @@ beside **Databases** to add a connection.
 
 ## What you can do
 
-| Keep the work together | In uTerm                                                                                                                  |
+| Keep the work together | In uBench                                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.                     |
 | **Build & run**        | Build Java with Maven; run Java, Python and frontend projects with searchable logs and stop/restart controls.             |
@@ -179,7 +182,7 @@ npx @yondfane/uterm-install
 manages the `uterm-install` command only, not the desktop app. Run `uterm-install --help` for
 options.
 
-The macOS script installs to `~/Applications/uTerm.app` without sudo or launching the app. Existing
+The macOS script installs to `~/Applications/uBench.app` without sudo or launching the app. Existing
 installations are preserved; use in-app updates. Downloads support bounded retries and verified
 cache reuse when the stable feed supplies size and SHA-256.
 [Installer details](docs/features.md#one-line-installation).
@@ -196,10 +199,10 @@ Prettier/rustfmt and run `pnpm format` and `pnpm format:check` before committing
 
 ## License and feedback
 
-uTerm is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), free for its
+uBench is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), free for its
 permitted uses. Commercial uses outside those already permitted require separate written
 authorization; see [NOTICE](NOTICE) for terms and the authorization contact. Third-party components
 retain their licenses.
 
 [Report a bug or request a feature](https://github.com/YondFane/uTerm/issues/new). Include your OS,
-uTerm version and steps to reproduce the issue.
+uBench version and steps to reproduce the issue.

@@ -64,9 +64,9 @@ export const messages: Record<string, string> = {
   会话异常退出: "Session exited with an error",
   "通知无需安装 Hooks。Codex 和 OpenCode 可提供精确事件；其他情况的终端通知或响铃显示为通用提醒。":
     "Notifications do not require hooks. Codex and OpenCode can provide precise events; other terminal notifications or bells appear as general reminders.",
-  "关于 uTerm": "About uTerm",
+  "关于 uBench": "About uBench",
   服务: "Services",
-  "隐藏 uTerm": "Hide uTerm",
+  "隐藏 uBench": "Hide uBench",
   隐藏其他应用: "Hide Others",
   显示全部: "Show All",
   关闭窗口: "Close Window",
@@ -86,7 +86,7 @@ export const messages: Record<string, string> = {
   切换全屏: "Toggle Full Screen",
   前置全部窗口: "Bring All to Front",
   功能指南: "Feature Guide",
-  "uTerm 官网": "uTerm Website",
+  "uBench 官网": "uBench Website",
   反馈问题: "Report an Issue",
   "关闭 Redis 工作台": "Close Redis Workbench",
   关闭数据库工作台: "Close Database Workbench",
@@ -510,8 +510,8 @@ export const messages: Record<string, string> = {
     "Choose local Java or install the Java runtime, and install the selected database driver.",
   "组件下载中断，已保留下载进度。请重试继续下载，或使用离线安装。":
     "The component download was interrupted and progress was kept. Retry to resume, or install offline.",
-  "内置连接引擎不可用，请重新安装 uTerm。":
-    "The built-in connection engine is unavailable. Reinstall uTerm.",
+  "内置连接引擎不可用，请重新安装 uBench。":
+    "The built-in connection engine is unavailable. Reinstall uBench.",
   "组件校验失败，未安装。请重新下载匹配版本。":
     "Component verification failed; nothing was installed. Download the matching version again.",
   "请先提交或回滚当前事务。": "Commit or roll back the current transaction first.",
@@ -911,7 +911,7 @@ export const messages: Record<string, string> = {
   "已下载 {p0} MB": "Downloaded {p0} MB",
   "更新已下载并通过签名校验。": "Update downloaded and signature verified.",
   "正在安装，即将重启…": "Installing. Restarting soon…",
-  "新版本 uTerm {p0}": "New version: uTerm {p0}",
+  "新版本 uBench {p0}": "New version: uBench {p0}",
   下载进度: "Download progress",
   检查更新: "Check for updates",
   下载更新: "Download update",
@@ -973,7 +973,7 @@ export const messages: Record<string, string> = {
   "{p0} 用量详情": "{p0} usage details",
   还原窗格: "Restore pane",
   放大窗格: "Zoom pane",
-  "新版本 uTerm {p0} 可用。": "uTerm {p0} is available.",
+  "新版本 uBench {p0} 可用。": "uBench {p0} is available.",
   前往设置更新: "Open update settings",
   重试读取: "Retry loading",
   需要你处理: "Needs your attention",
@@ -1555,7 +1555,7 @@ export const messages: Record<string, string> = {
     "Only regular files are supported. Directory transfers and links are unavailable.",
   "不支持复制链接或特殊文件。": "Links and special files cannot be copied.",
   "文件路径无效。": "Invalid file path.",
-  "文件必须通过拖放选取。": "Select the file by dragging it into uTerm.",
+  "文件必须通过拖放选取。": "Select the file by dragging it into uBench.",
   "无法导入：项目根目录已存在同名文件或目录。":
     "A file or folder with that name already exists in the project root.",
   "未能打开部分拖入的文件：{p0}": "Could not open these dropped files: {p0}",

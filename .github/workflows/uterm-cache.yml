@@ -1,4 +1,4 @@
-name: uTerm build cache
+name: uBench build cache
 
 on:
   push:

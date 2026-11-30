@@ -92,9 +92,9 @@ fn default_snapshot() -> Snapshot {
     Snapshot {
         status: AggregateStatus::Idle,
         labels: Labels {
-            open: "打开 uTerm".into(),
+            open: "打开 uBench".into(),
             empty: "全部处理完毕".into(),
-            quit: "退出 uTerm".into(),
+            quit: "退出 uBench".into(),
             autostart: "开启自启动".into(),
             autostart_error: "无法设置自启动".into(),
             idle: "空闲".into(),
@@ -358,7 +358,7 @@ fn tooltip(snapshot: &Snapshot) -> String {
         AggregateStatus::Done => &snapshot.labels.done,
         AggregateStatus::Attention => &snapshot.labels.needs_you,
     };
-    format!("uTerm — {status}")
+    format!("uBench — {status}")
 }
 
 fn opens_window_on_tray_click(button: MouseButton) -> bool {
@@ -438,7 +438,7 @@ fn request_autostart(app: &tauri::AppHandle, request: AutostartRequest) {
                 .unwrap_or_else(|| default_snapshot().labels.autostart_error);
             app.dialog()
                 .message(format!("{message}: {error}"))
-                .title("uTerm")
+                .title("uBench")
                 .kind(tauri_plugin_dialog::MessageDialogKind::Error)
                 .show(|_| {});
         }
