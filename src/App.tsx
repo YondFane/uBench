@@ -92,7 +92,7 @@ import { useAgentConfig } from "./lib/useAgentConfig";
 import { useNotes } from "./lib/useNotes";
 import { useDesktopFileDrop } from "./lib/useDesktopFileDrop";
 import { Sidebar } from "./components/Sidebar";
-import type { SidebarMenu } from "./components/Sidebar";
+import type { SidebarMenu, SidebarView } from "./components/Sidebar";
 import { TerminalWorkspace } from "./components/TerminalWorkspace";
 import { getRuntimeInfo, isDesktop } from "./lib/desktop";
 import type { RuntimeInfo } from "./lib/desktop";
@@ -186,6 +186,7 @@ export function App() {
   const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarView, setSidebarView] = useState<SidebarView>("all");
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [runSelection, setActiveRun] = useState<{
@@ -1649,6 +1650,19 @@ export function App() {
     }
   }, [activeSsh?.connection_id]);
   const sshTargetKey = activeSsh ? JSON.stringify(activeSsh) : "";
+  const projectCategory = sidebarView === "all" || sidebarView === "projects";
+  const showProjectTools =
+    !documentMode && projectCategory && !activeSsh && !activeRedis && !activeDatabase;
+  const showSshFiles = !documentMode && !!activeSsh && (projectCategory || sidebarView === "ssh");
+  const showToolRail = showProjectTools || showSshFiles;
+  const categoryTitle =
+    sidebarView === "ssh"
+      ? (activeSsh?.name ?? tx("SSH 连接"))
+      : sidebarView === "redis"
+        ? (activeRedis?.name ?? tx("Redis 连接"))
+        : sidebarView === "database"
+          ? (activeDatabaseConfig?.name ?? (activeDatabase ? tx("数据库组件") : tx("数据库连接")))
+          : null;
   const fileDirectory =
     activeRedis || activeDatabase
       ? ""
@@ -1727,14 +1741,14 @@ export function App() {
         )
       : undefined;
   const activeRun = activeRunTab?.key ?? null;
-  const gitDockVisible = gitDockOpen && !!projectTitlePath;
-  const dockVisible = gitDockVisible || (!documentMode && activeRun !== null);
+  const gitDockVisible = showProjectTools && gitDockOpen && !!projectTitlePath;
+  const dockVisible = showProjectTools && (gitDockVisible || activeRun !== null);
   useEffect(() => {
     if (runSelection && !activeRun) setActiveRun(null);
   }, [activeRun, runSelection]);
   useEffect(() => {
-    if (!dockVisible) setRunDockExpanded(false);
-  }, [dockVisible]);
+    if (!(gitDockOpen && projectTitlePath) && !activeRun) setRunDockExpanded(false);
+  }, [activeRun, gitDockOpen, projectTitlePath]);
   useEffect(() => {
     if (!editor.document) setFocusRequest((value) => value + 1);
   }, [editor.document?.id]);
@@ -1841,10 +1855,12 @@ export function App() {
       return !!activeGroup && !editor.document;
     if (id === "close") return !!editor.document || !!activeSsh || !!nextSessionToClose(workspace);
     if (id === "link") return !!activeSessionId && !editor.document;
-    if (id === "search") return !!projectTitlePath && !!selected;
-    if (["git", "github", "quick", "chat"].includes(id) && activeSsh) return false;
+    if (id === "search") return showProjectTools && !!projectTitlePath && !!selected;
+    if (["git", "github", "quick"].includes(id) && !showProjectTools) return false;
+    if (id === "chat" && activeSsh) return false;
     if (id === "github") return !!selected;
-    if (id === "toggleInspector") return !!fileDirectory || !!activeSsh;
+    if (id === "files" || id === "toggleInspector")
+      return showToolRail && (!!fileDirectory || !!activeSsh);
     if (id === "chat") return !!chatAgent;
     return true;
   }
@@ -2259,10 +2275,8 @@ export function App() {
     setMenu(null);
   }
   const inspectorVisible =
-    !documentMode &&
-    !activeRedis &&
-    !activeDatabase &&
-    ((!!activeSsh && filesOpen) ||
+    (showSshFiles && filesOpen) ||
+    (showProjectTools &&
       hasInspectorContent(fileDirectory, !!selected, {
         files: filesOpen,
         directory: directoryOpen,
@@ -2628,62 +2642,70 @@ export function App() {
       >
         <ToolbarIcon name="files" />
       </button>
-      <button
-        className="toolbar-icon-button"
-        aria-label="Git"
-        aria-pressed={gitOpen}
-        data-collapse-hint={inspectorHint === "git" || undefined}
-        disabled={!!activeSsh || (!selected && !roster)}
-        onClick={() => {
-          if (gitOpen && inspectorVisible) return toggleInspector();
-          setGithubOpen(false);
-          setDirectoryOpen(false);
-          setFilesOpen(false);
-          setGitOpen(true);
-        }}
-        title="Git"
-      >
-        <ToolbarIcon name="commit" />
-      </button>
-      <button
-        className="toolbar-icon-button"
-        aria-label="GitHub"
-        disabled={!selected}
-        aria-pressed={githubOpen}
-        data-collapse-hint={inspectorHint === "github" || undefined}
-        onClick={() => {
-          if (githubOpen && inspectorVisible) return toggleInspector();
-          setFilesOpen(false);
-          setGitOpen(false);
-          setDirectoryOpen(false);
-          setGithubOpen(true);
-        }}
-        title="GitHub"
-      >
-        <ToolbarIcon name="github" />
-      </button>
-      <button
-        className="toolbar-icon-button"
-        aria-label={tx("工作目录")}
-        title={tx("工作目录")}
-        aria-pressed={directoryOpen}
-        data-collapse-hint={inspectorHint === "directory" || undefined}
-        disabled={!!activeSsh || !runtime || !fileDirectory}
-        onClick={() => {
-          if (directoryOpen && inspectorVisible) return toggleInspector();
-          setFilesOpen(false);
-          setGitOpen(false);
-          setGithubOpen(false);
-          setDirectoryOpen(true);
-        }}
-      >
-        <ToolbarIcon name="circleAlert" />
-      </button>
+      {showProjectTools && (
+        <>
+          <button
+            className="toolbar-icon-button"
+            aria-label="Git"
+            aria-pressed={gitOpen}
+            data-collapse-hint={inspectorHint === "git" || undefined}
+            disabled={!!activeSsh || (!selected && !roster)}
+            onClick={() => {
+              if (gitOpen && inspectorVisible) return toggleInspector();
+              setGithubOpen(false);
+              setDirectoryOpen(false);
+              setFilesOpen(false);
+              setGitOpen(true);
+            }}
+            title="Git"
+          >
+            <ToolbarIcon name="commit" />
+          </button>
+          <button
+            className="toolbar-icon-button"
+            aria-label="GitHub"
+            disabled={!selected}
+            aria-pressed={githubOpen}
+            data-collapse-hint={inspectorHint === "github" || undefined}
+            onClick={() => {
+              if (githubOpen && inspectorVisible) return toggleInspector();
+              setFilesOpen(false);
+              setGitOpen(false);
+              setDirectoryOpen(false);
+              setGithubOpen(true);
+            }}
+            title="GitHub"
+          >
+            <ToolbarIcon name="github" />
+          </button>
+          <button
+            className="toolbar-icon-button"
+            aria-label={tx("工作目录")}
+            title={tx("工作目录")}
+            aria-pressed={directoryOpen}
+            data-collapse-hint={inspectorHint === "directory" || undefined}
+            disabled={!!activeSsh || !runtime || !fileDirectory}
+            onClick={() => {
+              if (directoryOpen && inspectorVisible) return toggleInspector();
+              setFilesOpen(false);
+              setGitOpen(false);
+              setGithubOpen(false);
+              setDirectoryOpen(true);
+            }}
+          >
+            <ToolbarIcon name="circleAlert" />
+          </button>
+        </>
+      )}
     </div>
   );
-  const showToolRail = !documentMode && !activeRedis && !activeDatabase;
   const showTerminalBackground =
-    showToolRail && !!activeSessionId && !editor.document && !gitDiffActive;
+    !documentMode &&
+    !activeRedis &&
+    !activeDatabase &&
+    !!activeSessionId &&
+    !editor.document &&
+    !gitDiffActive;
   const workspaceError = error || sessionSyncError;
   const searchShortcut = shortcutLabel(
     binding(settings, "search", runtime?.platform === "macos"),
@@ -2719,6 +2741,8 @@ export function App() {
         </Suspense>
       )}
       <Sidebar
+        view={sidebarView}
+        onViewChange={setSidebarView}
         headerHost={sidebarHeaderHost}
         notes={notes}
         agentConfig={agentConfig}
@@ -2904,11 +2928,8 @@ export function App() {
           })
         }
         runActions={
-          !documentMode &&
-          runtime &&
-          !activeSsh &&
-          !activeRedis &&
-          !activeDatabase && (
+          showProjectTools &&
+          runtime && (
             <>
               {selected && fileDirectory && (
                 <button
@@ -3201,9 +3222,13 @@ export function App() {
         <div className="workspace-toolbar-content" data-tauri-drag-region>
           <div className="workspace-heading" data-tauri-drag-region>
             <h1
-              title={projectTitlePath ? displayLocalPath(projectTitlePath) : undefined}
+              title={
+                showProjectTools && projectTitlePath
+                  ? displayLocalPath(projectTitlePath)
+                  : undefined
+              }
               onContextMenu={
-                projectTitlePath
+                showProjectTools && projectTitlePath
                   ? (event) => {
                       event.preventDefault();
                       void navigator.clipboard
@@ -3218,17 +3243,18 @@ export function App() {
                 ? tx("全局配置")
                 : notes.active
                   ? tx("记事本")
-                  : activeDatabase
-                    ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
-                    : activeRedis
-                      ? activeRedis.name
-                      : projectTitlePath
-                        ? displayProjectPath(projectTitlePath)
-                        : (activeSsh?.name ??
-                          selected?.name ??
-                          (roster?.kind === "chats" ? tx("聊天") : tx("终端")))}
+                  : (categoryTitle ??
+                    (activeDatabase
+                      ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
+                      : activeRedis
+                        ? activeRedis.name
+                        : projectTitlePath
+                          ? displayProjectPath(projectTitlePath)
+                          : (activeSsh?.name ??
+                            selected?.name ??
+                            (roster?.kind === "chats" ? tx("聊天") : tx("终端")))))}
             </h1>
-            {!documentMode && runtime && fileDirectory && !activeSsh && (
+            {showProjectTools && runtime && fileDirectory && (
               <BranchSelector
                 key={fileDirectory}
                 directory={fileDirectory}
@@ -3245,7 +3271,7 @@ export function App() {
             <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
           )}
         </div>
-        {!documentMode && roster && !activeRedis && !activeDatabase && (
+        {showToolRail && roster && (
           <div className="toolbar-actions">
             <div className="workspace-actions">
               {chatUsage && (
@@ -3320,19 +3346,21 @@ export function App() {
           </div>
         )}
         <div className="toolbar-global-actions">
-          <button
-            ref={searchButton}
-            type="button"
-            className="toolbar-icon-button project-search-trigger"
-            aria-label={tx("项目搜索")}
-            aria-haspopup="dialog"
-            title={tx("项目搜索") + (searchShortcut ? ` (${searchShortcut})` : "")}
-            disabled={!commandAvailable("search")}
-            onClick={() => runCommand("search")}
-          >
-            <ToolbarIcon name="search" />
-            <span>{tx("项目搜索")}</span>
-          </button>
+          {showProjectTools && (
+            <button
+              ref={searchButton}
+              type="button"
+              className="toolbar-icon-button project-search-trigger"
+              aria-label={tx("项目搜索")}
+              aria-haspopup="dialog"
+              title={tx("项目搜索") + (searchShortcut ? ` (${searchShortcut})` : "")}
+              disabled={!commandAvailable("search")}
+              onClick={() => runCommand("search")}
+            >
+              <ToolbarIcon name="search" />
+              <span>{tx("项目搜索")}</span>
+            </button>
+          )}
           <button
             type="button"
             className="toolbar-icon-button"
@@ -3901,7 +3929,7 @@ export function App() {
             </p>
           )}
         </div>
-        {!documentMode && runTasks.error && (
+        {showProjectTools && runTasks.error && (
           <p className="java-help" role="status">
             {tx("运行状态暂不可用")}
           </p>

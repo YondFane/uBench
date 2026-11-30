@@ -114,6 +114,9 @@ group heading to clear all its marks. Use the SSH, Redis or Database category to
 connections across all workspaces. The icon rail stays 42 px wide as you resize or collapse the
 sidebar list. Click a navigation category or use Ctrl+B (Cmd+B on macOS) to reopen the list.
 
+The top bar and surrounding tools follow the selected sidebar category. Project tools are available
+in **All** and **Projects and sessions**. Open an SSH connection to browse its remote files.
+
 In Notepad, use the right-hand contents pane to jump between Markdown headings.
 [Notepad guide](docs/features.md#navigate-markdown-headings).
 

@@ -3,7 +3,7 @@ title: uTerm feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # uTerm feature guide
@@ -4518,6 +4518,15 @@ settings and restored defaults use the same navigation layout.
   selected when the dialog opens. Edit and Remove act on the original profile with its session and
   credential references.
 
+- The top title follows the selected connection category, or shows the connection name when that
+  category has an open connection. Connection categories, Notepad and Global configuration hide
+  project search, Git and run tools. An open SSH connection can show **Files** on the right for
+  remote files. Agent and Settings stay available in the top bar.
+
+- Return to **All** or **Projects and sessions** to see the tools for the current project. A
+  project run panel hidden by a category switch reappears when its project tools return. Category
+  selection keeps the current editor, session and running tasks.
+
 - The app remembers the sidebar category during the current run and starts at **All** after restart.
 - Use the sidebar shortcut or drag the divider left to hide the content list. The workspace controls
   and the 42 px rail stay visible. Click a category or press the shortcut to restore the previous
@@ -4528,6 +4537,11 @@ settings and restored defaults use the same navigation layout.
   highlight color.
 
 #### Sidebar checks and limits
+
+- An isolated Linux x86-64 desktop with a temporary Git project and SSH profile verifies the
+  toolbar changes in SSH, Redis, Database, Notepad and Global Configuration, the restored project
+  dock, and the Files action for the selected SSH profile. A component test verifies that the
+  current editor stays open. Live SSH file access and native macOS and Windows checks remain pending.
 
 - An isolated Linux desktop verifies a new terminal and a restored Agent entry from another
   workspace in **All → Active**. Component tests cover Worktree activity, closing the last session

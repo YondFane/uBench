@@ -508,6 +508,30 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(panel().dataset.requestedTask, "Python tree");
     assert.equal(stored().selectedProject, "two");
 
+    const selectCategory = (label) =>
+      click(document.querySelector(`.sidebar-rail-items [aria-label="${label}"]`));
+    const heading = document.querySelector(".workspace-heading h1");
+    const runPanel = panel();
+    for (const category of ["SSH connections", "Redis connections", "Database connections"]) {
+      await selectCategory(category);
+      assert.equal(heading.textContent, category);
+      assert.equal(document.querySelector(".project-search-trigger"), null);
+      assert.equal(document.querySelector(".sidebar-rail-footer"), null);
+      assert.equal(document.querySelector(".app-shell > .inspector-switcher"), null);
+      assert.equal(dock().hidden, true);
+      assert.equal(runPanel.isConnected, true);
+      assert.equal(activeTab().textContent, "notes.txt");
+      assert.equal(stored().selectedProject, "two");
+    }
+    await selectCategory("Projects and sessions");
+    assert.equal(heading.title, "/two");
+    assert.ok(document.querySelector(".project-search-trigger"));
+    assert.ok(document.querySelector(".sidebar-rail-footer"));
+    assert.ok(document.querySelector(".app-shell > .inspector-switcher"));
+    assert.equal(dock().hidden, false);
+    assert.equal(panel(), runPanel);
+    assert.equal(activeTab().textContent, "notes.txt");
+
     const windows = {
       ...state,
       projects: [

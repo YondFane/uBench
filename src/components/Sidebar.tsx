@@ -64,7 +64,7 @@ type ConnectionRemoval = { workspaceId: string } & (
   | { kind: "redis"; connection: RedisConfig }
   | { kind: "database"; connection: DatabaseConfig }
 );
-type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
+export type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
 export function Sidebar({
   resizeHandle,
   headerHost,
@@ -94,6 +94,8 @@ export function Sidebar({
   activeSessionId,
   activityDisabled = false,
   runActions,
+  view,
+  onViewChange,
   addSsh,
   quickSsh,
   editSsh,
@@ -157,6 +159,8 @@ export function Sidebar({
   visible: boolean;
   toggleVisibility: () => void;
   runActions?: ReactNode;
+  view?: SidebarView;
+  onViewChange?: (view: SidebarView) => void;
   agentStates: Record<string, string>;
   detectedAgents: Record<string, string>;
   unreadCompletedSessions: ReadonlySet<string>;
@@ -233,7 +237,9 @@ export function Sidebar({
   }, [projectRuns?.summary, runTasks]);
 
   const { settings, save } = useSettings();
-  const [sidebarView, setSidebarView] = useState<SidebarView>("all");
+  const [localView, setLocalView] = useState<SidebarView>("all");
+  const sidebarView = view ?? localView;
+  const setSidebarView = onViewChange ?? setLocalView;
   const allNavigation = useRef<HTMLButtonElement>(null);
   const floatingActions = useRef<HTMLDivElement | null>(null);
   const viewAvailable = {
@@ -245,8 +251,8 @@ export function Sidebar({
   };
   const shownView = viewAvailable[sidebarView] ? sidebarView : "all";
   useEffect(() => {
-    setSidebarView(shownView);
-  }, [shownView]);
+    if (shownView !== sidebarView) setSidebarView(shownView);
+  }, [shownView, sidebarView, setSidebarView]);
   const showProjects = shownView === "all" || shownView === "projects";
   const draggedProject = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
   const suppressProjectClick = useRef(false);
