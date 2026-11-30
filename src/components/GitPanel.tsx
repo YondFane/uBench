@@ -18,7 +18,12 @@ import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitChangeLabel } from "./GitChangeLabel";
 import { openFilePath } from "../lib/file-document";
-import { hasCurrentWorkingDiff, isStaleWorkingDiffError } from "../lib/git-diff";
+import {
+  compactDiffFileHeader,
+  hasCurrentWorkingDiff,
+  isStaleWorkingDiffError,
+  parseGitDiff,
+} from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitCommitLane } from "./GitHistoryDock";
@@ -220,6 +225,10 @@ export function GitPanel({
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
   const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
+  const patch = diff?.text ?? "";
+  const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
+  const compactLines = useMemo(() => compactDiffFileHeader(diffLines), [diffLines]);
+  const [showDiffFileHeader, setShowDiffFileHeader] = useState(false);
   const [preferredSideBySide, setPreferredSideBySide] = useState(false);
   const [unifiedChange, setUnifiedChange] = useState<typeof selection>(null);
   // A Changes file opens side by side, and refreshes retain its manually selected layout.
@@ -1006,6 +1015,18 @@ export function GitPanel({
           >
             {tx("复制 Diff")}
           </button>
+          {compactLines.length !== diffLines.length && (
+            <button
+              type="button"
+              className="icon-button"
+              title={tx("Git 文件头")}
+              aria-label={tx("Git 文件头")}
+              aria-pressed={showDiffFileHeader}
+              onClick={() => setShowDiffFileHeader((value) => !value)}
+            >
+              <ToolbarIcon name="info" />
+            </button>
+          )}
           <button
             className="icon-button"
             title={sideBySide ? tx("切换统一 Diff") : tx("切换左右对比")}
@@ -1088,7 +1109,8 @@ export function GitPanel({
             <GitDiffContent
               key={JSON.stringify([selection.path, selection.mode, sideBySide])}
               path={selection.path}
-              text={diff.text}
+              lines={showDiffFileHeader ? diffLines : compactLines}
+              patchLength={patch.length}
               sideBySide={sideBySide}
               wrap={diffWrap}
               light={light}

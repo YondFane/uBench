@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  compactDiffFileHeader,
   hasCurrentWorkingDiff,
   highlightDiffLines,
   isStaleWorkingDiffError,
@@ -56,6 +57,21 @@ test("distinguishes file headers from added text starting with plus signs", () =
   assert.equal(rows[3].right.text, "++content");
   assert.equal(rows[3].left, undefined);
   assert.deepEqual(rows[4], { kind: "no-newline", text: "\\ No newline at end of file" });
+});
+
+test("compacts a single text patch while keeping meaningful metadata and file boundaries", () => {
+  const header = "diff --git a/old.txt b/new.txt\nindex abc123..def456 100644\n";
+  const rename = "similarity index 70%\nrename from old.txt\nrename to new.txt\n";
+  const body = "--- a/old.txt\n+++ b/new.txt\n@@ -1 +1 @@\n-before\n+++ content\n";
+  const text = parseGitDiff(header + rename + body);
+  const compact = compactDiffFileHeader(text);
+  assert.deepEqual(compact, [...text.slice(2, 5), ...text.slice(7)]);
+  assert.equal(sideBySideDiff(compact).at(-1).right.text, "++ content");
+
+  for (const patch of [header + "Binary files differ", header + body + header + body]) {
+    const lines = parseGitDiff(patch);
+    assert.equal(compactDiffFileHeader(lines), lines);
+  }
 });
 
 test("preserves binary messages and resets numbers between hunks", () => {

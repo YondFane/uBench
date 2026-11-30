@@ -1832,9 +1832,10 @@ select:focus-visible {
 }
 .git-diff header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 4px 8px;
+  padding: 4px 8px;
   font-size: 12px;
 }
 .git-diff header span {
@@ -3532,18 +3533,14 @@ select:focus-visible {
   display: none;
 }
 
-.git-diff header {
-  flex-wrap: wrap;
-  padding-inline: 8px;
-}
 .git-diff header .git-diff-path {
-  flex: 1 1 140px;
+  flex: 1 1 112px;
   min-width: 0;
 }
 .git-diff-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   margin-left: auto;
   flex-shrink: 0;
 }
@@ -3606,9 +3603,9 @@ select:focus-visible {
   width: 50%;
   background: var(--ui-canvas);
   border-bottom: 1px solid var(--ui-border);
-  padding: 4px 8px;
+  padding: 2px 8px;
   text-align: left;
-  font: 600 12px/1.5 var(--interface-font, system-ui);
+  font: 600 12px/1.4 var(--interface-font, system-ui);
 }
 .git-diff-line {
   display: grid;

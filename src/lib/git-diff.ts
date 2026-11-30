@@ -71,6 +71,21 @@ export function parseGitDiff(text: string): DiffLine[] {
   return rows;
 }
 
+export function compactDiffFileHeader(lines: readonly DiffLine[]): readonly DiffLine[] {
+  const firstHunk = lines.findIndex((line) => line.kind === "hunk");
+  if (
+    firstHunk <= 0 ||
+    !lines.some(isDiffCodeLine) ||
+    lines.filter((line) => line.kind === "meta" && line.text.startsWith("diff --git ")).length > 1
+  )
+    return lines;
+
+  const boilerplate = /^(?:diff --git |--- |\+\+\+ |index [\da-f]+\.\.[\da-f]+(?: \d+)?$)/i;
+  return lines.filter(
+    (line, index) => index >= firstHunk || line.kind !== "meta" || !boilerplate.test(line.text),
+  );
+}
+
 export function sideBySideDiff(lines: readonly DiffLine[]): DiffSplitRow[] {
   const rows: DiffSplitRow[] = [];
   const removed: DiffCodeLine[] = [];

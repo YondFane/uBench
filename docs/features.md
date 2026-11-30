@@ -1851,6 +1851,10 @@ keeps the current project’s changes, and the bottom Git dock keeps the branch 
 The diff toolbar provides Copy Diff, unified or side-by-side comparison, previous and next file, and
 Close diff. Working-tree changes can also move between the center and the right inspector.
 
+Single-file text diffs fold the repeated Git file header by default. Use **Git file header** in the
+compact toolbar to show the original path and index lines. Rename and mode information, binary
+messages and multi-file boundaries remain visible.
+
 Long lines scroll horizontally by default. Use the bottom scrollbar or Shift+wheel. In side-by-side
 view both columns move together while line numbers, change markers and the Before/After headings
 stay in place. Unified diff shows old and new line numbers. **Word wrap** wraps long lines inside
@@ -1865,6 +1869,12 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- A Linux desktop check with a temporary repository verified file-header folding, reopening the
+  header in both views and retaining binary notices. At a 1,440 px window width, the Java fixture's
+  first code line was 128 px higher with the file header folded. A 900 px window verified the
+  compact unified layout. Regression checks cover retained rename information, multi-file boundaries
+  and exact patch copying. Native macOS and Windows checks for this layout are pending.
 
 - Six focused Windows Git/content/App regressions pass. Coverage includes automatic central display
   for staged, working, branch-comparison and commit files, retained font/diff modes, manual

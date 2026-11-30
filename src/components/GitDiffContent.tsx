@@ -7,9 +7,9 @@ import { fileCodeHighlightStyle, fileHighlightLimit, fileLanguage } from "../lib
 import {
   highlightDiffLines,
   isDiffCodeLine,
-  parseGitDiff,
   sideBySideDiff,
   type DiffCodeLine,
+  type DiffLine,
   type DiffToken,
 } from "../lib/git-diff";
 
@@ -56,25 +56,26 @@ function CodeCell({
 
 export const GitDiffContent = memo(function GitDiffContent({
   path,
-  text,
+  lines,
+  patchLength,
   sideBySide,
   wrap,
   light,
 }: {
   path: string;
-  text: string;
+  lines: readonly DiffLine[];
+  patchLength: number;
   sideBySide: boolean;
   wrap: boolean;
   light: boolean;
 }) {
   useUiLanguage();
-  const lines = useMemo(() => parseGitDiff(text), [text]);
   const pairs = useMemo(() => (sideBySide ? sideBySideDiff(lines) : []), [lines, sideBySide]);
   const style = light ? diffStyles.light : diffStyles.dark;
   const language = useMemo(
     () =>
-      text.length < fileHighlightLimit && lines.some(isDiffCodeLine) ? fileLanguage(path) : null,
-    [lines, path, text.length],
+      patchLength < fileHighlightLimit && lines.some(isDiffCodeLine) ? fileLanguage(path) : null,
+    [lines, path, patchLength],
   );
   const [loaded, setLoaded] = useState<{
     language: NonNullable<typeof language>;

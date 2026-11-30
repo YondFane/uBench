@@ -1238,6 +1238,7 @@ export const messages: Record<string, string> = {
   加载更早的提交: "Load earlier commits",
   "{p0} 的差异": "Diff for {p0}",
   "复制 Diff": "Copy diff",
+  "Git 文件头": "Git file header",
   "切换统一 Diff": "Switch to unified diff",
   切换左右对比: "Switch to side-by-side diff",
   上一个文件: "Previous file",

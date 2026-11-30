@@ -211,8 +211,18 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.equal(view.state.doc.toString(), "before");
     await click("M font.txt");
     assert.ok(target.querySelector(".git-side-diff"));
+    const fileHeader = () => target.querySelector('[aria-label="Git file header"]');
+    assert.equal(fileHeader().getAttribute("aria-pressed"), "false");
+    assert.equal(target.querySelector(".diff-meta"), null);
+    assert.match(target.querySelector(".diff-hunk").textContent, /@@ -1 \+1 @@/);
+    await click("Git file header");
+    assert.equal(fileHeader().getAttribute("aria-pressed"), "true");
+    assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
     await click("Switch to unified diff");
     assert.ok(target.querySelector(".git-unified-diff"));
+    assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
+    await click("Git file header");
+    assert.equal(target.querySelector(".diff-meta"), null);
     const added = target.querySelector(".git-unified-diff .diff-added");
     assert.deepEqual(
       [...added.querySelectorAll(".git-diff-number")].map((el) => el.textContent),
