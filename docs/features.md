@@ -539,8 +539,8 @@ an independent project at the destination and keeps the source directory and ses
 
 - Frontend tests verify that refresh and reload preserve project identifiers, settings and sessions.
   They cover missing directories and independent destination projects. Backend tests with temporary
-  folders and a Git repository cover shallow discovery, Git history, Worktree snapshots, cancellation
-  cleanup and protection against an existing destination.
+  folders and a Git repository under a Unicode path cover shallow discovery, Git history,
+  Worktree snapshots, cancellation cleanup and protection against an existing destination.
 
 - An isolated Linux desktop using real temporary directories and a Git repository verifies native
   folder selection, keyboard focus, manual refresh, offline list retention, same-name protection,

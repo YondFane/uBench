@@ -188,14 +188,19 @@ fn check_cancel(control: &AtomicU8) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_git_config(source: &Path, config: &Path) -> Result<(), String> {
+fn validate_git_config(source: &Path, relative_config: &Path) -> Result<(), String> {
+    // A checkout-relative name avoids passing an extended Windows path to Git's config reader.
+    // 使用相对于检出目录的路径，避免 Git 的配置读取器收到 Windows 扩展路径。
+    let config = path_string(relative_config)?;
+    #[cfg(windows)]
+    let config = config.replace('\\', "/");
     let raw = crate::git::run(
         &path_string(source)?,
         &[
             "config",
             "--no-includes",
             "--file",
-            &path_string(config)?,
+            &config,
             "--null",
             "--list",
         ],
@@ -366,7 +371,7 @@ impl CopyTree<'_> {
                     if name == ".git" {
                         validate_git_pointer(self.source, &path)?;
                     } else if matches!(name, "config" | "config.worktree") {
-                        validate_git_config(self.source, &path)?;
+                        validate_git_config(self.source, relative)?;
                     }
                 }
                 self.copy_file(&path, &target, &metadata)
