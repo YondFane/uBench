@@ -5,6 +5,8 @@ import {
   hasCurrentWorkingDiff,
   highlightDiffLines,
   isStaleWorkingDiffError,
+  linkedDiffLayout,
+  linkedScrollOffset,
   parseGitDiff,
   sideBySideDiff,
 } from "../src/lib/git-diff.ts";
@@ -45,6 +47,56 @@ test("aligns unequal replacements and preserves context line numbers", () => {
   assert.equal(rows[3].right.newLine, 10);
   assert.equal(rows[4].left.oldLine, 7);
   assert.equal(rows[4].right.newLine, 11);
+});
+
+test("linked layout keeps unequal replacements, insertions and deletions in their own panes", () => {
+  const layout = linkedDiffLayout(
+    parseGitDiff(
+      "@@ -3,4 +7,6 @@\n head\n-old\n+new\n+extra\n middle\n+added\n tail\n@@ -20 +25,0 @@\n-gone\n\\ No newline at end of file\n",
+    ),
+  );
+  assert.deepEqual(layout.blocks, [
+    { before: [2, 3], after: [2, 4] },
+    { before: [4, 4], after: [5, 6] },
+    { before: [6, 8], after: [8, 8] },
+  ]);
+  assert.deepEqual(layout.anchors, [
+    { before: 0, after: 0 },
+    { before: 1, after: 1 },
+    { before: 3, after: 4 },
+    { before: 4, after: 6 },
+    { before: 5, after: 7 },
+    { before: 8, after: 8 },
+  ]);
+  assert.deepEqual(layout.counts, { added: 3, removed: 2 });
+  assert.equal(layout.rows.before[3].oldLine, 5);
+  assert.equal(layout.rows.after[4].newLine, 10);
+  assert.equal(layout.rows.before.at(-1).kind, "no-newline");
+  assert.equal(layout.rows.after.at(-1).kind, "hunk");
+});
+
+test("linked scroll maps pixel positions between corresponding context anchors", () => {
+  const anchors = [
+    { before: 0, after: 0 },
+    { before: 20, after: 20 },
+    { before: 60, after: 100 },
+    { before: 100, after: 140 },
+  ];
+  assert.equal(linkedScrollOffset(anchors, "before", 40), 60);
+  assert.equal(linkedScrollOffset(anchors, "after", 80), 50);
+  assert.equal(linkedScrollOffset(anchors, "after", 100), 60);
+  assert.equal(linkedScrollOffset(anchors, "before", 101), 140);
+  assert.equal(
+    linkedScrollOffset(
+      [
+        { before: 0, after: 0 },
+        { before: 0, after: 100 },
+      ],
+      "before",
+      0,
+    ),
+    0,
+  );
 });
 
 test("distinguishes file headers from added text starting with plus signs", () => {

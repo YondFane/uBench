@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 import type { Language } from "@codemirror/language";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -11,7 +11,9 @@ import {
   type DiffCodeLine,
   type DiffLine,
   type DiffToken,
+  type LinkedDiffLayout,
 } from "../lib/git-diff";
+import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
 const diffStyles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
 
@@ -59,6 +61,9 @@ export const GitDiffContent = memo(function GitDiffContent({
   lines,
   patchLength,
   sideBySide,
+  linked,
+  linkedRef,
+  onActiveBlock,
   wrap,
   light,
 }: {
@@ -66,11 +71,17 @@ export const GitDiffContent = memo(function GitDiffContent({
   lines: readonly DiffLine[];
   patchLength: number;
   sideBySide: boolean;
+  linked?: LinkedDiffLayout | null;
+  linkedRef?: Ref<GitLinkedDiffHandle>;
+  onActiveBlock?: (index: number) => void;
   wrap: boolean;
   light: boolean;
 }) {
   useUiLanguage();
-  const pairs = useMemo(() => (sideBySide ? sideBySideDiff(lines) : []), [lines, sideBySide]);
+  const pairs = useMemo(
+    () => (sideBySide && !linked ? sideBySideDiff(lines) : []),
+    [lines, linked, sideBySide],
+  );
   const style = light ? diffStyles.light : diffStyles.dark;
   const language = useMemo(
     () =>
@@ -111,7 +122,6 @@ export const GitDiffContent = memo(function GitDiffContent({
   }, [lines]);
 
   const viewport = useRef<HTMLDivElement>(null);
-  const table = useRef<HTMLTableElement>(null);
   const scrollbar = useRef<HTMLInputElement>(null);
 
   function positionCode() {
@@ -133,15 +143,14 @@ export const GitDiffContent = memo(function GitDiffContent({
 
   useLayoutEffect(() => {
     const view = viewport.current;
-    const content = table.current;
     const bar = scrollbar.current;
-    if (!view || !content || !bar) return;
+    if (!view || !bar) return;
 
     const measure = () => {
       if (!view.clientWidth) return;
       let overflow = 0;
       if (!wrap) {
-        for (const line of content.querySelectorAll<HTMLElement>(".git-diff-text"))
+        for (const line of view.querySelectorAll<HTMLElement>(".git-diff-text"))
           overflow = Math.max(
             overflow,
             line.getBoundingClientRect().width - (line.parentElement?.clientWidth ?? 0),
@@ -168,12 +177,12 @@ export const GitDiffContent = memo(function GitDiffContent({
       frame = window.requestAnimationFrame(measure);
     });
     observer.observe(view);
-    observer.observe(content);
+    for (const table of view.querySelectorAll(".git-diff-table")) observer.observe(table);
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     };
-  }, [wrap, lines, highlights, sideBySide]);
+  }, [wrap, lines, highlights, sideBySide, linked]);
 
   useEffect(() => {
     const view = viewport.current;
@@ -194,10 +203,14 @@ export const GitDiffContent = memo(function GitDiffContent({
     return () => view.removeEventListener("wheel", wheel);
   }, [wrap]);
 
-  function headerRow(kind: string, text: string, index: number) {
+  function headerRow(kind: string, text: string, index: number, columns: number) {
     return (
       <tr key={index}>
-        <td className={kind === "hunk" ? "diff-hunk" : "diff-meta"} colSpan={sideBySide ? 2 : 1}>
+        <td
+          className={kind === "hunk" ? "diff-hunk" : "diff-meta"}
+          colSpan={columns}
+          title={linked ? text : undefined}
+        >
           {text || " "}
         </td>
       </tr>
@@ -209,20 +222,14 @@ export const GitDiffContent = memo(function GitDiffContent({
       {highlights && <style>{style.module?.getRules()}</style>}
       <div
         ref={viewport}
-        className={`git-diff-scroll ${sideBySide ? "git-side-diff" : "git-unified-diff"}`}
+        className={`git-diff-scroll ${linked ? "git-linked-diff" : sideBySide ? "git-side-diff" : "git-unified-diff"}`}
         data-wrap={wrap || undefined}
         role="region"
-        aria-label={sideBySide ? tx("左右对比") : tx("统一 Diff")}
-        tabIndex={0}
+        aria-label={linked ? tx("连线对比") : sideBySide ? tx("左右对比") : tx("统一 Diff")}
+        tabIndex={linked ? undefined : 0}
         style={{ "--git-diff-digits": `${gutterDigits}ch` } as CSSProperties}
         onKeyDown={(event) => {
-          if (
-            event.target !== event.currentTarget ||
-            event.altKey ||
-            event.ctrlKey ||
-            event.metaKey
-          )
-            return;
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
           if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
             moveCode(event.key === "ArrowLeft" ? -40 : 40)
@@ -230,52 +237,70 @@ export const GitDiffContent = memo(function GitDiffContent({
             event.preventDefault();
         }}
       >
-        <table ref={table} className="git-diff-table">
-          {sideBySide && (
-            <thead>
-              <tr>
-                <th scope="col">{tx("修改前")}</th>
-                <th scope="col">{tx("修改后")}</th>
-              </tr>
-            </thead>
-          )}
-          <tbody>
-            {sideBySide
-              ? pairs.map((row, index) =>
-                  row.kind === "pair" ? (
-                    <tr key={index}>
-                      <CodeCell
-                        line={row.left}
-                        side="before"
-                        tokens={row.left && highlights?.before.get(row.left)}
-                      />
-                      <CodeCell
-                        line={row.right}
-                        side="after"
-                        tokens={row.right && highlights?.after.get(row.right)}
-                      />
-                    </tr>
-                  ) : (
-                    headerRow(row.kind, row.text, index)
-                  ),
-                )
-              : lines.map((line, index) =>
-                  isDiffCodeLine(line) ? (
-                    <tr key={index}>
-                      <CodeCell
-                        line={line}
-                        tokens={(line.kind === "removed"
-                          ? highlights?.before
-                          : highlights?.after
-                        )?.get(line)}
-                      />
-                    </tr>
-                  ) : (
-                    headerRow(line.kind, line.text, index)
-                  ),
-                )}
-          </tbody>
-        </table>
+        {linked ? (
+          <GitLinkedDiff
+            ref={linkedRef}
+            layout={linked}
+            wrap={wrap}
+            onActiveBlock={onActiveBlock}
+            renderLine={(line, side, index) =>
+              isDiffCodeLine(line) ? (
+                <tr key={index}>
+                  <CodeCell line={line} side={side} tokens={highlights?.[side].get(line)} />
+                </tr>
+              ) : (
+                headerRow(line.kind, line.text, index, 1)
+              )
+            }
+          />
+        ) : (
+          <table className="git-diff-table">
+            {sideBySide && (
+              <thead>
+                <tr>
+                  <th scope="col">{tx("修改前")}</th>
+                  <th scope="col">{tx("修改后")}</th>
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              {sideBySide
+                ? pairs.map((row, index) =>
+                    row.kind === "pair" ? (
+                      <tr key={index}>
+                        <CodeCell
+                          line={row.left}
+                          side="before"
+                          tokens={row.left && highlights?.before.get(row.left)}
+                        />
+                        <CodeCell
+                          line={row.right}
+                          side="after"
+                          tokens={row.right && highlights?.after.get(row.right)}
+                        />
+                      </tr>
+                    ) : (
+                      headerRow(row.kind, row.text, index, 2)
+                    ),
+                  )
+                : lines.map((line, index) =>
+                    isDiffCodeLine(line) ? (
+                      <tr key={index}>
+                        <CodeCell
+                          line={line}
+                          tokens={(line.kind === "removed"
+                            ? highlights?.before
+                            : highlights?.after
+                          )?.get(line)}
+                        />
+                      </tr>
+                    ) : (
+                      headerRow(line.kind, line.text, index, 1)
+                    ),
+                  )}
+            </tbody>
+          </table>
+        )}
       </div>
       <input
         ref={scrollbar}

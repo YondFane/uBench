@@ -1,6 +1,16 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Language, LanguageDescription } from "@codemirror/language";
 import { highlightCode } from "@lezer/highlight";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { fileCodeHighlightStyle, fileLanguage } from "../lib/file-code";
 import { displayLocalPath } from "../lib/file-target";
 import { localizeMessage, tx } from "../lib/i18n";
@@ -37,6 +47,9 @@ type SearchResult = {
 };
 
 const styles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
+type CodeStyle = typeof styles.light;
+type Parser = Language["parser"];
+type Token = { text: string; classes: string; offset: number };
 const emptyMatches: Hit[] = [];
 let requestSequence = 0;
 
@@ -57,91 +70,111 @@ function hitKey(hit: Hit) {
   return hit.path + ":" + hit.line;
 }
 
-function marked(text: string, range: Snippet["range"], offset = 0) {
-  if (!range || range[1] <= offset || range[0] >= offset + text.length) return text;
-  const start = Math.max(0, range[0] - offset);
-  const end = Math.min(text.length, range[1] - offset);
+function marked(text: string, range: Snippet["range"], tokens?: Token[]) {
+  function slice(from: number, to: number) {
+    if (!tokens?.length) return text.slice(from, to);
+    return tokens.map(({ text, classes, offset }) => {
+      const start = Math.max(0, from - offset);
+      const end = Math.min(text.length, to - offset);
+      if (start >= end) return null;
+      const part = text.slice(start, end);
+      return classes ? (
+        <span className={classes} key={offset}>
+          {part}
+        </span>
+      ) : (
+        part
+      );
+    });
+  }
+
+  if (!range) return slice(0, text.length);
+  const [start, end] = range;
   return (
     <>
-      {text.slice(0, start)}
+      {slice(0, start)}
       <mark>{text.slice(start, end)}</mark>
-      {text.slice(end)}
+      {slice(end, text.length)}
     </>
   );
 }
 
+function highlightSnippets(lines: Snippet[], parser: Parser | undefined, style: CodeStyle) {
+  if (!parser) return null;
+  const source = lines.map((row) => row.text).join("\n");
+  const tokens: Token[][] = lines.map(() => []);
+  let line = 0;
+  let offset = 0;
+  try {
+    highlightCode(
+      source,
+      parser.parse(source),
+      style,
+      (text, classes) => {
+        tokens[line].push({ text, classes, offset });
+        offset += text.length;
+      },
+      () => {
+        line++;
+        offset = 0;
+      },
+    );
+    return tokens;
+  } catch {
+    // Keep the snippet readable when the parser cannot handle the excerpt.
+    // 语法分析器无法处理截取片段时，继续显示纯文本。
+    return null;
+  }
+}
+
+function useSearchParsers(languages: ReadonlySet<LanguageDescription | undefined>) {
+  const [parsers, setParsers] = useState(() => new Map<LanguageDescription, Parser>());
+  const requested = useRef(new Set<LanguageDescription>());
+  useEffect(() => {
+    for (const language of languages) {
+      if (!language || requested.current.has(language)) continue;
+      requested.current.add(language);
+      void language.load().then(
+        (support) =>
+          setParsers((current) => new Map(current).set(language, support.language.parser)),
+        () => requested.current.delete(language),
+      );
+    }
+  }, [languages]);
+  return parsers;
+}
+
+const ResultCode = memo(function ResultCode({
+  hit,
+  parser,
+  style,
+}: {
+  hit: Hit;
+  parser?: Parser;
+  style: CodeStyle;
+}) {
+  const tokens = highlightSnippets([hit], parser, style)?.[0];
+  return <code>{marked(hit.text, hit.range, tokens)}</code>;
+});
+
 function PreviewCode({
-  path,
   lines,
   selectedLine,
-  light,
+  parser,
+  style,
 }: {
-  path: string;
   lines: PreviewLine[];
   selectedLine: number;
-  light: boolean;
+  parser?: Parser;
+  style: CodeStyle;
 }) {
-  const language = fileLanguage(path);
-  const style = light ? styles.light : styles.dark;
-  type Token = { text: string; classes: string; offset: number };
-  const [highlighted, setHighlighted] = useState<{
-    lines: PreviewLine[];
-    style: typeof style;
-    tokens: Token[][];
-  }>();
-  useEffect(() => {
-    if (!language) return;
-    let current = true;
-    void language.load().then(
-      (support) => {
-        if (!current) return;
-        const source = lines.map((row) => row.text).join("\n");
-        const tokens: Token[][] = lines.map(() => []);
-        let line = 0;
-        let offset = 0;
-        try {
-          highlightCode(
-            source,
-            support.language.parser.parse(source),
-            style,
-            (text, classes) => {
-              tokens[line]?.push({ text, classes, offset });
-              offset += text.length;
-            },
-            () => {
-              line++;
-              offset = 0;
-            },
-          );
-          setHighlighted({ lines, style, tokens });
-        } catch {
-          // Keep the plain preview when a parser cannot read a cropped snippet.
-          // 语法分析器无法处理截取片段时，继续显示纯文本预览。
-        }
-      },
-      () => {},
-    );
-    return () => {
-      current = false;
-    };
-  }, [language, lines, style]);
-  const tokens =
-    highlighted?.lines === lines && highlighted.style === style ? highlighted.tokens : null;
+  const tokens = useMemo(() => highlightSnippets(lines, parser, style), [lines, parser, style]);
   return (
     <div className="project-search-code">
-      {tokens && <style>{style.module?.getRules()}</style>}
       {lines.map((row, index) => (
         <div key={row.line} data-current={row.line === selectedLine || undefined}>
           <span aria-hidden="true">{row.line}</span>
-          <code>
-            {tokens?.[index]?.length
-              ? tokens[index].map((token) => (
-                  <span className={token.classes} key={token.offset}>
-                    {marked(token.text, row.range, token.offset)}
-                  </span>
-                ))
-              : marked(row.text || " ", row.range)}
-          </code>
+          <code>{marked(row.text || " ", row.range, tokens?.[index])}</code>
         </div>
       ))}
     </div>
@@ -227,6 +260,28 @@ export function ProjectSearchDialog({
   }, [content, options.query, sensitive]);
   const selected = hits.find((hit) => hitKey(hit) === selectedKey) ?? hits[0];
   const selection = selected ? hits.indexOf(selected) : -1;
+  const style = light ? styles.light : styles.dark;
+  const resultLanguages = useMemo(() => {
+    const languages = new Map<string, LanguageDescription | undefined>();
+    if (content) {
+      for (const hit of hits) {
+        if (!languages.has(hit.path)) languages.set(hit.path, fileLanguage(hit.path) ?? undefined);
+      }
+    }
+    return languages;
+  }, [content, hits]);
+  const previewLanguage = selected
+    ? content
+      ? resultLanguages.get(selected.path)
+      : (fileLanguage(selected.path) ?? undefined)
+    : undefined;
+  const languages = useMemo(
+    () => new Set([...resultLanguages.values(), previewLanguage]),
+    [resultLanguages, previewLanguage],
+  );
+  const parsers = useSearchParsers(languages);
+  const parserFor = (language?: LanguageDescription) =>
+    language ? parsers.get(language) : undefined;
   const currentPreview =
     preview?.hit === selected && preview?.revision === revision ? preview : undefined;
   const queuePreview = useCallback(
@@ -394,7 +449,7 @@ export function ProjectSearchDialog({
       >
         {content ? (
           <>
-            <code>{marked(hit.text, hit.range)}</code>
+            <ResultCode hit={hit} parser={parserFor(resultLanguages.get(hit.path))} style={style} />
             <span className="project-search-result-location">
               <FileTypeIcon filename={basename(hit.path)} />
               <span>{basename(hit.path)}</span>
@@ -427,6 +482,7 @@ export function ProjectSearchDialog({
         if (!composing) close();
       }}
     >
+      {parsers.size > 0 && <style>{style.module?.getRules()}</style>}
       <header className="project-search-header">
         <h2 id={title}>{tx("项目搜索")}</h2>
         <span title={displayLocalPath(directory)}>{label}</span>
@@ -627,10 +683,10 @@ export function ProjectSearchDialog({
                 </p>
               ) : currentPreview?.data ? (
                 <PreviewCode
-                  path={selected.path}
                   lines={currentPreview.data.lines}
                   selectedLine={selected.line}
-                  light={light}
+                  parser={parserFor(previewLanguage)}
+                  style={style}
                 />
               ) : (
                 <p className="project-search-message" role="status">

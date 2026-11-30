@@ -58,7 +58,7 @@ test("content font changes retain editor state and all Git diff modes, including
   const commands = [];
   const change = { path: "font.txt", index: "M", working: "M" };
   const patch =
-    "diff --git a/font.txt b/font.txt\r\n--- a/font.txt\r\n+++ b/font.txt\r\n@@ -1 +1 @@\r\n-before\r\n+after\r\n";
+    "diff --git a/font.txt b/font.txt\r\n--- a/font.txt\r\n+++ b/font.txt\r\n@@ -1 +1 @@\r\n-before\r\n+after\r\n@@ -8 +8,2 @@\r\n context\r\n+more\r\n";
   const clipboard = [];
   Object.defineProperty(dom.window.navigator, "clipboard", {
     value: { writeText: async (value) => clipboard.push(value) },
@@ -237,6 +237,26 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.equal(commands.filter((entry) => entry.command === "git_diff").length, diffReads);
     await click("Switch to side-by-side diff");
     assert.ok(target.querySelector(".git-side-diff"));
+    await click("Linked diff");
+    const linked = target.querySelector(".git-linked-diff[data-wrap]");
+    assert.ok(linked);
+    assert.equal(linked.querySelectorAll(".diff-empty").length, 0);
+    const before = linked.querySelector('.git-linked-pane[data-side="before"]');
+    const after = linked.querySelector('.git-linked-pane[data-side="after"]');
+    assert.equal(before.querySelector(".diff-removed .git-diff-text").textContent, "before");
+    assert.equal(after.querySelectorAll(".diff-added").length, 2);
+    assert.equal(linked.querySelectorAll('.git-linked-bands [data-kind="added"]').length, 1);
+    const progress = () => target.querySelector(".git-linked-navigation output").textContent;
+    assert.equal(progress(), "1 / 2");
+    await click("Next change");
+    assert.equal(progress(), "2 / 2");
+    assert.equal(target.querySelector('[aria-label="Next change"]').disabled, true);
+    await click("Previous change");
+    assert.equal(progress(), "1 / 2");
+    await click("Word wrap");
+    assert.equal(linked.hasAttribute("data-wrap"), false);
+    await click("Linked diff");
+    assert.ok(target.querySelector(".git-side-diff:not([data-wrap])"));
     await click("Word wrap");
     assert.ok(target.querySelector(".git-side-diff[data-wrap]"));
     await click("Expand diff in the inspector and keep the main workspace");

@@ -33,8 +33,16 @@ test("project search streams results, discards superseded queries and opens the 
   const cancelled = [];
   const opened = [];
   let previewChanged = false;
+  let light = false;
   const first = { path: "src/中文 文件.txt", line: 4, text: "needle", range: [0, 6] };
-  const second = { path: "tests/document.txt", line: 12, text: "another needle", range: [8, 14] };
+  const java = 'public static final String EXAMPLE = "中文😀needle";';
+  const start = java.indexOf("needle");
+  const second = {
+    path: "src/Example.java",
+    line: 12,
+    text: java,
+    range: [start, start + "needle".length],
+  };
   mockIPC((command, args) => {
     if (command === "project_search_start") {
       started.push(args);
@@ -46,7 +54,13 @@ test("project search streams results, discards superseded queries and opens the 
     }
     if (command === "project_search_preview") {
       return {
-        lines: [{ line: args.line || 1, text: args.expected, range: null }],
+        lines: [
+          {
+            line: args.line || 1,
+            text: args.expected,
+            range: args.path === second.path ? second.range : null,
+          },
+        ],
         changed: previewChanged,
       };
     }
@@ -64,7 +78,7 @@ test("project search streams results, discards superseded queries and opens the 
         React.createElement(ProjectSearchDialog, {
           directory: "/repo/worktree",
           label: "Project / Worktree",
-          light: false,
+          light,
           close,
           open: (...args) => opened.push(args),
           fallbackFocus,
@@ -108,10 +122,26 @@ test("project search streams results, discards superseded queries and opens the 
     await emit(request, { kind: "results", matches: [first] });
     assert.equal(resultRows().length, 1);
     assert.equal(resultRows()[0].querySelector("mark").textContent, "needle");
+    assert.equal(resultRows()[0].querySelector("code span"), null);
     await emit(request, { kind: "results", matches: [second] });
     await emit(request, { kind: "finished", summary: { partial: true, skipped: 0 } });
     assert.match(document.querySelector('[role="status"]').textContent, /Partial results/);
     assert.equal(resultRows().length, 2);
+    const javaCode = resultRows()[1].querySelector("code");
+    for (let attempt = 0; attempt < 50 && !javaCode.querySelector("span"); attempt++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    const keyword = () =>
+      [...javaCode.querySelectorAll("span")].find((el) => el.textContent === "public");
+    assert.ok(keyword()?.className);
+    const darkClass = keyword().className;
+    assert.equal(javaCode.textContent, java);
+    assert.equal(javaCode.querySelector("mark").textContent, "needle");
+    light = true;
+    await act(async () => mount());
+    assert.ok(keyword()?.className);
+    assert.notEqual(keyword().className, darkClass);
+    assert.equal(javaCode.querySelector("mark").textContent, "needle");
+    assert.equal(started.at(-1), request);
     await key("ArrowDown");
     assert.equal(resultRows()[1].getAttribute("aria-selected"), "true");
     previewChanged = true;

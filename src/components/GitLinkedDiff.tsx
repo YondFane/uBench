@@ -1,0 +1,248 @@
+import { useImperativeHandle, useLayoutEffect, useRef } from "react";
+import type { ReactNode, Ref } from "react";
+import {
+  linkedScrollOffset,
+  type DiffAnchor,
+  type DiffLine,
+  type DiffSide,
+  type LinkedDiffLayout,
+} from "../lib/git-diff";
+import { tx } from "../lib/i18n";
+
+export type GitLinkedDiffHandle = { jump: (index: number) => void };
+
+const sides = ["before", "after"] as const;
+const navigationInset = 8;
+
+export function GitLinkedDiff({
+  ref,
+  layout,
+  wrap,
+  renderLine,
+  onActiveBlock,
+}: {
+  ref?: Ref<GitLinkedDiffHandle>;
+  layout: LinkedDiffLayout;
+  wrap: boolean;
+  renderLine: (line: DiffLine, side: DiffSide, index: number) => ReactNode;
+  onActiveBlock?: (index: number) => void;
+}) {
+  const paneLabels = { before: tx("修改前"), after: tx("修改后") };
+  const beforeRef = useRef<HTMLDivElement>(null);
+  const afterRef = useRef<HTMLDivElement>(null);
+  const bandsRef = useRef<SVGSVGElement>(null);
+  const jump = useRef<(index: number) => void>(null);
+  const remeasure = useRef<() => void>(null);
+  const activeBlock = useRef(0);
+  useImperativeHandle(ref, () => ({ jump: (index) => jump.current?.(index) }), []);
+
+  useLayoutEffect(() => {
+    const before = beforeRef.current;
+    const after = afterRef.current;
+    const bands = bandsRef.current;
+    const beforeTable = before?.querySelector("table");
+    const afterTable = after?.querySelector("table");
+    if (!before || !after || !bands || !beforeTable || !afterTable) return;
+
+    const panes = { before, after };
+    const tables = { before: beforeTable, after: afterTable };
+    const gutter = bands;
+    const pendingScroll: Partial<Record<DiffSide, number>> = {};
+    const paths = [...bands.querySelectorAll("path")];
+    let anchors: DiffAnchor[] = [];
+    let bounds: LinkedDiffLayout["blocks"] = [];
+    let source: DiffSide = "before";
+    let sourceTop = 0;
+    let visible = new Set<number>();
+    let width = 0;
+    let height = 0;
+    let frame = 0;
+    let needsMeasurement = true;
+
+    function setScroll(side: DiffSide, top: number) {
+      const pane = panes[side];
+      const previous = pane.scrollTop;
+      pane.scrollTop = Math.max(0, top);
+      if (pane.scrollTop !== previous) pendingScroll[side] = pane.scrollTop;
+    }
+
+    function setActive(index: number) {
+      activeBlock.current = index;
+      onActiveBlock?.(index);
+    }
+
+    function draw() {
+      const leftScroll = panes.before.scrollTop;
+      const rightScroll = panes.after.scrollTop;
+      const center = width / 2;
+      const nextVisible = new Set<number>();
+      for (let index = 0; index < bounds.length; index++) {
+        const block = bounds[index];
+        const [leftTop, leftEnd] = block.before;
+        const [rightTop, rightEnd] = block.after;
+        const topLeft = leftTop - leftScroll;
+        const topRight = rightTop - rightScroll;
+        if (topLeft > height && topRight > height) break;
+        const endLeft = leftEnd - leftScroll;
+        const endRight = rightEnd - rightScroll;
+        if (endLeft < 0 && endRight < 0) continue;
+
+        nextVisible.add(index);
+        const path = paths[index];
+        path.setAttribute(
+          "d",
+          `M0 ${topLeft} C${center} ${topLeft} ${center} ${topRight} ${width} ${topRight}
+           L${width} ${endRight} C${center} ${endRight} ${center} ${endLeft} 0 ${endLeft} Z`,
+        );
+        path.toggleAttribute("data-active", index === activeBlock.current);
+      }
+      for (const index of visible) if (!nextVisible.has(index)) paths[index].removeAttribute("d");
+      visible = nextVisible;
+    }
+
+    function measure() {
+      function rowOffsets(table: HTMLTableElement) {
+        const rect = table.getBoundingClientRect();
+        return [...table.rows]
+          .map((row) => row.getBoundingClientRect().top - rect.top)
+          .concat(rect.height);
+      }
+      const left = rowOffsets(tables.before);
+      const right = rowOffsets(tables.after);
+      const nextAnchors = layout.anchors.map(({ before, after }) => ({
+        before: left[before],
+        after: right[after],
+      }));
+      bounds = layout.blocks.map(({ before, after }) => ({
+        before: [left[before[0]], left[before[1]]],
+        after: [right[after[0]], right[after[1]]],
+      }));
+      ({ width, height } = gutter.getBoundingClientRect());
+      if (
+        anchors.length &&
+        nextAnchors.some((anchor, index) =>
+          sides.some((side) => anchor[side] !== anchors[index][side]),
+        )
+      ) {
+        // Preserve the source pane's position within the same context interval after reflow.
+        // 重排后保留源代码列在同一上下文区间中的位置。
+        const reflow = nextAnchors.map((anchor, index) => ({
+          before: anchors[index][source],
+          after: anchor[source],
+        }));
+        setScroll(source, linkedScrollOffset(reflow, "before", sourceTop));
+        sourceTop = panes[source].scrollTop;
+        setScroll(
+          source === "before" ? "after" : "before",
+          linkedScrollOffset(nextAnchors, source, sourceTop),
+        );
+      }
+      anchors = nextAnchors;
+    }
+
+    function update() {
+      frame = 0;
+      if (needsMeasurement) {
+        needsMeasurement = false;
+        measure();
+      }
+      draw();
+    }
+
+    function scheduleUpdate() {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    }
+
+    function scheduleMeasurement() {
+      needsMeasurement = true;
+      scheduleUpdate();
+    }
+
+    function sync(side: DiffSide) {
+      const top = panes[side].scrollTop;
+      const expected = pendingScroll[side];
+      delete pendingScroll[side];
+      // Ignore the follower's scroll event so it cannot move the source pane.
+      // 忽略跟随列的滚动事件，避免反向移动源代码列。
+      if (expected !== undefined && Math.abs(top - expected) < 0.5) return;
+      source = side;
+      sourceTop = top;
+      setScroll(side === "before" ? "after" : "before", linkedScrollOffset(anchors, side, top));
+      let index = 0;
+      while (index + 1 < bounds.length && bounds[index + 1][side][0] <= top + navigationInset) {
+        index++;
+      }
+      if (index !== activeBlock.current) setActive(index);
+      scheduleUpdate();
+    }
+
+    jump.current = (index) => {
+      if (!bounds[index]) return;
+      for (const side of sides) setScroll(side, bounds[index][side][0] - navigationInset);
+      sourceTop = panes[source].scrollTop;
+      setActive(index);
+      scheduleUpdate();
+    };
+    const onBefore = () => sync("before");
+    const onAfter = () => sync("after");
+    before.addEventListener("scroll", onBefore, { passive: true });
+    after.addEventListener("scroll", onAfter, { passive: true });
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleMeasurement);
+    for (const element of [before, after, beforeTable, afterTable, bands])
+      observer?.observe(element);
+
+    sourceTop = panes[source].scrollTop;
+    remeasure.current = scheduleMeasurement;
+    setActive(Math.min(activeBlock.current, Math.max(0, layout.blocks.length - 1)));
+    update();
+    return () => {
+      jump.current = null;
+      remeasure.current = null;
+      observer?.disconnect();
+      before.removeEventListener("scroll", onBefore);
+      after.removeEventListener("scroll", onAfter);
+      window.cancelAnimationFrame(frame);
+      for (const path of paths) path.removeAttribute("d");
+    };
+  }, [layout, onActiveBlock]);
+
+  useLayoutEffect(() => {
+    remeasure.current?.();
+  }, [wrap]);
+
+  return (
+    <>
+      {sides.map((side) => (
+        <div key={side} className="git-linked-heading" data-side={side}>
+          {paneLabels[side]}
+        </div>
+      ))}
+      {sides.map((side) => (
+        <div
+          key={side}
+          className="git-linked-pane"
+          data-side={side}
+          tabIndex={0}
+          role="region"
+          aria-label={paneLabels[side]}
+          ref={side === "before" ? beforeRef : afterRef}
+        >
+          <table className="git-diff-table">
+            <tbody>{layout.rows[side].map((line, index) => renderLine(line, side, index))}</tbody>
+          </table>
+        </div>
+      ))}
+      <svg ref={bandsRef} className="git-linked-bands" aria-hidden="true">
+        {layout.blocks.map(({ before, after }, index) => (
+          <path
+            key={index}
+            data-kind={
+              before[0] === before[1] ? "added" : after[0] === after[1] ? "removed" : "modified"
+            }
+          />
+        ))}
+      </svg>
+    </>
+  );
+}

@@ -161,6 +161,7 @@ const toolbarPaths = {
   java: "M12 2 3.34 7v10L12 22l8.66-5V7ZM12 6v6M8.6 8.8a5 5 0 1 0 6.8 0",
   commit: "M3 12h5.5m7 0H21M8.5 12a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0Z",
   compare: "M12 3v18M3 7h6L6 4m3 3-3 3m15 7h-6l3-3m-3 3 3 3",
+  wrap: "M4 5h16M4 10h13a3.5 3.5 0 0 1 0 7H9m0 0 3-3m-3 3 3 3M4 17h2",
   previous: "m14 6-6 6 6 6",
   next: "m10 6 6 6-6 6",
   expandAll: "M4 5v14h5M4 8h5M13 12h8M17 8v8",

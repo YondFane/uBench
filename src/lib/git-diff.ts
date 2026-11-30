@@ -112,6 +112,72 @@ export function sideBySideDiff(lines: readonly DiffLine[]): DiffSplitRow[] {
   return rows;
 }
 
+export type DiffSide = "before" | "after";
+export type DiffAnchor = Record<DiffSide, number>;
+export interface LinkedDiffLayout {
+  rows: Record<DiffSide, DiffLine[]>;
+  blocks: Record<DiffSide, [start: number, end: number]>[];
+  anchors: DiffAnchor[];
+  counts: Record<"added" | "removed", number>;
+}
+
+export function linkedDiffLayout(lines: readonly DiffLine[]): LinkedDiffLayout {
+  const rows: LinkedDiffLayout["rows"] = { before: [], after: [] };
+  const blocks: LinkedDiffLayout["blocks"] = [];
+  const anchors: DiffAnchor[] = [{ before: 0, after: 0 }];
+  const counts = { added: 0, removed: 0 };
+  const lengths = () => ({ before: rows.before.length, after: rows.after.length });
+  let start: DiffAnchor | null = null;
+  let changedSide: DiffSide | null = null;
+
+  function finishBlock() {
+    if (!start) return;
+    blocks.push({
+      before: [start.before, rows.before.length],
+      after: [start.after, rows.after.length],
+    });
+    start = changedSide = null;
+  }
+
+  for (const line of lines) {
+    if (line.kind === "added" || line.kind === "removed") {
+      start ??= lengths();
+      counts[line.kind]++;
+      changedSide = line.kind === "added" ? "after" : "before";
+      rows[changedSide].push(line);
+    } else if (line.kind === "no-newline" && changedSide) {
+      rows[changedSide].push(line);
+    } else {
+      finishBlock();
+      if (rows.before.length || rows.after.length) anchors.push(lengths());
+      rows.before.push(line);
+      rows.after.push(line);
+    }
+  }
+  finishBlock();
+  if (lines.length) anchors.push(lengths());
+  return { rows, blocks, anchors, counts };
+}
+
+export function linkedScrollOffset(anchors: readonly DiffAnchor[], side: DiffSide, offset: number) {
+  if (!anchors.length) return offset;
+  const other = side === "before" ? "after" : "before";
+  if (offset <= anchors[0][side]) return anchors[0][other];
+  let low = 0;
+  let high = anchors.length - 1;
+  while (low + 1 < high) {
+    const middle = (low + high) >>> 1;
+    if (anchors[middle][side] <= offset) low = middle;
+    else high = middle;
+  }
+  const start = anchors[low];
+  const end = anchors[high];
+  if (offset <= start[side]) return start[other];
+  if (offset >= end[side]) return end[other];
+  const progress = (offset - start[side]) / (end[side] - start[side]);
+  return start[other] + progress * (end[other] - start[other]);
+}
+
 export type DiffToken = { text: string; classes: string };
 
 export function highlightDiffLines(

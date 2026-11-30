@@ -1855,10 +1855,15 @@ Single-file text diffs fold the repeated Git file header by default. Use **Git f
 compact toolbar to show the original path and index lines. Rename and mode information, binary
 messages and multi-file boundaries remain visible.
 
-Long lines scroll horizontally by default. Use the bottom scrollbar or Shift+wheel. In side-by-side
-view both columns move together while line numbers, change markers and the Before/After headings
-stay in place. Unified diff shows old and new line numbers. **Word wrap** wraps long lines inside
-the code column and keeps paired rows aligned. It stays selected while the Git panel is open.
+Choose **Linked diff** in the toolbar to give each column its own layout. Colored bands connect
+replacement blocks and mark where insertions or deletions occur on the opposite side. The toolbar
+shows added and removed line counts. Use the up and down arrows beside the change count to jump
+between change blocks. Scroll either column to follow the matching context in the other.
+
+Linked diff turns on **Word wrap** by default. Unified and side-by-side diffs start with horizontal
+scrolling. Use the bottom scrollbar or Shift+wheel when wrapping is off. Line numbers and change
+markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
+paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel is open.
 
 Code coloring follows the selected file type and interface theme. Each change block is highlighted
 from its before and after text. Unknown types, binary messages and diffs above the file editor's
@@ -1869,6 +1874,12 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
+  using a temporary Git repository. Checks covered context-based scrolling from both columns, change
+  navigation, wrapping and font-size changes, and dark and light layouts. Linked diff uses the
+  context included in the patch and is available for text changes. Native macOS and Windows
+  validation is pending.
 
 - A Linux desktop check with a temporary repository verified file-header folding, reopening the
   header in both views and retaining binary notices. At a 1,440 px window width, the Java fixture's
@@ -2187,8 +2198,9 @@ and Ctrl+Alt+F on Windows and Linux. The dialog shows the selected root, includi
 is a subdirectory of a Git repository.
 
 - **Contents** searches saved text. Use Match case, Whole word, Regular expression or a file filter
-  such as `*.py,*.md`. Each result shows a highlighted excerpt on the left and its file name and
-  line number on the right. Hover over a result for its relative path.
+  such as `*.py,*.md`. Each result shows a syntax-colored excerpt on the left and its file name and
+  line number on the right. Matches keep a distinct background. Unrecognized file types use plain
+  text with the same match marker. Hover over a result for its relative path.
 - **File name** searches names and relative paths. Exact names and name prefixes appear first among
   the returned results. Files → Quick open remains available with its own shortcut.
 - Results appear above a full-width, read-only code preview. Press Up or Down to select, Enter or
@@ -2205,8 +2217,12 @@ or oversized files.
 
 #### Validation and limits
 
+- An isolated Linux Tauri/WebKitGTK app verified colored Java and Python result rows and plain text
+  fallback in dark and light themes. Checks covered Unicode match offsets, matches spanning multiple
+  syntax tokens and consistent colors in the read-only preview. Result coloring uses each returned
+  excerpt. Syntax that depends on surrounding lines may display differently from the preview.
 - JavaScript and Rust tests cover matching, Unicode highlights, stale queries and previews, and
-  opening the selected line. The frontend suite passes 391 tests with 10 skipped. The Rust backend
+  opening the selected line. The frontend suite passes 402 tests with 10 skipped. The Rust backend
   passes 170 with 10 ignored.
 - An isolated Linux desktop app verifies the toolbar, shortcut, Files panel and command palette
   entries, a linked Git Worktree, an external edit that moves a match, and dark and narrow light

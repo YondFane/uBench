@@ -22,6 +22,7 @@ import {
   compactDiffFileHeader,
   hasCurrentWorkingDiff,
   isStaleWorkingDiffError,
+  linkedDiffLayout,
   parseGitDiff,
 } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
@@ -39,6 +40,7 @@ import {
   type GitCommitVersion,
 } from "../lib/git-commit";
 import { GitDiffContent } from "./GitDiffContent";
+import type { GitLinkedDiffHandle } from "./GitLinkedDiff";
 import { referenceView, type GitReference } from "../lib/git-references";
 import {
   changeParents,
@@ -235,6 +237,23 @@ export function GitPanel({
   // 变更文件默认使用左右对比，刷新时保留手动选择的布局。
   const sideBySide = tab === "changes" ? selection !== unifiedChange : preferredSideBySide;
   const [diffWrap, setDiffWrap] = useState(false);
+  const [showLinkedDiff, setShowLinkedDiff] = useState(false);
+  const [linkedWrap, setLinkedWrap] = useState(true);
+  const [activeBlock, setActiveBlock] = useState(0);
+  const linkedRef = useRef<GitLinkedDiffHandle>(null);
+  const visibleDiffLines = showDiffFileHeader ? diffLines : compactLines;
+  const canLink = useMemo(
+    () => visibleDiffLines.some((line) => line.kind === "added" || line.kind === "removed"),
+    [visibleDiffLines],
+  );
+  const linked = useMemo(
+    () => (showLinkedDiff && canLink ? linkedDiffLayout(visibleDiffLines) : null),
+    [showLinkedDiff, canLink, visibleDiffLines],
+  );
+  const wrap = linked ? linkedWrap : diffWrap;
+  const compareLabel = linked || sideBySide ? tx("切换统一 Diff") : tx("切换左右对比");
+  const blockCount = linked?.blocks.length ?? 0;
+  const currentBlock = Math.min(activeBlock, blockCount - 1);
   const [diffFocused, setDiffFocused] = useState(false);
   const closeDiff = useCallback(() => {
     setSelection(null);
@@ -998,13 +1017,33 @@ export function GitPanel({
     }
   }
   const diffView = selection && (
-    <section className="git-diff" aria-label={tx("{p0} 的差异", { p0: selection.path })}>
+    <section
+      className="git-diff"
+      data-linked={!!linked || undefined}
+      aria-label={tx("{p0} 的差异", { p0: selection.path })}
+    >
       <header>
         <span className="git-diff-path" title={selection.path}>
           {selection.path}
         </span>
+        {linked && (
+          <div className="git-linked-counts">
+            <span data-kind="added" aria-label={tx("新增 {p0} 行", { p0: linked.counts.added })}>
+              +{linked.counts.added}
+            </span>
+            <span
+              data-kind="removed"
+              aria-label={tx("删除 {p0} 行", { p0: linked.counts.removed })}
+            >
+              −{linked.counts.removed}
+            </span>
+          </div>
+        )}
         <div className="git-diff-actions">
           <button
+            className="git-diff-compact-action"
+            aria-label={tx("复制 Diff")}
+            title={tx("复制 Diff")}
             disabled={!diff}
             onClick={() => {
               if (diff)
@@ -1013,7 +1052,8 @@ export function GitPanel({
                   .catch((reason) => setError(gitReadError(reason)));
             }}
           >
-            {tx("复制 Diff")}
+            <ToolbarIcon name="copy" />
+            <span>{tx("复制 Diff")}</span>
           </button>
           {compactLines.length !== diffLines.length && (
             <button
@@ -1027,21 +1067,67 @@ export function GitPanel({
               <ToolbarIcon name="info" />
             </button>
           )}
+          {canLink && (
+            <button
+              type="button"
+              aria-pressed={!!linked}
+              onClick={() => setShowLinkedDiff(!linked)}
+            >
+              {tx("连线对比")}
+            </button>
+          )}
           <button
             className="icon-button"
-            title={sideBySide ? tx("切换统一 Diff") : tx("切换左右对比")}
-            aria-label={sideBySide ? tx("切换统一 Diff") : tx("切换左右对比")}
-            aria-pressed={sideBySide}
+            title={compareLabel}
+            aria-label={compareLabel}
+            aria-pressed={!linked && sideBySide}
             onClick={() => {
-              setPreferredSideBySide(!sideBySide);
-              if (tab === "changes") setUnifiedChange(sideBySide ? selection : null);
+              const next = !linked && !sideBySide;
+              setShowLinkedDiff(false);
+              setPreferredSideBySide(next);
+              if (tab === "changes") setUnifiedChange(next ? null : selection);
             }}
           >
             <ToolbarIcon name="compare" />
           </button>
-          <button aria-pressed={diffWrap} onClick={() => setDiffWrap((value) => !value)}>
-            {tx("自动换行")}
+          <button
+            className="git-diff-compact-action"
+            aria-label={tx("自动换行")}
+            title={tx("自动换行")}
+            aria-pressed={wrap}
+            onClick={() => (linked ? setLinkedWrap(!wrap) : setDiffWrap(!wrap))}
+          >
+            <ToolbarIcon name="wrap" />
+            <span>{tx("自动换行")}</span>
           </button>
+          {linked && (
+            <div className="git-linked-navigation">
+              <button
+                className="icon-button"
+                title={tx("上一个改动")}
+                aria-label={tx("上一个改动")}
+                disabled={currentBlock <= 0}
+                onClick={() => linkedRef.current?.jump(currentBlock - 1)}
+              >
+                <ToolbarIcon name="previous" />
+              </button>
+              <output
+                aria-label={tx("改动 {p0} / {p1}", { p0: currentBlock + 1, p1: blockCount })}
+                aria-live="off"
+              >
+                {currentBlock + 1} / {blockCount}
+              </output>
+              <button
+                className="icon-button"
+                title={tx("下一个改动")}
+                aria-label={tx("下一个改动")}
+                disabled={currentBlock >= blockCount - 1}
+                onClick={() => linkedRef.current?.jump(currentBlock + 1)}
+              >
+                <ToolbarIcon name="next" />
+              </button>
+            </div>
+          )}
           <button
             className="icon-button"
             title={tx("上一个文件")}
@@ -1107,12 +1193,15 @@ export function GitPanel({
           )}
           {diff.text ? (
             <GitDiffContent
-              key={JSON.stringify([selection.path, selection.mode, sideBySide])}
+              key={JSON.stringify([selection.path, selection.mode, !!linked, sideBySide])}
               path={selection.path}
-              lines={showDiffFileHeader ? diffLines : compactLines}
+              lines={visibleDiffLines}
               patchLength={patch.length}
               sideBySide={sideBySide}
-              wrap={diffWrap}
+              wrap={wrap}
+              linked={linked}
+              linkedRef={linkedRef}
+              onActiveBlock={setActiveBlock}
               light={light}
             />
           ) : (
