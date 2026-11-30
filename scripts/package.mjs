@@ -30,7 +30,7 @@ const help = `Usage: pnpm package [options]
 Build installers on the current OS (macOS: app + dmg; Windows: nsis + msi).
 Install dependencies first: pnpm install --frozen-lockfile
 
-  --release TAG       Enable online updates (uTerm-vMAJOR.MINOR.PATCH)
+  --release TAG       Enable online updates (uBench-vMAJOR.MINOR.PATCH)
   --repository REPO   Public GitHub owner/repository for updates
   --key-path PATH     Updater private key (default: ~/.tauri/uterm.key; .pub alongside)
   --debug             Build a debug package instead of release

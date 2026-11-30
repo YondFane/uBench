@@ -15,9 +15,14 @@ test(
     const bytes = readFileSync(join(process.env.SystemRoot, "System32", "cmd.exe"));
     const hash = createHash("sha256").update(bytes).digest("hex");
     const requests = [];
+    const downloadPaths = [];
     let mode = "interrupted";
     const server = createServer((request, response) => {
       if (request.url.includes("latest.json")) {
+        if (mode === "legacy" && request.url.includes("uBench-updates")) {
+          response.writeHead(404).end();
+          return;
+        }
         response.end(
           JSON.stringify({
             version: "1.2.3",
@@ -29,6 +34,7 @@ test(
         );
         return;
       }
+      downloadPaths.push(request.url);
       requests.push(request.headers.range ?? "full");
       if (mode === "missing") {
         response.writeHead(404);
@@ -65,7 +71,7 @@ test(
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const fixture = join(root, "installer.ps1");
     const source = readFileSync(resolve("scripts/install/install.ps1"), "utf8").replace(
-      "https://github.com/YondFane/uTerm/releases/download",
+      "https://github.com/YondFane/uBench/releases/download",
       `http://127.0.0.1:${server.address().port}`,
     );
     writeFileSync(
@@ -100,6 +106,7 @@ test(
       let result = await run();
       assert.equal(result.code, 0, result.output);
       assert.deepEqual(requests, ["full", "full", "bytes=8-"]);
+      assert.equal(downloadPaths[0], "/uBench-v1.2.3/uBench-1.2.3-windows-x86_64-setup.exe");
       result = await run();
       assert.equal(result.code, 0, result.output);
       assert.equal(requests.length, 3);
@@ -124,6 +131,7 @@ test(
         assert.equal(result.code, 0, result.output);
       }
       assert.equal(requests.length, previous + 2, "older feeds use fresh downloads");
+      assert.equal(downloadPaths.at(-1), "/uTerm-v1.2.3/uTerm-1.2.3-windows-x86_64-setup.exe");
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

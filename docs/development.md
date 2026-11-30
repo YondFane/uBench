@@ -165,14 +165,14 @@ For development validation, run `node scripts/install/cli.mjs --help`.
 Installer payloads support bounded retries. Feeds with installer size and SHA-256 also enable resume
 and verified complete-cache reuse; older feeds still install using fresh downloads.
 
-Caches are stored in `%LOCALAPPDATA%/uTerm/installer-cache-v1` on Windows or
+Caches are stored in `%LOCALAPPDATA%/uBench/installer-cache-v1` on Windows or
 `~/Library/Caches/sh.uterm.desktop/installer-cache-v1` on macOS, keeping up to four files and
 pruning inactive files older than seven days on subsequent use. After forcibly terminating the macOS
 script, confirm no installer is running before removing its cached `installer.lock` directory.
 
 Scripts live in `scripts/install/`; the remote commands read scripts from the `release` branch. You
 can also download installers manually from
-[Releases](https://github.com/YondFane/uTerm/releases).
+[Releases](https://github.com/YondFane/uBench/releases).
 
 ## Project website
 
@@ -183,7 +183,7 @@ themes, stable downloads and installation-command copying.
 Presentation media and provenance live in `site/media/`; upload its `social-preview.png` separately
 for GitHub's repository social preview.
 
-Run `pnpm site:dev` to preview at `http://127.0.0.1:1431/uTerm/` and `pnpm site:check` to verify
+Run `pnpm site:dev` to preview at `http://127.0.0.1:1431/uBench/` and `pnpm site:check` to verify
 interactions; `UTERM_SITE_PORT` overrides the preview port.
 
 Before deployment, select **GitHub Actions** as Source under repository Settings → Pages → Build and
@@ -240,7 +240,14 @@ issue; see the [Rust issue](https://github.com/rust-lang/rust/issues/157750). Th
 only to that build and does not change project configuration.
 
 The release workflow builds Windows x64 and macOS ARM64/x64. Create reviewed
-`uTerm-vMAJOR.MINOR.PATCH` tags from `release`, push the branch first, then the tag.
+`uBench-vMAJOR.MINOR.PATCH` tags from `release`, push the branch first, then the tag.
+
+Rename the repository to `YondFane/uBench` in GitHub before the first `uBench-v*` release. Update
+the local remote with `git remote set-url origin https://github.com/YondFane/uBench.git` and
+verify the Pages site at `https://yondfane.github.io/uBench/`. Keep the old repository name
+available for GitHub's redirect so installed uTerm clients can reach the legacy update channel.
+Publish the bundled npm installer with the updated scripts before advancing the feeds if the
+published npm package still constructs `uTerm-v*` download URLs.
 
 Configure `DESKTOP_UPDATER_PUBLIC_KEY`, `DESKTOP_UPDATER_PRIVATE_KEY` and
 `DESKTOP_UPDATER_KEY_PASSWORD` in CI. Windows certificate signing additionally uses

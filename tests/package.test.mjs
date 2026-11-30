@@ -67,7 +67,7 @@ test("packaging rejects cross-OS targets, invalid formats and incomplete options
 });
 
 test("local release packaging enables updater artifacts on supported OS architectures", () => {
-  const options = ["--release", "uTerm-v1.2.3", "--repository", "test-owner/uterm", "--dry-run"];
+  const options = ["--release", "uBench-v1.2.3", "--repository", "test-owner/uterm", "--dry-run"];
   for (const [os, arch, triple, target, bundles] of [
     ["win32", "x64", "x86_64-pc-windows-msvc", "windows-x86_64", "nsis"],
     ["darwin", "arm64", "aarch64-apple-darwin", "darwin-aarch64", "app,dmg"],

@@ -3,254 +3,189 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
     <title>uBench screenshot tour</title>
     <style>
       * {
         box-sizing: border-box;
       }
       body {
-        margin: 0;
-        height: 100vh;
-        padding: 20px 28px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        background: #0d1117;
-        color: #f0f3f6;
+        background: #101210;
+        color: #eff1eb;
         font:
-          16px/1.5 "Segoe UI",
+          16px/1.55 system-ui,
           sans-serif;
+        margin: 0;
+      }
+      main {
+        width: min(100% - 32px, 1260px);
+        margin: 24px auto;
       }
       header {
         display: flex;
-        justify-content: space-between;
         align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid #343931;
+      }
+      a {
+        color: #bccdb2;
       }
       .brand {
         display: flex;
         align-items: center;
-        gap: 12px;
-        font-size: 26px;
+        gap: 9px;
+        font-size: 20px;
         font-weight: 650;
-      }
-      .brand img {
-        width: 32px;
-        height: 32px;
-      }
-      .badge {
-        font:
-          12px/1.4 Consolas,
-          monospace;
-        color: #b7c4d3;
-        letter-spacing: 0.06em;
-      }
-      .viewport {
-        position: relative;
-        flex: 1;
-        min-height: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .capture {
-        position: relative;
-        width: min(100%, calc((100vh - 220px) * 1.708));
-        height: auto;
-        aspect-ratio: 1283 / 751;
-        border-radius: 8px;
-        box-shadow: 0 16px 50px #0007;
-      }
-      .capture > img {
-        width: 100%;
-        height: 100%;
-        display: block;
-        border-radius: 8px;
-      }
-      .highlight {
-        position: absolute;
-        border: 3px solid #8fbfff;
-        border-radius: 6px;
-        box-shadow:
-          0 0 0 9999px #0004,
-          0 0 24px #509bff44;
-        pointer-events: none;
-      }
-      .capture {
-        overflow: hidden;
-      }
-      footer {
-        min-height: 106px;
-        display: grid;
-        grid-template-columns: 1fr auto;
-        column-gap: 24px;
-        align-items: center;
+        color: inherit;
+        text-decoration: none;
       }
       h1 {
-        font-size: 24px;
-        line-height: 1.25;
-        margin: 0 0 6px;
+        font-size: clamp(22px, 4vw, 32px);
+        margin: 20px 0 2px;
       }
       p {
-        color: #b7c4d3;
-        font-size: 16px;
-        margin: 0;
-        max-width: 920px;
+        color: #c8cec3;
+        margin: 0 0 14px;
       }
       nav {
         display: flex;
         gap: 6px;
+        flex-wrap: wrap;
+        margin: 16px 0 20px;
       }
       button {
-        width: 32px;
-        height: 32px;
-        color: #b7c4d3;
-        border: 1px solid #4a5666;
-        border-radius: 50%;
-        background: transparent;
+        padding: 7px 11px;
+        border: 1px solid #4b5247;
+        border-radius: 5px;
+        background: #20241f;
+        color: inherit;
+        font: inherit;
+        font-size: 14px;
         cursor: pointer;
       }
-      button[aria-pressed="true"] {
-        color: #0d1117;
-        background: #8fbfff;
-        border-color: #8fbfff;
+      button[aria-current="step"] {
+        background: #c8d8bd;
+        border-color: #c8d8bd;
+        color: #161c14;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #b7cbff;
+        outline-offset: 3px;
+      }
+      .capture {
+        display: block;
+      }
+      .capture img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid #464b42;
+        border-radius: 7px;
       }
       .note {
-        color: #748398;
-        font-size: 11px;
-        margin-top: 5px;
-      }
-      @media (max-width: 700px) {
-        body {
-          padding: 12px;
-        }
-        h1 {
-          font-size: 18px;
-        }
-        p {
-          font-size: 13px;
-        }
-        footer {
-          grid-template-columns: 1fr;
-          gap: 8px;
-        }
-        .badge {
-          max-width: 150px;
-          text-align: right;
-          font-size: 10px;
-        }
-        .capture {
-          width: min(100%, calc((100vh - 260px) * 1.708));
-        }
+        font-size: 13px;
+        margin-top: 12px;
       }
     </style>
   </head>
   <body>
-    <header>
-      <div class="brand"><img src="../icon.svg" alt="" />uBench</div>
-      <div class="badge">WINDOWS APP · SAMPLE PROJECT<br />ANNOTATED SCREENSHOT TOUR</div>
-    </header>
-    <div class="viewport">
-      <div class="capture">
+    <main>
+      <header>
+        <a class="brand" href="../"
+          ><img src="../icon.svg" alt="" width="28" height="28" />uBench</a
+        >
+        <a id="back" href="../">Back to the website</a>
+      </header>
+      <nav id="steps" aria-label="Screenshots"></nav>
+      <div aria-live="polite">
+        <h1 id="heading">Workspace</h1>
+        <p id="description">Group projects and review local files in the editor.</p>
+      </div>
+      <a id="capture" class="capture" href="./workspace.png">
         <img
           src="./workspace.png"
-          alt="Actual uBench Windows app with a disposable sample project"
+          width="1440"
+          height="873"
+          alt="uBench workspace with a code editor and Git changes"
         />
-        <div class="highlight"></div>
-      </div>
-    </div>
-    <footer>
-      <div>
-        <h1></h1>
-        <p></p>
-        <div class="note">
-          Real local shell output · No model requests or remote connections · English interface
-          shown
-        </div>
-      </div>
-      <nav aria-label="Tour steps"></nav>
-    </footer>
+      </a>
+      <p class="note" id="note">Linux desktop app with the Harbor API sample project.</p>
+    </main>
     <script>
-      const language = new URL(location.href).searchParams.get("lang") === "zh-CN" ? "zh-CN" : "en";
+      const chinese = new URLSearchParams(location.search).get("lang") === "zh-CN";
+      const language = chinese ? "zh-CN" : "en";
+      const screenshots = [
+        "workspace.png",
+        "project-search.png",
+        "git-diff.png",
+        "git-history.png",
+        "run-tasks.png",
+      ];
+      const steps = chinese
+        ? [
+            ["项目工作区", "按工作区整理项目，在编辑器旁查看 Git 变更。"],
+            ["项目搜索", "按文件内容或名称查找，查看高亮结果和代码预览。"],
+            ["连线对比", "沿连接带查看改动，在中央行号之间拖动可调整两侧宽度。"],
+            ["Git 历史", "左侧是分支，中间是提交记录，右侧显示所选提交的文件。"],
+            ["运行列表", "在左侧切换任务，右侧查看高亮日志和可点击的本地服务链接。"],
+          ]
+        : [
+            [
+              "Workspace",
+              "Organize projects by workspace and review Git changes beside the code editor.",
+            ],
+            [
+              "Project search",
+              "Search file contents or names and review highlighted matches in the code preview.",
+            ],
+            [
+              "Linked diff",
+              "Follow the bands between changes. Drag between the line numbers to resize the columns.",
+            ],
+            [
+              "Git history",
+              "Browse branches on the left, commits in the middle and files from the selected commit on the right.",
+            ],
+            [
+              "Running tasks",
+              "Select a task on the left to see highlighted logs and local server links.",
+            ],
+          ];
       document.documentElement.lang = language;
-      const steps =
-        language === "en"
-          ? [
-              [
-                "01 · Keep a project in view",
-                "Terminals and Git Worktrees stay under their project in the sidebar.",
-                [1, 11, 18, 29],
-              ],
-              [
-                "02 · Keep local sessions together",
-                "The sample API and its real local tests run in grouped terminal panes.",
-                [19.4, 11.3, 52.2, 87],
-              ],
-              [
-                "03 · Find each Worktree",
-                "Each Worktree has its own directory, branch and sessions.",
-                [1, 29, 18, 10],
-              ],
-              [
-                "04 · Review project changes",
-                "The Git panel stays beside the running sessions, showing the sample file change.",
-                [72, 11, 27, 85],
-              ],
-              [
-                "05 · Return to your sessions",
-                "Quitting detaches the window. Reopen to reconnect; Close Session ends a process.",
-                [19.4, 11.3, 52.2, 87],
-              ],
-            ]
-          : [
-              ["01 · 保留项目上下文", "终端和 Git Worktree 都在所属项目下展开。", [1, 11, 18, 29]],
-              [
-                "02 · 集中管理本地会话",
-                "演示 API 与真实本地测试在分组终端中运行。",
-                [19.4, 11.3, 52.2, 87],
-              ],
-              [
-                "03 · 找到各个 Worktree",
-                "每个 Worktree 有各自的目录、分支与会话。",
-                [1, 29, 18, 10],
-              ],
-              [
-                "04 · 查看项目修改",
-                "Git 面板与运行中的会话并排显示，当前列出示例文件修改。",
-                [72, 11, 27, 85],
-              ],
-              [
-                "05 · 继续原有会话",
-                "退出应用只分离窗口，重开后可重新连接；关闭会话才终止进程。",
-                [19.4, 11.3, 52.2, 87],
-              ],
-            ];
-      if (language === "zh-CN") {
+      if (chinese) {
         document.title = "uBench 截图导览";
-        document.querySelector(".badge").textContent = "Windows 应用 · 演示项目 · 标注截图导览";
-        document.querySelector(".note").textContent =
-          "真实本地 Shell 输出 · 不请求模型或远程服务 · 截图界面为英文";
-        document.querySelector(".capture > img").alt = "真实 uBench Windows 应用中的临时演示项目";
-        document.querySelector("nav").setAttribute("aria-label", "导览步骤");
+        document.querySelector("#back").textContent = "返回官网";
+        document.querySelector("#note").textContent = "Linux 桌面应用与 Harbor API 演示项目。";
       }
-      const navigation = document.querySelector("nav");
-      steps.forEach((step, index) => {
+      for (const link of document.querySelectorAll("header a")) link.href = "../?lang=" + language;
+      const navigation = document.querySelector("#steps");
+      navigation.setAttribute("aria-label", chinese ? "截图" : "Screenshots");
+      const capture = document.querySelector("#capture");
+      const image = capture.querySelector("img");
+      const buttons = steps.map(([label], index) => {
         const button = document.createElement("button");
-        button.textContent = String(index + 1);
-        button.setAttribute("aria-label", step[0]);
-        button.addEventListener("click", () => show(index));
+        button.type = "button";
+        button.textContent = label;
+        button.addEventListener("click", () => showStep(index));
         navigation.append(button);
+        return button;
       });
-      function show(index) {
-        const [title, text, box] = steps[index];
-        document.querySelector("h1").textContent = title;
-        document.querySelector("footer p").textContent = text;
-        document.querySelector(".highlight").style.cssText =
-          `left:${box[0]}%;top:${box[1]}%;width:${box[2]}%;height:${box[3]}%`;
-        [...navigation.children].forEach((button, item) =>
-          button.setAttribute("aria-pressed", String(item === index)),
-        );
+      function showStep(index) {
+        const [label, description] = steps[index];
+        capture.href = "./" + screenshots[index];
+        image.src = capture.href;
+        image.alt = label;
+        document.querySelector("#heading").textContent = label;
+        document.querySelector("#description").textContent = description;
+        for (const [position, button] of buttons.entries()) {
+          if (position === index) button.setAttribute("aria-current", "step");
+          else button.removeAttribute("aria-current");
+        }
       }
-      show(0);
+      showStep(0);
     </script>
   </body>
 </html>

@@ -4,21 +4,18 @@
 
 # uBench
 
-**Your project. All together.**
+uBench is a desktop developer workbench for Windows and macOS. Organize terminals and coding agents
+by project, search and review changes, and keep Java, Python and frontend runs in view.
 
-A developer workbench for projects, coding agents, Git and remote development on Windows and macOS.
+If you already use uTerm, upgrade through **Settings → Software update**.
 
-uBench was previously called uTerm. Use **Settings → Software update** to upgrade an existing
-installation. Keep terminals, code, run tasks and data connections beside the project they belong
-to.
-
-**[Download uBench](https://yondfane.github.io/uTerm/?lang=en#download)** ·
-[Explore the website](https://yondfane.github.io/uTerm/?lang=en) · [简体中文](README.zh-CN.md) ·
+**[Download uBench](https://yondfane.github.io/uBench/?lang=en#download)** ·
+[Explore the website](https://yondfane.github.io/uBench/?lang=en) · [简体中文](README.zh-CN.md) ·
 [Feature guide](docs/features.md)
 
-![uBench on Windows with a sample project, split terminals, Git changes and a Worktree](site/media/workspace.png)
+![uBench workspace with a Git Worktree, the code editor and uncommitted files](site/media/workspace.png)
 
-_An actual Windows workspace with a disposable sample project and real local shell sessions._
+_uBench desktop app on Linux, with the Harbor API sample project._
 
 [Download](#download) · [Quick start](#quick-start) · [Workflows](#what-you-can-do) ·
 [Install commands](#one-line-installation) · [Development](#development) ·
@@ -26,20 +23,20 @@ _An actual Windows workspace with a disposable sample project and real local she
 
 ## Download
 
-| Your device         | Installer                                                                  |
-| ------------------- | -------------------------------------------------------------------------- |
-| Windows x64         | [Windows · .exe](https://yondfane.github.io/uTerm/?lang=en#download)       |
-| macOS Apple Silicon | [Apple Silicon · .dmg](https://yondfane.github.io/uTerm/?lang=en#download) |
-| macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=en#download)         |
+| Your device         | Installer                                                                   |
+| ------------------- | --------------------------------------------------------------------------- |
+| Windows x64         | [Windows · .exe](https://yondfane.github.io/uBench/?lang=en#download)       |
+| macOS Apple Silicon | [Apple Silicon · .dmg](https://yondfane.github.io/uBench/?lang=en#download) |
+| macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uBench/?lang=en#download)         |
 
 The website finds the matching installers from the latest stable release. You can also choose an
-installer on [GitHub Releases](https://github.com/YondFane/uTerm/releases/latest). Desktop
+installer on [GitHub Releases](https://github.com/YondFane/uBench/releases/latest). Desktop
 installers need no Node.js or Rust; downloads require GitHub access.
 
 macOS builds are not Apple-notarized. First launch may require approval in **System Settings →
 Privacy & Security**. On Windows, follow the installation wizard.
 
-Installers and in-app updates use the public `YondFane/uTerm` repository and require no GitHub
+Installers and in-app updates use the public `YondFane/uBench` repository and require no GitHub
 account.
 
 ## Quick start
@@ -78,98 +75,80 @@ beside **Databases** to add a connection.
 
 ## What you can do
 
-| Keep the work together | In uBench                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Projects & Agents**  | Organize terminals and Agents by workspace, project and Git Worktree. Split panes for parallel tasks.                     |
-| **Build & run**        | Build Java with Maven; run Java, Python and frontend projects with searchable logs and stop/restart controls.             |
-| **Files & Git**        | Review diffs and commits, edit files with conflict checks and draft recovery, preview PDF and Markdown with local images. |
-| **Remote & data**      | Open SSH/SFTP, browse Redis, and query MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB.                              |
+### Projects, terminals and agents
 
-File type icons appear in the file tree, Git change lists, comparison file lists, and file and diff
-tabs.
+Group local projects by workspace, pin frequent projects or assign color groups. Keep a separate set
+of sessions for each Git Worktree. Split the terminal to work in parallel and reconnect to
+background sessions when you reopen the app.
 
-Open **Git history** from the bottom left for branches and commits. The **Git** button on the right
-shows only the selected project or Worktree's uncommitted changes.
-[Git history guide](docs/features.md#git-commit-history).
+Launch an installed coding agent alongside your shells. Open **Global configuration** to browse
+Claude Code and Codex skills and rules.
+[Agent configuration guide](docs/features.md#global-agent-configuration)
 
-Select **Linked diff** in the diff toolbar to follow changes between two independently laid-out
-columns. Drag between the line numbers to resize either column. Select **Git file header** to see
-the original header lines. [Diff guide](docs/features.md#expanded-git-diffs).
+### Project search and files
 
-Check files in **Git → Changes**, expand **Commit**, and submit to the current local branch.
-[Git commit guide](docs/features.md#commit-selected-git-changes).
+Open **Project search** from the top bar. On macOS use `Cmd+Shift+F`, and on Windows or Linux use
+`Ctrl+Alt+F`. Search file contents or names in the current project or Worktree, filter by file
+pattern and see syntax highlighting in the matches and the read-only preview. Press Enter to open
+the selected line. [Project search guide](docs/features.md#project-search)
 
-Use **Project search** in the toolbar, or press Cmd+Shift+F on macOS or Ctrl+Alt+F on Windows and
-Linux, to search the selected local project or Worktree. Preview a result and open it in the editor.
-[Project search guide](docs/features.md#project-search).
+![Project search for load_workspace, with highlighted Python matches and a line preview](site/media/project-search.png)
 
-With PyCharm detected, choose **Working directory → Open in PyCharm** to open the selected local
-project or Worktree.
+Use the file tree to open and edit code with conflict checks and draft recovery. Preview Markdown
+and PDF in tabs. Use Notepad's outline to navigate longer Markdown notes.
 
-In the file tree, New file opens a dialog for the file name. Delete opens a confirmation dialog for
-files and folders. File tabs wrap onto new rows at their natural width. A name is shortened only
-when its tab cannot fit on a row. The file-tab context menu can close all, other, left or right file
-tabs.
+### Git changes and history
 
-In a local Git project, the file editor shows the author, time and subject for the cursor line. Use
-**Git line history** in the file toolbar to toggle it.
-[File editor guide](docs/features.md#view-the-current-lines-git-commit).
+Click a changed file to open the side-by-side diff. Choose **Linked diff** to connect corresponding
+changes across the two columns, then drag between the line numbers to resize either side. In
+**Changes**, select files to commit or roll back together.
+[Diff guide](docs/features.md#expanded-git-diffs)
+[Commit selected files](docs/features.md#commit-selected-git-changes)
 
-Select **All** in the sidebar and right-click a project to assign it to a color group. Color groups
-appear above Pinned, Active, Git changes and the collapsible workspace groups. Hover over a color
-group heading to clear all its marks. Use the SSH, Redis or Database category to browse its
-connections across all workspaces. The icon rail stays 42 px wide as you resize or collapse the
-sidebar list. Click a navigation category or use Ctrl+B (Cmd+B on macOS) to reopen the list.
+![Linked Git diff with line numbers in the center and bands connecting the changed Python lines](site/media/git-diff.png)
 
-The top bar and surrounding tools follow the selected sidebar category. Project tools are available
-in **All** and **Projects and sessions**. Open an SSH connection to browse its remote files.
+Open **Git history** to browse branches, commits and the selected commit's files in three resizable
+panes. [Git history guide](docs/features.md#git-commit-history)
 
-In Notepad, use the right-hand contents pane to jump between Markdown headings.
-[Notepad guide](docs/features.md#navigate-markdown-headings).
+![Git history with branches on the left, the commit graph in the middle and files on the right](site/media/git-history.png)
 
-Open **Global configuration** below **Notepad** to browse Claude Code and Codex skills and rules in
-a compact resource list beside the editor.
-[Global configuration guide](docs/features.md#global-agent-configuration).
+### Build, run and inspect logs
 
-**Run tasks stay with their projects.** The resizable bottom panel shows logs while the editor,
-terminal and inspector remain available above it. Open **Configure** in the panel header to edit
-launch settings in a dialog. Select a running task from the list on the left to show its highlighted
-log on the right. Closing the panel leaves the process running.
-[Run panel guide](docs/features.md#run-panel-and-frontend-scripts).
+Open the Java, Python or Frontend tool, then choose **Configure** to set up the project. Run Maven
+builds, Spring Boot or a JAR, use a Python interpreter or virtual environment, or run an npm, pnpm,
+Yarn or Bun project script.
 
-- **Java:** Maven builds, Spring Boot development runs and JAR launches. Full JDK 8/11/17/21 and
-  Maven tools install on demand. [Java and Maven guide](docs/features.md#java-and-maven-builds).
-- **Python:** Scripts, modules, FastAPI, Flask and Django using your Python 3 or virtual
-  environment. Prepare Python and project dependencies separately.
-  [Python and logs guide](docs/features.md#python-projects-and-logs).
+The bottom panel lists running tasks on the left and shows the selected task's color-highlighted
+output on the right. Use it to switch tasks, stop a process or open a local server link in the logs.
+Closing the panel leaves the process running.
+[Run panel guide](docs/features.md#run-panel-and-frontend-scripts)
 
-The interface supports English and Simplified Chinese, six palettes, configurable fonts and keyboard
-shortcuts. Data tools default to read-only with guarded editing. SQL and MongoDB require Java 17+
-and the selected drivers, managed on demand; Elasticsearch needs no additional runtime.
+![Running tasks panel showing the Harbor Dashboard task and its local server URL](site/media/run-tasks.png)
 
-[Read the full feature guide](docs/features.md) for usage, limits and platform validation.
+### Remote access and data
+
+Use system OpenSSH and SFTP to work with remote shells and files. Browse Redis, run SQL queries and
+inspect Elasticsearch or MongoDB. Data tools start in read-only mode. SQL and MongoDB use Java 17+
+and the corresponding drivers. [Full feature guide](docs/features.md)
 
 ### See the workflow
 
-[Open the five-step workspace tour](https://yondfane.github.io/uTerm/media/tour.html?lang=en) ·
-[Watch the 30-second tour](site/media/workflow.mp4)
-
-The tour annotates the actual Windows screenshot above. It is a screenshot tour rather than a
-continuous recording, with no model requests or remote-server connections.
-[Media details](site/media/README.md).
+[Open the five-screen tour](https://yondfane.github.io/uBench/media/tour.html?lang=en) ·
+[Watch the 30-second screenshot tour](site/media/workflow.mp4) ·
+[Media details](site/media/README.md)
 
 ## One-line installation
 
 macOS · Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/YondFane/uTerm/release/scripts/install/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/install.sh | bash
 ```
 
 Windows x64 · PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/YondFane/uTerm/release/scripts/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/install.ps1 | iex
 ```
 
 With Node.js 22.13 or newer:
@@ -204,5 +183,5 @@ permitted uses. Commercial uses outside those already permitted require separate
 authorization; see [NOTICE](NOTICE) for terms and the authorization contact. Third-party components
 retain their licenses.
 
-[Report a bug or request a feature](https://github.com/YondFane/uTerm/issues/new). Include your OS,
+[Report a bug or request a feature](https://github.com/YondFane/uBench/issues/new). Include your OS,
 uBench version and steps to reproduce the issue.

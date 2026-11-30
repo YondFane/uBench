@@ -335,6 +335,35 @@ h1 {
 .workspace-shot .status-dot {
   background: #9cba8d;
 }
+.screenshot-gallery {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.screenshot-gallery a {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.screenshot-gallery a:hover {
+  border-color: var(--red);
+  color: var(--red);
+}
+.screenshot-gallery img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #171917;
+}
+.screenshot-gallery span {
+  display: block;
+  padding: 10px 12px;
+}
 .tour-details {
   border-bottom: 1px solid var(--border);
 }
@@ -1097,7 +1126,7 @@ h1 {
 }
 .run-preview-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 2.4fr);
 }
 .run-preview {
   padding: 20px;
@@ -1105,6 +1134,20 @@ h1 {
 }
 .run-preview + .run-preview {
   border-left: 1px solid var(--demo-border);
+}
+.run-task-previews {
+  list-style: none;
+  background: var(--demo-sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.run-task-previews li {
+  padding: 6px;
+  border-radius: 4px;
+}
+.run-preview-selected {
+  background: var(--demo-surface);
 }
 .run-heading {
   display: flex;
@@ -1134,6 +1177,10 @@ h1 {
   color: #edce72;
   background: #728aa333;
 }
+.frontend-badge {
+  color: var(--code-green);
+  background: #6b9d7526;
+}
 .app-window[data-theme="paper"] .java-badge,
 .app-window[data-theme="sky"] .java-badge {
   color: #a84417;
@@ -1156,12 +1203,6 @@ h1 {
   line-height: 2.2;
   overflow-x: auto;
   white-space: nowrap;
-}
-.run-note {
-  color: var(--demo-muted);
-  font-size: 10px;
-  line-height: 1.7;
-  margin-top: 14px;
 }
 .run-footer {
   padding: 12px 20px;
@@ -1671,9 +1712,6 @@ h1 {
     font-size: 9px;
     padding: 9px;
   }
-  .run-note {
-    font-size: 9px;
-  }
   .feature {
     grid-template-columns: 1fr 2fr;
     gap: 36px;
@@ -1798,6 +1836,9 @@ h1 {
   }
   .native-demo {
     margin-top: 28px;
+  }
+  .screenshot-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .native-demo-heading h2 {
     font-size: 12px;
@@ -1968,10 +2009,6 @@ h1 {
     font-size: 9px;
     line-height: 2.1;
     padding: 8px;
-  }
-  .run-note {
-    min-height: 33px;
-    font-size: 9px;
   }
   .run-footer {
     font-size: 9px;
@@ -2170,13 +2207,13 @@ h1 {
 }
 @media (max-width: 380px) {
   .nav-bar {
-    gap: 16px;
+    gap: 8px;
   }
   .nav-bar nav {
-    gap: 12px;
+    gap: 8px;
   }
   .nav-actions {
-    gap: 10px;
+    gap: 8px;
   }
   .hero-topline {
     align-items: start;

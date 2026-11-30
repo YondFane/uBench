@@ -6,11 +6,11 @@ import { JSDOM } from "jsdom";
 const source = readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
 const script = readFileSync(new URL("../site/site.js", import.meta.url), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-const releasePage = "https://github.com/YondFane/uTerm/releases/latest";
+const releasePage = "https://github.com/YondFane/uBench/releases/latest";
 
 function setup(t, options = {}) {
   const dom = new JSDOM(source, {
-    url: options.url ?? "https://yondfane.github.io/uTerm/?lang=zh-CN",
+    url: options.url ?? "https://yondfane.github.io/uBench/?lang=zh-CN",
     runScripts: "outside-only",
     pretendToBeVisual: true,
   });
@@ -32,7 +32,7 @@ function setup(t, options = {}) {
 }
 
 test("website assets and anchors resolve under the GitHub Pages project prefix", () => {
-  const dom = new JSDOM(source, { url: "https://yondfane.github.io/uTerm/" });
+  const dom = new JSDOM(source, { url: "https://yondfane.github.io/uBench/" });
   const ids = [...dom.window.document.querySelectorAll("[id]")].map((node) => node.id);
   assert.equal(new Set(ids).size, ids.length, "IDs must be unique, including SVG symbols");
   for (const element of dom.window.document.querySelectorAll("[href], [src], [poster]")) {
@@ -43,7 +43,7 @@ test("website assets and anchors resolve under the GitHub Pages project prefix",
     } else if (!value.startsWith("https://")) {
       assert.ok(value.startsWith("./"), value);
       assert.ok(existsSync(new URL(`../site/${value}`, import.meta.url)), value);
-      assert.ok(new URL(value, dom.window.location.href).pathname.startsWith("/uTerm/"));
+      assert.ok(new URL(value, dom.window.location.href).pathname.startsWith("/uBench/"));
     }
   }
   dom.window.close();
@@ -138,7 +138,7 @@ test("copy writes the selected command and reports clipboard failures visibly", 
   assert.equal(copied, document.querySelector("#install-mac code").textContent);
   assert.match(
     copied,
-    /^curl -fsSL https:\/\/raw\.githubusercontent\.com\/YondFane\/uTerm\/release\//,
+    /^curl -fsSL https:\/\/raw\.githubusercontent\.com\/YondFane\/uBench\/release\//,
   );
   assert.match(document.querySelector("#copy-status").textContent, /已复制/);
   const failed = setup(t);
@@ -168,19 +168,19 @@ test("copy completion cannot label a different install tab as copied", async (t)
 });
 
 test("release resolution accepts only matching stable repository assets and retains safe fallbacks", async (t) => {
-  const name = "uTerm-0.1.21-windows-x86_64-setup.exe";
-  const url = `https://github.com/YondFane/uTerm/releases/download/uTerm-v0.1.21/${name}`;
+  const name = "uBench-0.1.21-windows-x86_64-setup.exe";
+  const url = `https://github.com/YondFane/uBench/releases/download/uBench-v0.1.21/${name}`;
   const { document } = setup(t, {
     fetch: async () => ({
       ok: true,
       json: async () => ({
-        tag_name: "uTerm-v0.1.21",
+        tag_name: "uBench-v0.1.21",
         draft: false,
         prerelease: false,
         assets: [
           { name, browser_download_url: url },
           {
-            name: "uTerm-0.1.21-darwin-aarch64.dmg",
+            name: "uBench-0.1.21-darwin-aarch64.dmg",
             browser_download_url: "https://example.com/installer.dmg",
           },
         ],
@@ -194,6 +194,21 @@ test("release resolution accepts only matching stable repository assets and reta
   assert.match(document.querySelector("#release-label").textContent, /0\.1\.21/);
   document.querySelector("#language-toggle").click();
   assert.match(document.querySelector("#release-state").textContent, /stable GitHub release/);
+  const legacyName = "uTerm-1.0.27-windows-x86_64-setup.exe";
+  for (const repository of ["uBench", "uTerm"]) {
+    const legacyUrl = `https://github.com/YondFane/${repository}/releases/download/uTerm-v1.0.27/${legacyName}`;
+    const archived = setup(t, {
+      fetch: async () => ({
+        ok: true,
+        json: async () => ({
+          tag_name: "uTerm-v1.0.27",
+          assets: [{ name: legacyName, browser_download_url: legacyUrl }],
+        }),
+      }),
+    });
+    await tick();
+    assert.equal(archived.document.querySelector('[data-download="windows"]').href, legacyUrl);
+  }
   for (const fetch of [
     async () => {
       throw new Error("Offline");
@@ -201,7 +216,7 @@ test("release resolution accepts only matching stable repository assets and reta
     async () => ({ ok: false, status: 403 }),
     async () => ({
       ok: true,
-      json: async () => ({ tag_name: "uTerm-v9.9.9", prerelease: true, assets: [] }),
+      json: async () => ({ tag_name: "uBench-v9.9.9", prerelease: true, assets: [] }),
     }),
   ]) {
     const fallback = setup(t, { fetch });

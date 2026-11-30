@@ -86,18 +86,35 @@
     if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
     if ($architecture -ne 'AMD64') { throw 'Windows x64 only. / 仅支持 Windows x64。' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $base = 'https://github.com/YondFane/uTerm/releases/download'
+    $base = 'https://github.com/YondFane/uBench/releases/download'
+    $legacyBase = 'https://github.com/YondFane/uTerm/releases/download'
     $work = Join-Path ([IO.Path]::GetTempPath()) ('uterm-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     $cacheLock = $null
     try {
-        $feed = Invoke-RestMethod -Uri "$base/uTerm-updates/latest.json" -TimeoutSec 120
+        $feedBrand = 'uBench'
+        try {
+            $feed = Invoke-RestMethod -Uri "$base/uBench-updates/latest.json" -TimeoutSec 120 -ErrorAction Stop
+        }
+        catch {
+            $feedBrand = 'uTerm'
+            $feed = Invoke-RestMethod -Uri "$base/uTerm-updates/latest.json" -TimeoutSec 120 -ErrorAction Stop
+        }
         $version = [string]$feed.version
         if ($version -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
             throw 'Invalid stable version. / 稳定版本号无效。'
         }
         $installer = Join-Path $work 'uTerm-setup.exe'
         $artifact = $feed.installers.'windows-x86_64'
+        $installerUrl = [string]$artifact.url
+        if (-not $installerUrl) {
+            $installerUrl = "$base/$feedBrand-v$version/$feedBrand-$version-windows-x86_64-setup.exe"
+        }
+        if ($installerUrl -cnotin @(
+            "$base/uBench-v$version/uBench-$version-windows-x86_64-setup.exe"
+            "$base/uTerm-v$version/uTerm-$version-windows-x86_64-setup.exe"
+            "$legacyBase/uTerm-v$version/uTerm-$version-windows-x86_64-setup.exe"
+        )) { throw 'Invalid installer URL. / 安装包地址无效。' }
         $hash = $null
         $size = 0
         if ($artifact) {
@@ -114,7 +131,7 @@
             }
         }
         Write-Host "Downloading uBench $version / 正在下载 uBench $version"
-        Get-UtermInstaller "$base/uTerm-v$version/uTerm-$version-windows-x86_64-setup.exe" $installer $hash $size
+        Get-UtermInstaller $installerUrl $installer $hash $size
         $executable = Join-Path $work 'uTerm-setup.exe'
         if ($installer -ne $executable) { Copy-Item -LiteralPath $installer -Destination $executable }
         Write-Host 'Follow the installation wizard. / 请按照安装向导完成安装。'
@@ -123,7 +140,7 @@
         Write-Host 'Installer completed. / 安装程序已完成。'
     }
     catch {
-        Write-Host 'Manual download / 手动下载: https://github.com/YondFane/uTerm/releases/latest'
+        Write-Host 'Manual download / 手动下载: https://github.com/YondFane/uBench/releases/latest'
         throw
     }
     finally {

@@ -15,7 +15,10 @@ export function releaseBase(repository = process.env.GITHUB_REPOSITORY) {
     throw new Error("GITHUB_REPOSITORY must name the owner/repository hosting releases.");
   return `https://github.com/${repository}/releases/download`;
 }
-export const sourceRepository = "YondFane/uTerm";
+export const sourceRepository = "YondFane/uBench";
+export const legacySourceRepository = "YondFane/uTerm";
+export const channelTag = "uBench-updates";
+export const legacyChannelTag = "uTerm-updates";
 export const targets = ["windows-x86_64"];
 export const supportedTargets = ["windows-x86_64", "darwin-aarch64", "darwin-x86_64"];
 export function feedFilename(target) {
@@ -23,18 +26,20 @@ export function feedFilename(target) {
   return target === "windows-x86_64" ? "latest.json" : `latest-${target}.json`;
 }
 export function releaseVersion(tag) {
-  const match = /^uTerm-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(tag);
+  const match = /^(?:uBench|uTerm)-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(tag);
   if (!match || match[1].split(".").some((part) => Number(part) > 65535))
-    throw new Error("Expected a stable uTerm-vMAJOR.MINOR.PATCH tag (components <= 65535).");
+    throw new Error("Expected a stable uBench-vMAJOR.MINOR.PATCH tag (components <= 65535).");
   return match[1];
+}
+export function releaseAssetStem(tag, target) {
+  const version = releaseVersion(tag);
+  return `${tag.startsWith("uBench-v") ? "uBench" : "uTerm"}-${version}-${target}`;
 }
 export function validateReleaseNotes(tag, notes) {
   const version = releaseVersion(tag);
-  if (
-    ![`# uBench ${version}\n`, `# uTerm ${version}\n`].some((heading) =>
-      notes?.trim().startsWith(heading),
-    )
-  )
+  const headings = [`# uBench ${version}\n`];
+  if (tag.startsWith("uTerm-v")) headings.push(`# uTerm ${version}\n`);
+  if (!headings.some((heading) => notes?.trim().startsWith(heading)))
     throw new Error(`Release notes must start with # uBench ${version}.`);
   const sections =
     /^# (?:uBench|uTerm) [^\n]+\n+## 中文\n+([\s\S]+?)\n+## English\n+([\s\S]+)$/u.exec(
@@ -70,6 +75,7 @@ export function releaseConfig(tag, publicKey, platform, thumbprint) {
     throw new Error("DESKTOP_UPDATER_PUBLIC_KEY must contain a Tauri public key, not a path.");
   if (platform === "win32" && thumbprint && !/^[A-Fa-f0-9]{40}$/.test(thumbprint ?? ""))
     throw new Error("Invalid Windows code-signing certificate thumbprint.");
+  const feed = platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json";
   return {
     version: releaseVersion(tag),
     identifier: "sh.uterm.desktop",
@@ -89,9 +95,9 @@ export function releaseConfig(tag, publicKey, platform, thumbprint) {
     plugins: {
       updater: {
         pubkey: publicKey.trim(),
-        endpoints: [
-          `${releaseBase(sourceRepository)}/uTerm-updates/${platform === "darwin" ? "latest-darwin-{{arch}}.json" : "latest.json"}`,
-        ],
+        endpoints: [channelTag, legacyChannelTag].map(
+          (channel) => `${releaseBase(sourceRepository)}/${channel}/${feed}`,
+        ),
         windows: { installMode: "passive" },
       },
     },
@@ -107,6 +113,7 @@ function sha256(path) {
 }
 export function collect(tag, target, bundle, output) {
   const version = releaseVersion(tag);
+  const stem = releaseAssetStem(tag, target);
   if (!supportedTargets.includes(target)) throw new Error(`Unsupported release target: ${target}`);
   const extension = target.startsWith("darwin") ? ".app.tar.gz" : "-setup.exe";
   const matches = files(bundle).filter((path) => path.endsWith(extension));
@@ -117,16 +124,16 @@ export function collect(tag, target, bundle, output) {
   if (!Buffer.from(signature, "base64").toString("utf8").startsWith("untrusted comment:"))
     throw new Error("Missing or malformed updater signature.");
   mkdirSync(output, { recursive: true });
-  const filename = `uTerm-${version}-${target}${extension}`;
+  const filename = `${stem}${extension}`;
   copyFileSync(source, join(output, filename));
   copyFileSync(`${source}.sig`, join(output, `${filename}.sig`));
   let installer = { filename, sha256: sha256(source), size: readFileSync(source).length };
   if (target.startsWith("darwin")) {
     const dmgs = files(bundle).filter((path) => path.endsWith(".dmg"));
     if (dmgs.length !== 1) throw new Error("Expected one DMG installer.");
-    copyFileSync(dmgs[0], join(output, `uTerm-${version}-${target}.dmg`));
+    copyFileSync(dmgs[0], join(output, `${stem}.dmg`));
     installer = {
-      filename: `uTerm-${version}-${target}.dmg`,
+      filename: `${stem}.dmg`,
       sha256: sha256(dmgs[0]),
       size: readFileSync(dmgs[0]).length,
     };
@@ -140,6 +147,14 @@ export function collect(tag, target, bundle, output) {
     ),
   );
 }
+export function requireNewerVersion(tag, previousVersion) {
+  const old = releaseVersion(`uBench-v${previousVersion}`).split(".").map(Number);
+  const next = releaseVersion(tag).split(".").map(Number);
+  const index = next.findIndex((value, i) => value !== old[i]);
+  if (index === -1 || next[index] < old[index])
+    throw new Error("The stable feed must advance to a newer version.");
+}
+
 export function manifest(tag, directory, previous, selectedTargets = targets, options = {}) {
   if (
     !selectedTargets.length ||
@@ -147,13 +162,7 @@ export function manifest(tag, directory, previous, selectedTargets = targets, op
   )
     throw new Error("Select supported release targets.");
   const version = releaseVersion(tag);
-  if (previous) {
-    const old = releaseVersion(`uTerm-v${previous.version}`).split(".").map(Number);
-    const next = version.split(".").map(Number);
-    const index = next.findIndex((value, i) => value !== old[i]);
-    if (index === -1 || next[index] < old[index])
-      throw new Error("The stable feed must advance to a newer version.");
-  }
+  if (previous) requireNewerVersion(tag, previous.version);
   const platforms = {};
   const installers = {};
   for (const target of selectedTargets) {

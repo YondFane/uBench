@@ -40,25 +40,18 @@ uBench 是 Windows 和 macOS 上的开发者工作台。本地终端和 Agent �
 
 ### 官网预览
 
-`site/` 中独立的 GitHub
-Pages 官网使用浅色介绍区与真实深色工作区截图。三步入门之后是五个预览标签：终端与 Agent、项目与 Git、Java/Python 构建运行、SSH/SFTP 和 Redis／数据库。标签明确标注为使用示例内容的界面示意，不连接真实桌面会话或服务器。
+`site/` 中的 GitHub
+Pages 官网展示桌面工作区、项目搜索、连线对比、Git 历史和运行列表。点击缩略图可打开原尺寸截图。五屏导览说明这些功能的入口，30 秒视频展示同一组截图。
 
-构建运行示意并排展示 Java 与 Python 输出。功能概览说明各项目的配置与日志、工具栏的已启动任务列表和运行项目彩色图标。下载卡片与命令安装位于工作流概览之后。
-
-六种界面配色仅改变预览。简体中文／英文切换更新正文、无障碍标签、页面元数据及文档链接；浏览器禁止存储时仍可切换。
-
-标签支持方向键、Home 和 End 导航。
+交互示意展示终端和 Agent、Git、Java／Python／前端任务、SSH／SFTP 以及 Redis／数据库。运行示意左侧是任务列表，右侧是所选日志。六种配色适用于交互示意。可用方向键、Home 和 End 切换示意标签。语言切换同时更新说明、图片标签、元数据和文档链接。
 
 ### 仓库指南与展示素材
 
-仓库首页使用英文 README，语言链接打开 `README.zh-CN.md`；`README.en.md`
-保留为内容相同的英文兼容副本。两种语言使用对应的产品介绍、真实截图、平台下载表、三步快速开始与四类工作流概览。Java/Python 配置、安装命令、开发和许可链接到详细指南。可通过链接打开截图导览。
+`README.md` 与其英文兼容副本 `README.en.md` 和简体中文版 `README.zh-CN.md`
+在功能介绍、下载和工作流截图上保持一致，并提供项目、搜索与文件、Git、构建与运行、远程连接与数据的说明入口。
 
-README 和官网展示隔离 Windows 应用的真实截图，使用临时项目、两个真实本地 Shell 及 Git
-Worktree。官网视频和五步交互导览解释这张截图；30 秒 GIF／MP4 是标注截图导览，并非连续录屏，不展示模型请求或远程连接。
-
-可复用素材及来源说明位于
-`site/media/`。可编辑分享卡片及 PNG 用于官网分享元数据；GitHub 仓库的社交预览需单独上传。
+工作区和工作流截图来自 Linux 上的 uBench 桌面应用，使用 Harbor
+API 演示项目。截图、视频与可编辑分享卡片位于 `site/media/`。GitHub 仓库的社交预览单独配置。
 
 ### 下载与安装命令
 
@@ -70,42 +63,31 @@ Intel 下载入口初始指向 GitHub 稳定版发布页。公开的最新发布
 
 ### 本地预览与发布
 
-使用 `pnpm site:dev` 在回环地址的 `/uTerm/` 下预览，`pnpm site:check`
+使用 `pnpm site:dev` 在回环地址的 `/uBench/` 下预览，`pnpm site:check`
 运行专项交互检查。Pages 工作流只从 `release` 上传 `site/`；仓库 Pages 需选择 GitHub Actions，且
 `github-pages` 环境需允许该分支。
 
 发布需要已审查的官网改动进入 `release`。本地浏览器检查不代表线上 Pages 部署或桌面运行验收。
 
-#### 官网 Windows 检查
+#### 官网与截图检查
 
-- 官网 Windows 交互检查覆盖语言切换（含图片说明）、五个预览标签、键盘导航、六种配色、独立安装标签、剪贴板失败／竞态和稳定安装包地址校验，七项专项检查通过。
+- 在 Linux 桌面应用中使用临时 Git 仓库和本地前端任务截图，覆盖文件搜索、代码预览、连线对比、提交文件与前端日志。本次截图检查未涉及 Windows／macOS 运行、已登录的 Agent 会话或远程服务。
 
-- 本地 `/uTerm/` 页面返回 HTTP
-  200。修改文件格式、脚本语法、本地文档链接及文档元数据／索引检查通过。预览只提供明确列出的官网及媒体资源，拒绝读取仓库文件路径。
-
-- 视觉检查使用已安装的 Windows Chrome、隔离浏览器资料和单次截图。中英文桌面视图与 320／390
-  CSS 像素 iframe 视口均无页面横向溢出。Java/Python 预览已检查纸白、晴空配色，并检查移动宽度的下载区域；中英文 README 已在本地按宽、窄阅读宽度渲染。
-
-- 这些检查覆盖官网布局，不代表移动设备或桌面应用运行验收。README 使用本地 Markdown 渲染器，而非 GitHub 线上渲染器。当前截图使用发布页下载回退，专项测试覆盖精确安装包解析；截图未重新验证媒体播放与辅助技术验收。
-
-- 截图来自使用实际产品组件与临时会话的隔离 Windows 原生 QA 应用。前端和桌面构建通过，保留已有大代码包警告。素材不代表 macOS／Linux、真实登录 Agent、SSH 或数据库验收。
-
-- Pages 工作流从 `release`
-  发布展示内容；仅本地检查不代表线上发布已完成，也不代表 GitHub 单独配置的社交预览已生效。
+- 本地 Pages 预览检查了中英文桌面及窄屏布局。官网测试覆盖语言切换、交互示意标签与配色、安装方式标签和发布链接。截图及导览使用演示数据。
 
 ## 安装
 
 ### 稳定版本
 
 Windows x64、macOS Apple Silicon 和 macOS Intel 的签名安装包发布到
-[YondFane/uTerm Releases](https://github.com/YondFane/uTerm/releases/latest)。「设置 → 软件更新」的手动下载和应用内更新都使用该仓库。
+[YondFane/uBench Releases](https://github.com/YondFane/uBench/releases/latest)。「设置 → 软件更新」的手动下载和应用内更新都使用该仓库。
 
-`uTerm-updates` 通道提供 `latest.json`、`latest-darwin-aarch64.json` 和
-`latest-darwin-x86_64.json`。清单指向对应平台的版本化安装包和已签名更新包。应用标识与更新公钥保持不变。已经支持检查源码仓库的旧版可继续从该地址更新。仓库公开时无需 GitHub 账号。
+`uBench-updates` 通道提供 `latest.json`、`latest-darwin-aarch64.json` 和
+`latest-darwin-x86_64.json`。清单指向对应平台的版本化安装包和已签名更新包。流水线同步清单到 `uTerm-updates`，GitHub 仓库改名后的重定向会把旧客户端的请求从 `YondFane/uTerm` 转到 `YondFane/uBench`。仓库公开时无需 GitHub 账号。
 
 从 uTerm 升级时，使用**设置 → 软件更新**。原更新渠道和应用标识 `sh.uterm.desktop` 继续服务已有安装和数据。macOS 更新器使用原应用路径，外层包可能仍叫 `uTerm.app`。Windows NSIS 安装器使用原安装路径和注册表项，已安装应用的显示名为 uBench。
 
-流水线创建 Release 草稿以验证 Contents 写权限，再暂存已签名的安装包和更新包并校验签名。版本附件通过下载校验后才推进稳定清单，清单验证通过后才将版本标记为 Latest。预发布更新通道独立于 Latest。重试前先核对草稿或部分发布状态，保留已有版本标签。
+流水线创建 Release 草稿以验证 Contents 写权限，再暂存已签名的安装包和更新包并校验签名。版本附件通过下载校验后才推进稳定清单。两个通道及旧仓库地址通过下载验证后，版本才会标记为 Latest。重试前先核对草稿或部分发布状态，保留已有版本标签。
 
 发布技能要求说明以 `# uBench MAJOR.MINOR.PATCH`
 开头，其后为逐项对应的中英文功能点与使用教程。发版前核对标题版本与应用版本、说明文件名及发布标签一致；发布后还需检查 Release 正文和稳定更新清单中的版本标题。
@@ -131,13 +113,13 @@ ARM64、macOS Intel 和 Windows x64 上编译测试目标及发布版桌面应�
 
 - Linux 桌面验证了 uBench 的窗口、工作区和软件更新文案，并使用原存储键加载已有工作区。自动化检查覆盖两种 macOS 应用包名称和现有的签名更新清单。Windows 和 macOS 从已安装 uTerm 在线升级的原生验证待完成。
 
-- Linux 模拟检查覆盖签名包、各平台清单地址、Minisign 校验、私有仓库认证下载和公开仓库匿名下载。版本附件下载失败时维持原稳定清单与 Latest。原生安装和应用内重启需要单独验收。
+- Linux 模拟检查覆盖签名包、各平台清单地址、Minisign 校验、私有仓库认证下载和公开仓库匿名下载。检查验证两个通道的清单一致性、旧地址在替换清单前的可达性，以及两个通道的版本递增。仓库改名后还需在线核对 GitHub 重定向与 Pages。
 
 ### 一行命令安装
 
 [README](../README.zh-CN.md#一行命令安装) 提供终端和 PowerShell 一行安装命令，对应
 `scripts/install/install.sh` 和
-`scripts/install/install.ps1`。脚本读取对应平台的稳定更新清单，并通过 HTTPS 从 `YondFane/uTerm`
+`scripts/install/install.ps1`。脚本读取对应平台的稳定更新清单，并通过 HTTPS 从 `YondFane/uBench`
 下载匹配版本的安装包。
 
 macOS 自动选择 Apple Silicon 或 Intel（包括 Rosetta 检测），只读挂载 DMG，安装到

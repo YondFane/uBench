@@ -14,7 +14,7 @@ description: Prepare and publish uBench releases with version headings, concise 
 ## 发布说明：功能点与使用教程
 
 - 核对远端最新稳定版本、当前分支与工作区。以上一个稳定版本标签到目标发布提交的真实差异为依据，包含计划提交的改动，排除更新通道标签、预发布版本及未纳入的改动。无法确认基准时先说明问题，不猜测功能。
-- 在 `release-notes/uTerm-vMAJOR.MINOR.PATCH.md` 编写简短说明，首行使用一级标题
+- 在 `release-notes/uBench-vMAJOR.MINOR.PATCH.md` 编写简短说明，首行使用一级标题
   `# uBench MAJOR.MINOR.PATCH`（例如 `# uBench 1.0.27`），版本号与文件名及发布标签一致。空一行后保留
   `## 中文` 和 `## English`，内容逐项对应。
 - 正文只写本次发布的功能点和简短使用教程：新增了什么、在哪里打开、如何操作。每项通常一到两句话，可将功能与用法合写，避免重复介绍。只涉及修复时，简述用户能感知的修复结果，不虚构新增功能。
@@ -29,7 +29,7 @@ description: Prepare and publish uBench releases with version headings, concise 
   `releaseNotes(tag)` 核对正文。若 `DESKTOP_RELEASE_NOTES`
   或其他配置覆盖说明，覆盖内容也必须保留正确的版本标题，且简短、双语一致并符合上述范围。说明缺失、仅有占位内容、缺少版本标题或版本不匹配时阻止发布，不使用脚本兜底代替。
 - 执行相关测试及文档检查，按仓库要求记录真实验证结果；这些是发布前工作，不写进面向用户的发布说明。
-- 发布获授权后，先推送 `release`，再从经过审阅的提交创建并推送 `uTerm-vMAJOR.MINOR.PATCH`
+- 发布获授权后，先推送 `release`，再从经过审阅的提交创建并推送 `uBench-vMAJOR.MINOR.PATCH`
   标签。不要移动已发布标签。
 
 ## 发布结果验收

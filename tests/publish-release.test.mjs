@@ -11,7 +11,15 @@ import {
   stageRelease,
   publishRelease,
 } from "../scripts/publish-release.mjs";
-import { collect, feedFilename, supportedTargets, sourceRepository } from "../scripts/release.mjs";
+import {
+  channelTag,
+  collect,
+  feedFilename,
+  legacyChannelTag,
+  legacySourceRepository,
+  supportedTargets,
+  sourceRepository,
+} from "../scripts/release.mjs";
 
 class Repository {
   constructor(repository, privateSource, events) {
@@ -62,8 +70,10 @@ class Repository {
       existing.bytes = Buffer.from(bytes);
     } else release.assets.push({ name, bytes: Buffer.from(bytes) });
   }
-  async download(release, name, authenticated) {
-    this.events.push([this.repository, "download", release.tag_name, name, authenticated]);
+  async download(release, name, authenticated, repository = this.repository) {
+    this.events.push([repository, "download", release.tag_name, name, authenticated]);
+    if (this.failLegacyRedirect && repository === legacySourceRepository)
+      throw new Error("Legacy URL is unavailable");
     if (this.failPublicDownload && !authenticated) throw new Error("Public verification failed");
     if (!authenticated && this.staleDownloads > 0) {
       this.staleDownloads--;
@@ -78,7 +88,7 @@ class Repository {
 async function fixture(t, privateSource = false) {
   const root = mkdtempSync(join(tmpdir(), "uterm-publish-release-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const tag = "uTerm-v1.2.3";
+  const tag = "uBench-v1.2.3";
   const events = [];
   const source = new Repository(sourceRepository, privateSource, events);
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -124,17 +134,20 @@ test("signed assets and stable feeds are verified before marking the release Lat
   const { tag, root, events, context } = await fixture(t);
   await publishRelease(tag, join(root, "publish"), context);
   const published = await context.source.findRelease(tag);
-  const channel = await context.source.findRelease("uTerm-updates");
+  const channel = await context.source.findRelease(channelTag);
+  const legacy = await context.source.findRelease(legacyChannelTag);
   assert.equal(published.target_commitish, context.commit);
   assert.equal(published.name, "uBench 1.2.3");
   assert.equal(published.draft, false);
   assert.ok(published.latest);
   assert.equal(channel.prerelease, true);
+  assert.equal(legacy.prerelease, true);
   assert.ok(published.body.startsWith(context.notes));
   for (const target of supportedTargets) {
     const name = feedFilename(target);
     const versioned = published.assets.find((value) => value.name === name).bytes;
     assert.deepEqual(channel.assets.find((value) => value.name === name).bytes, versioned);
+    assert.deepEqual(legacy.assets.find((value) => value.name === name).bytes, versioned);
     const feed = JSON.parse(versioned);
     const [bundle, signature] = assetNames(tag, target);
     assert.equal(feed.version, "1.2.3");
@@ -148,7 +161,7 @@ test("signed assets and stable feeds are verified before marking the release Lat
     assert.equal(feed.installers[target].url, prefix + feed.installers[target].filename);
   }
   const feedStart = events.findIndex(
-    (event) => event[1] === "upload" && event[2] === "uTerm-updates",
+    (event) => event[1] === "upload" && [channelTag, legacyChannelTag].includes(event[2]),
   );
   const publicDownloads = events
     .map((event, index) => [event, index])
@@ -157,9 +170,48 @@ test("signed assets and stable feeds are verified before marking the release Lat
   assert.ok(publicDownloads.every(([, index]) => index < feedStart));
   const latestCheck = events.findIndex((event) => event[2] === "/releases/latest");
   const lastFeedCheck = events.findLastIndex(
-    (event) => event[1] === "download" && event[2] === "uTerm-updates",
+    (event) => event[1] === "download" && event[2] === legacyChannelTag,
   );
+  assert.equal(events[lastFeedCheck][0], legacySourceRepository);
+  assert.equal(events[lastFeedCheck][4], false);
   assert.ok(latestCheck > lastFeedCheck);
+});
+
+test("the old feed must redirect successfully before the first uBench release advances it", async (t) => {
+  const { tag, root, context } = await fixture(t);
+  const legacy = await context.source.api("/releases", {
+    method: "POST",
+    body: { tag_name: legacyChannelTag, prerelease: true },
+  });
+  const previous = Buffer.from(JSON.stringify({ version: "1.2.2" }));
+  await context.source.upload(legacy, "latest.json", previous);
+  context.source.failLegacyRedirect = true;
+  await assert.rejects(
+    publishRelease(tag, join(root, "publish"), context),
+    /Legacy URL is unavailable/,
+  );
+  assert.ok((await context.source.findRelease(tag)).draft);
+  assert.equal(await context.source.findRelease(channelTag), undefined);
+  assert.deepEqual(legacy.assets[0].bytes, previous);
+});
+
+test("the primary channel cannot start at a version older than the legacy feed", async (t) => {
+  const { tag, root, context } = await fixture(t);
+  const legacy = await context.source.api("/releases", {
+    method: "POST",
+    body: { tag_name: legacyChannelTag, prerelease: true },
+  });
+  await context.source.upload(
+    legacy,
+    "latest.json",
+    Buffer.from(JSON.stringify({ version: "1.2.4" })),
+  );
+  await assert.rejects(
+    publishRelease(tag, join(root, "publish"), context),
+    /must advance to a newer version/,
+  );
+  assert.ok((await context.source.findRelease(tag)).draft);
+  assert.equal(await context.source.findRelease(channelTag), undefined);
 });
 
 test("failed anonymous acceptance cannot advance the stable feed or Latest", async (t) => {
@@ -170,7 +222,9 @@ test("failed anonymous acceptance cannot advance the stable feed or Latest", asy
     /Public verification failed/,
   );
   assert.equal(
-    events.filter((event) => event[1] === "upload" && event[2] === "uTerm-updates").length,
+    events.filter(
+      (event) => event[1] === "upload" && [channelTag, legacyChannelTag].includes(event[2]),
+    ).length,
     0,
   );
   assert.equal(
@@ -230,21 +284,32 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
     return new Response("payload");
   });
   assert.equal(
-    (await repository.download({ tag_name: "uTerm-v1.2.3" }, "test.exe", false)).toString(),
+    (await repository.download({ tag_name: "uBench-v1.2.3" }, "test.exe", false)).toString(),
     "payload",
   );
   assert.equal(requests[0].options.headers, undefined);
+  await repository.download(
+    { tag_name: legacyChannelTag },
+    "latest.json",
+    false,
+    legacySourceRepository,
+  );
+  assert.equal(
+    requests[1].url,
+    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest.json",
+  );
+  assert.equal(requests[1].options.headers, undefined);
   assert.throws(() => new GitHubRepository(sourceRepository, ""), /Missing publishing token/);
   const forbidden = new GitHubRepository(
     sourceRepository,
     "test-token",
     async () => new Response("", { status: 403 }),
   );
-  await assert.rejects(forbidden.findRelease("uTerm-v1.2.3"), /HTTP 403/);
+  await assert.rejects(forbidden.findRelease("uBench-v1.2.3"), /HTTP 403/);
   const missing = new GitHubRepository(
     sourceRepository,
     "test-token",
     async () => new Response("", { status: 404 }),
   );
-  await assert.rejects(missing.findRelease("uTerm-v1.2.3"), /HTTP 404/);
+  await assert.rejects(missing.findRelease("uBench-v1.2.3"), /HTTP 404/);
 });

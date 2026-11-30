@@ -8,6 +8,10 @@ const assets = new Map([
   ["site.js", ["site.js", "text/javascript; charset=utf-8"]],
   ["icon.svg", ["icon.svg", "image/svg+xml"]],
   ["media/workspace.png", ["media/workspace.png", "image/png"]],
+  ["media/project-search.png", ["media/project-search.png", "image/png"]],
+  ["media/git-diff.png", ["media/git-diff.png", "image/png"]],
+  ["media/git-history.png", ["media/git-history.png", "image/png"]],
+  ["media/run-tasks.png", ["media/run-tasks.png", "image/png"]],
   ["media/workflow.mp4", ["media/workflow.mp4", "video/mp4"]],
   ["media/workflow.gif", ["media/workflow.gif", "image/gif"]],
   ["media/social-preview.png", ["media/social-preview.png", "image/png"]],
@@ -20,13 +24,13 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, "http://127.0.0.1");
-  if (url.pathname === "/" || url.pathname === "/uTerm") {
-    response.writeHead(302, { Location: `/uTerm/${url.search}` });
+  if (url.pathname === "/" || url.pathname === "/uBench") {
+    response.writeHead(302, { Location: `/uBench/${url.search}` });
     response.end();
     return;
   }
-  const asset = url.pathname.startsWith("/uTerm/")
-    ? assets.get(url.pathname.slice("/uTerm/".length))
+  const asset = url.pathname.startsWith("/uBench/")
+    ? assets.get(url.pathname.slice("/uBench/".length))
     : undefined;
   if (!asset || !["GET", "HEAD"].includes(request.method)) {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -48,5 +52,5 @@ server.on("error", (error) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log(`uBench website: http://127.0.0.1:${port}/uTerm/?lang=zh-CN`);
+  console.log(`uBench website: http://127.0.0.1:${port}/uBench/?lang=zh-CN`);
 });

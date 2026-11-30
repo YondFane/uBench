@@ -2333,9 +2333,9 @@ export function App() {
     (action) => {
       const language = activeLanguage(settings.language);
       const links: Record<string, string> = {
-        guide: `https://github.com/YondFane/uTerm/blob/release/docs/features${language === "zh-Hans" ? ".zh-CN" : ""}.md`,
-        website: `https://yondfane.github.io/uTerm/?lang=${language === "zh-Hans" ? "zh-CN" : "en"}`,
-        issues: "https://github.com/YondFane/uTerm/issues/new",
+        guide: `https://github.com/YondFane/uBench/blob/release/docs/features${language === "zh-Hans" ? ".zh-CN" : ""}.md`,
+        website: `https://yondfane.github.io/uBench/?lang=${language === "zh-Hans" ? "zh-CN" : "en"}`,
+        issues: "https://github.com/YondFane/uBench/issues/new",
       };
       if (Object.hasOwn(links, action)) {
         void invoke("open_external", { url: links[action] }).catch((reason) =>

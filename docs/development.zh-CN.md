@@ -136,12 +136,12 @@ npm 安装器已发布为 `@yondfane/uterm-install`。维护者可在 `scripts/i
 
 安装包下载支持有限重试；更新清单提供大小和 SHA-256 时，还支持断点续传及校验后复用完整缓存。旧清单仍可安装，但重新下载。
 
-缓存位于 Windows 的 `%LOCALAPPDATA%/uTerm/installer-cache-v1` 或 macOS 的
+缓存位于 Windows 的 `%LOCALAPPDATA%/uBench/installer-cache-v1` 或 macOS 的
 `~/Library/Caches/sh.uterm.desktop/installer-cache-v1`，最多保留四个文件，后续使用时清理超过七天的非当前文件。macOS 强制终止脚本后，确认没有安装器运行再移除缓存中的
 `installer.lock` 目录。
 
 脚本位于 `scripts/install/`，远程命令读取 `release` 分支中的脚本。也可从
-[Releases](https://github.com/YondFane/uTerm/releases) 手动下载安装包。
+[Releases](https://github.com/YondFane/uBench/releases) 手动下载安装包。
 
 ## 项目官网
 
@@ -150,7 +150,7 @@ GitHub Pages 官网源码位于
 
 展示素材及来源说明位于 `site/media/`；GitHub 仓库社交预览需单独上传其中的 `social-preview.png`。
 
-使用 `pnpm site:dev` 在 `http://127.0.0.1:1431/uTerm/` 预览，使用 `pnpm site:check`
+使用 `pnpm site:dev` 在 `http://127.0.0.1:1431/uBench/` 预览，使用 `pnpm site:check`
 验证官网交互；可通过 `UTERM_SITE_PORT` 修改预览端口。
 
 部署前，在仓库 Settings → Pages → Build and deployment 中将 Source 选择为 **GitHub Actions**，并确保
@@ -200,7 +200,12 @@ macOS 上如果 Rust 构建报告过程宏动态库的 `mis-aligned LINKEDIT str
 [Rust 问题记录](https://github.com/rust-lang/rust/issues/157750)。此设置只作用于该次构建，不修改项目配置。
 
 发布工作流构建 Windows x64 和 macOS ARM64/x64。在 `release` 分支上从已审查提交创建
-`uTerm-vMAJOR.MINOR.PATCH` 标签，先推送分支，再推送标签。
+`uBench-vMAJOR.MINOR.PATCH` 标签，先推送分支，再推送标签。
+
+首次发布 `uBench-v*` 前，在 GitHub 将仓库改名为 `YondFane/uBench`，然后执行
+`git remote set-url origin https://github.com/YondFane/uBench.git` 更新本地远端，并验证
+`https://yondfane.github.io/uBench/`。保留旧仓库名供 GitHub 重定向，已安装的 uTerm 可借此访问旧更新通道。
+如果 npm 上的安装器仍按 `uTerm-v*` 拼接下载地址，先发布带新版脚本的 npm 包，再推进更新清单。
 
 在 CI 中配置 `DESKTOP_UPDATER_PUBLIC_KEY`、`DESKTOP_UPDATER_PRIVATE_KEY` 和
 `DESKTOP_UPDATER_KEY_PASSWORD`。Windows 证书签名还使用 `DESKTOP_WINDOWS_CERT_P12` 和

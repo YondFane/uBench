@@ -96,15 +96,17 @@ test("release workflow accepts only version tags on the release branch", () => {
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.invalid");
     git("commit", "--allow-empty", "-m", "initial");
-    git("tag", "-a", "uTerm-v1.0.0", "-m", "version");
+    git("tag", "-a", "uBench-v1.0.0", "-m", "version");
+    git("tag", "uTerm-v1.0.0");
     git("commit", "--allow-empty", "-m", "later release work");
     git("remote", "add", "origin", root);
-    run("uTerm-v1.0.0");
+    run("uBench-v1.0.0");
+    assert.throws(() => run("uTerm-v1.0.0"), /Invalid release tag/);
     git("switch", "-c", "main-x");
     git("commit", "--allow-empty", "-m", "unreleased work");
-    git("tag", "uTerm-v1.0.1");
-    assert.throws(() => run("uTerm-v1.0.1"), /Release tag must point/);
-    assert.throws(() => run("uTerm-v1.0.2"));
+    git("tag", "uBench-v1.0.1");
+    assert.throws(() => run("uBench-v1.0.1"), /Release tag must point/);
+    assert.throws(() => run("uBench-v1.0.2"));
     assert.throws(() => run("release"), /Invalid release tag/);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -112,38 +114,41 @@ test("release workflow accepts only version tags on the release branch", () => {
 });
 
 test("release channels reject native tags, prereleases, and invalid Windows versions", () => {
-  assert.equal(releaseVersion("uTerm-v1.2.3"), "1.2.3");
+  assert.equal(releaseVersion("uBench-v1.2.3"), "1.2.3");
+  assert.equal(releaseVersion("uTerm-v1.0.27"), "1.0.27");
   for (const tag of [
     "v1.2.3",
-    "uTerm-v01.2.3",
-    "uTerm-v1.2.3-beta.1",
-    "uTerm-v1.2.65536",
-    "uTerm-v1.2.3/other",
+    "uBench-v01.2.3",
+    "uBench-v1.2.3-beta.1",
+    "uBench-v1.2.65536",
+    "uBench-v1.2.3/other",
   ])
     assert.throws(() => releaseVersion(tag));
-  assert.throws(() => releaseConfig("uTerm-v1.2.3", "path/to/key", "darwin"));
+  assert.throws(() => releaseConfig("uBench-v1.2.3", "path/to/key", "darwin"));
   const key = Buffer.from(
     `untrusted comment: test\n${Buffer.alloc(42).toString("base64")}`,
   ).toString("base64");
-  assert.equal(releaseConfig("uTerm-v1.2.3", key, "darwin").identifier, "sh.uterm.desktop");
-  assert.deepEqual(releaseConfig("uTerm-v1.2.3", key, "darwin").plugins.updater.endpoints, [
-    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
+  assert.equal(releaseConfig("uBench-v1.2.3", key, "darwin").identifier, "sh.uterm.desktop");
+  assert.deepEqual(releaseConfig("uBench-v1.2.3", key, "darwin").plugins.updater.endpoints, [
+    "https://github.com/YondFane/uBench/releases/download/uBench-updates/latest-darwin-{{arch}}.json",
+    "https://github.com/YondFane/uBench/releases/download/uTerm-updates/latest-darwin-{{arch}}.json",
   ]);
   for (const repository of ["", "owner", "owner/repo/other", "../repo", "owner/repo?query"])
     assert.throws(() => releaseBase(repository));
-  assert.equal(releaseConfig("uTerm-v1.2.3", key, "darwin").bundle.macOS.signingIdentity, "-");
-  const unsigned = releaseConfig("uTerm-v1.2.3", key, "win32");
+  assert.equal(releaseConfig("uBench-v1.2.3", key, "darwin").bundle.macOS.signingIdentity, "-");
+  const unsigned = releaseConfig("uBench-v1.2.3", key, "win32");
   assert.equal(unsigned.bundle.windows, undefined);
   assert.equal(unsigned.bundle.createUpdaterArtifacts, true);
   assert.equal(unsigned.plugins.updater.pubkey, key);
   assert.deepEqual(unsigned.plugins.updater.endpoints, [
-    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest.json",
+    "https://github.com/YondFane/uBench/releases/download/uBench-updates/latest.json",
+    "https://github.com/YondFane/uBench/releases/download/uTerm-updates/latest.json",
   ]);
-  assert.throws(() => releaseConfig("uTerm-v1.2.3", "", "win32"));
-  assert.throws(() => releaseConfig("uTerm-v1.2.3", key, "win32", "invalid"));
+  assert.throws(() => releaseConfig("uBench-v1.2.3", "", "win32"));
+  assert.throws(() => releaseConfig("uBench-v1.2.3", key, "win32", "invalid"));
   const thumbprint = "A".repeat(40);
   assert.equal(
-    releaseConfig("uTerm-v1.2.3", key, "win32", thumbprint).bundle.windows.certificateThumbprint,
+    releaseConfig("uBench-v1.2.3", key, "win32", thumbprint).bundle.windows.certificateThumbprint,
     thumbprint,
   );
 });
@@ -154,18 +159,19 @@ test("release notes load the selected version and reject a missing translation",
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const root = pathToFileURL(directory + "/");
   const notes = process.env.DESKTOP_RELEASE_NOTES;
-  writeFileSync(join(directory, "uTerm-v1.2.3.md"), notes);
-  assert.equal(releaseNotes("uTerm-v1.2.3", root), notes);
+  writeFileSync(join(directory, "uBench-v1.2.3.md"), notes);
+  assert.equal(releaseNotes("uBench-v1.2.3", root), notes);
   assert.match(releaseNotes("uTerm-v1.0.26"), /^# uTerm 1\.0\.26\n/);
-  assert.throws(() => releaseNotes("uTerm-v1.2.4", root), /Missing release notes/);
-  writeFileSync(join(directory, "uTerm-v1.2.3.md"), "# uTerm 1.2.3\n\n## 中文\n\n修复会话重连。");
-  assert.throws(() => releaseNotes("uTerm-v1.2.3", root), /## English/);
-  assert.throws(() => releaseNotes("../uTerm-v1.2.3", root), /Expected a stable/);
-  assert.throws(() => validateReleaseNotes("uTerm-v1.2.4", notes), /start with/);
+  assert.match(releaseNotes("uTerm-v1.0.27"), /^# uBench 1\.0\.27\n/);
+  assert.throws(() => releaseNotes("uBench-v1.2.4", root), /Missing release notes/);
+  writeFileSync(join(directory, "uBench-v1.2.3.md"), "# uBench 1.2.3\n\n## 中文\n\n修复会话重连。");
+  assert.throws(() => releaseNotes("uBench-v1.2.3", root), /## English/);
+  assert.throws(() => releaseNotes("../uBench-v1.2.3", root), /Expected a stable/);
+  assert.throws(() => validateReleaseNotes("uBench-v1.2.4", notes), /start with/);
   assert.throws(
     () =>
       validateReleaseNotes(
-        "uTerm-v1.2.3",
+        "uBench-v1.2.3",
         "# uBench 1.2.3\n\n## 中文\n\nuBench 1.2.3 发布。\n\n## English\n\nuBench 1.2.3 release.",
       ),
     /describe/,
@@ -178,21 +184,21 @@ test("release signature validation matches the client's minisign verifier", () =
   const signature =
     "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVScW5aMUNoYkFFUS9qRWRuOFNicStaMGFoeTZ3NHR5enVnWjhpdWg0V1N0UHhpOXBMeVRyQ2NDWWNzeWNRVHNLVkwxa3lVUUxqWXhPVTdRTWNVVytoWEVwRFJCdlk5R3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkyMTYzODQyCWZpbGU6cGF5bG9hZAl2ZXJzaW9uOjEuMi4zCnFrTmltSWpocFhkVnZZaE5HMXRuWjNDYTF6dHQrRG5aOE9WRW55eExYYU5EcUFTc2xYZ1c0SUVRbThyYjZ3U3VkaFg5M0xIYnhkMnJrcWh6SmJseEJBPT0K";
   const bytes = Buffer.from("uTerm download verification fixture");
-  verifyArtifactSignature("uTerm-v1.2.3", bytes, signature, key);
+  verifyArtifactSignature("uBench-v1.2.3", bytes, signature, key);
   assert.throws(
-    () => verifyArtifactSignature("uTerm-v1.2.3", Buffer.from("corrupt"), signature, key),
+    () => verifyArtifactSignature("uBench-v1.2.3", Buffer.from("corrupt"), signature, key),
     /verification failed/,
   );
   assert.throws(
-    () => verifyArtifactSignature("uTerm-v1.2.4", bytes, signature, key),
+    () => verifyArtifactSignature("uBench-v1.2.4", bytes, signature, key),
     /version differs/,
   );
-  assert.throws(() => verifyArtifactSignature("uTerm-v1.2.3", bytes, signature, "invalid"));
+  assert.throws(() => verifyArtifactSignature("uBench-v1.2.3", bytes, signature, "invalid"));
   const altered = Buffer.from(
     Buffer.from(signature, "base64").toString().replace("version:1.2.3", "version:1.2.4"),
   ).toString("base64");
   assert.throws(
-    () => verifyArtifactSignature("uTerm-v1.2.4", bytes, altered, key),
+    () => verifyArtifactSignature("uBench-v1.2.4", bytes, altered, key),
     /verification failed/,
   );
 });
@@ -201,19 +207,19 @@ test("a feed requires every target, matching signatures, unchanged bytes, and a 
   try {
     const output = join(root, "output");
     mkdirSync(output);
-    assert.throws(() => manifest("uTerm-v1.2.3", output));
+    assert.throws(() => manifest("uBench-v1.2.3", output));
     for (const target of targets) {
       const bundle = join(root, target);
       mkdirSync(bundle);
       const path = join(bundle, "app-setup.exe");
       writeFileSync(path, `bundle for ${target}`);
-      assert.throws(() => collect("uTerm-v1.2.3", target, bundle, output));
+      assert.throws(() => collect("uBench-v1.2.3", target, bundle, output));
       writeFileSync(`${path}.sig`, Buffer.from("untrusted comment: signature").toString("base64"));
-      assert.throws(() => collect("uTerm-v1.2.3", "linux-x86_64", bundle, output), /Unsupported/);
+      assert.throws(() => collect("uBench-v1.2.3", "linux-x86_64", bundle, output), /Unsupported/);
 
-      collect("uTerm-v1.2.3", target, bundle, output);
+      collect("uBench-v1.2.3", target, bundle, output);
     }
-    const feed = manifest("uTerm-v1.2.3", output, { version: "1.2.2" });
+    const feed = manifest("uBench-v1.2.3", output, { version: "1.2.2" });
     assert.deepEqual(Object.keys(feed.platforms), ["windows-x86_64"]);
     assert.equal(
       feed.installers["windows-x86_64"].size,
@@ -222,13 +228,13 @@ test("a feed requires every target, matching signatures, unchanged bytes, and a 
     assert.match(feed.installers["windows-x86_64"].sha256, /^[a-f0-9]{64}$/);
     assert.equal(
       feed.platforms["windows-x86_64"].url,
-      "https://github.com/test-owner/uterm/releases/download/uTerm-v1.2.3/uTerm-1.2.3-windows-x86_64-setup.exe",
+      "https://github.com/test-owner/uterm/releases/download/uBench-v1.2.3/uBench-1.2.3-windows-x86_64-setup.exe",
     );
     for (const version of ["1.2.3", "1.2.4", "2.0.0"])
-      assert.throws(() => manifest("uTerm-v1.2.3", output, { version }));
+      assert.throws(() => manifest("uBench-v1.2.3", output, { version }));
     const entry = JSON.parse(readFileSync(join(output, "windows-x86_64.json")));
     writeFileSync(join(output, entry.filename), "corrupt");
-    assert.throws(() => manifest("uTerm-v1.2.3", output), /changed/);
+    assert.throws(() => manifest("uBench-v1.2.3", output), /changed/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -247,14 +253,14 @@ test("macOS artifacts and feeds remain separate from Windows and other architect
         join(bundle, "uTerm.app.tar.gz.sig"),
         Buffer.from("untrusted comment: test").toString("base64"),
       );
-      assert.throws(() => collect("uTerm-v1.2.3", target, bundle, output), /DMG/);
+      assert.throws(() => collect("uBench-v1.2.3", target, bundle, output), /DMG/);
       writeFileSync(join(bundle, "uTerm.dmg"), `installer-${target}`);
-      collect("uTerm-v1.2.3", target, bundle, output);
-      const feed = manifest("uTerm-v1.2.3", output, { version: "1.2.2" }, [target]);
+      collect("uBench-v1.2.3", target, bundle, output);
+      const feed = manifest("uBench-v1.2.3", output, { version: "1.2.2" }, [target]);
       assert.deepEqual(Object.keys(feed.platforms), [target]);
       assert.match(
         feed.platforms[target].url,
-        /uTerm-v1\.2\.3\/uTerm-1\.2\.3-darwin-.*\.app\.tar\.gz$/,
+        /uBench-v1\.2\.3\/uBench-1\.2\.3-darwin-.*\.app\.tar\.gz$/,
       );
       assert.equal(feedFilename(target), `latest-${target}.json`);
       assert.equal(feed.installers[target].size, Buffer.byteLength(`installer-${target}`));
@@ -263,7 +269,7 @@ test("macOS artifacts and feeds remain separate from Windows and other architect
       execFileSync(process.execPath, [
         fileURLToPath(new URL("../scripts/release.mjs", import.meta.url)),
         "manifest",
-        "uTerm-v1.2.3",
+        "uBench-v1.2.3",
         output,
         "-",
         target,
@@ -272,38 +278,38 @@ test("macOS artifacts and feeds remain separate from Windows and other architect
       assert.deepEqual(written.platforms, feed.platforms);
       assert.equal(readFileSync(join(output, "latest.json"), "utf8"), "existing Windows feed");
       const downloads = join(root, "downloads");
-      const archive = `uTerm-1.2.3-${target}.app.tar.gz`;
+      const archive = `uBench-1.2.3-${target}.app.tar.gz`;
       cpSync(output, downloads, { recursive: true });
-      verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]);
+      verifyDownloadedRelease("uBench-v1.2.3", output, downloads, [target]);
       writeFileSync(join(downloads, feedFilename(target)), "wrong signed update feed");
       assert.throws(
-        () => verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]),
+        () => verifyDownloadedRelease("uBench-v1.2.3", output, downloads, [target]),
         /latest-darwin/,
       );
       cpSync(output, downloads, { recursive: true });
       rmSync(join(downloads, `${archive}.sig`));
       assert.throws(
-        () => verifyDownloadedRelease("uTerm-v1.2.3", output, downloads, [target]),
+        () => verifyDownloadedRelease("uBench-v1.2.3", output, downloads, [target]),
         /app.tar.gz.sig/,
       );
       assert.throws(
-        () => manifest("uTerm-v1.2.3", output, { version: "1.2.3" }, [target]),
+        () => manifest("uBench-v1.2.3", output, { version: "1.2.3" }, [target]),
         /newer/,
       );
       assert.equal(
-        readFileSync(join(output, `uTerm-1.2.3-${target}.dmg`), "utf8"),
+        readFileSync(join(output, `uBench-1.2.3-${target}.dmg`), "utf8"),
         `installer-${target}`,
       );
-      writeFileSync(join(output, `uTerm-1.2.3-${target}.dmg`), "modified installer");
+      writeFileSync(join(output, `uBench-1.2.3-${target}.dmg`), "modified installer");
       assert.throws(
-        () => manifest("uTerm-v1.2.3", output, { version: "1.2.2" }, [target]),
+        () => manifest("uBench-v1.2.3", output, { version: "1.2.2" }, [target]),
         /Installer changed/,
       );
     }
     assert.equal(feedFilename("windows-x86_64"), "latest.json");
-    assert.throws(() => manifest("uTerm-v1.2.3", output));
+    assert.throws(() => manifest("uBench-v1.2.3", output));
     assert.throws(() => feedFilename("linux-x86_64"));
-    assert.throws(() => manifest("uTerm-v1.2.3", output, undefined, []));
+    assert.throws(() => manifest("uBench-v1.2.3", output, undefined, []));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

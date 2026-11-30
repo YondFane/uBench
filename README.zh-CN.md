@@ -4,39 +4,36 @@
 
 # uBench
 
-**终端、Agent，回到项目里。**
+uBench 是面向 Windows 与 macOS 的开发者工作台。按项目组织终端和编程 Agent，搜索代码、审阅 Git 变更，并在同一工作区查看 Java、Python 和前端任务的运行状态。
 
-面向 Windows 与 macOS 的开发者工作台，集中管理编程 Agent、Git
-Worktree 与远程开发。让终端、代码、运行任务和数据连接，留在所属项目身边。
+已安装 uTerm 的用户可通过**设置 → 软件更新**升级。
 
-uBench 原名 uTerm。已安装的用户可通过**设置 → 软件更新**升级。
-
-**[下载 uBench](https://yondfane.github.io/uTerm/?lang=zh-CN#download)** ·
-[探索官网](https://yondfane.github.io/uTerm/?lang=zh-CN) · [English](README.md) ·
+**[下载 uBench](https://yondfane.github.io/uBench/?lang=zh-CN#download)** ·
+[探索官网](https://yondfane.github.io/uBench/?lang=zh-CN) · [English](README.md) ·
 [功能指南](docs/features.zh-CN.md)
 
-![Windows 上的 uBench：示例项目、并排终端、Git 更改和 Worktree](site/media/workspace.png)
+![uBench 工作区显示 Git Worktree、代码编辑器和未提交文件](site/media/workspace.png)
 
-_真实 Windows 工作区，使用临时示例项目和真实本地 Shell 会话。_
+_Linux 上的 uBench 桌面应用，使用 Harbor API 演示项目。_
 
 [下载](#下载) · [快速开始](#快速开始) · [工作流](#可以做什么) · [命令安装](#一行命令安装) ·
 [开发](#开发) · [许可与反馈](#许可与反馈)
 
 ## 下载
 
-| 你的设备            | 安装包                                                                        |
-| ------------------- | ----------------------------------------------------------------------------- |
-| Windows x64         | [Windows · .exe](https://yondfane.github.io/uTerm/?lang=zh-CN#download)       |
-| macOS Apple Silicon | [Apple Silicon · .dmg](https://yondfane.github.io/uTerm/?lang=zh-CN#download) |
-| macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uTerm/?lang=zh-CN#download)         |
+| 你的设备            | 安装包                                                                         |
+| ------------------- | ------------------------------------------------------------------------------ |
+| Windows x64         | [Windows · .exe](https://yondfane.github.io/uBench/?lang=zh-CN#download)       |
+| macOS Apple Silicon | [Apple Silicon · .dmg](https://yondfane.github.io/uBench/?lang=zh-CN#download) |
+| macOS Intel         | [Intel · .dmg](https://yondfane.github.io/uBench/?lang=zh-CN#download)         |
 
 官网会查找最新稳定版中匹配的安装包，也可以在
-[GitHub Releases](https://github.com/YondFane/uTerm/releases/latest)
+[GitHub Releases](https://github.com/YondFane/uBench/releases/latest)
 手动选择。桌面安装包无需 Node.js 或 Rust；下载需要访问 GitHub。
 
 macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 → 隐私与安全**中批准。Windows 按安装向导提示操作。
 
-安装包和应用内更新由公开的 `YondFane/uTerm` 仓库提供，无需 GitHub 账号。
+安装包和应用内更新由公开的 `YondFane/uBench` 仓库提供，无需 GitHub 账号。
 
 ## 快速开始
 
@@ -65,73 +62,69 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 
 ## 可以做什么
 
-| 把工作放在一起   | 在 uBench 中                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------- |
-| **项目与 Agent** | 按工作区、项目和 Git Worktree 组织终端与 Agent，分屏处理并行任务。                    |
-| **构建与运行**   | 用 Maven 构建 Java，运行 Java／Python／前端项目，查看可搜索日志，停止或重新启动任务。 |
-| **文件与 Git**   | 查看差异与提交，编辑文件时保留冲突检查和草稿恢复，预览 PDF 和带本地图片的 Markdown。  |
-| **远程与数据**   | 打开 SSH/SFTP，浏览 Redis，查询 MySQL、PostgreSQL、Oracle、Elasticsearch 和 MongoDB。 |
+### 项目、终端与 Agent
 
-文件树、Git 变更和对比文件列表、文件／差异标签显示文件类型图标。
+按工作区整理本地项目，固定常用项目或设置颜色分组。每个 Git
+Worktree 可以保留自己的会话。终端支持分屏，重新打开应用后可连接之前的后台会话。
 
-从左下角打开 **Git 历史**，查看分支和提交。右侧 **Git**
-只显示所选项目或 Worktree 的未提交文件。[Git 历史指南](docs/features.zh-CN.md#git-提交历史)。
+在 Shell 旁启动已安装的编程 Agent，通过「全局配置」浏览 Claude Code 和 Codex 的技能与规则。
+[Agent 配置指南](docs/features.zh-CN.md#全局配置)
 
-在差异工具栏选择**连线对比**，沿着连接带查看两列代码之间的改动。在两组行号之间拖动可调整两侧宽度。点击**Git 文件头**可查看原始头部行。[差异指南](docs/features.zh-CN.md#git-差异全展示)。
+### 项目搜索与文件
 
-在右侧 **Git → 变更** 勾选文件，展开**提交**并填写信息，即可提交到当前本地分支。
-[Git 提交指南](docs/features.zh-CN.md#提交选中的-git-变更)。
+点击顶栏的「项目搜索」，或按 `Cmd+Shift+F`（macOS）或
+`Ctrl+Alt+F`（Windows、Linux），在当前项目或 Worktree 中查找内容与文件名。支持按文件模式筛选，匹配结果和只读预览均有语法高亮。按回车可打开选中的代码行。
+[项目搜索指南](docs/features.zh-CN.md#项目搜索)
 
-点击顶栏「项目搜索」或按 Cmd+Shift+F（Windows、Linux 为 Ctrl+Alt+F），在所选本地项目或 Worktree 中查找内容与文件名，预览后可在编辑器中打开。[项目搜索指南](docs/features.zh-CN.md#项目搜索)。
+![搜索 load_workspace 时，高亮的 Python 匹配结果与对应行的代码预览](site/media/project-search.png)
 
-检测到 PyCharm 后，选择「工作目录 → 在 PyCharm 中打开」即可打开所选的本地项目或 Worktree。
+从文件树打开代码，编辑时可使用冲突检查与草稿恢复，也可在标签页预览 Markdown 和 PDF。记事本的目录可跳转到长文档中的标题。
 
-从文件树新建文件时会弹窗输入文件名，删除文件或目录时会打开确认弹窗。文件标签按文件名长度排布并自动换行，单个标签整行放不下时才省略文件名。右键菜单可关闭全部、其他、左侧或右侧的文件标签。
+### Git 变更与历史
 
-本地 Git 项目的文件编辑器会显示光标所在行的提交作者、时间和标题。通过工具栏的「Git 行提交」开启或关闭。
-[文件编辑器指南](docs/features.zh-CN.md#查看当前行的-git-提交)。
+点击变更文件打开左右对比。切换到「连线对比」可查看两列之间对应的改动，在两组行号之间拖动可调整宽度。在「变更」中勾选文件，可批量提交或回滚。
+[差异指南](docs/features.zh-CN.md#git-差异全展示)
+[提交所选文件](docs/features.zh-CN.md#提交选中的-git-变更)
 
-在左侧「全部」中右键点击项目，可为它设置颜色组。颜色组位于已固定、活动、Git 改动和可折叠的工作区分组上方。悬停组名可显示批量清除按钮。所有工作区的 SSH、Redis 和数据库连接在各自的分类中查看。调整或收起侧栏列表时，图标栏始终保持 42 像素宽。点击图标栏分类或按 Ctrl+B（macOS 为 Cmd+B）可重新展开列表。
+![连线对比在中间显示两侧行号，用连接带标注 Python 文件的变更](site/media/git-diff.png)
 
-顶部和周围的工具跟随左侧分类切换。在「全部」和「项目与会话」中可使用项目工具，打开 SSH 连接后可浏览远程文件。
+打开「Git 历史」，在三个可拖动调整的区域中浏览分支、提交和所选提交的文件。
+[Git 历史指南](docs/features.zh-CN.md#git-提交历史)
 
-在记事本中，通过右侧目录跳转到 Markdown 标题。[记事本指南](docs/features.zh-CN.md#使用-markdown-目录)。
+![Git 历史左侧是分支，中间是提交记录，右侧是所选提交的文件](site/media/git-history.png)
 
-在「记事本」下方打开「全局配置」，从编辑器旁的紧凑资源列表浏览 Claude Code 和 Codex 的技能与规则。
-[全局配置指南](docs/features.zh-CN.md#全局配置)。
+### 构建、运行与日志
 
-**运行任务归属对应项目**。底部面板可调整高度，上方仍可使用编辑器、终端和工具面板。点击标题栏的**配置**可在弹窗内修改启动设置。点击面板左侧的运行任务，右侧显示高亮日志。关闭面板后进程继续运行。[运行面板指南](docs/features.zh-CN.md#运行面板与前端脚本)。
+在 Java、Python 或前端工具中点击「配置」，设置当前项目。可执行 Maven 构建、运行 Spring
+Boot 或 JAR，使用 Python 解释器或虚拟环境，也可启动 npm、pnpm、Yarn 或 Bun 项目脚本。
 
-- **Java**：Maven 构建、Spring Boot 开发运行和 JAR 启动，按需安装完整 JDK 8/11/17/21 与 Maven。
-  [Java 与 Maven 指南](docs/features.zh-CN.md#java-与-maven-构建)。
-- **Python**：使用自己的 Python
-  3 或虚拟环境，运行脚本、模块、FastAPI、Flask 和 Django。Python 与项目依赖需单独准备。[Python 与日志指南](docs/features.zh-CN.md#python-项目与日志)。
+底部面板左侧列出运行任务，右侧显示所选任务的高亮日志。可切换任务、停止进程，或打开日志中的本地服务链接。关闭面板后进程仍会运行。
+[运行面板指南](docs/features.zh-CN.md#运行面板与前端脚本)
 
-界面支持简体中文与英文、六种配色、可配置字体和快捷键。数据工具默认只读，按需开启受保护的编辑。SQL 与 MongoDB 需要 Java
-17+ 和所选驱动，可在应用内按需管理；Elasticsearch 无需额外运行时。
+![运行列表与 Harbor Dashboard 的前端日志，日志中显示本地服务链接](site/media/run-tasks.png)
 
-使用方法、限制与平台验证详见[完整功能指南](docs/features.zh-CN.md)。
+### 远程连接与数据
+
+使用系统 OpenSSH 和 SFTP 打开远程终端与文件。支持浏览 Redis、运行 SQL 查询，以及查看 Elasticsearch 和 MongoDB 数据。数据工具默认只读。SQL 与 MongoDB 需要 Java
+17+ 和对应驱动。 [完整功能指南](docs/features.zh-CN.md)
 
 ### 看看工作流程
 
-[打开五步工作区导览](https://yondfane.github.io/uTerm/media/tour.html?lang=zh-CN) ·
-[观看 30 秒导览](site/media/workflow.mp4)
-
-导览为上方真实 Windows 截图添加标注，属于截图导览，并非连续录屏，不展示模型请求或远程服务器连接。
-[素材说明](site/media/README.md)。
+[打开五屏截图导览](https://yondfane.github.io/uBench/media/tour.html?lang=zh-CN) ·
+[观看 30 秒截图导览](site/media/workflow.mp4) · [素材说明](site/media/README.md)
 
 ## 一行命令安装
 
 macOS · 终端：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/YondFane/uTerm/release/scripts/install/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/install.sh | bash
 ```
 
 Windows x64 · PowerShell：
 
 ```powershell
-irm https://raw.githubusercontent.com/YondFane/uTerm/release/scripts/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/install.ps1 | iex
 ```
 
 已安装 Node.js 22.13 或以上：
@@ -163,4 +156,4 @@ uBench 按 [PolyForm Noncommercial License 1.0.0](LICENSE)
 提供源码，在其允许范围内免费使用。超出许可已允许范围的商业用途需另行获得书面授权；条款和授权联系方式见
 [NOTICE](NOTICE)。第三方组件保留各自许可。
 
-[报告问题或提出功能建议](https://github.com/YondFane/uTerm/issues/new)，请附上操作系统、uBench 版本及复现步骤。
+[报告问题或提出功能建议](https://github.com/YondFane/uBench/issues/new)，请附上操作系统、uBench 版本及复现步骤。

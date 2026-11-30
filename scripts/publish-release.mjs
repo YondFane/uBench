@@ -8,20 +8,24 @@ import {
   releaseBase,
   releaseNotes,
   releaseVersion,
+  releaseAssetStem,
+  requireNewerVersion,
   validateReleaseNotes,
   feedFilename,
   supportedTargets,
   sourceRepository,
+  legacySourceRepository,
+  channelTag,
+  legacyChannelTag,
   verifyArtifactSignature,
 } from "./release.mjs";
 
-const channelTag = "uTerm-updates";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const marker = (tag, commit) => `<!-- uterm-build: ${tag} ${commit} -->`;
 
 export function assetNames(tag, target) {
   if (!supportedTargets.includes(target)) throw new Error(`Unsupported release target: ${target}`);
-  const stem = `uTerm-${releaseVersion(tag)}-${target}`;
+  const stem = releaseAssetStem(tag, target);
   return target.startsWith("darwin")
     ? [`${stem}.app.tar.gz`, `${stem}.app.tar.gz.sig`, `${stem}.dmg`]
     : [`${stem}-setup.exe`, `${stem}-setup.exe.sig`];
@@ -89,7 +93,7 @@ export class GitHubRepository {
     )
       throw new Error(`Uploaded asset differs: ${name}`);
   }
-  async download(release, name, authenticated) {
+  async download(release, name, authenticated, downloadRepository = this.repository) {
     if (authenticated) {
       const current = await this.api(`/releases/${release.id}`);
       const asset = current.assets.find(
@@ -104,14 +108,14 @@ export class GitHubRepository {
     // Verify public downloads without the publishing credential.
     // 匿名核对公开下载时不携带发布凭证。
     const response = await this.request(
-      `${releaseBase(this.repository)}/${release.tag_name}/${name}`,
+      `${releaseBase(downloadRepository)}/${release.tag_name}/${name}`,
       {
         signal: AbortSignal.timeout(120_000),
       },
     );
     if (!response.ok)
       throw new Error(
-        `Anonymous download failed: ${this.repository}/${name} (HTTP ${response.status})`,
+        `Anonymous download failed: ${downloadRepository}/${name} (HTTP ${response.status})`,
       );
     return Buffer.from(await response.arrayBuffer());
   }
@@ -158,20 +162,34 @@ export async function stageRelease(tag, target, directory, context) {
 }
 
 function releaseBody(tag, repository, notes, privateSource) {
-  const root = `${releaseBase(repository)}/${tag}/uTerm-${releaseVersion(tag)}`;
+  const root = `${releaseBase(repository)}/${tag}`;
+  const [windows] = assetNames(tag, "windows-x86_64");
+  const [, , arm] = assetNames(tag, "darwin-aarch64");
+  const [, , intel] = assetNames(tag, "darwin-x86_64");
   const access = privateSource
     ? "\n\n请使用有仓库访问权限的 GitHub 账号下载安装包。\n\nSign in to GitHub with repository access to download the installer."
     : "";
-  return `${notes}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}-windows-x86_64-setup.exe)\n- [macOS Apple Silicon](${root}-darwin-aarch64.dmg)\n- [macOS Intel](${root}-darwin-x86_64.dmg)${access}\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`;
+  return `${notes}\n\n## 下载 / Downloads\n\n- [Windows x64](${root}/${windows})\n- [macOS Apple Silicon](${root}/${arm})\n- [macOS Intel](${root}/${intel})${access}\n\nmacOS 版本使用临时签名，未经 Apple 公证。首次启动可能需要在“隐私与安全”中批准。\n\nThe macOS build uses temporary signing and is not notarized by Apple. The first launch may require approval in Privacy & Security.\n`;
 }
 
-async function verifyAssets(repository, release, assets, authenticated) {
+async function verifyAssets(
+  repository,
+  release,
+  assets,
+  authenticated,
+  downloadRepository = repository.repository,
+) {
   for (const [name, bytes] of assets) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const downloaded = await repository.download(release, name, authenticated);
+        const downloaded = await repository.download(
+          release,
+          name,
+          authenticated,
+          downloadRepository,
+        );
         if (!downloaded.equals(bytes))
-          throw new Error(`Release download differs: ${repository.repository}/${name}`);
+          throw new Error(`Release download differs: ${downloadRepository}/${name}`);
         break;
       } catch (error) {
         if (attempt === 2) throw error;
@@ -210,22 +228,35 @@ export async function publishRelease(tag, directory, context) {
     Buffer.from([...assets].map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join("")),
   );
   const pubDate = context.pubDate || new Date().toISOString();
-  let channel = await repository.findRelease(channelTag);
-  if (channel && (!channel.prerelease || channel.draft))
-    throw new Error("The update channel must be a published prerelease.");
+  const channels = await Promise.all(
+    [channelTag, legacyChannelTag].map(async (tag) => {
+      const current = await repository.findRelease(tag);
+      if (current && (!current.prerelease || current.draft))
+        throw new Error(`The update channel must be a published prerelease: ${tag}`);
+      return { tag, current };
+    }),
+  );
+  const verifyLegacyAddress = !privateSource && repository.repository === sourceRepository;
+  const legacy = channels.find((channel) => channel.tag === legacyChannelTag).current;
+  const previousLegacyFeeds = new Map();
   const feeds = new Map();
   for (const target of supportedTargets) {
     const name = feedFilename(target);
-    const previous = channel?.assets.some((asset) => asset.name === name)
-      ? JSON.parse((await repository.download(channel, name, true)).toString("utf8"))
-      : undefined;
-    const feed = manifest(tag, directory, previous, [target], {
+    for (const channel of channels) {
+      if (!channel.current?.assets.some((asset) => asset.name === name)) continue;
+      const bytes = await repository.download(channel.current, name, true);
+      requireNewerVersion(tag, JSON.parse(bytes.toString("utf8")).version);
+      if (channel.tag === legacyChannelTag) previousLegacyFeeds.set(name, bytes);
+    }
+    const feed = manifest(tag, directory, undefined, [target], {
       repository: repository.repository,
       notes,
       pubDate,
     });
     feeds.set(name, Buffer.from(JSON.stringify(feed, null, 2)));
   }
+  if (verifyLegacyAddress && legacy)
+    await verifyAssets(repository, legacy, previousLegacyFeeds, false, legacySourceRepository);
   const body = releaseBody(tag, repository.repository, notes, privateSource);
   const allAssets = new Map([...assets, ...feeds]);
   for (const [name, bytes] of allAssets) await repository.upload(release, name, bytes);
@@ -240,20 +271,25 @@ export async function publishRelease(tag, directory, context) {
   const current = await repository.api();
   if (current.private !== privateSource)
     throw new Error("Source repository visibility changed during publication.");
-  if (!channel)
-    channel = await repository.api("/releases", {
-      method: "POST",
-      body: {
-        tag_name: channelTag,
-        target_commitish: context.commit,
-        name: "uBench update channel",
-        body: "## 中文\n\nuBench 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uBench update manifests. Download installers from the matching versioned release.",
-        prerelease: true,
-        make_latest: "false",
-      },
-    });
-  for (const [name, bytes] of feeds) await repository.upload(channel, name, bytes, true);
-  await verifyAssets(repository, channel, feeds, privateSource);
+  for (const { tag, current } of channels) {
+    const channel =
+      current ??
+      (await repository.api("/releases", {
+        method: "POST",
+        body: {
+          tag_name: tag,
+          target_commitish: context.commit,
+          name: tag === channelTag ? "uBench update channel" : "uBench legacy update channel",
+          body: "## 中文\n\nuBench 稳定更新清单。请从对应版本的 Release 下载安装包。\n\n## English\n\nStable uBench update manifests. Download installers from the matching versioned release.",
+          prerelease: true,
+          make_latest: "false",
+        },
+      }));
+    for (const [name, bytes] of feeds) await repository.upload(channel, name, bytes, true);
+    await verifyAssets(repository, channel, feeds, privateSource);
+    if (verifyLegacyAddress && tag === legacyChannelTag)
+      await verifyAssets(repository, channel, feeds, false, legacySourceRepository);
+  }
   await repository.api(`/releases/${release.id}`, {
     method: "PATCH",
     body: { make_latest: "true" },

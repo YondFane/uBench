@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-fail() { printf '%s\n' "$*" 'Manual download / 手动下载: https://github.com/YondFane/uTerm/releases/latest' >&2; exit 1; }
+fail() { printf '%s\n' "$*" 'Manual download / 手动下载: https://github.com/YondFane/uBench/releases/latest' >&2; exit 1; }
 [[ "$(uname -s)" == Darwin ]] || fail 'macOS only. / 仅支持 macOS。'
 arch=$(uname -m)
 if [[ "$arch" == arm64 ]] || [[ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" == 1 ]]; then
@@ -33,10 +33,24 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-base=https://github.com/YondFane/uTerm/releases/download
-curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 120 "$base/uTerm-updates/latest-$target.json" -o "$work/feed.json"
+base=https://github.com/YondFane/uBench/releases/download
+legacy_base=https://github.com/YondFane/uTerm/releases/download
+feed_args=(--fail --show-error --silent --location --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 120)
+feed_brand=uBench
+if ! curl "${feed_args[@]}" "$base/uBench-updates/latest-$target.json" -o "$work/feed.json"; then
+  feed_brand=uTerm
+  curl "${feed_args[@]}" "$base/uTerm-updates/latest-$target.json" -o "$work/feed.json"
+fi
 version=$(plutil -extract version raw -o - "$work/feed.json")
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail 'Invalid stable version. / 稳定版本号无效。'
+installer_url=$(plutil -extract "installers.$target.url" raw -o - "$work/feed.json" 2>/dev/null || true)
+if [[ -z "$installer_url" ]]; then
+  installer_url="$base/$feed_brand-v$version/$feed_brand-$version-$target.dmg"
+fi
+case "$installer_url" in
+  "$base/uBench-v$version/uBench-$version-$target.dmg"|"$base/uTerm-v$version/uTerm-$version-$target.dmg"|"$legacy_base/uTerm-v$version/uTerm-$version-$target.dmg") ;;
+  *) fail 'Invalid installer URL. / 安装包地址无效。' ;;
+esac
 printf 'Downloading uBench %s / 正在下载 uBench %s\n' "$version" "$version"
 hash=$(plutil -extract "installers.$target.sha256" raw -o - "$work/feed.json" 2>/dev/null || true)
 size=$(plutil -extract "installers.$target.size" raw -o - "$work/feed.json" 2>/dev/null || true)
@@ -68,7 +82,7 @@ if [[ "$verified" == false ]]; then
   for attempt in 0 1 2; do
     download_args=(--fail --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 1800 -D "$work/headers")
     if [[ -n "$hash" && -f "$installer" ]]; then download_args+=(-C -); fi
-    if curl "${download_args[@]}" "$base/uTerm-v$version/uTerm-$version-$target.dmg" -o "$installer"; then
+    if curl "${download_args[@]}" "$installer_url" -o "$installer"; then
       if [[ -z "$hash" ]] || check_installer; then verified=true; break; fi
       rm -f "$installer"
       fail 'Installer verification failed / 安装包校验失败'

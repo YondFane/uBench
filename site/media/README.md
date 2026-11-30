@@ -1,37 +1,34 @@
-# uTerm presentation media / uTerm 展示素材
+# uBench screenshots / uBench 截图
 
-These assets show uTerm's actual Windows interface with a disposable local sample project. They are
-maintained with the project and use the repository's license and notices.
+The screenshots show the English interface of uBench 1.0.27 on Linux with WebKitGTK, using the
+disposable Harbor API project in an isolated desktop build. The project uses a local Git repository,
+a Git Worktree and a frontend script serving only on loopback.
 
-这些素材使用真实 Windows 界面和临时本地演示项目，随项目维护，遵循仓库许可及版权说明。
+截图来自 Linux WebKitGTK 上运行的 uBench 1.0.27 英文界面。隔离桌面应用使用临时 Harbor
+API 项目，包括本地 Git 仓库、Git Worktree 和仅在回环地址运行的前端脚本。
 
-- `workspace.png`: an inspected screenshot of the isolated native QA app
-  (`sh.uterm.desktop.qa.presentation`), rendering the production App, Sidebar, TerminalWorkspace and
-  GitPanel. Its initial Git panel and sample workspace are prepared for the presentation.
+| Asset                | Screen                                                                |
+| -------------------- | --------------------------------------------------------------------- |
+| `workspace.png`      | Workspace, Python editor and uncommitted files                        |
+| `project-search.png` | Highlighted matches and read-only code preview                        |
+| `git-diff.png`       | Linked comparison with before and after line numbers in the center    |
+| `git-history.png`    | Branches, commits and files from the selected commit                  |
+| `run-tasks.png`      | Running frontend task with colored log output and a local server link |
 
-  `workspace.png`：检查通过的隔离原生 QA 应用实拍（`sh.uterm.desktop.qa.presentation`），使用产品实际 App、Sidebar、TerminalWorkspace 和 GitPanel。初始 Git 面板与演示工作区为展示预先配置。
+| 素材                 | 界面                                     |
+| -------------------- | ---------------------------------------- |
+| `workspace.png`      | 项目工作区、Python 编辑器和未提交文件    |
+| `project-search.png` | 带语法高亮的匹配结果与只读预览           |
+| `git-diff.png`       | 在中间显示两组行号的连线对比             |
+| `git-history.png`    | 分支、提交记录和所选提交的文件           |
+| `run-tasks.png`      | 运行中的前端任务、高亮日志和本地服务链接 |
 
-- The two visible shells run a real loopback-only sample API and Node.js tests. The Worktree is a
-  real Git Worktree. No personal workspace, stored credentials, model request or remote connection
-  is included. The installed application and its sessions were not restarted.
+`tour.html` describes the five screens in English and Simplified Chinese. `workflow.mp4` and
+`workflow.gif` show each screen for six seconds. The site sharing card uses the workspace screenshot
+and the project icon. Its editable source is `social-preview.svg`.
 
-  两个可见 Shell 运行真实的本机回环 API 与 Node.js 测试，Worktree 由 Git 实际创建。不包含个人工作区、已保存凭据、模型请求或远程连接；未重启安装版应用或其中的会话。
+`tour.html` 用中英文说明五张截图。 `workflow.mp4` 与 `workflow.gif`
+中每张截图停留六秒。官网分享卡片使用工作区截图和项目图标，可编辑源文件为 `social-preview.svg`。
 
-- `tour.html` adds five explanatory highlights around that unchanged screenshot. `workflow.gif` and
-  `workflow.mp4` export the five inspected steps for six seconds each, totaling 30 seconds. They are
-  annotated screenshot tours, not continuous recordings of user interaction or Agent work.
-
-  `tour.html` 在原始截图周围添加五项说明标注，`workflow.gif` 和 `workflow.mp4`
-  将检查通过的五步画面各展示六秒，总长 30 秒。它们是标注截图导览，不是用户操作或 Agent 工作的连续录屏。
-
-- `social-preview.svg` is the editable source for the 1280×640 `social-preview.png` sharing card.
-  The app screenshot and `../icon.svg` are project-owned source material; the card makes no model,
-  performance or usage-count claims.
-
-  `social-preview.svg` 是 1280×640 分享卡片 `social-preview.png` 的可编辑源文件。应用截图与
-  `../icon.svg` 为项目自有素材；卡片不声称模型能力、性能或用户数量。
-
-The screenshot documents Windows presentation only. It does not establish macOS/Linux runtime,
-authenticated Agent, SSH or database acceptance; those remain in the feature guides.
-
-截图仅说明 Windows 展示效果，不代表 macOS／Linux 运行、真实登录 Agent、SSH 或数据库验收；相关状态以功能指南为准。
+See the [feature guide](../../docs/features.md#project-website) for the scope of visual
+checks. 视觉检查范围见[功能指南](../../docs/features.zh-CN.md#项目官网)。

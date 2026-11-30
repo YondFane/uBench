@@ -42,36 +42,25 @@ The interface supports Simplified Chinese and English.
 
 ### Website preview
 
-The independent GitHub Pages website in `site/` uses a light introduction and an actual dark
-workspace screenshot. A three-step start leads into five preview tabs: terminals and agents,
-projects and Git, Java/Python build and run, SSH/SFTP, and Redis/databases. The tabs are labeled
-illustrations with sample content, not live desktop sessions or server connections.
+The GitHub Pages site in `site/` shows the desktop workspace and screenshots of project search,
+linked diffs, Git history and running tasks. Select a thumbnail to open it at full resolution. The
+five-screen tour explains the entry points, and the 30-second video shows the same frames.
 
-The build and run illustration shows Java and Python output side by side. The feature overview
-explains project-specific configuration and logs, the toolbar's started-task lists and colored
-running-project icons. Download cards and command installation follow the workflow overview.
-
-Six interface palettes change only the preview. English/Simplified Chinese switching updates
-content, accessible labels, metadata and documentation links; a blocked browser storage setting does
-not prevent switching.
-
-Keyboard users can navigate tabs with arrow keys, Home and End.
+The interactive illustrations cover terminals and agents, Git, Java/Python/frontend tasks, SSH/SFTP
+and Redis/databases. The build and run illustration shows a task list alongside the selected log.
+The six palettes apply to these illustrations. Use arrow keys, Home and End to move between their
+tabs. The language switch translates the descriptions, image labels, metadata and documentation
+links.
 
 ### Repository guides and presentation media
 
-The repository opens with an English README; its language link opens `README.zh-CN.md`.
-`README.en.md` remains an identical English compatibility copy. Both languages use the same product
-introduction, actual screenshot, platform download table, three-step quick start and four-workflow
-overview. Java/Python setup, installation commands, development and licensing link to the detailed
-guides. A link opens the screenshot tour.
+`README.md` and its English compatibility copy `README.en.md` match the Simplified Chinese
+`README.zh-CN.md` in feature coverage, downloads and workflow screenshots. The READMEs link to
+detailed guides for projects, search and files, Git, build and run, remote access and data.
 
-The README and website show an actual isolated Windows app screenshot with a disposable project, two
-real local shells and a Git Worktree. The website's video and interactive five-step tour explain
-that screenshot; the 30-second GIF/MP4 are annotated screenshot tours, not continuous recordings.
-They do not demonstrate model requests or remote connections.
-
-Reusable media and its provenance live in `site/media/`. The editable social card and PNG support
-website sharing metadata; GitHub's repository social preview must be uploaded separately.
+The workspace and workflow screenshots show the Linux desktop app with the Harbor API sample
+project. The screenshots, video and editable sharing card live in `site/media/`. GitHub's repository
+social preview is configured separately.
 
 ### Downloads and installation commands
 
@@ -88,63 +77,47 @@ runtime, and macOS first launch may require Privacy & Security approval.
 
 ### Local preview and publication
 
-Run `pnpm site:dev` for a loopback-only preview under `/uTerm/`; `pnpm site:check` runs focused
+Run `pnpm site:dev` for a loopback-only preview under `/uBench/`; `pnpm site:check` runs focused
 interaction checks. The Pages workflow uploads only `site/` from `release`; repository Pages must
 use GitHub Actions and the `github-pages` environment must allow that branch.
 
 Publication requires the reviewed website changes to reach `release`. Local browser checks do not
 establish hosted Pages deployment or desktop runtime acceptance.
 
-#### Website checks on Windows
+#### Website and screenshot checks
 
-- Website interaction checks on Windows cover language switching (including image descriptions), all
-  five preview tabs, keyboard navigation, six palettes, independent installation tabs, clipboard
-  failure/races and stable-installer URL validation. The seven focused checks pass.
+- The Linux desktop app was captured against a disposable Git repository and a local frontend task.
+  The captures show file search, code preview, linked diffs, commit files and frontend logs. Windows
+  and macOS runtime, authenticated agent sessions and remote services were outside the screenshot
+  check.
 
-- The local `/uTerm/` page returns HTTP 200. Changed-file formatting, script syntax, local
-  documentation links and documentation metadata/index checks pass. The preview serves the explicit
-  website/media allowlist and rejects repository-file paths.
-
-- Visual inspection uses the installed Windows Chrome with isolated profiles and bounded
-  screenshots. Chinese/English desktop views and 320/390 CSS-pixel iframe viewports show no page
-  overflow. The Java/Python preview is inspected with Paper and Clear Sky palettes, alongside the
-  mobile download area. The English/Chinese READMEs are rendered locally at wide and narrow widths.
-
-- These checks cover website layout, not mobile-device or desktop-app runtime acceptance. README
-  rendering uses a local Markdown renderer rather than GitHub's hosted renderer. Current screenshots
-  use the release-page fallback; focused tests cover exact installer resolution. Media playback and
-  assistive-technology acceptance are not revalidated by these screenshots.
-
-- An isolated Windows native QA app provides the screenshot using actual product components and
-  disposable sessions. Its frontend and desktop builds pass, with the existing large-chunk warning.
-  The media does not establish macOS/Linux, authenticated Agent, SSH or database acceptance.
-
-- The Pages workflow publishes the presentation from `release`; local checks alone do not verify
-  hosted publication or GitHub's separately configured social preview.
+- The local Pages preview was checked in English and Simplified Chinese at desktop and narrow
+  widths. Website tests cover language switching, the illustrated tabs and palettes, installation
+  tabs and release links. The screenshots and tour document the application using sample data.
 
 ## Installation
 
 ### Stable releases
 
 Signed Windows x64, macOS Apple Silicon and macOS Intel installers are published to
-[YondFane/uTerm Releases](https://github.com/YondFane/uTerm/releases/latest). Settings → Software
+[YondFane/uBench Releases](https://github.com/YondFane/uBench/releases/latest). Settings → Software
 update uses the same repository for manual downloads and in-app updates.
 
-The `uTerm-updates` channel serves `latest.json`, `latest-darwin-aarch64.json` and
+The `uBench-updates` channel serves `latest.json`, `latest-darwin-aarch64.json` and
 `latest-darwin-x86_64.json`. Each manifest points to the versioned installer and signed updater
-bundle for its platform. The application identifier and updater public key remain unchanged. Earlier
-builds that also check the source repository can use its update feed. GitHub account access is
-unnecessary while the repository is public.
+bundle for its platform. The workflow mirrors these manifests to `uTerm-updates` for earlier builds.
+GitHub's repository rename redirect carries requests from `YondFane/uTerm` to the same releases in
+`YondFane/uBench`. GitHub account access is unnecessary while the repository is public.
 
 To upgrade from uTerm, use **Settings → Software update**. The update channel and application
-identifier `sh.uterm.desktop` continue to serve existing installs and data. On macOS, the updater
+identifier `sh.uterm.desktop` carry updates to existing installs and data. On macOS, the updater
 uses the original application path, which can be named `uTerm.app`. The Windows NSIS installer
 uses the original installation path and registry key and registers the installed app as uBench.
 
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
-manifests and verifies the manifests before marking the version Latest. The prerelease update
-channel stays separate from Latest. Inspect any draft or partially published version before retrying
+manifests and verifies both channels, including the old repository URL, before marking the version
+Latest. Inspect any draft or partially published version before retrying
 and preserve existing version tags.
 
 The release skill requires notes to start with `# uBench MAJOR.MINOR.PATCH`, followed by matching
@@ -186,14 +159,15 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 - Linux fixture checks cover the signed bundles, platform manifest URLs, Minisign verification,
   authenticated downloads for private repositories and anonymous downloads for public repositories.
-  A failed versioned download prevents changes to the stable manifests and Latest. Native
-  installation and in-app restart are separate from these checks.
+  They verify that both channels serve the same manifests, check the old URL before replacing its
+  feeds, and prevent downgrades on either channel. GitHub redirects and Pages need a live check after
+  the rename.
 
 ### One-line installation
 
 The [README](../README.md#one-line-installation) provides one-line Terminal and PowerShell commands
 backed by `scripts/install/install.sh` and `scripts/install/install.ps1`. They read the platform
-stable update feed and download the matching versioned installer over HTTPS from `YondFane/uTerm`.
+stable update feed and download the matching versioned installer over HTTPS from `YondFane/uBench`.
 macOS selects Apple Silicon or Intel, including Rosetta detection, mounts the DMG read-only and
 installs to `~/Applications/uBench.app` without sudo or launching the app. It also accepts
 `uTerm.app` from a legacy release.

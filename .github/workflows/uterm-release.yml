@@ -2,11 +2,11 @@ name: uBench release
 
 on:
   push:
-    tags: ["uTerm-v*"]
+    tags: ["uBench-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag, such as uTerm-v0.1.0"
+        description: "Existing release tag, such as uBench-v1.0.28"
         required: true
         type: string
 
@@ -36,7 +36,7 @@ jobs:
         id: source
         shell: bash
         run: |
-          [[ "$RELEASE_TAG" =~ ^uTerm-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release tag.'; exit 1; }
+          [[ "$RELEASE_TAG" =~ ^uBench-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release tag.'; exit 1; }
           git fetch origin refs/heads/release:refs/remotes/origin/release --tags
           COMMIT=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
           git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/release || {

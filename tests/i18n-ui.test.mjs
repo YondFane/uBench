@@ -935,7 +935,7 @@ test("real settings tabs, commands and panels render in both languages without u
         assert.match(downloadProgress.textContent, /Downloaded 1.9 MB/);
         assert.match(host.textContent, /Update downloaded and signature verified/);
         await click("Download installer manually");
-        assert.equal(openedUrls.at(-1), "https://github.com/YondFane/uTerm/releases/latest");
+        assert.equal(openedUrls.at(-1), "https://github.com/YondFane/uBench/releases/latest");
         const notes = host.querySelector(".update-release-notes");
         assert.equal(notes.querySelectorAll("h2").length, 2);
         assert.equal(notes.querySelectorAll("li").length, 2);

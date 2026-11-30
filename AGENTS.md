@@ -15,13 +15,13 @@ These instructions apply to this repository. It is a self-contained Tauri deskto
   reports, implementation details and broad compatibility/limitation sections
   out of the release body; mention only conditions needed to use a feature.
   Validation remains required and belongs in the feature guides, not release notes.
-  Commit `release-notes/uTerm-vMAJOR.MINOR.PATCH.md` before tagging. Missing,
+  Commit `release-notes/uBench-vMAJOR.MINOR.PATCH.md` before tagging. Missing,
   placeholder-only or unsupported notes block the release; the script's generic
   fallback is not acceptable. Versioned release notes are required release
   artifacts, not a reason to add history to the current-product feature guides.
 - uBench builds and releases from `release`. Branch work from it and target
   pull requests to it.
-- Create `uTerm-vMAJOR.MINOR.PATCH` release tags from reviewed commits on
+- Create `uBench-vMAJOR.MINOR.PATCH` release tags from reviewed commits on
   `release`, push that branch first, then push the version tag. CI builds the
   tag's immutable commit and verifies it belongs to `origin/release`.
 - After each authorized stable release is verified, merge its published
