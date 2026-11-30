@@ -12,6 +12,7 @@ const TRAY_ID: &str = "uterm-tasks";
 const OPEN_ID: &str = "taskbar-open";
 const QUIT_ID: &str = "taskbar-quit";
 const AUTOSTART_ID: &str = "taskbar-autostart";
+const BRAND_ICON: Image<'static> = tauri::include_image!("icons/32x32.png");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -292,40 +293,20 @@ fn menu(
 }
 
 fn icon(status: AggregateStatus) -> Image<'static> {
-    const SIDE: usize = 32;
-    let mut pixels = vec![0; SIDE * SIDE * 4];
+    let side = BRAND_ICON.width() as usize;
+    let mut pixels = BRAND_ICON.rgba().to_vec();
     let paint = |pixels: &mut [u8], x: usize, y: usize, color: [u8; 4]| {
-        let offset = (y * SIDE + x) * 4;
+        let offset = (y * side + x) * 4;
         pixels[offset..offset + 4].copy_from_slice(&color);
     };
-    // Match the red U in icons/icon.svg while leaving room for status overlays.
-    // 与 icons/icon.svg 的红色 U 保持一致，并为任务状态标记留出空间。
-    let brand = [239, 43, 45, 255];
-    for row in 0..4 {
-        for column in 0..4 {
-            let filled = if row < 3 {
-                column == 0 || column == 3
-            } else {
-                column == 1 || column == 2
-            };
-            if !filled {
-                continue;
-            }
-            for y in (4 + row * 6)..(9 + row * 6) {
-                for x in (4 + column * 6)..(9 + column * 6) {
-                    paint(&mut pixels, x, y, brand);
-                }
-            }
-        }
-    }
     if status == AggregateStatus::Done {
         let frame = [106, 224, 145, 255];
         for edge in 1..3 {
-            for coordinate in edge..(SIDE - edge) {
+            for coordinate in edge..(side - edge) {
                 paint(&mut pixels, coordinate, edge, frame);
-                paint(&mut pixels, coordinate, SIDE - edge - 1, frame);
+                paint(&mut pixels, coordinate, side - edge - 1, frame);
                 paint(&mut pixels, edge, coordinate, frame);
-                paint(&mut pixels, SIDE - edge - 1, coordinate, frame);
+                paint(&mut pixels, side - edge - 1, coordinate, frame);
             }
         }
     }
@@ -348,7 +329,7 @@ fn icon(status: AggregateStatus) -> Image<'static> {
             }
         }
     }
-    Image::new_owned(pixels, SIDE as u32, SIDE as u32)
+    Image::new_owned(pixels, BRAND_ICON.width(), BRAND_ICON.height())
 }
 
 fn tooltip(snapshot: &Snapshot) -> String {
@@ -643,5 +624,26 @@ mod tests {
         assert!(opens_window_on_tray_click(MouseButton::Left));
         assert!(!opens_window_on_tray_click(MouseButton::Right));
         assert!(!opens_window_on_tray_click(MouseButton::Middle));
+    }
+
+    #[test]
+    fn tray_icons_keep_the_brand_and_task_status_badges() {
+        let idle = icon(AggregateStatus::Idle);
+        assert_eq!((idle.width(), idle.height()), (32, 32));
+        assert_eq!(idle.rgba(), BRAND_ICON.rgba());
+        let brand_pixel = (14 * 32 + 8) * 4;
+        let badge_pixel = (6 * 32 + 25) * 4;
+        for (status, badge) in [
+            (AggregateStatus::Working, [134, 184, 231, 255]),
+            (AggregateStatus::Done, [106, 199, 137, 255]),
+            (AggregateStatus::Attention, [232, 180, 107, 255]),
+        ] {
+            let image = icon(status);
+            assert_eq!(
+                image.rgba()[brand_pixel..brand_pixel + 4],
+                idle.rgba()[brand_pixel..brand_pixel + 4],
+            );
+            assert_eq!(image.rgba()[badge_pixel..badge_pixel + 4], badge);
+        }
     }
 }

@@ -58,6 +58,9 @@ links.
 `README.zh-CN.md` in feature coverage, downloads and workflow screenshots. The READMEs link to
 detailed guides for projects, search and files, Git, build and run, remote access and data.
 
+The desktop icon, tray, README, website favicon and sharing card use the same red U on a black
+tile. The tray adds a status badge when tasks are working, complete or need attention.
+
 The workspace and workflow screenshots show the Linux desktop app with the Harbor API sample
 project. The screenshots, video and editable sharing card live in `site/media/`. GitHub's repository
 social preview is configured separately.
@@ -94,6 +97,9 @@ establish hosted Pages deployment or desktop runtime acceptance.
 - The local Pages preview was checked in English and Simplified Chinese at desktop and narrow
   widths. Website tests cover language switching, the illustrated tabs and palettes, installation
   tabs and release links. The screenshots and tour document the application using sample data.
+
+- Chromium visual checks cover the icon from 16 to 64 pixels on light and dark backgrounds. The
+  Windows ICO and macOS ICNS sizes were decoded, and Linux backend tests verified the tray badges.
 
 ## Installation
 

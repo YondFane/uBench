@@ -1,14 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
   <title id="title">uBench</title>
-  <rect width="512" height="512" rx="104" fill="#000" />
-  <g fill="#ef2b2d">
-    <rect x="76" y="76" width="76" height="76" rx="10" />
-    <rect x="360" y="76" width="76" height="76" rx="10" />
-    <rect x="76" y="172" width="76" height="76" rx="10" />
-    <rect x="360" y="172" width="76" height="76" rx="10" />
-    <rect x="76" y="268" width="76" height="76" rx="10" />
-    <rect x="360" y="268" width="76" height="76" rx="10" />
-    <rect x="172" y="364" width="76" height="76" rx="10" />
-    <rect x="268" y="364" width="76" height="76" rx="10" />
-  </g>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#1b1b1b" />
+      <stop offset="1" stop-color="#101010" />
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0.9" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ff473f" />
+      <stop offset="1" stop-color="#ff3b35" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#tile)" />
+  <path
+    d="M115 105h44c16 0 27 11 27 27v147c0 40 26 69 64 69s64-29 64-69V150c0-13 8-25 20-31l54-25c15-7 32 3 32 19v166c0 94-70 165-165 165S90 373 90 279V132c0-16 10-27 25-27Z"
+    fill="url(#ribbon)"
+  />
+  <path d="M314 150c0-13 8-25 20-31l54-25c15-7 32 3 32 19v51l-106 49Z" fill="#ff907c" />
 </svg>
