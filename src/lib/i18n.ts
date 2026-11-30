@@ -86,6 +86,7 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
 
     打开文件: "Open file",
     回滚文件: "Roll back file",
+    批量回滚: "Roll back selected",
     确认回滚: "Confirm rollback",
     "Git 文件操作": "Git file actions",
     "正在回滚文件…": "Rolling back file…",
@@ -93,6 +94,8 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
       "This deletes the added file and its staged entry. This cannot be undone.",
     "将此文件的暂存和工作目录改动恢复到 HEAD，此操作无法撤销。":
       "This restores the file’s staged and working changes to HEAD. This cannot be undone.",
+    "将回滚已勾选的 {p0} 个文件。暂存和工作目录改动将恢复到 HEAD，新增和未跟踪文件将被删除。此操作无法撤销。":
+      "Roll back {p0} selected files. Staged and working changes are restored to HEAD. Added and untracked files are deleted. This cannot be undone.",
     "回滚文件必须位于所选目录内。": "The file to roll back must be inside the selected directory.",
     "链接和子模块不能在此回滚，请使用终端。":
       "Links and submodules cannot be rolled back here. Use a terminal.",

@@ -83,11 +83,14 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
       if (savedFails) throw new Error("CONFLICT:File changed externally");
       return "b".repeat(64);
     }
-    if (command === "git_rollback_file") {
+    if (command === "git_rollback_file" || command === "git_rollback_files") {
       if (rollbackFails) throw new Error("rollback failed");
       return new Promise((resolve) => {
         finish = () => {
-          changes = changes.filter((change) => change.path !== args.expected.path);
+          const targets = Array.isArray(args.expected) ? args.expected : [args.expected];
+          changes = changes.filter(
+            (change) => !targets.some((target) => target.path === change.path),
+          );
           resolve();
         };
       });
@@ -95,11 +98,12 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     if (command === "git_files") return [tracked];
     return null;
   });
-  function Harness({ directory = "/repo" }) {
+  function Harness({ directory = "/repo", changesOnly = false }) {
     editor = useFileDocument();
     return React.createElement(GitPanel, {
       key: directory,
       directory,
+      changesOnly,
       expanded: false,
       resizeHandle: null,
       headerActions: null,
@@ -361,6 +365,67 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
       path: relative,
     });
     assert.match(document.querySelector('[role="alert"]').textContent, /file is missing/);
+
+    await act(async () => setUiLanguage("en"));
+    const retained = { ...added, path: "keep.txt" };
+    repositoryRoot = "/batch";
+    changes = [tracked, added, retained];
+    rollbackFails = false;
+    await act(async () =>
+      root.render(React.createElement(Harness, { directory: "/batch", changesOnly: true })),
+    );
+    const batchButton = button("Roll back selected");
+    const batchCalls = () => calls.filter((call) => call.command === "git_rollback_files");
+    const checkbox = (path) =>
+      [...document.querySelectorAll(".git-commit-checkbox")].find((item) =>
+        item.getAttribute("aria-label").endsWith(path),
+      );
+    assert.equal(batchButton.disabled, true);
+    await act(async () => checkbox(tracked.path).click());
+    await act(async () => checkbox(added.path).click());
+    assert.equal(batchButton.disabled, false);
+    await act(async () => batchButton.click());
+    assert.match(document.querySelector("dialog").textContent, /2 selected files/);
+    assert.match(document.querySelector("dialog").textContent, /untracked files are deleted/);
+    assert.deepEqual(
+      [...document.querySelectorAll(".git-rollback-paths li")].map((item) => item.textContent),
+      [tracked.path, added.path],
+    );
+    assert.equal(document.activeElement, button("Cancel"));
+    await act(async () => button("Cancel").click());
+    assert.equal(batchCalls().length, 0);
+    assert.equal(document.activeElement, batchButton);
+
+    await act(async () => editor.open("/batch", tracked.path));
+    await act(async () => editor.change("batch draft"));
+    savedFails = true;
+    await act(async () => batchButton.click());
+    await confirm();
+    assert.equal(batchCalls().length, 0);
+    assert.equal(editor.document.text, "batch draft");
+    await act(async () => editor.cancel());
+    savedFails = false;
+
+    await act(async () => batchButton.click());
+    await confirm();
+    assert.deepEqual(
+      batchCalls().map((call) => call.args),
+      [
+        {
+          directory: "/batch",
+          expected: [tracked, added],
+          head: "a".repeat(40),
+        },
+      ],
+    );
+    assert.equal(batchButton.disabled, true);
+    await act(async () => finish());
+    assert.deepEqual(
+      [...document.querySelectorAll(".git-file")].map((item) => item.title),
+      [retained.path],
+    );
+    assert.equal(batchButton.disabled, true);
+    assert.equal(document.querySelector('[role="alert"]'), null);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

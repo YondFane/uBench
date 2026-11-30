@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../lib/i18n";
 import { gitReadError } from "../lib/git-snapshot";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import { ToolbarIcon } from "./SidebarIcon";
 import {
   mergeRemoteReferences,
   referenceTree,
@@ -17,6 +18,8 @@ import {
 
 type FormKind = "create" | "rename" | "upstream" | "push" | "worktree" | "update";
 type ActionFields = { name?: string; remote?: string; branch?: string; path?: string };
+const actionErrorDuration = 12_000;
+
 export function GitBranchTree({
   directory,
   disabled,
@@ -49,7 +52,7 @@ export function GitBranchTree({
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [readError, setReadError] = useState("");
   const [remoteError, setRemoteError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<{ message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [readingRemote, setReadingRemote] = useState(false);
   const [result, setResult] = useState("");
@@ -70,6 +73,8 @@ export function GitBranchTree({
   const popup = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const tree = useRef<HTMLDivElement>(null);
+  const errorNotice = useRef<HTMLDivElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const alive = useRef(true);
   const changing = useRef(false);
@@ -101,6 +106,21 @@ export function GitBranchTree({
     };
   }, []);
   useEffect(() => rememberReferenceView(directory, view), [directory, view]);
+  useEffect(() => {
+    if (!actionError) return;
+    const dismiss = () => {
+      if (errorNotice.current?.matches(":hover, :focus-within")) {
+        timer = window.setTimeout(dismiss, actionErrorDuration);
+      } else {
+        setActionError((current) => (current === actionError ? null : current));
+      }
+    };
+    let timer = window.setTimeout(dismiss, actionErrorDuration);
+    return () => window.clearTimeout(timer);
+  }, [actionError]);
+  function reportActionError(reason: unknown) {
+    setActionError({ message: String(reason) });
+  }
   async function readLocal() {
     const request = ++generation.current;
     try {
@@ -144,6 +164,11 @@ export function GitBranchTree({
       if (alive.current && request === remoteGeneration.current) setReadingRemote(false);
     }
   }
+  function refreshBranches() {
+    setActionError(null);
+    setRevision((value) => value + 1);
+    void readRemote();
+  }
   useEffect(() => {
     let disposed = false,
       loading = false;
@@ -181,7 +206,7 @@ export function GitBranchTree({
         ),
       );
     } catch (reason) {
-      setActionError(String(reason));
+      reportActionError(reason);
     }
     void readRemote();
   }, [repository]);
@@ -281,7 +306,7 @@ export function GitBranchTree({
             }));
         })
         .catch((reason) => {
-          if (alive.current && request === formGeneration.current) setActionError(String(reason));
+          if (alive.current && request === formGeneration.current) reportActionError(reason);
         });
     }
   }
@@ -303,7 +328,7 @@ export function GitBranchTree({
       setReadingRemote(false);
       setBusy(true);
       callbacks.current.onBusyChange?.(true);
-      setActionError("");
+      setActionError(null);
       setResult("");
       try {
         if (action === "worktree") {
@@ -375,7 +400,7 @@ export function GitBranchTree({
           }
         }
       } catch (reason) {
-        if (alive.current) setActionError(String(reason));
+        if (alive.current) reportActionError(reason);
       } finally {
         changing.current = false;
         callbacks.current.onBusyChange?.(false);
@@ -401,7 +426,7 @@ export function GitBranchTree({
       setFavorites(next);
       closeMenu(true);
     } catch (reason) {
-      setActionError(String(reason));
+      reportActionError(reason);
     }
   }
   function focusNode(id: string) {
@@ -449,8 +474,7 @@ export function GitBranchTree({
         label: tx("刷新分支"),
         run: () => {
           closeMenu(true);
-          setRevision((value) => value + 1);
-          void readRemote();
+          refreshBranches();
         },
       });
       if (menu.node.remote)
@@ -504,10 +528,16 @@ export function GitBranchTree({
       });
       if (target.kind === "local") {
         actions.push({
-          label: target.current ? tx("更新分支") : tx("切换后更新…"),
+          label: tx("更新分支"),
           disabled: !target.upstream || !!target.worktree,
-          run: () => (target.current ? execute("update", target) : openForm("update", target)),
+          run: () => execute(target.current ? "update" : "update_without_switch", target),
         });
+        if (!target.current)
+          actions.push({
+            label: tx("切换后更新…"),
+            disabled: !target.upstream || !!target.worktree,
+            run: () => openForm("update", target),
+          });
         actions.push({
           label: tx("推送分支"),
           run: () => (target.upstream ? execute("push", target) : openForm("push", target)),
@@ -536,9 +566,7 @@ export function GitBranchTree({
           label: tx("复制名称"),
           run: () => {
             closeMenu(true);
-            void navigator.clipboard
-              .writeText(target.name)
-              .catch((reason) => setActionError(String(reason)));
+            void navigator.clipboard.writeText(target.name).catch(reportActionError);
           },
         });
     }
@@ -558,13 +586,11 @@ export function GitBranchTree({
           {view.folded ? "▸" : "▾"} {tx("分支")}
         </button>
         <button
+          ref={refreshButton}
           disabled={disabled || busy || readingRemote}
           title={tx("刷新分支")}
           aria-label={tx("刷新分支")}
-          onClick={() => {
-            setRevision((value) => value + 1);
-            void readRemote();
-          }}
+          onClick={refreshBranches}
         >
           ↻
         </button>
@@ -708,9 +734,25 @@ export function GitBranchTree({
         </>
       )}
       {(readError || remoteError || actionError) && (
-        <p role="alert" className="inspector-message git-tree-error">
-          {localizeMessage(actionError || readError || remoteError)}
-        </p>
+        <div ref={errorNotice} className="git-tree-error">
+          <p role="alert" className="inspector-message" tabIndex={actionError ? 0 : undefined}>
+            {localizeMessage(actionError?.message || readError || remoteError)}
+          </p>
+          {actionError && (
+            <button
+              type="button"
+              className="toolbar-icon-button"
+              aria-label={tx("关闭")}
+              title={tx("关闭")}
+              onClick={() => {
+                setActionError(null);
+                (trigger.current?.isConnected ? trigger.current : refreshButton.current)?.focus();
+              }}
+            >
+              <ToolbarIcon name="close" plain />
+            </button>
+          )}
+        </div>
       )}
       {(busy || result) && (
         <p role="status" className="inspector-message">

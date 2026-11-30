@@ -873,6 +873,12 @@ select:focus-visible {
 .git-rollback-path {
   overflow-wrap: anywhere;
 }
+.git-rollback-paths {
+  max-height: min(180px, 35vh);
+  overflow: auto;
+  margin: 8px 0 0;
+  padding-inline-start: 22px;
+}
 .git-rollback-actions {
   display: flex;
   justify-content: flex-end;
@@ -1571,9 +1577,33 @@ select:focus-visible {
   flex-shrink: 0;
 }
 .git-tree-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  flex-shrink: 0;
+  margin: 4px 8px;
+}
+.git-tree-error > .inspector-message {
+  flex: 1;
+  min-width: 0;
   max-height: 70px;
+  margin: 0;
   overflow: auto;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.git-tree-error > .toolbar-icon-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.git-tree-error > .toolbar-icon-button:hover {
+  background: var(--ui-border);
 }
 .git-reference-menu {
   width: 260px;
@@ -8258,8 +8288,15 @@ dialog.project-search-dialog > footer {
   }
 }
 
-.git-changes-refresh {
+.inspector-header > .git-changes-rollback {
   margin-inline-start: auto;
+  flex-shrink: 0;
+  border: 1px solid var(--ui-border);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.inspector-header > .git-changes-rollback:hover:not(:disabled) {
+  background: var(--ui-selected);
 }
 .git-changes-refresh + .git-changes-view {
   margin-inline-start: 0;

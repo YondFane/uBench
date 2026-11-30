@@ -1435,11 +1435,15 @@ including when it is a repository subdirectory.
   builds pass. The full frontend/build-helper suite reports 397 passed and 10 optional/platform
   checks skipped. The production build retains its existing large-chunk warning.
 
-### Rolling back one file
+### Rolling back files
 
 In Git → Changes, right-click a file in Staged or Working directory (or focus it and press
 Shift+F10), choose Roll back file, review the path and confirm. This restores both the file's staged
 and working changes to HEAD.
+
+- To roll back several files, check them under **Changes** and choose **Roll back selected** in the
+  header. Review the file list and choose **Confirm rollback**. The action uses the same rollback
+  rules for each checked file and keeps unchecked files and the commit message draft.
 
 - Added files, including untracked files and staged files before the first commit, are deleted;
   staged renames restore the original path and remove the new path. The prompt states that rollback
@@ -1456,7 +1460,8 @@ closes the directory's cached files first; save conflicts retain the draft and b
 through the existing Retry/Discard/Cancel flow.
 
 Changing repositories while a save is pending cancels the deferred rollback. A changed file status
-or HEAD rejects the request.
+or HEAD rejects the request. A batch validates all selected paths and statuses before the first
+write. If a write fails partway through, the refreshed list shows the changes that remain.
 
 Completion refreshes the file, Git and GitHub panels; failures remain visible through background
 refreshes.
@@ -1474,8 +1479,12 @@ refreshes.
   QA (`sh.uterm.desktop.qa.gitrollback`) verifies the right-click menu, the added-file warning and
   cancellation preserving its content.
 
-- Native staged/rename rollback, editor-conflict interaction and macOS/Linux runtime acceptance
-  remain unverified. The production build retains its large-chunk warning.
+- A Linux desktop check with a temporary repository verifies batch cancellation, restoration of
+  staged and working edits, and deletion of checked untracked files. The unchecked file remains.
+  Automated checks cover stale targets, path scope, renames and the editor save-conflict guard.
+
+- Native rename rollback, editor-conflict interaction, and macOS and Windows batch acceptance remain
+  unverified. The production build retains its large-chunk warning.
 
 ### Local and remote branches
 
@@ -1550,9 +1559,12 @@ Use a reference's context menu for these operations:
   its upstream; another Worktree's occupied branch cannot be renamed.
 - **Set upstream**, **Change upstream** and **Unset upstream** manage a local branch's tracking
   relationship. Choose the remote and target branch name to set or replace it.
-- **Update branch** fast-forwards the current branch. For another local branch, **Switch and
-  update…** confirms the target before switching and updating. An update failure retains the
-  completed switch and reports that result. Divergent history is rejected.
+- **Update branch** fetches from the selected local branch's upstream and fast-forwards it. On a
+  non-current branch, the current checkout, staged changes and working files stay in place. The
+  action requires an upstream and is unavailable when another Worktree has the branch checked out.
+  An update that would discard local commits is rejected.
+- **Switch and update…** confirms a non-current branch before switching and fast-forwarding it. An
+  update failure retains the completed switch and reports that result.
 - **Push branch** sends the selected local branch's committed content to its upstream, including a
   branch that is not checked out. For the first push, choose a remote and target name; tracking is
   established after success. Push never forces an update.
@@ -1564,10 +1576,16 @@ Use a reference's context menu for these operations:
   name.
 
 Operations run in the background and are serialized with existing Git writes. Targets are checked
-again before mutation. Switching and updating use the editor's save/conflict and draft protection.
-After success or partial failure, the toolbar branch name, Git content and Worktree discovery
-refresh together. Failures remain visible. Branch deletion, general merge/rebase and tag
-creation/deletion are not available in the tree.
+again before mutation. Switching branches and updating the current branch use the editor's
+save/conflict and draft protection. Updating a non-current branch keeps the open editor and its
+draft. After success or partial failure, the toolbar branch name, Git content and Worktree discovery
+refresh together.
+
+Branch action errors clear after about 12 seconds. Hover over or focus the notice to keep reading
+it, or choose **Close** or **Refresh branches** to clear it sooner. Repository and remote read
+errors remain visible while the read is failing.
+
+Branch deletion, general merge/rebase and tag creation/deletion are not available in the tree.
 
 ### Comparing a reference with the working directory
 
@@ -1589,6 +1607,12 @@ untracked and binary files. Frontend coverage checks hierarchy, full-name search
 keyboard menus, preview without switching, stale history, save-conflict guards and operation
 targets.
 
+- An isolated Linux desktop uses a temporary repository and a local bare remote. Updating a
+  non-current branch from the context menu refreshes its history and preserves the current checkout,
+  staged changes and working files. Automated checks exercise stale targets, divergent history and
+  Worktree ownership. The Linux desktop also verifies manual and automatic dismissal after a real
+  push rejection. Frontend checks cover keeping the notice while it has keyboard focus and clearing
+  it on refresh.
 - On Windows the full frontend suite passes with 297 tests and 11 optional checks skipped, and the
   additional App Worktree integration regression passes. Backend checks pass with 118 tests and nine
   optional tests ignored; host checks pass with 38 tests and two optional tests ignored. Frozen
@@ -4208,10 +4232,11 @@ Enter activates it, and Escape dismisses the dialog when closing is allowed.
 
 ### macOS window controls
 
-On macOS, the close, minimize and zoom/full-screen controls use the original system window buttons
-in a 42 px title bar, aligned with the workspace name and toolbar buttons. Each icon is drawn at
-130% of its system size around its original center. macOS manages the buttons’ hit areas, colors,
-hover symbols, accessibility and the green button’s window arrangement and full-screen menu.
+On macOS, the close, minimize and zoom/full-screen controls use system window buttons at their
+native size, with a 14 pt left inset in the 42 px title bar. macOS 26 draws the 14 pt circles, fine
+rims and hover symbols for Tahoe. Earlier macOS releases draw their own system appearance. AppKit
+manages hit areas, pressed and inactive states, accessibility and the green button’s window
+arrangement and full-screen menu.
 
 Closing hides the window while keeping sessions; the buttons remain usable above application
 dialogs.
@@ -4227,13 +4252,14 @@ reserve space for the native buttons in the adjacent toolbar.
 
 #### macOS window-button checks
 
-- The button scaling code passes an AppKit API type check for Apple Silicon. Visual verification
-  of the 130% size and hover symbols in the macOS app is pending.
+- The Apple Silicon cross-target check passes. An isolated Linux desktop starts with the 42 px title
+  bar, and the full frontend suite reports 399 passed and 10 skipped. Native macOS 26 visual
+  verification of the circles, outlines, spacing and state transitions is pending.
 
 - On macOS, 284 frontend/build-helper tests pass, including the ten focused sidebar layout,
-  visibility, navigation and native-menu regressions; ten optional checks are skipped.
-  Repository formatting and TypeScript/production frontend builds pass. The production build retains
-  its existing large-chunk warning; tests report an occupied Vite WebSocket port without failures.
+  visibility, navigation and native-menu regressions; ten optional checks are skipped. Repository
+  formatting and TypeScript/production frontend builds pass. The production build retains its
+  existing large-chunk warning; tests report an occupied Vite WebSocket port without failures.
 
 - Native QA uses an isolated application (`sh.uterm.desktop.qa.nativetitlebar`) with its own data.
   Desktop compilation, the native close/minimize/full-screen accessibility roles, Black/Paper

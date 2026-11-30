@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -175,7 +176,7 @@ pub struct Snapshot {
     changes: Vec<Change>,
     truncated: bool,
 }
-fn working_changes(directory: &str, selected_only: bool) -> Result<(Vec<Change>, bool), String> {
+fn read_working_changes(directory: &str, selected_only: bool) -> Result<Vec<Change>, String> {
     let mut arguments = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
     if selected_only {
         arguments.extend(["--", "."]);
@@ -184,7 +185,10 @@ fn working_changes(directory: &str, selected_only: bool) -> Result<(Vec<Change>,
     if raw.len() > LIMIT {
         return Err("变更列表过大，请在终端中查看 git status。".into());
     }
-    let mut changes = status(&raw)?;
+    status(&raw)
+}
+fn working_changes(directory: &str, selected_only: bool) -> Result<(Vec<Change>, bool), String> {
+    let mut changes = read_working_changes(directory, selected_only)?;
     let truncated = changes.len() > 2000;
     changes.truncate(2000);
     Ok((changes, truncated))
@@ -535,43 +539,19 @@ fn rollback_path(directory: &Path, root: &Path, path: &str) -> Result<(), String
     Ok(())
 }
 
-fn rollback_file(directory: &str, expected: &Change, head: Option<&str>) -> Result<(), String> {
-    let selected = Path::new(directory)
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    let repository = root(directory)?;
-    let canonical_root = Path::new(&repository)
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    let current = snapshot(&repository)?;
-    if current.head.as_deref() != head {
-        return Err("当前提交已改变，请刷新后重试。".into());
-    }
-    let change = current
-        .changes
-        .iter()
-        .find(|change| change.path == expected.path)
-        .filter(|change| *change == expected)
-        .ok_or("文件状态已改变，请刷新后重试。")?;
-    let mut paths = vec![change.path.as_str()];
-    if change.index == "R" || change.working == "R" {
-        let original = change.original.as_deref().ok_or("重命名路径缺失。")?;
-        if current.changes.iter().any(|other| other.path == original) {
-            return Err("原路径存在其他变更，请先在终端中处理。".into());
-        }
-        paths.push(original);
-    }
-    for path in &paths {
-        rollback_path(&selected, &canonical_root, path)?;
-    }
+fn validate_rollback_modes(
+    repository: &str,
+    paths: &[&str],
+    head: Option<&str>,
+) -> Result<(), String> {
     let mut indexed = vec!["ls-files", "--stage", "-z", "--"];
-    indexed.extend(&paths);
-    let indexed = run(&repository, &indexed)?;
+    indexed.extend(paths);
+    let indexed = run(repository, &indexed)?;
     let mut committed = vec![];
     if let Some(head) = head {
         let mut args = vec!["ls-tree", "-z", head, "--"];
-        args.extend(&paths);
-        committed = run(&repository, &args)?;
+        args.extend(paths);
+        committed = run(repository, &args)?;
     }
     if indexed.len() > LIMIT || committed.len() > LIMIT {
         return Err("文件状态已改变，请刷新后重试。".into());
@@ -587,29 +567,110 @@ fn rollback_file(directory: &str, expected: &Change, head: Option<&str>) -> Resu
             return Err("链接和子模块不能在此回滚，请使用终端。".into());
         }
     }
-    if change.index == "?" {
+    Ok(())
+}
+
+fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> Result<(), String> {
+    let stale = "文件状态已改变，请刷新后重试。";
+    let head_changed = "当前提交已改变，请刷新后重试。";
+    if expected.is_empty() || expected.len() > 2000 {
+        return Err(stale.into());
+    }
+    let selected = Path::new(directory)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let repository = root(directory)?;
+    let canonical_root = Path::new(&repository)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if revision(&repository, "HEAD").ok().as_deref() != head {
+        return Err(head_changed.into());
+    }
+    let changes = read_working_changes(&repository, false)?;
+    let mut current = HashMap::new();
+    for change in &changes {
+        current.entry(change.path.as_str()).or_insert(change);
+    }
+    let mut paths = HashSet::new();
+    let mut indexed = Vec::new();
+    let mut untracked = Vec::new();
+    for change in expected {
+        if current.get(change.path.as_str()).copied() != Some(change) {
+            return Err(stale.into());
+        }
+        let path = change.path.as_str();
+        if !paths.insert(path) {
+            return Err(stale.into());
+        }
+        if change.index == "?" {
+            untracked.push(path);
+            continue;
+        }
+        indexed.push(path);
+        if change.index == "R" || change.working == "R" {
+            let original = change.original.as_deref().ok_or("重命名路径缺失。")?;
+            if current.contains_key(original) || !paths.insert(original) {
+                return Err("原路径存在其他变更，请先在终端中处理。".into());
+            }
+            indexed.push(original);
+        }
+    }
+    for path in &paths {
+        rollback_path(&selected, &canonical_root, path)?;
+    }
+    let mut validation_paths = indexed.clone();
+    validation_paths.extend(&untracked);
+    let mut pending = validation_paths.as_slice();
+    while !pending.is_empty() {
+        let mut length = 0;
+        let count = pending
+            .iter()
+            .take_while(|path| {
+                length += path.len() + 4;
+                length <= 6000
+            })
+            .count()
+            .max(1);
+        let (batch, rest) = pending.split_at(count);
+        validate_rollback_modes(&repository, batch, head)?;
+        pending = rest;
+    }
+    if revision(&repository, "HEAD").ok().as_deref() != head {
+        return Err(head_changed.into());
+    }
+    if !indexed.is_empty() {
+        let mut args = if let Some(head) = head {
+            vec![
+                "restore",
+                "--source",
+                head,
+                "--staged",
+                "--worktree",
+                "--no-recurse-submodules",
+            ]
+        } else {
+            vec!["rm", "--force"]
+        };
+        args.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+        let mut input = Vec::new();
+        for path in indexed {
+            input.extend_from_slice(path.as_bytes());
+            input.push(0);
+        }
+        run_command_with_input(git_command(&repository, &args), Some(input))?;
+    }
+    for path in untracked {
         // Remove only the confirmed file; never recurse into an untracked directory.
         // 只删除已确认的文件，绝不递归删除未跟踪目录。
-        std::fs::remove_file(canonical_root.join(&change.path))
-            .map_err(|error| error.to_string())?;
-    } else if let Some(head) = head {
-        let mut args = vec![
-            "restore",
-            "--source",
-            head,
-            "--staged",
-            "--worktree",
-            "--no-recurse-submodules",
-            "--",
-        ];
-        args.extend(paths);
-        run(&repository, &args)?;
-    } else {
-        let mut args = vec!["rm", "--force", "--"];
-        args.extend(paths);
-        run(&repository, &args)?;
+        rollback_path(&selected, &canonical_root, path)?;
+        std::fs::remove_file(canonical_root.join(path))
+            .map_err(|error| format!("{path}: {error}"))?;
     }
     Ok(())
+}
+
+fn rollback_file(directory: &str, expected: &Change, head: Option<&str>) -> Result<(), String> {
+    rollback_files(directory, std::slice::from_ref(expected), head)
 }
 
 #[tauri::command]
@@ -621,6 +682,20 @@ pub async fn git_rollback_file(
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = BRANCH_OPERATION.lock().map_err(|error| error.to_string())?;
         rollback_file(&directory, &expected, head.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_rollback_files(
+    directory: String,
+    expected: Vec<Change>,
+    head: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = BRANCH_OPERATION.lock().map_err(|error| error.to_string())?;
+        rollback_files(&directory, &expected, head.as_deref())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1303,6 +1378,53 @@ fn set_upstream(directory: &str, name: &str, remote: &str, branch: &str) -> Resu
     )?;
     Ok(())
 }
+fn update_without_switch(directory: &str, reference: &str) -> Result<(), String> {
+    let upstream = text(run(
+        directory,
+        &[
+            "for-each-ref",
+            "--format=%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
+            reference,
+        ],
+    )?);
+    let mut fields = upstream.split('\0');
+    let (Some(tracking), Some(remote), Some(merge)) = (fields.next(), fields.next(), fields.next())
+    else {
+        return Err("请先设置上游分支。".into());
+    };
+    if tracking.is_empty() || remote.is_empty() || merge.is_empty() {
+        return Err("请先设置上游分支。".into());
+    }
+    validate_remote(directory, remote)?;
+    let branch = merge
+        .strip_prefix("refs/heads/")
+        .ok_or("上游分支配置无效。")?;
+    validate_branch_name(directory, branch)?;
+
+    // Fetch directly into the local ref so Git enforces fast-forward and Worktree ownership.
+    // 直接获取到本地引用，由 Git 检查快进条件和 Worktree 占用。
+    let local_spec = format!("{merge}:{reference}");
+    let tracking_spec = format!("+{merge}:{tracking}");
+    let mut args = vec![
+        "fetch",
+        "--atomic",
+        "--no-tags",
+        "--no-prune",
+        "--no-prune-tags",
+        "--no-recurse-submodules",
+        "--no-write-fetch-head",
+        "--refmap=",
+        "--",
+        remote,
+        &local_spec,
+    ];
+    if tracking.starts_with("refs/remotes/") {
+        run(directory, &["check-ref-format", tracking])?;
+        args.push(&tracking_spec);
+    }
+    run(directory, &args)?;
+    Ok(())
+}
 #[derive(Deserialize)]
 pub struct ReferenceAction {
     action: String,
@@ -1378,6 +1500,7 @@ fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), Str
                 }
             })
         }
+        "update_without_switch" => update_without_switch(&directory, &target.reference),
         "rename" => {
             let catalog = references(&directory)?;
             if catalog
@@ -1804,6 +1927,94 @@ mod tests {
         assert_eq!(revision(directory, "HEAD").unwrap(), update.oid.unwrap());
     }
     #[test]
+    fn non_current_update_fast_forwards_without_touching_the_working_tree() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let remote = remote_fixture(directory);
+        let publisher = tempfile::tempdir().unwrap();
+        let publisher_dir = publisher.path().to_str().unwrap();
+        run(
+            publisher_dir,
+            &["clone", remote.path().to_str().unwrap(), "."],
+        )
+        .unwrap();
+        let branch = "refs/heads/feature/中文";
+        let update = target(directory, "update_without_switch", branch);
+        assert!(reference_action(directory, &update)
+            .unwrap_err()
+            .contains("设置上游"));
+        set_upstream(directory, "feature/中文", "origin", "main").unwrap();
+        std::fs::write(publisher.path().join("file.txt"), "remote change\n").unwrap();
+        fixture_commit(publisher_dir);
+        branch_action(publisher_dir, "push", "main").unwrap();
+
+        let file = temp.path().join("file.txt");
+        std::fs::write(&file, "staged\n").unwrap();
+        run(directory, &["add", "file.txt"]).unwrap();
+        std::fs::write(&file, "working\n").unwrap();
+        let before = run(directory, &["status", "--porcelain=v1"]).unwrap();
+        let head = revision(directory, "HEAD").unwrap();
+        reference_action(directory, &update).unwrap();
+        let updated = revision(directory, branch).unwrap();
+        assert_eq!(updated, revision(publisher_dir, "HEAD").unwrap());
+        assert_eq!(
+            updated,
+            revision(directory, "refs/remotes/origin/main").unwrap()
+        );
+        assert_eq!(current_branch(directory).unwrap().as_deref(), Some("main"));
+        assert_eq!(revision(directory, "HEAD").unwrap(), head);
+        assert_eq!(
+            text(run(directory, &["show", ":file.txt"]).unwrap()),
+            "staged"
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "working\n");
+        assert_eq!(
+            run(directory, &["status", "--porcelain=v1"]).unwrap(),
+            before
+        );
+        assert!(reference_action(directory, &update)
+            .unwrap_err()
+            .contains("目标引用已改变"));
+        reference_action(
+            directory,
+            &target(directory, "update_without_switch", branch),
+        )
+        .unwrap();
+    }
+    #[test]
+    fn non_current_update_rejects_checked_out_and_diverged_branches() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let _remote = remote_fixture(directory);
+        let branch = "refs/heads/feature/中文";
+        set_upstream(directory, "feature/中文", "origin", "main").unwrap();
+        let linked = tempfile::tempdir().unwrap();
+        let linked_dir = linked.path().to_str().unwrap();
+        run(directory, &["worktree", "add", linked_dir, "feature/中文"]).unwrap();
+        let update = target(directory, "update_without_switch", branch);
+        std::fs::write(temp.path().join("file.txt"), "remote change\n").unwrap();
+        fixture_commit(directory);
+        branch_action(directory, "push", "main").unwrap();
+        assert!(reference_action(directory, &update)
+            .unwrap_err()
+            .contains("checked out"));
+        assert_eq!(revision(linked_dir, "HEAD").unwrap(), update.oid.unwrap());
+        let current = target(directory, "update_without_switch", "refs/heads/main");
+        assert!(reference_action(directory, &current)
+            .unwrap_err()
+            .contains("checked out"));
+
+        std::fs::write(linked.path().join("file.txt"), "local fork\n").unwrap();
+        fixture_commit(linked_dir);
+        run(directory, &["worktree", "remove", linked_dir]).unwrap();
+        let diverged = target(directory, "update_without_switch", branch);
+        assert!(reference_action(directory, &diverged)
+            .unwrap_err()
+            .contains("non-fast-forward"));
+        assert_eq!(revision(directory, branch).unwrap(), diverged.oid.unwrap());
+        assert_eq!(current_branch(directory).unwrap().as_deref(), Some("main"));
+    }
+    #[test]
     fn direct_comparison_combines_index_working_deletions_untracked_and_binary_files() {
         let temp = branch_fixture();
         let directory = temp.path().to_str().unwrap();
@@ -2160,6 +2371,68 @@ mod tests {
                 .unwrap_err()
                 .contains("链接和子模块"));
         }
+    }
+    #[test]
+    fn rollback_batch_restores_only_selected_changes() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let file = temp.path().join("file.txt");
+        let renamed = "renamed 中文.txt";
+        let staged = "-new [staged].txt";
+        let untracked = "-新增 [untracked].txt";
+        run(directory, &["mv", "file.txt", renamed]).unwrap();
+        for path in [staged, untracked, "keep.txt"] {
+            std::fs::write(temp.path().join(path), "fixture\n").unwrap();
+        }
+        run(directory, &["add", "--", staged]).unwrap();
+        let current = snapshot(directory).unwrap();
+        let selected: Vec<_> = current
+            .changes
+            .into_iter()
+            .filter(|change| change.path != "keep.txt")
+            .collect();
+        assert_eq!(selected.len(), 3);
+        rollback_files(directory, &selected, current.head.as_deref()).unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "main\n");
+        for path in [renamed, staged, untracked] {
+            assert!(!temp.path().join(path).exists(), "{path}");
+        }
+        assert_eq!(
+            text(run(directory, &["status", "--porcelain=v1"]).unwrap()),
+            "?? keep.txt"
+        );
+    }
+    #[test]
+    fn rollback_batch_preflights_every_path_before_writes() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let nested = temp.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        let selected_file = nested.join("selected.txt");
+        std::fs::write(&selected_file, "selected\n").unwrap();
+        std::fs::write(temp.path().join("file.txt"), "keep existing edit\n").unwrap();
+        let (untracked, head) = rollback_target(directory, "nested/selected.txt");
+        let (tracked, _) = rollback_target(directory, "file.txt");
+        let targets = [untracked.clone(), tracked.clone()];
+        assert!(
+            rollback_files(nested.to_str().unwrap(), &targets, head.as_deref())
+                .unwrap_err()
+                .contains("所选目录")
+        );
+        assert!(selected_file.exists());
+        run(directory, &["add", "file.txt"]).unwrap();
+        assert!(rollback_files(directory, &targets, head.as_deref())
+            .unwrap_err()
+            .contains("文件状态已改变"));
+        assert!(selected_file.exists());
+        assert!(
+            rollback_files(directory, &[untracked.clone(), untracked], head.as_deref()).is_err()
+        );
+        assert!(selected_file.exists());
+        assert_eq!(
+            text(run(directory, &["show", ":file.txt"]).unwrap()),
+            "keep existing edit"
+        );
     }
     #[test]
     fn branch_picker_lists_only_local_branches_and_switches_from_detached_head() {

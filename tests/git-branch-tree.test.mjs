@@ -5,7 +5,7 @@ import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("branch tree previews without switching, isolates late history and applies menus to their target", async () => {
+test("branch tree previews without switching, isolates late history and applies menus to their target", async (t) => {
   const dom = new JSDOM('<div id="root"></div><div id="diff-target"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -58,8 +58,11 @@ test("branch tree previews without switching, isolates late history and applies 
         ahead: 2,
         behind: 1,
       }),
-      ref("local", "feature/中文/deep"),
-      ref("local", "occupied", { worktree: "C:/other tree" }),
+      ref("local", "feature/中文/deep", { upstream: "refs/remotes/origin/main" }),
+      ref("local", "occupied", {
+        worktree: "C:/other tree",
+        upstream: "refs/remotes/origin/main",
+      }),
       ref("remote", "origin/main", { remote: "origin", branch: "main" }),
       ref("tag", "versions/v1"),
     ],
@@ -309,6 +312,7 @@ test("branch tree previews without switching, isolates late history and applies 
     await menu("refs/heads/occupied");
     assert.equal(action("Rename branch").disabled, true);
     assert.equal(action("Switch to this branch").disabled, true);
+    assert.equal(action("Update branch").disabled, true);
     await menu("refs/tags/versions/v1");
     await click(action("New branch"));
     await input("Branch name", "created/中文");
@@ -321,6 +325,20 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.equal(mutationCalls().at(-1).args.target.action, "create");
     assert.equal(row("refs/heads/created/中文").getAttribute("aria-selected"), "true");
     assert.equal(catalog.current, "main");
+    await menu("refs/heads/created/中文");
+    assert.equal(action("Update branch").disabled, true);
+    await input("Search branches or tags", "FEATURE/中文");
+    await menu("refs/heads/feature/中文/deep");
+    assert.ok(action("Switch and update…"));
+    saveConflict = true;
+    await click(action("Update branch"));
+    assert.equal(mutationCalls().at(-1).args.target.action, "update_without_switch");
+    assert.equal(mutationCalls().at(-1).args.target.reference, "refs/heads/feature/中文/deep");
+    assert.equal(guarded, 0);
+    assert.equal(document.querySelector("dialog"), null);
+    assert.equal(catalog.current, "main");
+    saveConflict = false;
+    await input("Search branches or tags", "");
     await menu("refs/heads/main");
     await click(action("Compare with working directory"));
     await click(document.querySelector(".git-file"));
@@ -373,6 +391,10 @@ test("branch tree previews without switching, isolates late history and applies 
       document.querySelector(".git-tree-error").textContent,
       /Worktree registration failed/,
     );
+    const treeError = () => document.querySelector(".git-tree-error");
+    await click(treeError().querySelector('button[aria-label="Close"]'));
+    assert.equal(treeError(), null);
+    assert.equal(document.activeElement, row("refs/heads/main"));
     assert.equal(guarded, 0);
     saveConflict = true;
     await menu("refs/heads/created/中文");
@@ -382,18 +404,34 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.equal(mutationCalls().length, before);
     saveConflict = false;
     failAction = true;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await menu("refs/heads/created/中文");
     catalog = { ...catalog, current: "external-change" };
     await act(async () => window.dispatchEvent(new window.Event("focus")));
     await click(action("Switch to this branch"));
     assert.equal(mutationCalls().at(-1).args.target.current, "main");
-    assert.match(document.querySelector(".git-tree-error").textContent, /Git operation failed/);
+    assert.match(treeError().textContent, /Git operation failed/);
+    await act(async () => t.mock.timers.tick(11_999));
+    assert.ok(treeError());
+    await act(async () => treeError().querySelector('[role="alert"]').focus());
+    await act(async () => t.mock.timers.tick(1));
+    assert.ok(treeError());
+    await act(async () => row("refs/heads/created/中文").focus());
+    await act(async () => t.mock.timers.tick(12_000));
+    assert.equal(treeError(), null);
+    await menu("refs/heads/created/中文");
+    await click(action("Switch to this branch"));
+    assert.match(treeError().textContent, /Git operation failed/);
+    await click(document.querySelector('.git-tree-tools [aria-label="Refresh branches"]'));
+    assert.equal(treeError(), null);
+    t.mock.timers.reset();
     assert.ok(changed >= 4);
     await act(async () => setUiLanguage("zh-Hans"));
     await menu("refs/heads/main");
     assert.ok(action("与工作目录比较"));
     assert.ok(action("设置上游") || action("更换上游"));
   } finally {
+    t.mock.timers.reset();
     await act(async () => root.unmount());
     clearMocks();
     await server.close();

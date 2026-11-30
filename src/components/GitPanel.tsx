@@ -64,6 +64,11 @@ export type GitComparison = {
   file?: Pick<GitChange, "path" | "original">;
 };
 export type GitPanelHandle = { closeDiff: () => void };
+type RollbackConfirmation = (
+  { batch: true; changes: Change[] } | { batch: false; change: Change }
+) & {
+  head: string | null;
+};
 
 export function GitPanel({
   ref,
@@ -240,9 +245,16 @@ export function GitPanel({
     x: number;
     y: number;
   } | null>(null);
-  const [confirmation, setConfirmation] = useState<{ change: Change; head: string | null } | null>(
-    null,
-  );
+  const [confirmation, setConfirmation] = useState<RollbackConfirmation | null>(null);
+  const batchRollbackDisabled =
+    !snapshot ||
+    !draft.choices.size ||
+    !!draft.result?.index_error ||
+    !!error ||
+    disabled ||
+    mutating ||
+    committing ||
+    branchBusy;
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const commitBlocked = error
@@ -414,8 +426,9 @@ export function GitPanel({
     trigger.current?.focus();
   }
   function rollback() {
-    if (!confirmation || disabled || changing.current) return;
+    if (!confirmation || disabled || changing.current || branchBusy) return;
     const target = confirmation;
+    const changes = target.batch ? target.changes : [target.change];
     closeConfirmation();
     beforeMutation(async () => {
       // A delayed save must not roll back a repository the user has left.
@@ -423,21 +436,41 @@ export function GitPanel({
       if (!alive.current || changing.current) return;
       changing.current = true;
       setMutating(true);
+      onBusyChange?.(true);
       setActionError("");
       try {
-        await invoke("git_rollback_file", {
+        await invoke(target.batch ? "git_rollback_files" : "git_rollback_file", {
           directory,
-          expected: target.change,
+          expected: target.batch ? target.changes : target.change,
           head: target.head,
         });
         if (alive.current) {
-          setSelection(null);
-          setDiff(null);
+          if (
+            !target.batch ||
+            target.changes.some(
+              (change) =>
+                selection?.path === change.path ||
+                ((change.index === "R" || change.working === "R") &&
+                  selection?.path === change.original),
+            )
+          ) {
+            setSelection(null);
+            setDiff(null);
+          }
+          const currentDraft = draftKey ? drafts.get(draftKey) : undefined;
+          if (draftKey && currentDraft) {
+            const choices = new Map(currentDraft.choices);
+            for (const change of changes) choices.delete(change.path);
+            if (choices.size !== currentDraft.choices.size) {
+              setDraft(draftKey, { ...currentDraft, choices });
+            }
+          }
         }
       } catch (reason) {
         if (alive.current) setActionError(String(reason));
       } finally {
         changing.current = false;
+        onBusyChange?.(false);
         if (alive.current) {
           setMutating(false);
           refresh();
@@ -1079,16 +1112,35 @@ export function GitPanel({
       <header className="inspector-header">
         {headerActions}
         {changesOnly && (
-          <button
-            type="button"
-            className="toolbar-icon-button git-changes-refresh"
-            title={tx("刷新变更")}
-            aria-label={tx("刷新变更")}
-            disabled={committing}
-            onClick={refresh}
-          >
-            <ToolbarIcon name="restart" />
-          </button>
+          <>
+            <button
+              type="button"
+              className="git-changes-rollback"
+              disabled={batchRollbackDisabled}
+              onClick={(event) => {
+                if (!snapshot || changing.current || confirmation) return;
+                trigger.current = event.currentTarget;
+                closeMenu();
+                setConfirmation({
+                  changes: [...draft.choices.values()].map(({ change }) => change),
+                  head: snapshot.head ?? null,
+                  batch: true,
+                });
+              }}
+            >
+              {tx("批量回滚")}
+            </button>
+            <button
+              type="button"
+              className="toolbar-icon-button git-changes-refresh"
+              title={tx("刷新变更")}
+              aria-label={tx("刷新变更")}
+              disabled={committing || mutating}
+              onClick={refresh}
+            >
+              <ToolbarIcon name="restart" />
+            </button>
+          </>
         )}
         {(changesOnly || comparison) && showFileView && (
           <button
@@ -1444,7 +1496,7 @@ export function GitPanel({
               className="danger"
               disabled={disabled || mutating}
               onClick={() => {
-                setConfirmation({ change: menu.change, head: menu.head });
+                setConfirmation({ change: menu.change, head: menu.head, batch: false });
                 closeMenu();
               }}
             >
@@ -1464,24 +1516,46 @@ export function GitPanel({
               closeConfirmation();
             }}
           >
-            <h2 id="git-rollback-title">{tx("回滚文件")}</h2>
-            <p className="git-rollback-path">
-              {confirmation.change.original
-                ? `${confirmation.change.original} → ${confirmation.change.path}`
-                : confirmation.change.path}
-            </p>
-            <p>
-              {confirmation.change.index === "?" ||
-              confirmation.change.index === "A" ||
-              confirmation.change.index === "C"
-                ? tx("将删除此新增文件及其暂存记录，此操作无法撤销。")
-                : tx("将此文件的暂存和工作目录改动恢复到 HEAD，此操作无法撤销。")}
-            </p>
+            <h2 id="git-rollback-title">{confirmation.batch ? tx("批量回滚") : tx("回滚文件")}</h2>
+            {confirmation.batch ? (
+              <>
+                <p>
+                  {tx(
+                    "将回滚已勾选的 {p0} 个文件。暂存和工作目录改动将恢复到 HEAD，新增和未跟踪文件将被删除。此操作无法撤销。",
+                    { p0: confirmation.changes.length },
+                  )}
+                </p>
+                <ul className="git-rollback-path git-rollback-paths" tabIndex={0}>
+                  {confirmation.changes.map((change) => (
+                    <li key={change.path}>
+                      {change.original ? `${change.original} → ${change.path}` : change.path}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <>
+                <p className="git-rollback-path">
+                  {confirmation.change.original
+                    ? `${confirmation.change.original} → ${confirmation.change.path}`
+                    : confirmation.change.path}
+                </p>
+                <p>
+                  {["?", "A", "C"].includes(confirmation.change.index)
+                    ? tx("将删除此新增文件及其暂存记录，此操作无法撤销。")
+                    : tx("将此文件的暂存和工作目录改动恢复到 HEAD，此操作无法撤销。")}
+                </p>
+              </>
+            )}
             <div className="git-rollback-actions">
               <button ref={cancel} onClick={closeConfirmation}>
                 {tx("取消")}
               </button>
-              <button className="danger" disabled={disabled || mutating} onClick={rollback}>
+              <button
+                className="danger"
+                disabled={disabled || mutating || branchBusy}
+                onClick={rollback}
+              >
                 {tx("确认回滚")}
               </button>
             </div>
