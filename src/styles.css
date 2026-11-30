@@ -3619,14 +3619,42 @@ select:focus-visible {
   padding: 0;
   vertical-align: top;
 }
-.git-side-diff :is(th, td) + :is(th, td) {
-  border-inline-start: 1px solid var(--ui-border);
+.git-diff-split-table {
+  position: relative;
+  min-height: 100%;
+}
+.git-diff-split-before {
+  width: calc(var(--git-diff-split, 50) * 1%);
+}
+.git-diff-divider {
+  position: relative;
+  z-index: 2;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.git-diff-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--ui-border);
+}
+.git-diff-divider:is(:hover, :focus-visible, [data-dragging])::before {
+  inset-inline: 3px;
+  background: var(--ui-accent);
+}
+.git-diff-split-table > .git-diff-divider {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--git-diff-split, 50) * 1%);
+  transform: translateX(-50%);
 }
 .git-side-diff th {
   position: sticky;
   z-index: 1;
   top: 0;
-  width: 50%;
   background: var(--ui-canvas);
   border-bottom: 1px solid var(--ui-border);
   padding: 2px 8px;
@@ -3652,6 +3680,24 @@ select:focus-visible {
   padding-inline: 6px;
   border-inline-end: 1px solid color-mix(in srgb, var(--ui-border) 65%, transparent);
   text-align: right;
+}
+.git-diff-table td[data-side] .git-diff-number {
+  background: color-mix(in srgb, var(--ui-border) 16%, transparent);
+}
+.git-diff-table td[data-side="before"] .git-diff-line {
+  grid-template-columns: 1.6ch minmax(0, 1fr) var(--git-diff-gutter);
+  grid-template-areas: "sign code number";
+}
+.git-diff-table td[data-side="before"] .git-diff-number {
+  grid-area: number;
+  border-inline-start: 1px solid color-mix(in srgb, var(--ui-border) 65%, transparent);
+  border-inline-end: 0;
+}
+.git-diff-table td[data-side="before"] .git-diff-sign {
+  grid-area: sign;
+}
+.git-diff-table td[data-side="before"] .git-diff-code {
+  grid-area: code;
 }
 .git-diff-sign {
   text-align: center;
@@ -3731,10 +3777,28 @@ select:focus-visible {
 }
 .git-linked-diff {
   --git-band-modified: #78accf;
+  --git-diff-band-width: clamp(22px, 5%, 64px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(22px, 5%, 64px) minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, calc((100% - var(--git-diff-band-width)) * var(--git-diff-split, 50) / 100))
+    var(--git-diff-band-width) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
+}
+.git-linked-diff > .git-diff-divider {
+  grid-area: 1 / 2 / -1;
+  justify-self: center;
+}
+.git-linked-diff > .git-diff-divider::before {
+  content: none;
+}
+.git-linked-diff > .git-diff-divider:focus-visible:not([data-dragging])::before {
+  content: "";
+  inset: 4px 1px auto;
+  height: 12px;
+  border: 1px solid var(--ui-accent);
+  border-radius: 3px;
+  background: transparent;
 }
 :root[data-appearance="light"] .git-linked-diff {
   --git-band-modified: #396f9a;

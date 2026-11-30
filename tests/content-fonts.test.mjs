@@ -210,7 +210,29 @@ test("content font changes retain editor state and all Git diff modes, including
     await act(async () => assert.ok(undo(view)));
     assert.equal(view.state.doc.toString(), "before");
     await click("M font.txt");
-    assert.ok(target.querySelector(".git-side-diff"));
+    const sideDiff = target.querySelector(".git-side-diff");
+    assert.ok(sideDiff);
+    const diffDivider = () => target.querySelector('[aria-label="Resize diff columns"]');
+    const divider = diffDivider();
+    Object.defineProperty(sideDiff, "clientWidth", { value: 600 });
+    divider.setPointerCapture = () => {};
+    function moveDivider(type, clientX) {
+      const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      divider.dispatchEvent(event);
+    }
+    await act(async () => moveDivider("pointerdown", 300));
+    await act(async () => moveDivider("pointermove", 420));
+    assert.equal(divider.getAttribute("aria-valuenow"), "70");
+    assert.equal(sideDiff.style.getPropertyValue("--git-diff-split"), "70");
+    await act(async () => moveDivider("pointercancel", 420));
+    assert.equal(divider.getAttribute("aria-valuenow"), "50");
+    await act(async () =>
+      divider.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      ),
+    );
+    assert.equal(divider.getAttribute("aria-valuenow"), "53");
     const fileHeader = () => target.querySelector('[aria-label="Git file header"]');
     assert.equal(fileHeader().getAttribute("aria-pressed"), "false");
     assert.equal(target.querySelector(".diff-meta"), null);
@@ -220,6 +242,7 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
     await click("Switch to unified diff");
     assert.ok(target.querySelector(".git-unified-diff"));
+    assert.equal(diffDivider(), null);
     assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
     await click("Git file header");
     assert.equal(target.querySelector(".diff-meta"), null);
@@ -240,6 +263,8 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("Linked diff");
     const linked = target.querySelector(".git-linked-diff[data-wrap]");
     assert.ok(linked);
+    assert.equal(diffDivider().getAttribute("aria-valuenow"), "53");
+    assert.equal(linked.style.getPropertyValue("--git-diff-split"), "53");
     assert.equal(linked.querySelectorAll(".diff-empty").length, 0);
     const before = linked.querySelector('.git-linked-pane[data-side="before"]');
     const after = linked.querySelector('.git-linked-pane[data-side="after"]');

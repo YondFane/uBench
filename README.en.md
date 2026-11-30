@@ -90,8 +90,8 @@ shows only the selected project or Worktree's uncommitted changes.
 [Git history guide](docs/features.md#git-commit-history).
 
 Select **Linked diff** in the diff toolbar to follow changes between two independently laid-out
-columns. Select **Git file header** to see the original header lines.
-[Diff guide](docs/features.md#expanded-git-diffs).
+columns. Drag between the line numbers to resize either column. Select **Git file header** to see
+the original header lines. [Diff guide](docs/features.md#expanded-git-diffs).
 
 Check files in **Git → Changes**, expand **Commit**, and submit to the current local branch.
 [Git commit guide](docs/features.md#commit-selected-git-changes).

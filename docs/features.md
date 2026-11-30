@@ -1860,6 +1860,11 @@ replacement blocks and mark where insertions or deletions occur on the opposite 
 shows added and removed line counts. Use the up and down arrows beside the change count to jump
 between change blocks. Scroll either column to follow the matching context in the other.
 
+Side-by-side and linked diffs place the before and after line numbers between the code columns. Drag
+the middle divider to resize the columns, or double-click it to restore equal widths. The split
+stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
+transparent. The pointer becomes a resize cursor over it.
+
 Linked diff turns on **Word wrap** by default. Unified and side-by-side diffs start with horizontal
 scrolling. Use the bottom scrollbar or Shift+wheel when wrapping is off. Line numbers and change
 markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
@@ -1880,6 +1885,11 @@ remains resizable in central display mode.
   navigation, wrapping and font-size changes, and dark and light layouts. Linked diff uses the
   context included in the patch and is available for text changes. Native macOS and Windows
   validation is pending.
+
+- A Linux desktop check verified centered line numbers and divider dragging in both two-column
+  views. Checks covered retaining the split across views, keyboard resizing, wrap and connector
+  reflow, and the narrow light layout. The linked divider stayed transparent during hover and drag
+  in both themes. The new layout awaits native macOS and Windows validation.
 
 - A Linux desktop check with a temporary repository verified file-header folding, reopening the
   header in both views and retaining binary notices. At a 1,440 px window width, the Java fixture's

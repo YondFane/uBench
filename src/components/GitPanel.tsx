@@ -236,6 +236,7 @@ export function GitPanel({
   // A Changes file opens side by side, and refreshes retain its manually selected layout.
   // 变更文件默认使用左右对比，刷新时保留手动选择的布局。
   const sideBySide = tab === "changes" ? selection !== unifiedChange : preferredSideBySide;
+  const diffSplit = useRef(50);
   const [diffWrap, setDiffWrap] = useState(false);
   const [showLinkedDiff, setShowLinkedDiff] = useState(false);
   const [linkedWrap, setLinkedWrap] = useState(true);
@@ -1198,6 +1199,7 @@ export function GitPanel({
               lines={visibleDiffLines}
               patchLength={patch.length}
               sideBySide={sideBySide}
+              split={diffSplit}
               wrap={wrap}
               linked={linked}
               linkedRef={linkedRef}
