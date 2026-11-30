@@ -38,6 +38,10 @@ export function groupChanges(changes: GitChange[], mode: "staged" | "working"): 
   );
 }
 
+export function changeFileName(path: string): string {
+  return path.replace(/\/$/, "").split("/").at(-1) ?? path;
+}
+
 export function changeParents(path: string): string[] {
   const parts = path.replace(/\/$/, "").split("/");
   parts.pop();

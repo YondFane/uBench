@@ -12,6 +12,7 @@ import type { JavaTask } from "../lib/java-build";
 import type { DatabaseConfig, DatabaseStatus } from "../lib/database";
 import type { RedisConfig, RedisStatus } from "../lib/redis";
 import { availableAgents, shortcutLabel, workspaceNumberBinding } from "../lib/settings";
+import type { DirectoryStatus } from "../lib/useDirectoryWorkspaces";
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
@@ -81,6 +82,11 @@ export function Sidebar({
   addProject,
   newWorkspace,
   renameWorkspace,
+  addDirectoryWorkspace,
+  manageWorkspaces,
+  refreshDirectoryWorkspace,
+  revealDirectoryRoot,
+  directoryStatuses,
   addLoose,
   newSessionShell,
   addSession,
@@ -178,6 +184,11 @@ export function Sidebar({
   addProject: () => void;
   newWorkspace: () => void;
   renameWorkspace: () => void;
+  addDirectoryWorkspace?: () => void;
+  manageWorkspaces?: () => void;
+  refreshDirectoryWorkspace?: (id: string) => void;
+  revealDirectoryRoot?: (root: string) => void;
+  directoryStatuses?: Record<string, DirectoryStatus>;
   addLoose: (kind: "terminals" | "chats", agent?: SessionConfig["agent"]) => void;
   newSessionShell?: {
     value: SessionConfig["shell"];
@@ -1003,7 +1014,7 @@ export function Sidebar({
           title={
             worktree
               ? `${worktree.name} — ${displayLocalPath(worktree.path)}${worktree.missing ? tx(" — 目录不可用") : ""}`
-              : `${project.name} — ${displayLocalPath(project.directory)}`
+              : `${project.name} — ${displayLocalPath(project.directory)}${project.directoryMissing ? tx(" — 目录不可用") : ""}`
           }
           aria-label={runLabel ? `${item.name} · ${runLabel}` : undefined}
           onClick={() => {
@@ -1050,7 +1061,7 @@ export function Sidebar({
               <SidebarIcon name="branch" />
             </span>
           )}
-          {worktree?.missing && (
+          {(worktree?.missing || (!worktree && project.directoryMissing)) && (
             <span className="missing-mark" title={tx("目录不可用")}>
               !
             </span>
@@ -1462,6 +1473,41 @@ export function Sidebar({
     </button>
   );
   const addAction = <div className="sidebar-top-actions">{addButton}</div>;
+  const directoryRoot = group?.directoryRoot;
+  const directoryStatus = group && directoryStatuses?.[group.id];
+  const directoryRootControls = group && directoryRoot && (
+    <div className="sidebar-directory-root">
+      <div className="sidebar-directory-root-heading">
+        <span title={displayLocalPath(directoryRoot)}>{displayLocalPath(directoryRoot)}</span>
+        <button
+          className="toolbar-icon-button"
+          title={tx("刷新目录")}
+          aria-label={tx("刷新目录")}
+          disabled={directoryStatus?.scanning}
+          onClick={() => refreshDirectoryWorkspace?.(group.id)}
+        >
+          <span aria-hidden="true">↻</span>
+        </button>
+        <button
+          className="toolbar-icon-button"
+          title={tx("打开根目录")}
+          aria-label={tx("打开根目录")}
+          onClick={() => revealDirectoryRoot?.(directoryRoot)}
+        >
+          <SidebarIcon name="folder" />
+        </button>
+      </div>
+      {directoryStatus?.error && (
+        <p
+          role="status"
+          className="sidebar-workspace-empty"
+          title={localizeMessage(directoryStatus.error)}
+        >
+          {tx("目录不可用")}
+        </p>
+      )}
+    </div>
+  );
   const header = (
     <div className="sidebar-header" data-tauri-drag-region>
       <button
@@ -1545,6 +1591,7 @@ export function Sidebar({
               {!collapsed.pinned && [...pinned, ...pinnedLoose]}
             </section>
           )}
+          {shownView === "projects" && directoryRootControls}
           {shownView === "all" &&
             workspace?.groups?.map((owner) => {
               const folded = foldedWorkspaces.has(owner.id);
@@ -1564,6 +1611,7 @@ export function Sidebar({
                       return next;
                     }),
                   )}
+                  {!folded && owner.id === group?.id && directoryRootControls}
                   {!folded &&
                     (owned.length ? (
                       owned.map(projectBlock)
@@ -1818,7 +1866,7 @@ export function Sidebar({
               )}
               {!collapsed.projects &&
                 inactiveProjects.filter((project) => !project.pinned).map(projectBlock)}
-              {!projects.length && (
+              {!projects.length && !group?.directoryRoot && (
                 <button className="sidebar-empty" disabled={!runtime} onClick={addProject}>
                   {tx("添加项目…")}
                 </button>
@@ -1945,43 +1993,80 @@ export function Sidebar({
           >
             {popover === "workspace" ? (
               <>
-                {workspace?.groups?.map((item, index) => {
-                  const mac = runtime?.platform === "macos";
-                  const shortcut = workspaceNumberBinding(settings, index, mac);
+                {[false, true].map((isDirectory) => {
+                  const entries =
+                    workspace?.groups
+                      ?.map((item, index) => ({ item, index }))
+                      .filter(({ item }) => !!item.directoryRoot === isDirectory) ?? [];
+                  if (!entries.length) return null;
+                  const label = isDirectory ? tx("目录工作区") : tx("逻辑工作区");
                   return (
-                    <button
-                      key={item.id}
-                      role="menuitemradio"
-                      aria-checked={item.id === group?.id}
-                      title={item.name}
-                      aria-keyshortcuts={
-                        shortcut ? `${mac ? "Meta" : "Control"}+${index + 1}` : undefined
-                      }
-                      onClick={() =>
-                        act(() => {
-                          if (onSwitchWorkspace) onSwitchWorkspace(item.id);
-                          else update((previous) => switchWorkspace(previous, item.id));
-                        })
-                      }
-                    >
-                      <span className="menu-check">{item.id === group?.id ? "✓" : ""}</span>
-                      <span className="workspace-menu-name">{item.name}</span>
-                      {shortcut && (
-                        <kbd className="workspace-menu-shortcut">
-                          {shortcutLabel(shortcut, mac)}
-                        </kbd>
-                      )}
-                    </button>
+                    <div key={label} role="group" aria-label={label}>
+                      <div className="sidebar-shell-label" aria-hidden="true">
+                        {label}
+                      </div>
+                      {entries.map(({ item, index }) => {
+                        const mac = runtime?.platform === "macos";
+                        const shortcut = workspaceNumberBinding(settings, index, mac);
+                        return (
+                          <button
+                            key={item.id}
+                            role="menuitemradio"
+                            aria-checked={item.id === group?.id}
+                            title={
+                              item.directoryRoot ? displayLocalPath(item.directoryRoot) : item.name
+                            }
+                            aria-keyshortcuts={
+                              shortcut ? `${mac ? "Meta" : "Control"}+${index + 1}` : undefined
+                            }
+                            onClick={() =>
+                              act(() => {
+                                if (onSwitchWorkspace) onSwitchWorkspace(item.id);
+                                else update((previous) => switchWorkspace(previous, item.id));
+                              })
+                            }
+                          >
+                            <span className="menu-check">{item.id === group?.id ? "✓" : ""}</span>
+                            <span className="workspace-menu-name">
+                              <span>{item.name}</span>
+                              {item.directoryRoot && (
+                                <small>{displayLocalPath(item.directoryRoot)}</small>
+                              )}
+                            </span>
+                            {shortcut && (
+                              <kbd className="workspace-menu-shortcut">
+                                {shortcutLabel(shortcut, mac)}
+                              </kbd>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   );
                 })}
                 <hr />
                 <button role="menuitem" onClick={() => act(newWorkspace)}>
-                  {tx("新建工作区…")}
+                  {tx("新建逻辑工作区…")}
                 </button>
+                {addDirectoryWorkspace && (
+                  <button
+                    role="menuitem"
+                    disabled={!runtime}
+                    onClick={() => act(addDirectoryWorkspace)}
+                  >
+                    {tx("添加目录工作区…")}
+                  </button>
+                )}
                 <button role="menuitem" onClick={() => act(renameWorkspace)}>
                   {tx("重命名工作区…")}
                 </button>
+                {manageWorkspaces && (
+                  <button role="menuitem" disabled={!runtime} onClick={() => act(manageWorkspaces)}>
+                    {tx("管理工作区")}
+                  </button>
+                )}
                 {(workspace?.groups?.length ?? 0) > 1 &&
+                  !group?.directoryRoot &&
                   !projects.length &&
                   !group?.sshConnections?.length &&
                   !group?.redisConnections?.length &&
@@ -2048,7 +2133,7 @@ export function Sidebar({
                 )}
                 <button role="menuitem" onClick={() => act(addProject)}>
                   <SidebarIcon name="folder" />
-                  {tx("添加项目…")}
+                  {group?.directoryRoot ? tx("打开根目录") : tx("添加项目…")}
                 </button>
                 {availableAgents(settings, runtime?.agents ?? []).map((agent) => (
                   <button

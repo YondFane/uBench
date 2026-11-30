@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { tx } from "./i18n";
 import { displayLocalPath } from "./file-target";
-import type { Workspace } from "./workspace";
+import type { Project, Workspace, Worktree } from "./workspace";
 
 export function projectRunRootKey(path: string) {
   const display = displayLocalPath(path);
@@ -12,12 +12,18 @@ export function projectRunRootKey(path: string) {
 
 export function findRunProject(workspace: Workspace, directory: string) {
   const target = projectRunRootKey(directory);
+  let fallback: { project: Project; worktree: Worktree | null } | null = null;
   for (const project of workspace.projects) {
-    if (projectRunRootKey(project.directory) === target) return { project, worktree: null };
-    const worktree = project.worktrees?.find((item) => projectRunRootKey(item.path) === target);
-    if (worktree) return { project, worktree };
+    const root = projectRunRootKey(project.directory) === target;
+    const worktree = root
+      ? null
+      : project.worktrees?.find((item) => projectRunRootKey(item.path) === target);
+    if (!root && !worktree) continue;
+    const match = { project, worktree: worktree ?? null };
+    if (project.workspaceId === workspace.selectedWorkspace) return match;
+    fallback ??= match;
   }
-  return null;
+  return fallback;
 }
 
 export interface ProjectRunSummary {

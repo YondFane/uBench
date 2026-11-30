@@ -271,19 +271,23 @@ fn copy_between_roots(
     copy_tree(&staged, &target, 0, &mut 0)
 }
 
-fn reject_copy_link(path: &Path) -> Result<std::fs::Metadata, String> {
+pub(crate) fn reject_copy_link(path: &Path) -> Result<std::fs::Metadata, String> {
     let metadata = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if unsafe_copy_entry(&metadata) {
+        return Err("不支持复制链接或特殊文件。".into());
+    }
+    Ok(metadata)
+}
+
+pub(crate) fn unsafe_copy_entry(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         if metadata.file_attributes() & 0x400 != 0 {
-            return Err("不支持复制链接或特殊文件。".into());
+            return true;
         }
     }
-    if metadata.file_type().is_symlink() || !(metadata.is_file() || metadata.is_dir()) {
-        return Err("不支持复制链接或特殊文件。".into());
-    }
-    Ok(metadata)
+    metadata.file_type().is_symlink() || !(metadata.is_file() || metadata.is_dir())
 }
 
 fn import_dropped_file(directory: &str, source: &Path) -> Result<(), String> {

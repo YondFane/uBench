@@ -1,5 +1,5 @@
 import { tx } from "../lib/i18n";
-import type { changeStatus } from "../lib/git-changes";
+import { changeFileName, type changeStatus } from "../lib/git-changes";
 import type { GitChange } from "../lib/git-snapshot";
 import { FileTypeIcon } from "./FileTypeIcon";
 
@@ -12,7 +12,7 @@ export function GitChangeLabel({
   status: ReturnType<typeof changeStatus>;
   showDirectory: boolean;
 }) {
-  const name = change.path.replace(/\/$/, "").split("/").at(-1) ?? change.path;
+  const name = changeFileName(change.path);
   const parent = change.path.slice(0, Math.max(0, change.path.lastIndexOf("/")));
   const description = {
     modified: tx("已修改"),

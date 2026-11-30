@@ -11,14 +11,16 @@ export function ProjectMenuActions({
   creatingWorktree,
   createWorktree,
   move,
+  copy,
   close,
   onError,
 }: {
   directory: string;
-  workspaces: { id: string; name: string }[];
+  workspaces?: { id: string; name: string }[];
   creatingWorktree: boolean;
   createWorktree: () => void;
   move: (target: string) => void;
+  copy?: () => void;
   close: () => void;
   onError: (error: string) => void;
 }) {
@@ -46,24 +48,37 @@ export function ProjectMenuActions({
       >
         {creatingWorktree ? tx("正在创建 Worktree") : tx("新建 Worktree")}
       </button>
-      <ProjectSubmenu
-        label={tx("移动到工作空间")}
-        itemCount={workspaces.length}
-        disabledTitle={tx("没有其他工作空间")}
-      >
-        {workspaces.map((workspace) => (
-          <button
-            key={workspace.id}
-            role="menuitem"
-            onClick={() => {
-              move(workspace.id);
-              close();
-            }}
-          >
-            {workspace.name}
-          </button>
-        ))}
-      </ProjectSubmenu>
+      {workspaces && (
+        <ProjectSubmenu
+          label={tx("移动到工作空间")}
+          itemCount={workspaces.length}
+          disabledTitle={tx("没有其他工作空间")}
+        >
+          {workspaces.map((workspace) => (
+            <button
+              key={workspace.id}
+              role="menuitem"
+              onClick={() => {
+                move(workspace.id);
+                close();
+              }}
+            >
+              {workspace.name}
+            </button>
+          ))}
+        </ProjectSubmenu>
+      )}
+      {copy && (
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            copy();
+          }}
+        >
+          {tx("复制到目录工作区…")}
+        </button>
+      )}
     </>
   );
 }

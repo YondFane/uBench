@@ -7,6 +7,7 @@ mod agents;
 mod control;
 mod database;
 mod database_components;
+mod directory_workspaces;
 mod downloads;
 mod files;
 mod frontend;
@@ -104,6 +105,7 @@ async fn select_project_directory(
     window: tauri::WebviewWindow,
     directory: String,
     title: Option<String>,
+    single: Option<bool>,
 ) -> Result<Option<Vec<String>>, String> {
     use tauri_plugin_dialog::DialogExt;
     tauri::async_runtime::spawn_blocking(move || {
@@ -115,8 +117,12 @@ async fn select_project_directory(
         if std::path::Path::new(&directory).is_dir() {
             dialog = dialog.set_directory(directory);
         }
-        dialog
-            .blocking_pick_folders()
+        let paths = if single.unwrap_or(false) {
+            dialog.blocking_pick_folder().map(|path| vec![path])
+        } else {
+            dialog.blocking_pick_folders()
+        };
+        paths
             .map(|paths| {
                 paths
                     .into_iter()
@@ -395,6 +401,7 @@ fn main() {
         .manage(notes::NotesGuard::default())
         .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
+        .manage(directory_workspaces::ProjectCopies::default())
         .manage(project_search::ProjectSearch::default())
         .on_window_event(|window, event| {
             if window.label() == "main" {
@@ -498,6 +505,9 @@ fn main() {
             files::files_list,
             files::file_mutate,
             files::file_copy,
+            directory_workspaces::directory_workspace_scan,
+            directory_workspaces::directory_project_copy,
+            directory_workspaces::directory_project_cancel,
             files::file_open_dropped,
             files::file_import_dropped,
             files::file_reveal,

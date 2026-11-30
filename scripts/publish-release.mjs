@@ -110,6 +110,7 @@ export class GitHubRepository {
     const response = await this.request(
       `${releaseBase(downloadRepository)}/${release.tag_name}/${name}`,
       {
+        cache: "no-cache",
         signal: AbortSignal.timeout(120_000),
       },
     );
@@ -181,20 +182,20 @@ async function verifyAssets(
 ) {
   for (const [name, bytes] of assets) {
     for (let attempt = 0; ; attempt++) {
+      let downloaded;
       try {
-        const downloaded = await repository.download(
-          release,
-          name,
-          authenticated,
-          downloadRepository,
-        );
-        if (!downloaded.equals(bytes))
-          throw new Error(`Release download differs: ${downloadRepository}/${name}`);
-        break;
+        downloaded = await repository.download(release, name, authenticated, downloadRepository);
       } catch (error) {
-        if (attempt === 2) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
+        if (attempt >= 2) throw error;
       }
+      if (downloaded?.equals(bytes)) break;
+      // Public downloads can briefly return the previous contents after an asset replacement.
+      // 替换附件后，公开下载可能短暂返回旧内容。
+      if (attempt >= (authenticated ? 2 : 6))
+        throw new Error(
+          `Release download differs: ${downloadRepository}/${release.tag_name}/${name}`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
   }
 }

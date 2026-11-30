@@ -11,10 +11,16 @@ import {
   type GraphRow,
 } from "../lib/git-history";
 import { referenceView, type GitReference } from "../lib/git-references";
-import { gitReadError, type GitChange } from "../lib/git-snapshot";
-import { changeStatus } from "../lib/git-changes";
+import { gitFilePath, gitReadError, type GitChange } from "../lib/git-snapshot";
+import { changeFileName, changeStatus } from "../lib/git-changes";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitChangeLabel } from "./GitChangeLabel";
+import {
+  GitFileMenu,
+  gitCheckoutFilePath,
+  gitFileMenuTrigger,
+  type GitFileMenuAnchor,
+} from "./GitFileMenu";
 import { GitHistoryLayout } from "./GitHistoryLayout";
 import type { GitComparison } from "./GitPanel";
 import type { RunDockControls } from "./RunDock";
@@ -72,16 +78,23 @@ function CommitDetails({
   directory,
   commit,
   disabled,
+  checkoutRoot,
+  onOpenFile,
   onComparison,
 }: {
   directory: string;
   commit: GitCommit;
   disabled: boolean;
+  checkoutRoot?: string;
+  onOpenFile?: (path: string) => void;
   onComparison: (comparison: GitComparison) => void;
 }) {
   const language = useUiLanguage();
   const [result, setResult] = useState<{ files: GitChange[]; error: string }>();
   const [file, setFile] = useState<string>();
+  const [menu, setMenu] = useState<{ anchor: GitFileMenuAnchor; path: string }>();
+  const [copyError, setCopyError] = useState("");
+  const localPath = menu && checkoutRoot ? gitFilePath(directory, checkoutRoot, menu.path) : null;
   useEffect(() => {
     let disposed = false;
     void invoke<GitChange[]>("git_files", { directory, reference: commit.id, compare: false })
@@ -99,6 +112,11 @@ function CommitDetails({
   return (
     <>
       <div className="git-dock-commit-files">
+        {copyError && (
+          <p className="inspector-message" role="alert">
+            {copyError}
+          </p>
+        )}
         {!result ? (
           <p className="inspector-message" role="status">
             {tx("正在读取…")}
@@ -118,6 +136,9 @@ function CommitDetails({
                 aria-pressed={file === change.path}
                 title={change.original ? `${change.original} → ${change.path}` : change.path}
                 disabled={disabled}
+                {...gitFileMenuTrigger((anchor) => {
+                  if (!disabled) setMenu({ anchor, path: change.path });
+                })}
                 onClick={() => {
                   setFile(change.path);
                   onComparison({
@@ -147,6 +168,17 @@ function CommitDetails({
         <code>{commit.id}</code>
         <pre>{commit.message || commit.subject}</pre>
       </div>
+      {menu && (
+        <GitFileMenu
+          anchor={menu.anchor}
+          close={() => setMenu(undefined)}
+          open={onOpenFile && localPath !== null ? () => onOpenFile(localPath) : undefined}
+          name={changeFileName(menu.path)}
+          path={gitCheckoutFilePath(checkoutRoot, menu.path)}
+          disabled={disabled}
+          onCopyError={setCopyError}
+        />
+      )}
     </>
   );
 }
@@ -161,6 +193,9 @@ export function GitHistoryDock({
   onBusyChange,
   onChanged,
   onWorktreeCreated,
+  onOpenFile,
+  checkoutRoot,
+  onCheckoutRoot,
   onComparison,
 }: {
   directory: string;
@@ -172,6 +207,9 @@ export function GitHistoryDock({
   onBusyChange: (busy: boolean) => void;
   onChanged: () => void;
   onWorktreeCreated: (root: string) => Promise<void>;
+  onOpenFile?: (path: string) => void;
+  checkoutRoot?: string;
+  onCheckoutRoot?: (root: string | undefined) => void;
   onComparison: (comparison: GitComparison) => void;
 }) {
   const language = useUiLanguage();
@@ -280,6 +318,7 @@ export function GitHistoryDock({
         branches={
           <GitBranchTree
             directory={directory}
+            onCheckoutRoot={onCheckoutRoot}
             hideHead
             disabled={disabled}
             refreshRevision={revision}
@@ -387,6 +426,8 @@ export function GitHistoryDock({
                 directory={directory}
                 commit={selected}
                 disabled={disabled}
+                checkoutRoot={checkoutRoot}
+                onOpenFile={onOpenFile}
                 onComparison={onComparison}
               />
             ) : (

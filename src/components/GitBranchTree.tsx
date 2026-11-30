@@ -32,6 +32,7 @@ export function GitBranchTree({
   hideHead = false,
   onBusyChange,
   onWorktreeCreated,
+  onCheckoutRoot,
 }: {
   directory: string;
   disabled: boolean;
@@ -44,6 +45,7 @@ export function GitBranchTree({
   hideHead?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
+  onCheckoutRoot?: (root: string | undefined) => void;
 }) {
   useUiLanguage();
   const [view, setView] = useState(() => referenceView(directory));
@@ -130,12 +132,14 @@ export function GitBranchTree({
           JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
         );
         setReadError("");
+        onCheckoutRoot?.(next.root);
       }
     } catch (reason) {
       if (alive.current && request === generation.current) {
         const message = gitReadError(reason);
         setReadError(message);
         if (!message) {
+          onCheckoutRoot?.(undefined);
           setCatalog(null);
           setAdvertised([]);
           setRemoteError("");

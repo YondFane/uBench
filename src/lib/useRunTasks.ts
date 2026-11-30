@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { JavaTask } from "./java-build";
+const emptyTasks: JavaTask[] = [];
+
 export function useRunTasks(enabled: boolean) {
-  const [tasks, setTasks] = useState<JavaTask[]>([]);
+  const [tasks, setTasks] = useState<JavaTask[]>();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!enabled) return;
@@ -28,5 +30,5 @@ export function useRunTasks(enabled: boolean) {
       clearTimeout(timer);
     };
   }, [enabled]);
-  return { tasks, error };
+  return { tasks: tasks ?? emptyTasks, ready: tasks !== undefined && !error, error };
 }

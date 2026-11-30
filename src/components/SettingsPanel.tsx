@@ -23,6 +23,7 @@ import { themes, importTheme } from "../lib/themes";
 import { activeLanguage, languageOptions, translate } from "../lib/i18n";
 import { ToolbarIcon } from "./SidebarIcon";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { displayLocalPath } from "../lib/file-target";
 const releaseMarkdown = new MarkdownIt({ html: false, linkify: false });
 function FontSelect({
   value,
@@ -57,7 +58,7 @@ interface ControlStatus {
 const tabs = [
   ["通用", "sliders"],
   ["外观", "palette"],
-  ["工作区", "folder"],
+  ["工作区", "folder", "workspace"],
   ["快捷键", "keyboard"],
   ["Agent", "agent"],
   ["本地控制", "shield"],
@@ -164,6 +165,9 @@ export function SettingsPanel({
   workspace,
   updateWorkspace,
   updates,
+  initialTab,
+  allowDirectoryRemoval,
+  addDirectoryWorkspace,
 }: {
   runtime: RuntimeInfo;
   updates: Updates;
@@ -171,6 +175,9 @@ export function SettingsPanel({
   reloadAgents: () => Promise<void>;
   workspace: Workspace | null;
   updateWorkspace: (change: (previous: Workspace) => Workspace) => void;
+  initialTab?: "workspace";
+  allowDirectoryRemoval?: (state: Workspace, id: string) => boolean;
+  addDirectoryWorkspace?: () => void;
 }) {
   useUiLanguage();
 
@@ -180,7 +187,13 @@ export function SettingsPanel({
     null,
   );
   const [workspaceDelete, setWorkspaceDelete] = useState<string | null>(null);
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>("通用");
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>(
+    () => tabs.find(([, , id]) => id === initialTab)?.[0] ?? tabs[0][0],
+  );
+  const canRemove = (state: Workspace, id: string) =>
+    canRemoveWorkspace(state, id) &&
+    (!state.groups?.find((group) => group.id === id)?.directoryRoot ||
+      (allowDirectoryRemoval?.(state, id) ?? true));
   const showingDownloadProgress = ["downloading", "ready"].includes(updates.phase);
   const downloadProgressMax =
     updates.progress.total ??
@@ -804,9 +817,16 @@ export function SettingsPanel({
               <section className="workspace-manager" aria-label={tx("管理工作区")}>
                 {workspace?.groups?.map((group) => (
                   <div className="workspace-manager-row" key={group.id}>
-                    <span>
-                      {group.name}
-                      {group.id === workspace.selectedWorkspace ? tx("（当前）") : ""}
+                    <span className="workspace-manager-name">
+                      <span>
+                        {group.name}
+                        {group.id === workspace.selectedWorkspace ? tx("（当前）") : ""}
+                      </span>
+                      {group.directoryRoot && (
+                        <small title={displayLocalPath(group.directoryRoot)}>
+                          {displayLocalPath(group.directoryRoot)}
+                        </small>
+                      )}
                     </span>
                     <button
                       onClick={() => {
@@ -817,7 +837,7 @@ export function SettingsPanel({
                       {tx("编辑")}
                     </button>
                     <button
-                      disabled={!canRemoveWorkspace(workspace, group.id)}
+                      disabled={!canRemove(workspace, group.id)}
                       onClick={() => {
                         setWorkspaceDelete(group.id);
                         setWorkspaceEdit(null);
@@ -834,10 +854,17 @@ export function SettingsPanel({
                     setWorkspaceDelete(null);
                   }}
                 >
-                  {tx("新增工作区")}
+                  {tx("新建逻辑工作区…")}
                 </button>
+                {addDirectoryWorkspace && (
+                  <button disabled={!workspace} onClick={addDirectoryWorkspace}>
+                    {tx("添加目录工作区…")}
+                  </button>
+                )}
                 <p className="muted">
-                  {tx("仅可删除没有项目和会话的工作区，至少保留一个工作区。")}
+                  {tx(
+                    "至少保留一个工作区。移除前请关闭相关会话、任务和打开的文件，并移除连接。逻辑工作区需先移出项目。",
+                  )}
                 </p>
                 {workspaceEdit && (
                   <form
@@ -888,9 +915,13 @@ export function SettingsPanel({
                       })}
                     </p>
                     <button
-                      disabled={!workspace || !canRemoveWorkspace(workspace, workspaceDelete)}
+                      disabled={!workspace || !canRemove(workspace, workspaceDelete)}
                       onClick={() => {
-                        updateWorkspace((previous) => removeWorkspace(previous, workspaceDelete));
+                        updateWorkspace((previous) =>
+                          canRemove(previous, workspaceDelete)
+                            ? removeWorkspace(previous, workspaceDelete)
+                            : previous,
+                        );
                         setWorkspaceDelete(null);
                       }}
                     >

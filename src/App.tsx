@@ -86,6 +86,15 @@ import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuAc
 import { FilePanel } from "./components/FilePanel";
 import type { FileMode } from "./components/FilePanel";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
+import {
+  DirectoryCopyDialog,
+  DirectoryWorkspaceDialog,
+} from "./components/DirectoryWorkspaceDialogs";
+import {
+  ownsProtectedPath,
+  useDirectoryWorkspaces,
+  type DirectoryScan,
+} from "./lib/useDirectoryWorkspaces";
 import { DeferredFileEditor } from "./components/DeferredFileEditor";
 import { useFileDocument } from "./lib/useFileDocument";
 import { useAgentConfig } from "./lib/useAgentConfig";
@@ -118,6 +127,8 @@ import {
   connectionOwner,
   reorder,
   moveProject,
+  localPathKey,
+  reconcileDirectoryProjects,
   removeProject,
   splitGroup,
   selectedRoster,
@@ -243,6 +254,7 @@ export function App() {
     directory: string;
     request: GitComparison;
   } | null>(null);
+  const [gitCheckout, setGitCheckout] = useState<{ directory: string; root?: string }>();
   const [gitExpanded, setGitExpanded] = useState(false);
   const [gitDiffSource, setGitDiffSource] = useState<"working" | "comparison" | null>(null);
   const [gitDiffPath, setGitDiffPath] = useState<string | null>(null);
@@ -620,6 +632,7 @@ export function App() {
   }, []);
   const [sshLaunches, setSshLaunches] = useState<ReadonlySet<string>>(() => new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsFromWorkspace, setSettingsFromWorkspace] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const projectRuns = useProjectRunSummary(!!runtime);
@@ -749,6 +762,13 @@ export function App() {
   const [selectingDirectory, setSelectingDirectory] = useState(false);
   const [projectDirectoriesToAdd, setProjectDirectoriesToAdd] = useState<string[]>([]);
   const [showProjectDialog, setShowProjectDialog] = useState(false);
+  const directoryPicker = useRef(false);
+  const [directoryScan, setDirectoryScan] = useState<DirectoryScan>();
+  const [directoryCopy, setDirectoryCopy] = useState<{
+    source: string;
+    workspaceId: string;
+    worktree: boolean;
+  }>();
   const projectDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (showProjectDialog) projectDialog.current?.showModal();
@@ -864,6 +884,107 @@ export function App() {
       setError(tx("无法保存工作区：{p0}", { p0: String(reason) }));
       return false;
     }
+  }
+
+  const directoryProtectedPaths = new Set([
+    ...editor.documents.map((file) => localPathKey(file.directory)),
+    ...runTasks.tasks.filter((task) => task.running).map((task) => localPathKey(task.task.root)),
+  ]);
+  const directoryWorkspaces = useDirectoryWorkspaces(
+    !!runtime,
+    workspace?.selectedWorkspace,
+    currentWorkspace,
+    update,
+    directoryProtectedPaths,
+    runTasks.ready,
+  );
+  const activeDirectoryRoot = workspace?.groups?.find(
+    (group) => group.id === workspace.selectedWorkspace,
+  )?.directoryRoot;
+
+  function revealDirectoryRoot(root: string) {
+    void invoke("directory_open", { directory: root, target: "reveal" }).catch((reason) =>
+      setError(localizeMessage(String(reason))),
+    );
+  }
+
+  async function chooseDirectoryWorkspace() {
+    if (!runtime || directoryPicker.current || directoryScan) return;
+    directoryPicker.current = true;
+    try {
+      const roots = await invoke<string[] | null>("select_project_directory", {
+        directory: activeDirectoryRoot ?? directory,
+        title: tx("选择工作区根目录"),
+        single: true,
+      });
+      if (!roots?.[0]) return;
+      const scan = await invoke<DirectoryScan>("directory_workspace_scan", { root: roots[0] });
+      const existing = currentWorkspace.current?.groups?.find(
+        (group) =>
+          group.directoryRoot && localPathKey(group.directoryRoot) === localPathKey(scan.root),
+      );
+      if (existing) switchToWorkspace(existing.id);
+      else setDirectoryScan(scan);
+    } catch (reason) {
+      setError(tx("无法添加目录工作区：{error}", { error: localizeMessage(String(reason)) }));
+    } finally {
+      directoryPicker.current = false;
+    }
+  }
+
+  function addDirectoryWorkspace(name: string) {
+    if (!directoryScan) return;
+    const scan = directoryScan;
+    const id = crypto.randomUUID();
+    setDirectoryScan(undefined);
+    revealWithEditorGuard(() => {
+      const saved = update((previous) => {
+        const existing = previous.groups?.find(
+          (group) =>
+            group.directoryRoot && localPathKey(group.directoryRoot) === localPathKey(scan.root),
+        );
+        if (existing) return switchWorkspace(previous, existing.id);
+        return switchWorkspace(
+          reconcileDirectoryProjects(
+            {
+              ...previous,
+              groups: [...(previous.groups ?? []), createWorkspaceGroup(id, name, scan.root)],
+            },
+            id,
+            scan.projects,
+          ),
+          id,
+        );
+      });
+      if (saved) {
+        setActiveRun(null);
+        setGitDiffSource(null);
+        setFocusRequest((value) => value + 1);
+      }
+    });
+  }
+
+  function requestDirectoryCopy(project: Project, worktree?: Worktree) {
+    const source = worktree?.path ?? project.directory;
+    const workspaceId = project.workspaceId ?? "local";
+    const sourceKey = localPathKey(source);
+    const belongsToSource = (path: string) => {
+      const key = localPathKey(path);
+      return key === sourceKey || key.startsWith(`${sourceKey}/`);
+    };
+    if (
+      editor.documents.some(
+        (file) =>
+          file.id !== editor.document?.id && belongsToSource(file.directory) && isDirty(file),
+      )
+    ) {
+      setError(tx("请先保存项目中的修改再复制。"));
+      return;
+    }
+    const begin = () => setDirectoryCopy({ source, workspaceId, worktree: !!worktree });
+    if (editor.document && belongsToSource(editor.document.directory) && isDirty(editor.document))
+      void editor.hide(begin);
+    else begin();
   }
 
   function projectTerminalWorkspace(state: Workspace) {
@@ -1048,12 +1169,25 @@ export function App() {
     };
   }, [runtime, workspace, agentStates, detectedAgents, settings.language, unreadCompletedSessions]);
 
-  const projectDirectories =
-    workspace?.projects.map((project) => `${project.id}:${project.directory}`).join("|") ?? "";
-  useEffect(() => {
-    if (!runtime) return;
+  const directoryGroupIds = new Set(
+    workspace?.groups?.filter((group) => group.directoryRoot).map((group) => group.id),
+  );
+  const logicalWorktreeProjects =
+    workspace?.projects.filter(
+      (project) => !directoryGroupIds.has(project.workspaceId ?? "local"),
+    ) ?? [];
+  const projectDirectories = JSON.stringify(
+    logicalWorktreeProjects.map(({ id, directory }) => [id, directory]),
+  );
+  const selectedDirectoryProject = workspace?.projects.find(
+    (project) =>
+      project.id === workspace.selectedProject &&
+      !project.directoryMissing &&
+      directoryGroupIds.has(project.workspaceId ?? "local"),
+  );
+  function loadWorktrees(projects: Project[]) {
     let cancelled = false;
-    for (const project of currentWorkspace.current?.projects ?? []) {
+    for (const project of projects) {
       invoke<{ path: string; branch: string; missing: boolean }[]>("project_worktrees", {
         directory: project.directory,
       })
@@ -1068,9 +1202,24 @@ export function App() {
     return () => {
       cancelled = true;
     };
+  }
+  useEffect(() => {
+    if (runtime) return loadWorktrees(logicalWorktreeProjects);
   }, [runtime, projectDirectories, repositoryRevision]);
+  useEffect(() => {
+    if (runtime && selectedDirectoryProject) return loadWorktrees([selectedDirectoryProject]);
+  }, [
+    runtime,
+    selectedDirectoryProject?.id,
+    selectedDirectoryProject?.directory,
+    repositoryRevision,
+  ]);
 
   function openProjectDialog() {
+    if (activeDirectoryRoot) {
+      revealDirectoryRoot(activeDirectoryRoot);
+      return;
+    }
     if (showProjectDialog) return;
     setProjectDirectoriesToAdd([]);
     setError("");
@@ -1109,7 +1258,8 @@ export function App() {
       for (const path of projectDirectoriesToAdd.length ? projectDirectoriesToAdd : [directory])
         resolvedDirectories.push(await invoke<string>("project_directory", { directory: path }));
       update((previous) => {
-        if (!previous.groups?.some((group) => group.id === targetWorkspace)) return previous;
+        if (!previous.groups?.some((group) => group.id === targetWorkspace && !group.directoryRoot))
+          return previous;
         const projects = [...previous.projects];
         let selectedProject = previous.selectedProject;
         for (const resolved of new Set(resolvedDirectories)) {
@@ -1265,6 +1415,7 @@ export function App() {
         const source = roster.sessions.find((session) => session.id === previous.selectedSession);
         const project = previous.projects.find((project) => project.id === roster.projectId);
         const worktreeId = source?.worktreeId ?? previous.selectedWorktree ?? undefined;
+        if (project?.directoryMissing && !worktreeId) return previous;
         if (worktreeId && project?.worktrees?.find((item) => item.id === worktreeId)?.missing)
           return previous;
         const id = crypto.randomUUID();
@@ -1361,7 +1512,8 @@ export function App() {
   const selectedWorktree = selected?.worktrees?.find(
     (item) => item.id === terminalWorkspace?.selectedWorktree,
   );
-  const selectedRunDirectory = selectedWorktree?.path ?? selected?.directory ?? null;
+  const selectedRunDirectory =
+    selectedWorktree?.path ?? (selected?.directoryMissing ? null : (selected?.directory ?? null));
   const workbenchRunRoot = selectedRunDirectory ? projectRunRootKey(selectedRunDirectory) : null;
   const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
   const activeSession = roster?.sessions.find((session) => session.id === activeSessionId);
@@ -1668,11 +1820,13 @@ export function App() {
       ? ""
       : activeSsh
         ? (remoteDirectories[sshTargetKey] ?? "")
-        : (selectedWorktree?.path ??
-          selected?.directory ??
-          activeSession?.directory ??
-          runtime?.home ??
-          "");
+        : selected?.directoryMissing && !selectedWorktree
+          ? ""
+          : (selectedWorktree?.path ??
+            selected?.directory ??
+            activeSession?.directory ??
+            runtime?.home ??
+            "");
   const [fileImportRevision, setFileImportRevision] = useState(0);
   const projectTitlePath =
     !documentMode && !activeRedis && !activeDatabase && !activeSsh ? selectedRunDirectory : null;
@@ -1687,6 +1841,7 @@ export function App() {
   }, [searchScope, projectSearch]);
   const activeGitComparison =
     projectTitlePath && gitComparison?.directory === fileDirectory ? gitComparison.request : null;
+  const gitCheckoutRoot = gitCheckout?.directory === fileDirectory ? gitCheckout.root : undefined;
   const gitDiffActive = activeGitComparison
     ? gitDiffSource === "comparison"
     : gitOpen && gitExpanded && gitDiffSource === "working";
@@ -2182,6 +2337,10 @@ export function App() {
     };
   }, [!!runtime, !!workspace]);
   const menuProject = workspace?.projects.find((project) => project.id === menu?.project);
+  const menuProjectDirectoryOwned = directoryGroupIds.has(menuProject?.workspaceId ?? "local");
+  const hasOtherDirectoryWorkspace = workspace?.groups?.some(
+    (group) => group.directoryRoot && group.id !== menuProject?.workspaceId,
+  );
   const menuRoster = workspace
     ? sessionRosters(workspace).find((roster) => roster.id === menu?.project)
     : undefined;
@@ -2511,6 +2670,11 @@ export function App() {
     if (editor.transitioning || editor.pending || gitBusy) return;
     setGitComparison({ directory: fileDirectory, request });
     setGitDiffSource("comparison");
+  }
+  function openGitFile(path: string) {
+    if (gitDockVisible) setRunDockExpanded(false);
+    setGitDiffSource(null);
+    void editor.open(fileDirectory, path);
   }
   function closeGitComparison() {
     setGitComparison(null);
@@ -2918,6 +3082,14 @@ export function App() {
         }}
         addProject={openProjectDialog}
         newWorkspace={() => setEditing({ kind: "new", id: "", name: "" })}
+        addDirectoryWorkspace={() => void chooseDirectoryWorkspace()}
+        manageWorkspaces={() => {
+          setSettingsFromWorkspace(true);
+          setSettingsOpen(true);
+        }}
+        refreshDirectoryWorkspace={(id) => void directoryWorkspaces.refresh(id)}
+        revealDirectoryRoot={revealDirectoryRoot}
+        directoryStatuses={directoryWorkspaces.statuses}
         renameWorkspace={() =>
           setEditing({
             kind: "workspace",
@@ -3663,11 +3835,19 @@ export function App() {
                     >
                       <SidebarIcon name={selected ? "terminal" : "folder"} />
                       <span>
-                        <strong>{selected ? tx("新建终端") : tx("打开项目")}</strong>
+                        <strong>
+                          {selected
+                            ? tx("新建终端")
+                            : activeDirectoryRoot
+                              ? tx("打开根目录")
+                              : tx("打开项目")}
+                        </strong>
                         <small>
                           {selected
                             ? tx("在当前项目中启动 Shell。")
-                            : tx("选择目录，开始你的工作。")}
+                            : activeDirectoryRoot
+                              ? displayLocalPath(activeDirectoryRoot)
+                              : tx("选择目录，开始你的工作。")}
                         </small>
                       </span>
                       <kbd>
@@ -3907,12 +4087,15 @@ export function App() {
                 ])}
                 comparison={activeGitComparison}
                 directory={fileDirectory}
+                checkoutRoot={gitCheckoutRoot}
                 headerActions={
                   <strong>{tx("Git 对比 · {p0}", { p0: activeGitComparison.title })}</strong>
                 }
                 light={isLightInterfaceTheme(settings.interfaceTheme, light)}
                 refreshRevision={repositoryRevision}
                 expanded={false}
+                disabled={editor.transitioning || editor.pending || gitBusy}
+                onOpenFile={openGitFile}
                 onExpandedChange={() => {}}
               />
             )}
@@ -3958,6 +4141,14 @@ export function App() {
           <GitHistoryDock
             key={fileDirectory}
             directory={fileDirectory}
+            checkoutRoot={gitCheckoutRoot}
+            onCheckoutRoot={(root) =>
+              setGitCheckout((previous) =>
+                previous?.directory === fileDirectory && previous.root === root
+                  ? previous
+                  : { directory: fileDirectory, root },
+              )
+            }
             name={selectedWorktree?.name ?? selected?.name ?? displayLocalPath(fileDirectory)}
             revision={repositoryRevision}
             disabled={editor.transitioning || editor.pending || gitBusy}
@@ -3971,6 +4162,7 @@ export function App() {
             onChanged={() => setRepositoryRevision((value) => value + 1)}
             onWorktreeCreated={onGitWorktreeCreated}
             onComparison={openGitComparison}
+            onOpenFile={openGitFile}
           />
         )}
         {runTabs.map((tab) => (
@@ -4127,7 +4319,23 @@ export function App() {
         <SettingsPanel
           runtime={runtime}
           updates={updates}
-          close={() => setSettingsOpen(false)}
+          close={() => {
+            setSettingsOpen(false);
+            setSettingsFromWorkspace(false);
+          }}
+          initialTab={settingsFromWorkspace ? "workspace" : undefined}
+          allowDirectoryRemoval={(state, id) =>
+            runTasks.ready &&
+            !state.projects.some(
+              (project) =>
+                project.workspaceId === id && ownsProtectedPath(project, directoryProtectedPaths),
+            )
+          }
+          addDirectoryWorkspace={() => {
+            setSettingsOpen(false);
+            setSettingsFromWorkspace(false);
+            void chooseDirectoryWorkspace();
+          }}
           reloadAgents={async () => setRuntime(await getRuntimeInfo())}
           workspace={workspace}
           updateWorkspace={update}
@@ -4142,10 +4350,7 @@ export function App() {
           expanded={gitExpanded}
           onExpandedChange={changeGitExpanded}
           onDiffPathChange={setGitDiffPath}
-          onOpenFile={(path) => {
-            setGitDiffSource(null);
-            void editor.open(fileDirectory, path);
-          }}
+          onOpenFile={openGitFile}
           headerActions={<strong>{tx("变更")}</strong>}
           changesOnly
           commitDrafts={gitCommitDrafts.current}
@@ -4252,7 +4457,7 @@ export function App() {
               {tx("在文件管理器中打开")}
             </button>
           )}
-          {menu.kind === "project" && menuProject && (
+          {menu.kind === "project" && menuProject && !menuProjectDirectoryOwned && (
             <button
               role="menuitem"
               disabled={menuProject.sessions.length > 0}
@@ -4361,9 +4566,18 @@ export function App() {
             <ProjectMenuActions
               key={menuProject.id}
               directory={menuProject.directory}
-              workspaces={(workspace?.groups ?? []).filter(
-                (group) => group.id !== menuProject.workspaceId,
-              )}
+              workspaces={
+                menuProjectDirectoryOwned
+                  ? undefined
+                  : (workspace?.groups ?? []).filter(
+                      (group) => group.id !== menuProject.workspaceId && !group.directoryRoot,
+                    )
+              }
+              copy={
+                hasOtherDirectoryWorkspace && !menuProject.directoryMissing
+                  ? () => requestDirectoryCopy(menuProject)
+                  : undefined
+              }
               creatingWorktree={creatingWorktree}
               createWorktree={() => void createWorktree(menuProject)}
               move={(target) => update((previous) => moveProject(previous, menu.id, target))}
@@ -4371,6 +4585,21 @@ export function App() {
               onError={setError}
             />
           )}
+          {menu.kind === "worktree" &&
+            menuProject &&
+            menuWorktree &&
+            !menuWorktree.missing &&
+            hasOtherDirectoryWorkspace && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  requestDirectoryCopy(menuProject, menuWorktree);
+                }}
+              >
+                {tx("复制到目录工作区…")}
+              </button>
+            )}
         </div>
       )}
       {agentOpen && runtime && (
@@ -4445,6 +4674,33 @@ export function App() {
           </form>
         )}
       </dialog>
+      {directoryScan && (
+        <DirectoryWorkspaceDialog
+          scan={directoryScan}
+          confirm={addDirectoryWorkspace}
+          close={() => setDirectoryScan(undefined)}
+        />
+      )}
+      {directoryCopy && (
+        <DirectoryCopyDialog
+          {...directoryCopy}
+          targets={(workspace?.groups ?? []).filter(
+            (group) => group.directoryRoot && group.id !== directoryCopy.workspaceId,
+          )}
+          refresh={directoryWorkspaces.refreshAfterCopy}
+          open={(id, directory) => {
+            const project = currentWorkspace.current?.projects.find(
+              (item) =>
+                item.workspaceId === id && localPathKey(item.directory) === localPathKey(directory),
+            );
+            if (project) {
+              setDirectoryCopy(undefined);
+              selectSidebarProject(project.id);
+            }
+          }}
+          close={() => setDirectoryCopy(undefined)}
+        />
+      )}
       <dialog
         ref={nameDialog}
         className="name-dialog"

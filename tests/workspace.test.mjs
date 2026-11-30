@@ -14,6 +14,7 @@ import {
   ordered,
   reconcileLocalSessions,
   reconcileLocalSessionSnapshot,
+  reconcileDirectoryProjects,
 } from "../src/lib/workspace.ts";
 test("workspace deletion protects contents and the last workspace", () => {
   const base = readWorkspace(null);
@@ -288,4 +289,63 @@ test("GitHub association survives persistence and rejects unrelated URLs", () =>
     saved.projects[0].sessions[0].issue.url = url;
     assert.throws(() => readWorkspace(JSON.stringify(saved)));
   }
+});
+
+test("directory scans preserve project identity and active state, remove stale entries, and keep copies independent", () => {
+  let state = readWorkspace(null);
+  const originals = state.groups;
+  const root = "C:\\开发区";
+  state = {
+    ...state,
+    groups: [
+      ...originals,
+      createWorkspaceGroup("disk", "Disk", root),
+      createWorkspaceGroup("other", "Other", "/target"),
+    ],
+  };
+  const scanned = [
+    { name: "plain", directory: "c:/开发区/plain" },
+    { name: "running", directory: "C:\\开发区\\running" },
+    { name: "external", directory: "C:\\outside" },
+    { name: "nested", directory: "C:\\开发区\\plain\\nested" },
+    { name: ".stage", directory: "C:\\开发区\\.stage" },
+  ];
+  let sequence = 0;
+  state = reconcileDirectoryProjects(
+    state,
+    "disk",
+    scanned,
+    new Set(),
+    () => `project-${++sequence}`,
+  );
+  assert.deepEqual(
+    state.projects.map(({ name }) => name),
+    ["plain", "running"],
+  );
+  const active = state.projects[1];
+  active.pinned = true;
+  active.sessions = [{ id: "live", name: "Live", shell: "default" }];
+  state = readWorkspace(JSON.stringify(state));
+  assert.equal(state.groups[0].directoryRoot, undefined);
+  assert.equal(state.groups[1].directoryRoot, root);
+  const stable = reconcileDirectoryProjects(state, "disk", scanned);
+  assert.equal(stable, state);
+  const missing = reconcileDirectoryProjects(state, "disk", []);
+  assert.equal(missing.projects.length, 1);
+  assert.equal(missing.projects[0].directoryMissing, true);
+  assert.equal(missing.projects[0].id, active.id);
+  assert.equal(missing.projects[0].sessions[0].id, "live");
+  const restored = reconcileDirectoryProjects(missing, "disk", [scanned[1]]);
+  assert.equal(restored.projects[0].directoryMissing, undefined);
+  assert.equal(restored.projects[0].pinned, true);
+  assert.equal(moveProject(restored, active.id, "local"), restored);
+  const copied = reconcileDirectoryProjects(restored, "other", [
+    { name: "running", directory: "/target/running" },
+  ]);
+  const destination = copied.projects[1];
+  assert.equal(destination.workspaceId, "other");
+  assert.notEqual(destination.id, active.id);
+  assert.deepEqual(destination.sessions, []);
+  assert.equal(canRemoveWorkspace(copied, "disk"), false);
+  assert.equal(removeWorkspace(copied, "other").projects.length, 1);
 });

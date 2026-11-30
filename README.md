@@ -81,6 +81,10 @@ Group local projects by workspace, pin frequent projects or assign color groups.
 of sessions for each Git Worktree. Split the terminal to work in parallel and reconnect to
 background sessions when you reopen the app.
 
+Use the workspace menu to add a directory workspace that discovers projects from a root folder.
+Right-click a project to copy it to another directory workspace.
+[Directory workspace guide](docs/features.md#directory-workspaces)
+
 Launch an installed coding agent alongside your shells. Open **Global configuration** to browse
 Claude Code and Codex skills and rules.
 [Agent configuration guide](docs/features.md#global-agent-configuration)

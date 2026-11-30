@@ -4,19 +4,17 @@ import { tx, getUiLanguage } from "../lib/i18n";
 import type { ReactNode, KeyboardEvent, Ref } from "react";
 import { HistoryPager, commitGraph, formatCommitTimestamp } from "../lib/git-history";
 import { createPortal } from "react-dom";
-import {
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitChangeLabel } from "./GitChangeLabel";
+import {
+  GitFileMenu,
+  gitCheckoutFilePath,
+  gitFileMenuTrigger,
+  type GitFileMenuAnchor,
+} from "./GitFileMenu";
 import { openFilePath } from "../lib/file-document";
 import {
   compactDiffFileHeader,
@@ -43,6 +41,7 @@ import { GitDiffContent } from "./GitDiffContent";
 import type { GitLinkedDiffHandle } from "./GitLinkedDiff";
 import { referenceView, type GitReference } from "../lib/git-references";
 import {
+  changeFileName,
   changeParents,
   changeStatus,
   changesTree,
@@ -96,6 +95,7 @@ export function GitPanel({
   onWorktreeCreated,
   changesOnly = false,
   comparison,
+  checkoutRoot,
   commitDrafts,
   dirtyFiles,
 }: {
@@ -117,6 +117,7 @@ export function GitPanel({
   onWorktreeCreated?: (root: string) => Promise<void>;
   changesOnly?: boolean;
   comparison?: GitComparison;
+  checkoutRoot?: string;
   commitDrafts?: Map<string, GitCommitDraft>;
   dirtyFiles?: readonly { directory: string; path: string }[];
 }) {
@@ -270,10 +271,17 @@ export function GitPanel({
   const [menu, setMenu] = useState<{
     change: Change;
     head: string | null;
-    path: string | null;
-    x: number;
-    y: number;
+    anchor: GitFileMenuAnchor;
   } | null>(null);
+  const menuRoot = comparison ? checkoutRoot : snapshot?.root;
+  const menuLocalPath =
+    menu && menuRoot ? gitFilePath(directory, menuRoot, menu.change.path) : null;
+  const menuClipboardPath =
+    menu && comparison
+      ? gitCheckoutFilePath(menuRoot, menu.change.path)
+      : menuLocalPath !== null
+        ? openFilePath({ directory, path: menuLocalPath })
+        : null;
   const [confirmation, setConfirmation] = useState<RollbackConfirmation | null>(null);
   const batchRollbackDisabled =
     !snapshot ||
@@ -284,7 +292,6 @@ export function GitPanel({
     mutating ||
     committing ||
     branchBusy;
-  const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const commitBlocked = error
     ? localizeMessage(error)
@@ -383,37 +390,13 @@ export function GitPanel({
       }
     }
   }
-  function closeMenu(focus = false) {
+  function closeMenu() {
     setMenu(null);
-    if (focus) trigger.current?.focus();
   }
-  useLayoutEffect(() => {
-    const element = popup.current;
-    if (!menu || !element) return;
-    const bounds = element.getBoundingClientRect();
-    element.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - bounds.width - 8))}px`;
-    element.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - bounds.height - 8))}px`;
-  });
-  useEffect(() => {
-    if (!menu) return;
-    popup.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    const outside = (event: PointerEvent) => {
-      if (!popup.current?.contains(event.target as Node)) closeMenu();
-    };
-    const dismiss = () => closeMenu();
-    document.addEventListener("pointerdown", outside);
-    window.addEventListener("resize", dismiss);
-    window.addEventListener("blur", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      window.removeEventListener("resize", dismiss);
-      window.removeEventListener("blur", dismiss);
-    };
-  }, [menu]);
   useEffect(() => {
     closeMenu();
     setConfirmation(null);
-  }, [tab, directory]);
+  }, [tab, directory, base, commitReference, workingComparisonReference]);
   useEffect(() => {
     if (!confirmation) return;
     const current = dialog.current;
@@ -423,30 +406,19 @@ export function GitPanel({
       current?.close();
     };
   }, [confirmation]);
-  function openMenu(change: Change, button: HTMLButtonElement, x: number, y: number) {
-    if (disabled || changing.current || confirmation || tab !== "changes") return;
-    trigger.current = button;
-    setMenu({
-      change,
-      head: snapshot?.head ?? null,
-      path: snapshot ? gitFilePath(directory, snapshot.root, change.path) : null,
-      x,
-      y,
-    });
+  function openMenu(change: Change, anchor: GitFileMenuAnchor) {
+    if (disabled || changing.current || confirmation || branchBusy) return;
+    trigger.current = anchor.button;
+    setMenu({ change, head: snapshot?.head ?? null, anchor });
   }
-  async function runFileAction(action: "copy" | "reveal") {
-    const path = menu?.path;
-    if (path == null) return;
-    closeMenu(true);
+  async function revealFile(path: string) {
+    closeMenu();
+    trigger.current?.focus();
     setActionError("");
     try {
-      if (action === "copy") await navigator.clipboard.writeText(openFilePath({ directory, path }));
-      else await invoke("file_reveal", { directory, path });
+      await invoke("file_reveal", { directory, path });
     } catch (reason) {
-      if (alive.current)
-        setActionError(
-          action === "copy" ? tx("复制失败：{p0}", { p0: String(reason) }) : String(reason),
-        );
+      if (alive.current) setActionError(String(reason));
     }
   }
   function closeConfirmation() {
@@ -762,6 +734,10 @@ export function GitPanel({
     setSelection(next);
   }
   function fileRow(change: Change, mode: string, depth?: number) {
+    const contextMenu =
+      tab === "changes" || comparison
+        ? gitFileMenuTrigger((anchor) => openMenu(change, anchor))
+        : undefined;
     const status = changeStatus(change, mode);
     const version = changesOnly && tab === "changes" ? gitCommitVersion(mode) : null;
     const selectable = version !== null && canSelectGitChange(change, version);
@@ -788,7 +764,7 @@ export function GitPanel({
         style={depth && !version ? { paddingLeft: 8 + (depth - 1) * 16 } : undefined}
         className={`git-file${selection?.path === change.path && selection.mode === mode ? " selected" : ""}`}
         title={change.original ? `${change.original} → ${change.path}` : change.path}
-        aria-haspopup={tab === "changes" ? "menu" : undefined}
+        aria-haspopup={contextMenu?.["aria-haspopup"]}
         disabled={mutating || branchBusy || committing}
         onMouseDown={(event) => {
           if (tab === "changes" && event.button === 1) event.preventDefault();
@@ -802,21 +778,13 @@ export function GitPanel({
           closeMenu();
           onOpenFile(path);
         }}
-        onContextMenu={(event) => {
-          if (tab !== "changes") return;
-          event.preventDefault();
-          openMenu(change, event.currentTarget, event.clientX, event.clientY);
-        }}
+        onContextMenu={contextMenu?.onContextMenu}
         onKeyDown={(event) => {
           if (event.key === " " && depth && version && selectable) {
             event.preventDefault();
             toggleCommitFile(change, version);
           }
-          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-            event.preventDefault();
-            const rect = event.currentTarget.getBoundingClientRect();
-            openMenu(change, event.currentTarget, rect.left, rect.bottom);
-          }
+          contextMenu?.onKeyDown(event);
         }}
         onClick={() => {
           setDiff(null);
@@ -1548,76 +1516,44 @@ export function GitPanel({
           )}
         </div>
       </div>
-      {menu &&
-        createPortal(
-          <div
-            ref={popup}
-            className="context-menu git-file-menu"
-            role="menu"
-            aria-label={tx("Git 文件操作")}
-            style={{ left: menu.x, top: menu.y }}
-            onContextMenu={(event) => event.preventDefault()}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.key === "Escape" || event.key === "Tab") {
-                if (event.key === "Escape") event.preventDefault();
-                closeMenu(event.key === "Escape");
-              } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-                event.preventDefault();
-                const buttons = Array.from(
-                  event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-                );
-                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                buttons[
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? buttons.length - 1
-                      : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) %
-                        buttons.length
-                ]?.focus();
-              }
-            }}
-          >
-            <button
-              role="menuitem"
-              disabled={disabled || mutating || !onOpenFile || menu.path === null}
-              onClick={() => {
-                const path = menu.path;
-                closeMenu();
-                if (path !== null) onOpenFile?.(path);
-              }}
-            >
-              {tx("打开文件")}
-            </button>
-            <button
-              role="menuitem"
-              disabled={disabled || mutating || menu.path === null}
-              onClick={() => void runFileAction("copy")}
-            >
-              {tx("复制文件路径")}
-            </button>
-            <button
-              role="menuitem"
-              disabled={disabled || mutating || menu.path === null}
-              onClick={() => void runFileAction("reveal")}
-            >
-              {tx("在文件管理器中打开")}
-            </button>
-            <button
-              role="menuitem"
-              className="danger"
-              disabled={disabled || mutating}
-              onClick={() => {
-                setConfirmation({ change: menu.change, head: menu.head, batch: false });
-                closeMenu();
-              }}
-            >
-              {tx("回滚文件")}
-            </button>
-          </div>,
-          document.body,
-        )}
+      {menu && (
+        <GitFileMenu
+          anchor={menu.anchor}
+          close={closeMenu}
+          open={onOpenFile && menuLocalPath !== null ? () => onOpenFile(menuLocalPath) : undefined}
+          name={comparison ? changeFileName(menu.change.path) : undefined}
+          path={menuClipboardPath}
+          disabled={disabled || mutating || branchBusy || committing}
+          onCopyError={(message) => {
+            if (alive.current) setActionError(message);
+          }}
+        >
+          {tab === "changes" && (
+            <>
+              <button
+                role="menuitem"
+                disabled={disabled || mutating || menuLocalPath === null}
+                onClick={() => {
+                  if (menuLocalPath !== null) void revealFile(menuLocalPath);
+                }}
+              >
+                {tx("在文件管理器中打开")}
+              </button>
+              <button
+                role="menuitem"
+                className="danger"
+                disabled={disabled || mutating}
+                onClick={() => {
+                  setConfirmation({ change: menu.change, head: menu.head, batch: false });
+                  closeMenu();
+                }}
+              >
+                {tx("回滚文件")}
+              </button>
+            </>
+          )}
+        </GitFileMenu>
+      )}
       {confirmation &&
         createPortal(
           <dialog

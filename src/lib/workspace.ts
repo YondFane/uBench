@@ -181,6 +181,7 @@ export interface Project {
   id: string;
   name: string;
   directory: string;
+  directoryMissing?: boolean;
   sessions: SessionConfig[];
   workspaceId?: string;
   pinned?: boolean;
@@ -204,6 +205,7 @@ export interface WorkspaceGroup {
   sshConnections?: SshConnection[];
   id: string;
   name: string;
+  directoryRoot?: string;
   selectedProject: string | null;
   selectedSession: string | null;
   selectedWorktree?: string | null;
@@ -257,15 +259,15 @@ export function reconcileLocalSessionSnapshot(
   );
 }
 
-function localPathKey(path: string): string {
+export function localPathKey(path: string): string {
+  if (!/^[a-z]:(?:[\\/]|$)/i.test(path) && !path.startsWith("\\\\") && !path.startsWith("//"))
+    return path.replace(/\/+$/, "");
   const normalized = path
     .replace(/^\\\\\?\\UNC\\/i, "//")
     .replace(/^\\\\\?\\/, "")
     .replace(/\\/g, "/")
     .replace(/\/+$/, "");
-  return /^[a-z]:\//i.test(normalized) || normalized.startsWith("//")
-    ? normalized.toLowerCase()
-    : normalized;
+  return normalized.toLowerCase();
 }
 
 export function reconcileLocalSessions(
@@ -281,11 +283,13 @@ export function reconcileLocalSessions(
     if (known.has(item.id)) continue;
     known.add(item.id);
     const path = localPathKey(item.directory);
-    const project = result.projects.find(
+    const candidates = result.projects.filter(
       (project) =>
         localPathKey(project.directory) === path ||
         project.worktrees?.some((tree) => localPathKey(tree.path) === path),
     );
+    const project =
+      candidates.find((item) => item.workspaceId === result.selectedWorkspace) ?? candidates[0];
     const tree = project?.worktrees?.find((tree) => localPathKey(tree.path) === path);
     const session: SessionConfig = {
       id: item.id,
@@ -384,9 +388,14 @@ export function reconcileSshSessions(
   }
   return next;
 }
-export const createWorkspaceGroup = (id: string, name: string): WorkspaceGroup => ({
+export const createWorkspaceGroup = (
+  id: string,
+  name: string,
+  directoryRoot?: string,
+): WorkspaceGroup => ({
   id,
   name,
+  ...(directoryRoot ? { directoryRoot } : {}),
   selectedProject: null,
   selectedSession: null,
   selectedWorktree: null,
@@ -441,7 +450,14 @@ export function readWorkspace(serialized: string | null): Workspace {
   if (
     !Array.isArray(groups) ||
     !groups.length ||
-    !groups.every((group) => group && identifier(group.id) && text(group.name))
+    !groups.every(
+      (group) =>
+        group &&
+        identifier(group.id) &&
+        text(group.name) &&
+        (group.directoryRoot === undefined ||
+          (text(group.directoryRoot) && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(group.directoryRoot))),
+    )
   )
     throw new Error(tx("工作区列表无效，原数据已保留。"));
   if (value.projects.some((project) => !groups.some((group) => group.id === project.workspaceId)))
@@ -549,6 +565,7 @@ export function readWorkspace(serialized: string | null): Workspace {
       id: project.id,
       name: project.name,
       directory: project.directory,
+      ...(project.directoryMissing === true ? { directoryMissing: true } : {}),
       workspaceId: project.workspaceId,
       pinned: project.pinned === true,
       ...(isProjectColor(project.colorGroup) ? { colorGroup: project.colorGroup } : {}),
@@ -653,6 +670,7 @@ export function readWorkspace(serialized: string | null): Workspace {
       sshConnections,
       id: group.id,
       name: group.name,
+      ...(group.directoryRoot ? { directoryRoot: group.directoryRoot } : {}),
       selectedProject: typeof group.selectedProject === "string" ? group.selectedProject : null,
       selectedSession: typeof group.selectedSession === "string" ? group.selectedSession : null,
       selectedWorktree: group.selectedWorktree ?? null,
@@ -765,7 +783,10 @@ export function canRemoveWorkspace(workspace: Workspace, id: string): boolean {
   return (
     !!group &&
     (workspace.groups?.length ?? 0) > 1 &&
-    !workspace.projects.some((project) => project.workspaceId === id) &&
+    !workspace.projects.some(
+      (project) =>
+        project.workspaceId === id && (!group.directoryRoot || project.sessions.length > 0),
+    ) &&
     !group.terminals?.length &&
     !group.chats?.length &&
     !group.sshConnections?.length &&
@@ -780,7 +801,11 @@ export function removeWorkspace(workspace: Workspace, id: string): Workspace {
   if (!remaining.length) return workspace;
   const next =
     workspace.selectedWorkspace === id ? switchWorkspace(workspace, remaining[0].id) : workspace;
-  return { ...next, groups: next.groups?.filter((group) => group.id !== id) };
+  return normalizeSelection({
+    ...next,
+    groups: next.groups?.filter((group) => group.id !== id),
+    projects: next.projects.filter((project) => project.workspaceId !== id),
+  });
 }
 
 export function reorder<T extends { id: string; pinned?: boolean }>(
@@ -798,7 +823,12 @@ export function reorder<T extends { id: string; pinned?: boolean }>(
 
 export function removeProject(workspace: Workspace, id: string): Workspace {
   const project = workspace.projects.find((item) => item.id === id);
-  if (!project || project.sessions.length) return workspace;
+  if (
+    !project ||
+    project.sessions.length ||
+    workspace.groups?.find((group) => group.id === project.workspaceId)?.directoryRoot
+  )
+    return workspace;
   return normalizeSelection({
     ...workspace,
     projects: workspace.projects.filter((item) => item.id !== id),
@@ -830,13 +860,59 @@ export function reorderProject(
 }
 
 export function moveProject(workspace: Workspace, id: string, target: string): Workspace {
-  if (!workspace.groups?.some((group) => group.id === target)) return workspace;
+  const project = workspace.projects.find((item) => item.id === id);
+  if (
+    !project ||
+    workspace.groups?.some((group) => group.id === project.workspaceId && group.directoryRoot) ||
+    !workspace.groups?.some((group) => group.id === target && !group.directoryRoot)
+  )
+    return workspace;
   return normalizeSelection({
     ...workspace,
     projects: workspace.projects.map((project) =>
       project.id === id ? { ...project, workspaceId: target } : project,
     ),
   });
+}
+
+export interface DirectoryProject {
+  name: string;
+  directory: string;
+}
+
+export function reconcileDirectoryProjects(
+  workspace: Workspace,
+  id: string,
+  discovered: DirectoryProject[],
+  protectedIds: ReadonlySet<string> = new Set(),
+  createId = () => crypto.randomUUID(),
+): Workspace {
+  const group = workspace.groups?.find((item) => item.id === id);
+  if (!group?.directoryRoot) return workspace;
+  const root = localPathKey(group.directoryRoot);
+  const pending = new Map<string, DirectoryProject>();
+  for (const project of discovered) {
+    const path = localPathKey(project.directory);
+    const relative = path.startsWith(`${root}/`) ? path.slice(root.length + 1) : "";
+    if (relative && !relative.includes("/") && !relative.startsWith("."))
+      pending.set(path, project);
+  }
+  const projects = workspace.projects.flatMap((project) => {
+    if (project.workspaceId !== id) return [project];
+    const key = localPathKey(project.directory);
+    if (pending.delete(key)) {
+      return [project.directoryMissing ? { ...project, directoryMissing: undefined } : project];
+    }
+    if (project.sessions.length || protectedIds.has(project.id))
+      return [project.directoryMissing ? project : { ...project, directoryMissing: true }];
+    return [];
+  });
+  for (const project of pending.values())
+    projects.push({ ...project, id: createId(), workspaceId: id, sessions: [] });
+  return projects.length === workspace.projects.length &&
+    projects.every((item, index) => item === workspace.projects[index])
+    ? workspace
+    : normalizeSelection({ ...workspace, projects });
 }
 
 export type SplitAxis = "horizontal" | "vertical";

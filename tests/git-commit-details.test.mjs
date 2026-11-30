@@ -6,7 +6,10 @@ import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("Git history shows full messages, metadata and files without stale commit responses", async (context) => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
   for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,15 +45,27 @@ test("Git history shows full messages, metadata and files without stale commit r
     { path: "src/中文 file.ts", original: "old.js", index: "R", working: " " },
   ];
   const calls = [];
+  const copied = [];
+  const opened = [];
+  let checkoutRoot;
   let pending;
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text) => copied.push(text) },
+  });
   mockIPC((command, args) => {
     if (command === "git_references")
-      return { repository: args.directory, current: "release", remotes: [], references: [] };
+      return {
+        root: checkoutRoot ?? args.directory,
+        repository: args.directory,
+        current: "release",
+        remotes: [],
+        references: [],
+      };
     if (command === "git_remote_branches") return { branches: [], errors: [] };
     calls.push({ command, args });
     if (command === "git_snapshot")
       return {
-        root: args.directory,
+        root: checkoutRoot ?? args.directory,
         branch: "release",
         head: commits[0].id,
         references: [],
@@ -174,12 +189,15 @@ test("Git history shows full messages, metadata and files without stale commit r
         const noop = () => {};
         function DockHarness({ directory }) {
           const [comparison, setComparison] = React.useState();
+          const [root, setRoot] = React.useState();
           return React.createElement(
             React.Fragment,
             null,
             React.createElement(GitHistoryDock, {
               key: directory,
               directory,
+              checkoutRoot: root,
+              onCheckoutRoot: setRoot,
               name: "repo",
               revision: 0,
               disabled: false,
@@ -189,13 +207,16 @@ test("Git history shows full messages, metadata and files without stale commit r
               onChanged: noop,
               onWorktreeCreated: noop,
               onComparison: setComparison,
+              onOpenFile: (path) => opened.push(path),
             }),
             comparison &&
               React.createElement(GitPanel, {
                 directory,
+                checkoutRoot: root,
                 comparison,
                 expanded: false,
                 onExpandedChange: noop,
+                onOpenFile: (path) => opened.push(path),
               }),
           );
         }
@@ -259,6 +280,50 @@ test("Git history shows full messages, metadata and files without stale commit r
           document.querySelector(".git-comparison-view .git-diff-path").textContent,
           files[1].path,
         );
+
+        checkoutRoot = String.raw`\\?\D:\workspace\repo`;
+        const directory = `${checkoutRoot}\\src`;
+        await act(async () =>
+          root.render(React.createElement(DockHarness, { key: directory, directory })),
+        );
+        await click(first);
+        await click(".git-dock-details .git-file:nth-of-type(2)");
+        const showMenu = async (row, keyboard) =>
+          act(async () =>
+            row.dispatchEvent(
+              keyboard
+                ? new window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true })
+                : new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+            ),
+          );
+        const menuButtons = () => [...document.querySelectorAll(".git-file-menu [role=menuitem]")];
+        const diffCount = calls.filter((call) => call.command === "git_diff").length;
+        for (const list of [".git-dock-details", ".git-comparison-view"]) {
+          const row = document.querySelector(`${list} .git-file[title^="old.js"]`);
+          assert.ok(row, list);
+          await showMenu(row, list === ".git-comparison-view");
+          assert.deepEqual(
+            menuButtons().map((button) => button.textContent),
+            ["Open file", "Copy file name", "Copy file path"],
+          );
+          await act(async () => menuButtons()[1].click());
+          assert.equal(copied.at(-1), "中文 file.ts");
+          assert.equal(document.activeElement, row);
+          await showMenu(row);
+          await act(async () => menuButtons()[2].click());
+          assert.equal(copied.at(-1), String.raw`D:\workspace\repo\src\中文 file.ts`);
+          await showMenu(row);
+          await act(async () => menuButtons()[0].click());
+          assert.equal(opened.at(-1), "中文 file.ts");
+
+          const outside = document.querySelector(`${list} .git-file[title="new.txt"]`);
+          await showMenu(outside);
+          assert.equal(menuButtons()[0].disabled, true);
+          await act(async () => menuButtons()[2].click());
+          assert.equal(copied.at(-1), String.raw`D:\workspace\repo\new.txt`);
+        }
+        assert.deepEqual(opened, ["中文 file.ts", "中文 file.ts"]);
+        assert.equal(calls.filter((call) => call.command === "git_diff").length, diffCount);
       },
     );
   } finally {

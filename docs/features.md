@@ -123,8 +123,9 @@ uses the original installation path and registry key and registers the installed
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
 manifests and verifies both channels, including the old repository URL, before marking the version
-Latest. Inspect any draft or partially published version before retrying
-and preserve existing version tags.
+Latest. Public download checks revalidate cached responses and retry content mismatches before
+accepting the files. Inspect any draft or partially published version before retrying and preserve
+existing version tags.
 
 The release skill requires notes to start with `# uBench MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
@@ -166,8 +167,8 @@ to a normal build; first runs and compiler changes can still require cold compil
 - Linux fixture checks cover the signed bundles, platform manifest URLs, Minisign verification,
   authenticated downloads for private repositories and anonymous downloads for public repositories.
   They verify that both channels serve the same manifests, check the old URL before replacing its
-  feeds, and prevent downgrades on either channel. GitHub redirects and Pages need a live check after
-  the rename.
+  feeds, retry stale public content, and prevent downgrades on either channel. GitHub redirects and
+  Pages need a live check after the rename.
 
 ### One-line installation
 
@@ -481,9 +482,9 @@ across workspaces. **Projects and sessions** shows active projects in the curren
 
 ### Project paths and workspace moves
 
-Project context menus offer Copy project path for the absolute local directory and Move to
-workspace, whose submenu lists other workspaces by name. Hover, click or Right Arrow expands it;
-Up/Down selects a destination and Left Arrow/Escape returns to the parent menu.
+Project context menus offer **Copy project path** for the absolute local directory. In a logical
+workspace, **Move to workspace** lists the other logical workspaces by name. Hover, click or press
+Right Arrow to expand it. Use Up or Down to select a destination and Left Arrow or Escape to return.
 
 - The submenu displays above the parent menu without being clipped by its scroll area. It opens
   toward the available space near window edges and scrolls for long lists. With no other workspace,
@@ -492,16 +493,67 @@ Up/Down selects a destination and Left Arrow/Escape returns to the parent menu.
 - Moving changes workspace membership only, preserving project files and sessions. New Worktree
   remains in the project menu; New terminal and Refresh Worktrees are not offered there.
 
-- Terminal creation remains available through the toolbar, welcome page and shortcuts, and Worktrees
-  are discovered automatically when projects load. Clipboard failures remain visible.
+- Create terminals through the toolbar, welcome page or shortcuts. Logical workspaces load
+  Worktrees with their projects. Clipboard failures remain visible.
+
+### Directory workspaces
+
+Use the workspace menu to create a **logical workspace** and add projects individually, or choose
+**Add directory workspace…** to populate the project list from a root folder. Both types support
+pinning, colors, sessions and per-workspace selection.
+
+1. Select a root folder in the folder picker.
+2. Check the project count, enter a name and select **Add**. Each visible immediate subfolder
+   becomes a project, including folders without Git. The scan skips hidden folders, links and files
+   at the root. It leaves nested folders inside their projects.
+3. To pick up file manager changes, switch to the workspace, return focus to the app or select
+   **Refresh directory** beside the root path. Directory projects load their Worktrees when
+   selected.
+
+If a root is unavailable, uBench keeps the last project list and shows a scan error. On successful
+refresh, directories that still exist keep their project settings and sessions. A removed directory
+with an open file, session or running task stays visible as unavailable while it is in use.
+
+Use **Manage workspaces** to rename or remove a directory workspace. Removing its registration
+leaves the root and its files on disk. Close its files, sessions and tasks and remove its
+connections before removing it.
+
+#### Copy to a directory workspace
+
+Right-click a project or a Worktree and choose **Copy to directory workspace…**. Select another
+directory workspace, confirm the destination folder name and select **Copy project**. This creates
+an independent project at the destination and keeps the source directory and sessions in place.
+
+- A standard Git checkout keeps local Git history and current files, including uncommitted changes.
+  A linked Worktree copies the current files as a plain folder. Choose **Copy current files as a
+  plain folder** for a repository with external or shared Git data.
+
+- Enable **Skip dependency and cache folders** to omit `node_modules`, `.venv` and `__pycache__`.
+  The copy skips links and special files and reports the number of skipped entries.
+
+- The dialog displays the number and size of files copied and allows cancellation. The destination
+  appears after the copy finishes. An existing name produces an error and leaves the existing folder
+  intact. On success, uBench refreshes the destination workspace and offers **Open a project**.
+
+#### Directory workspace validation
+
+- Frontend tests verify that refresh and reload preserve project identifiers, settings and sessions.
+  They cover missing directories and independent destination projects. Backend tests with temporary
+  folders and a Git repository cover shallow discovery, Git history, Worktree snapshots, cancellation
+  cleanup and protection against an existing destination.
+
+- An isolated Linux desktop using real temporary directories and a Git repository verifies native
+  folder selection, keyboard focus, manual refresh, offline list retention, same-name protection,
+  optional dependency skipping, Git copy and opening the destination project. The workspace menu,
+  dialogs and settings were visually checked. Native Windows and macOS validation remains pending.
 
 <a id="next-and-previous-workspace"></a>
 
 ### Workspace shortcuts
 
-The first nine entries in the workspace menu use Cmd+1 through Cmd+9 on macOS or Ctrl+1 through
-Ctrl+9 on Windows and Linux. The menu shows the shortcuts in list order. A custom command keeps
-priority over a number shortcut assigned to the same key.
+The first nine workspaces in the saved list use Cmd+1 through Cmd+9 on macOS or Ctrl+1 through
+Ctrl+9 on Windows and Linux. The menu groups workspaces by type and shows each assigned shortcut. A
+custom command keeps priority over a number shortcut assigned to the same key.
 
 Use Next workspace and Previous workspace in the command palette or Settings → Keyboard shortcuts.
 The defaults are Cmd+Option+] / Cmd+Option+[ on macOS and Ctrl+Alt+] / Ctrl+Alt+[ on Windows. macOS
@@ -1791,6 +1843,11 @@ file to open its diff in the center. To open the commit comparison, right-click 
 Shift+F10 and choose **View commit diff**. For a branch, use **Compare with current branch** or
 **Compare with working directory** in the branch menu.
 
+Right-click a changed file in **Commit details** or press Shift+F10 for **Open file**, **Copy file
+name**, and **Copy file path**. **Open file** opens the working copy in the editor. The path command
+copies the full checkout path. For renames, the menu uses the new path and name. Files outside the
+selected project support both copy commands.
+
 Switching projects or Worktrees keeps the Git panel open and loads the destination history. An
 oversized history page displays an error and can be read in the terminal with `git log`.
 
@@ -1806,13 +1863,21 @@ the columns with the keyboard at 760 px. A backend regression verifies that proj
 effect before the 2,000-entry limit. Native macOS and Windows checks of this layout remain pending.
 
 The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
-Git history requests retain the original path.
+Git history requests retain the original path. File menu tests cover both lists using a simulated
+Windows checkout. They verify renamed paths, file names and the selected project boundary.
+
+An isolated Linux Tauri window with a real Git repository verifies both menus, clipboard contents,
+opening the working copy, the missing-file error, keyboard focus and viewport placement. Native
+macOS and Windows checks for these file actions remain pending.
 
 ### Git comparison tabs
 
 File comparisons open by default as a closable Git/file-name tab in the central tab bar. Selecting a
 terminal or file hides the comparison while retaining its tab; selecting the comparison tab restores
 it.
+
+Right-click a file in the comparison list or press Shift+F10 for the same three file actions as in
+**Commit details**. A left click opens the diff.
 
 Closing a Git diff tab clears the diff and restores the workspace underneath. Closing a Changes
 file’s diff leaves the file list and commit form in the right inspector. To move the diff into the
@@ -4652,8 +4717,8 @@ navigation rail and right tool rail.
   in the main toolbar. Agent and Settings are also available in Notepad and Global configuration.
 
 - The workspace name appears as text without a field border or dropdown arrow. Clicking it opens a
-  compact 180 px menu below the header, with smaller item padding; keyboard activation and menu
-  navigation remain available.
+  244 px menu below the header, grouped by workspace type. The menu shows directory roots beneath
+  their names and supports keyboard activation and navigation.
 
 - Long names are truncated in the header with their full name in a tooltip and wrap inside the menu.
   Drag the divider below the toolbar to resize the sidebar. The workspace controls and project title

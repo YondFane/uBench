@@ -235,7 +235,7 @@ test("failed anonymous acceptance cannot advance the stable feed or Latest", asy
 
 test("transient stale downloads are rechecked before the feed advances", async (t) => {
   const { tag, root, context } = await fixture(t);
-  context.source.staleDownloads = 2;
+  context.source.staleDownloads = 3;
   await publishRelease(tag, join(root, "publish"), context);
   assert.equal(context.source.staleDownloads, 0);
   assert.ok((await context.source.findRelease(tag)).latest);
@@ -288,6 +288,7 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
     "payload",
   );
   assert.equal(requests[0].options.headers, undefined);
+  assert.equal(requests[0].options.cache, "no-cache");
   await repository.download(
     { tag_name: legacyChannelTag },
     "latest.json",
@@ -299,6 +300,7 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
     "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest.json",
   );
   assert.equal(requests[1].options.headers, undefined);
+  assert.equal(requests[1].options.cache, "no-cache");
   assert.throws(() => new GitHubRepository(sourceRepository, ""), /Missing publishing token/);
   const forbidden = new GitHubRepository(
     sourceRepository,
