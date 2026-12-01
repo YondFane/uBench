@@ -93,7 +93,7 @@ export class GitHubRepository {
     )
       throw new Error(`Uploaded asset differs: ${name}`);
   }
-  async download(release, name, authenticated, downloadRepository = this.repository) {
+  async download(release, name, authenticated, downloadRepository = this.repository, revision) {
     if (authenticated) {
       const current = await this.api(`/releases/${release.id}`);
       const asset = current.assets.find(
@@ -107,13 +107,12 @@ export class GitHubRepository {
     }
     // Verify public downloads without the publishing credential.
     // 匿名核对公开下载时不携带发布凭证。
-    const response = await this.request(
-      `${releaseBase(downloadRepository)}/${release.tag_name}/${name}`,
-      {
-        cache: "no-cache",
-        signal: AbortSignal.timeout(120_000),
-      },
-    );
+    const url = new URL(`${releaseBase(downloadRepository)}/${release.tag_name}/${name}`);
+    if (revision) url.searchParams.set("revision", revision);
+    const response = await this.request(url.href, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(120_000),
+    });
     if (!response.ok)
       throw new Error(
         `Anonymous download failed: ${downloadRepository}/${name} (HTTP ${response.status})`,
@@ -180,11 +179,21 @@ async function verifyAssets(
   authenticated,
   downloadRepository = repository.repository,
 ) {
+  const mutableFeed = !authenticated && [channelTag, legacyChannelTag].includes(release.tag_name);
   for (const [name, bytes] of assets) {
+    // Use the expected digest on retries to refresh an overwritten feed's cached redirect.
+    // 重试时使用预期校验值刷新已替换更新清单的缓存重定向。
+    const revision = mutableFeed ? digest(bytes) : undefined;
     for (let attempt = 0; ; attempt++) {
       let downloaded;
       try {
-        downloaded = await repository.download(release, name, authenticated, downloadRepository);
+        downloaded = await repository.download(
+          release,
+          name,
+          authenticated,
+          downloadRepository,
+          attempt > 0 ? revision : undefined,
+        );
       } catch (error) {
         if (attempt >= 2) throw error;
       }

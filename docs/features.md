@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # uBench feature guide
@@ -123,9 +123,9 @@ uses the original installation path and registry key and registers the installed
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
 manifests and verifies both channels, including the old repository URL, before marking the version
-Latest. Public download checks revalidate cached responses and retry content mismatches before
-accepting the files. Inspect any draft or partially published version before retrying and preserve
-existing version tags.
+Latest. Public download checks retry content mismatches and use the expected checksum to refresh
+cached update feed redirects before comparing the bytes again. Inspect any draft or partially
+published version before retrying and preserve existing version tags.
 
 The release skill requires notes to start with `# uBench MAJOR.MINOR.PATCH`, followed by matching
 Chinese and English feature highlights and usage instructions. Release preparation checks that this
@@ -524,12 +524,20 @@ Right-click a project or a Worktree and choose **Copy to directory workspace…*
 directory workspace, confirm the destination folder name and select **Copy project**. This creates
 an independent project at the destination and keeps the source directory and sessions in place.
 
-- A standard Git checkout keeps local Git history and current files, including uncommitted changes.
-  A linked Worktree copies the current files as a plain folder. Choose **Copy current files as a
-  plain folder** for a repository with external or shared Git data.
+- The copy includes Git history, the current checkout, remotes, staged changes and working files by
+  default. A linked Worktree or a checkout with a separate Git directory gets its own `.git`
+  directory at the destination.
 
-- Enable **Skip dependency and cache folders** to omit `node_modules`, `.venv` and `__pycache__`.
-  The copy skips links and special files and reports the number of skipped entries.
+- **Copy current files as a plain folder** is available when you only need the files. It also works
+  for repositories that depend on external Git configuration or object stores, and linked Worktrees
+  that share reftable references.
+
+- The copy includes regular hidden files and folders, including entries ignored by Git such as
+  `.env`. Use the local file tree to browse hidden configuration files and the Git panel to view the
+  copied repository's branches and history.
+
+- Enable **Skip dependency and cache folders** to omit directories named `node_modules`, `.venv` and
+  `__pycache__`. The copy skips links and special files and reports the number of skipped entries.
 
 - The dialog displays the number and size of files copied and allows cancellation. The destination
   appears after the copy finishes. An existing name produces an error and leaves the existing folder
@@ -539,13 +547,18 @@ an independent project at the destination and keeps the source directory and ses
 
 - Frontend tests verify that refresh and reload preserve project identifiers, settings and sessions.
   They cover missing directories and independent destination projects. Backend tests with temporary
-  folders and a Git repository under a Unicode path cover shallow discovery, Git history,
-  Worktree snapshots, cancellation cleanup and protection against an existing destination.
+  folders and a Git repository under a Unicode path cover shallow discovery, Git history, Worktree
+  copies, cancellation cleanup and protection against an existing destination. Linux backend
+  fixtures verify that a linked checkout retains its branch, staged files and remote after the
+  shared Git directory is moved. A separate Git directory fixture covers an empty repository. The
+  fixtures also cover hidden files and preserving a file when its name matches a skipped directory.
 
 - An isolated Linux desktop using real temporary directories and a Git repository verifies native
   folder selection, keyboard focus, manual refresh, offline list retention, same-name protection,
-  optional dependency skipping, Git copy and opening the destination project. The workspace menu,
-  dialogs and settings were visually checked. Native Windows and macOS validation remains pending.
+  optional dependency skipping, Git copy and opening the destination project. The Worktree context
+  menu flow also confirms the destination Git panel shows its branch and history after moving the
+  source Git directory. The workspace menu, dialogs and settings were visually checked. Native
+  Windows and macOS validation remains pending.
 
 <a id="next-and-previous-workspace"></a>
 

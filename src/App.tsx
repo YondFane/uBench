@@ -767,7 +767,6 @@ export function App() {
   const [directoryCopy, setDirectoryCopy] = useState<{
     source: string;
     workspaceId: string;
-    worktree: boolean;
   }>();
   const projectDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -981,7 +980,7 @@ export function App() {
       setError(tx("请先保存项目中的修改再复制。"));
       return;
     }
-    const begin = () => setDirectoryCopy({ source, workspaceId, worktree: !!worktree });
+    const begin = () => setDirectoryCopy({ source, workspaceId });
     if (editor.document && belongsToSource(editor.document.directory) && isDirty(editor.document))
       void editor.hide(begin);
     else begin();

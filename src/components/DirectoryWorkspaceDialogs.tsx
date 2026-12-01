@@ -75,7 +75,6 @@ export function DirectoryCopyDialog({
   source,
   workspaceId,
   targets,
-  worktree = false,
   refresh,
   open,
   close,
@@ -83,7 +82,6 @@ export function DirectoryCopyDialog({
   source: string;
   workspaceId: string;
   targets: WorkspaceGroup[];
-  worktree?: boolean;
   refresh: (id: string) => Promise<boolean>;
   open: (id: string, directory: string) => void;
   close: () => void;
@@ -92,7 +90,7 @@ export function DirectoryCopyDialog({
   const [name, setName] = useState(
     displayLocalPath(source).split(/[\\/]/).filter(Boolean).at(-1) ?? "",
   );
-  const [filesOnly, setFilesOnly] = useState(worktree);
+  const [filesOnly, setFilesOnly] = useState(false);
   const [skipDependencies, setSkipDependencies] = useState(false);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<CopyProgress>();
@@ -203,7 +201,7 @@ export function DirectoryCopyDialog({
               <input
                 type="checkbox"
                 checked={filesOnly}
-                disabled={copying || worktree}
+                disabled={copying}
                 onChange={(event) => setFilesOnly(event.target.checked)}
               />
               {tx("复制当前文件（作为普通目录打开）")}

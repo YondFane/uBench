@@ -403,8 +403,9 @@ pub async fn file_reveal(
 pub(crate) fn version(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-pub(crate) fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore::Walk {
-    WalkBuilder::new(path)
+fn walk_builder(path: &Path, hidden: bool, depth: Option<usize>) -> WalkBuilder {
+    let mut builder = WalkBuilder::new(path);
+    builder
         .hidden(!hidden)
         .git_ignore(true)
         .git_exclude(true)
@@ -419,8 +420,12 @@ pub(crate) fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore:
                         .file_name()
                         .to_string_lossy()
                         .starts_with(".uterm-editor-"))
-        })
-        .build()
+        });
+    builder
+}
+
+pub(crate) fn walker(path: &Path, hidden: bool, depth: Option<usize>) -> ignore::Walk {
+    walk_builder(path, hidden, depth).build()
 }
 #[derive(Serialize)]
 pub struct Entry {
@@ -445,7 +450,31 @@ fn list(directory: &str, relative: &str, hidden: bool) -> Result<Listing, String
         partial: false,
         skipped: 0,
     };
-    for item in walker(&folder, hidden, Some(1)).skip(1) {
+    let mut builder = walk_builder(&folder, hidden, Some(1));
+    let within_dot_directory = hidden
+        && Path::new(relative)
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."));
+    // Browsing a hidden configuration directory must work even if Git ignores that directory.
+    // 即使 Git 忽略隐藏配置目录，文件树也应显示其内容。
+    if within_dot_directory {
+        builder.standard_filters(false);
+    }
+    let dot_entries = (hidden && !within_dot_directory)
+        .then(|| {
+            walk_builder(&folder, true, Some(1))
+                .standard_filters(false)
+                .build()
+                .skip(1)
+                .filter(|item| {
+                    item.as_ref()
+                        .is_ok_and(|entry| entry.file_name().as_encoded_bytes().starts_with(b"."))
+                })
+        })
+        .into_iter()
+        .flatten();
+    let mut seen = HashSet::new();
+    for item in dot_entries.chain(builder.build().skip(1)) {
         let item = match item {
             Ok(item) => item,
             Err(_) => {
@@ -464,6 +493,9 @@ fn list(directory: &str, relative: &str, hidden: bool) -> Result<Listing, String
             result.skipped += 1;
             continue;
         };
+        if !seen.insert(name.to_owned()) {
+            continue;
+        }
         // Keep lexical paths through in-root symlinks so the tree remains navigable.
         let path = if relative.is_empty() {
             name.to_owned()
@@ -1110,6 +1142,48 @@ mod tests {
             .iter()
             .all(|entry| entry.name != "ignored"));
     }
+    #[test]
+    fn file_tree_shows_ignored_dotfiles_and_directory_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::write(
+            dir.path().join(".gitignore"),
+            ".env\n.settings/\nbuild.log\n",
+        )
+        .unwrap();
+        for folder in [".settings/nested", ".git", ".uterm-editor-staging"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        for file in [
+            ".env",
+            ".settings/nested/options.json",
+            "build.log",
+            "main.txt",
+        ] {
+            std::fs::write(dir.path().join(file), "fixture").unwrap();
+        }
+
+        let names = |folder, hidden| {
+            list(root, folder, hidden)
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|entry| entry.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names("", true),
+            [".settings", ".env", ".gitignore", "main.txt"]
+        );
+        assert_eq!(names(".settings", true), ["nested"]);
+        assert_eq!(names(".settings/nested", true), ["options.json"]);
+        assert_eq!(names("", false), ["main.txt"]);
+        assert!(search(root, ".env", false, false, true)
+            .unwrap()
+            .matches
+            .is_empty());
+    }
+
     #[test]
     fn search_line_numbers_match_all_supported_editor_line_endings() {
         let dir = tempfile::tempdir().expect("fixture");

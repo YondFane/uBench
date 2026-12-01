@@ -241,6 +241,32 @@ test("transient stale downloads are rechecked before the feed advances", async (
   assert.ok((await context.source.findRelease(tag)).latest);
 });
 
+test("replaced legacy feeds retry a stale redirect with the expected digest", async (t) => {
+  const { tag, root, context } = await fixture(t);
+  const { source } = context;
+  const legacy = await source.api("/releases", {
+    method: "POST",
+    body: { tag_name: legacyChannelTag, prerelease: true },
+  });
+  const previous = Buffer.from(JSON.stringify({ version: "1.2.2" }));
+  await source.upload(legacy, "latest.json", previous);
+  const download = source.download.bind(source);
+  const revisions = [];
+  source.download = async (release, name, authenticated, repository, revision) => {
+    const bytes = await download(release, name, authenticated, repository);
+    if (authenticated || release !== legacy || name !== "latest.json" || bytes.equals(previous))
+      return bytes;
+    revisions.push(revision);
+    return revision === createHash("sha256").update(bytes).digest("hex") ? bytes : previous;
+  };
+  await publishRelease(tag, join(root, "publish"), context);
+  const expected = createHash("sha256")
+    .update(legacy.assets.find((asset) => asset.name === "latest.json").bytes)
+    .digest("hex");
+  assert.deepEqual(revisions, [undefined, expected, undefined, expected]);
+  assert.ok((await source.findRelease(tag)).latest);
+});
+
 test("preflight validates token writes even when repository role metadata is read-only", async (t) => {
   const { tag, context } = await fixture(t);
   const api = context.source.api.bind(context.source);
@@ -301,6 +327,18 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
   );
   assert.equal(requests[1].options.headers, undefined);
   assert.equal(requests[1].options.cache, "no-cache");
+  await repository.download(
+    { tag_name: legacyChannelTag },
+    "latest.json",
+    false,
+    legacySourceRepository,
+    "expected-digest",
+  );
+  assert.equal(
+    requests[2].url,
+    "https://github.com/YondFane/uTerm/releases/download/uTerm-updates/latest.json?revision=expected-digest",
+  );
+  assert.equal(requests[2].options.headers, undefined);
   assert.throws(() => new GitHubRepository(sourceRepository, ""), /Missing publishing token/);
   const forbidden = new GitHubRepository(
     sourceRepository,

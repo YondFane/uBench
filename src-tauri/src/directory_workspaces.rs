@@ -15,7 +15,7 @@ const CANCELLED: u8 = 1;
 const COMMITTING: u8 = 2;
 const CANCEL_MESSAGE: &str = "项目复制已取消。";
 const COLLISION: &str = "目标目录已存在，请改用其他名称。";
-const LINKED_GIT: &str = "仓库使用外部或共享 Git 数据，请选择复制当前文件。";
+const LINKED_GIT: &str = "无法独立复制此仓库的 Git 元数据，可选择仅复制当前文件。";
 
 #[derive(Serialize)]
 struct DirectoryProject {
@@ -230,6 +230,79 @@ fn validate_git_pointer(source: &Path, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+struct GitDirectories {
+    common: PathBuf,
+    checkout: PathBuf,
+}
+
+fn external_git_directories(
+    source: &Path,
+    control: &AtomicU8,
+) -> Result<Option<GitDirectories>, String> {
+    match fs::symlink_metadata(source.join(".git")) {
+        Ok(metadata) if crate::files::unsafe_copy_entry(&metadata) => return Err(LINKED_GIT.into()),
+        Ok(metadata) if metadata.is_dir() => return Ok(None),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    }
+    let source_path = path_string(source)?;
+    let git_dir = |argument| -> Result<PathBuf, String> {
+        check_cancel(control)?;
+        let bytes = crate::git::run(
+            &source_path,
+            &["rev-parse", "--path-format=absolute", argument],
+        )
+        .map_err(|_| LINKED_GIT)?;
+        let name = std::str::from_utf8(&bytes).map_err(|_| LINKED_GIT)?;
+        let name = name.strip_suffix('\n').unwrap_or(name);
+        #[cfg(windows)]
+        let name = name.strip_suffix('\r').unwrap_or(name);
+        workspace_root(Path::new(name)).map_err(|_| LINKED_GIT.into())
+    };
+    let checkout = git_dir("--absolute-git-dir")?;
+    let common = git_dir("--git-common-dir")?;
+    if git_dir("--show-toplevel")? != source
+        || (checkout != common && checkout.parent() != Some(common.join("worktrees").as_path()))
+        || (checkout != common && common.join("reftable").exists())
+    {
+        return Err(LINKED_GIT.into());
+    }
+    Ok(Some(GitDirectories { common, checkout }))
+}
+
+#[derive(Clone, Copy)]
+enum CopyScope {
+    Project { external_git: bool },
+    Repository,
+    WorktreeShared,
+    WorktreeLocal,
+}
+
+fn shared_worktree_metadata(relative: &Path) -> bool {
+    let top = relative.iter().next().and_then(|name| name.to_str());
+    let shared_refs = |path: &Path| {
+        !["refs/bisect", "refs/rewritten", "refs/worktree"]
+            .iter()
+            .any(|namespace| path.starts_with(namespace))
+    };
+    match top {
+        Some("logs") => {
+            relative == Path::new("logs")
+                || relative
+                    .strip_prefix("logs")
+                    .is_ok_and(|path| path.starts_with("refs") && shared_refs(path))
+        }
+        Some("refs") => shared_refs(relative),
+        Some("info") => relative != Path::new("info/sparse-checkout"),
+        Some(
+            "branches" | "config" | "description" | "hooks" | "lfs" | "modules" | "objects"
+            | "packed-refs" | "remotes" | "rr-cache" | "shallow" | "svn",
+        ) => true,
+        _ => false,
+    }
+}
+
 fn copy_project(
     request: &CopyProjectRequest,
     control: &AtomicU8,
@@ -249,17 +322,21 @@ fn copy_project(
     {
         return Err(COLLISION.into());
     }
-    if !request.files_only {
-        match fs::symlink_metadata(source.join(".git")) {
-            Ok(metadata) if metadata.is_dir() && !crate::files::unsafe_copy_entry(&metadata) => {}
-            Ok(_) => return Err(LINKED_GIT.into()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-
     let progress = CopyProgress::default();
     emit(&progress);
+    let git_directories = if request.files_only {
+        None
+    } else {
+        external_git_directories(&source, control)?
+    };
+    if git_directories
+        .as_ref()
+        .is_some_and(|git| root.starts_with(&git.common) || root.starts_with(&git.checkout))
+    {
+        return Err("复制目标无效，不能复制到自身或子目录。".into());
+    }
+
+    check_cancel(control)?;
     let staging = tempfile::Builder::new()
         .prefix(".uterm-project-copy-")
         .tempdir_in(&root)
@@ -267,15 +344,34 @@ fn copy_project(
     let staged = staging.path().join("content");
     fs::create_dir(&staged).map_err(|error| error.to_string())?;
     let mut tree = CopyTree {
-        source: &source,
-        staged: &staged,
         control,
         request,
         progress,
         last_emit: Instant::now(),
         emit: &mut emit,
     };
-    tree.copy()?;
+    tree.copy(
+        &source,
+        &staged,
+        CopyScope::Project {
+            external_git: git_directories.is_some(),
+        },
+    )?;
+    if let Some(git) = git_directories {
+        let staged_git = staged.join(".git");
+        fs::create_dir(&staged_git).map_err(|error| error.to_string())?;
+        if git.common == git.checkout {
+            tree.copy(&git.common, &staged_git, CopyScope::Repository)?;
+        } else {
+            tree.copy(&git.common, &staged_git, CopyScope::WorktreeShared)?;
+            tree.copy(&git.checkout, &staged_git, CopyScope::WorktreeLocal)?;
+        }
+        check_cancel(control)?;
+        crate::git::run(
+            &path_string(&staged)?,
+            &["config", "--file", ".git/config", "core.bare", "false"],
+        )?;
+    }
     let progress = tree.progress;
     emit(&progress);
     if workspace_root(&root)? != root {
@@ -303,8 +399,6 @@ fn copy_project(
 }
 
 struct CopyTree<'a> {
-    source: &'a Path,
-    staged: &'a Path,
     control: &'a AtomicU8,
     request: &'a CopyProjectRequest,
     progress: CopyProgress,
@@ -313,9 +407,12 @@ struct CopyTree<'a> {
 }
 
 impl CopyTree<'_> {
-    fn copy(&mut self) -> Result<(), String> {
+    fn copy(&mut self, source: &Path, staged: &Path, scope: CopyScope) -> Result<(), String> {
         let error = |error: io::Error| error.to_string();
-        let mut directories = vec![fs::read_dir(self.source).map_err(error)?];
+        if workspace_root(source)? != source {
+            return Err("复制期间项目路径已更改。".into());
+        }
+        let mut directories = vec![fs::read_dir(source).map_err(error)?];
         while let Some(directory) = directories.last_mut() {
             check_cancel(self.control)?;
             let Some(entry) = directory.next() else {
@@ -324,25 +421,42 @@ impl CopyTree<'_> {
             };
             let path = entry.map_err(error)?.path();
             let relative = path
-                .strip_prefix(self.source)
+                .strip_prefix(source)
                 .map_err(|error| error.to_string())?;
-            let git_data = relative
-                .components()
-                .any(|component| component == Component::Normal(".git".as_ref()));
+            let project_files = matches!(scope, CopyScope::Project { .. });
+            let git_data = !project_files
+                || relative
+                    .components()
+                    .any(|component| component == Component::Normal(".git".as_ref()));
+            let omit = match scope {
+                CopyScope::Project { external_git } => {
+                    (self.request.files_only && git_data)
+                        || (external_git && relative == Path::new(".git"))
+                        || relative == Path::new(".git/worktrees")
+                }
+                CopyScope::Repository => relative == Path::new("worktrees"),
+                CopyScope::WorktreeShared => !shared_worktree_metadata(relative),
+                CopyScope::WorktreeLocal => {
+                    relative == Path::new("commondir") || relative == Path::new("gitdir")
+                }
+            };
             let name = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or_default();
-            if (self.request.files_only && git_data)
-                || relative == Path::new(".git/worktrees")
-                || (self.request.skip_dependencies
-                    && !git_data
-                    && matches!(name, "node_modules" | ".venv" | "__pycache__"))
-            {
+            if omit {
                 self.skip();
                 continue;
             }
             let metadata = fs::symlink_metadata(&path).map_err(error)?;
+            if self.request.skip_dependencies
+                && !git_data
+                && metadata.is_dir()
+                && matches!(name, "node_modules" | ".venv" | "__pycache__")
+            {
+                self.skip();
+                continue;
+            }
             if crate::files::unsafe_copy_entry(&metadata) {
                 if git_data {
                     return Err(LINKED_GIT.into());
@@ -353,9 +467,13 @@ impl CopyTree<'_> {
             if path.canonicalize().map_err(error)? != path {
                 return Err("复制期间项目路径已更改。".into());
             }
-            let target = self.staged.join(relative);
+            let target = staged.join(relative);
             if metadata.is_dir() {
-                fs::create_dir(&target).map_err(error)?;
+                if matches!(scope, CopyScope::WorktreeLocal) {
+                    fs::create_dir_all(&target).map_err(error)?;
+                } else {
+                    fs::create_dir(&target).map_err(error)?;
+                }
                 directories.push(fs::read_dir(&path).map_err(error)?);
             } else {
                 if git_data {
@@ -369,9 +487,9 @@ impl CopyTree<'_> {
                         return Err(LINKED_GIT.into());
                     }
                     if name == ".git" {
-                        validate_git_pointer(self.source, &path)?;
+                        validate_git_pointer(source, &path)?;
                     } else if matches!(name, "config" | "config.worktree") {
-                        validate_git_config(self.source, relative)?;
+                        validate_git_config(source, relative)?;
                     }
                 }
                 self.copy_file(&path, &target, &metadata)
@@ -554,7 +672,10 @@ mod tests {
         )
         .unwrap();
         fs::write(source.join("data.txt"), "working").unwrap();
+        fs::write(source.join(".gitignore"), ".env\n.settings/\n").unwrap();
         fs::write(source.join(".env"), "untracked").unwrap();
+        fs::create_dir(source.join(".settings")).unwrap();
+        fs::write(source.join(".settings/options.json"), "{}").unwrap();
         fs::create_dir_all(source.join(".git/worktrees/other")).unwrap();
         let request = request(&source, &root);
         let result = copy_project(&request, &AtomicU8::new(RUNNING), |_| {}).unwrap();
@@ -566,6 +687,10 @@ mod tests {
         assert_eq!(
             fs::read_to_string(target.join(".env")).unwrap(),
             "untracked"
+        );
+        assert_eq!(
+            fs::read_to_string(target.join(".settings/options.json")).unwrap(),
+            "{}"
         );
         assert!(!target.join(".git/worktrees").exists());
         let commit = |path: &Path| {
@@ -579,6 +704,132 @@ mod tests {
             Some(COLLISION)
         );
         assert_eq!(scan_directory(&root).unwrap().projects.len(), 1);
+    }
+
+    #[test]
+    fn dependency_filter_preserves_files_with_matching_names() {
+        let (_temp, source, root) = fixture();
+        fs::write(source.join(".venv"), "file").unwrap();
+        fs::create_dir_all(source.join("node_modules/dep")).unwrap();
+        let mut request = request(&source, &root);
+        request.skip_dependencies = true;
+
+        let result = copy_project(&request, &AtomicU8::new(RUNNING), |_| {}).unwrap();
+        let target = PathBuf::from(result.project.directory);
+        assert_eq!(fs::read_to_string(target.join(".venv")).unwrap(), "file");
+        assert!(!target.join("node_modules").exists());
+        assert_eq!(result.progress.skipped, 1);
+    }
+
+    #[test]
+    fn copy_linked_worktree_creates_an_independent_repository() {
+        let (temp, source, root) = fixture();
+        let git = |directory: &Path, arguments: &[&str]| {
+            crate::git::run(&path_string(directory).unwrap(), arguments).unwrap()
+        };
+        let commit = |directory: &Path, message| {
+            git(
+                directory,
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "commit",
+                    "-qm",
+                    message,
+                ],
+            );
+        };
+        git(&source, &["init", "-q", "--initial-branch=main"]);
+        fs::write(source.join("file"), "base").unwrap();
+        git(&source, &["add", "file"]);
+        commit(&source, "base");
+        git(
+            &source,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://example.invalid/fixture.git",
+            ],
+        );
+        git(&source, &["update-ref", "refs/worktree/main-only", "HEAD"]);
+        let checkout = temp.path().join("工作树 with spaces");
+        git(
+            &source,
+            &[
+                "worktree",
+                "add",
+                "-qb",
+                "feature",
+                checkout.to_str().unwrap(),
+            ],
+        );
+        fs::write(checkout.join("file"), "feature").unwrap();
+        git(&checkout, &["add", "file"]);
+        commit(&checkout, "feature");
+        git(&checkout, &["update-ref", "refs/worktree/local", "HEAD"]);
+        fs::write(checkout.join(".env"), "staged").unwrap();
+        git(&checkout, &["add", ".env"]);
+        fs::write(checkout.join(".env"), "working").unwrap();
+
+        let head = git(&checkout, &["rev-parse", "HEAD"]);
+        let status = git(&checkout, &["status", "--porcelain=v1"]);
+        let result =
+            copy_project(&request(&checkout, &root), &AtomicU8::new(RUNNING), |_| {}).unwrap();
+        let target = PathBuf::from(result.project.directory);
+        assert!(target.join(".git").is_dir());
+        assert!(!target.join(".git/commondir").exists());
+        assert!(!target.join(".git/gitdir").exists());
+        assert!(!target.join(".git/worktrees").exists());
+        assert!(source.join(".git/worktrees").is_dir());
+        fs::rename(source.join(".git"), source.join("original-git")).unwrap();
+        assert_eq!(
+            git(&target, &["symbolic-ref", "--short", "HEAD"]).trim_ascii(),
+            b"feature"
+        );
+        assert_eq!(git(&target, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(&target, &["rev-parse", "refs/worktree/local"]), head);
+        assert!(!target.join(".git/refs/worktree/main-only").exists());
+        assert_eq!(git(&target, &["show", ":.env"]), b"staged");
+        assert_eq!(git(&target, &["status", "--porcelain=v1"]), status);
+        assert_eq!(
+            git(&target, &["remote", "get-url", "origin"]).trim_ascii(),
+            b"https://example.invalid/fixture.git"
+        );
+    }
+
+    #[test]
+    fn copy_checkout_with_separate_git_directory_keeps_unborn_head() {
+        let (temp, source, root) = fixture();
+        let git_dir = temp.path().join("separate metadata");
+        crate::git::run(
+            source.to_str().unwrap(),
+            &[
+                "init",
+                "-q",
+                "--initial-branch=trunk",
+                "--separate-git-dir",
+                git_dir.to_str().unwrap(),
+            ],
+        )
+        .unwrap();
+        let result =
+            copy_project(&request(&source, &root), &AtomicU8::new(RUNNING), |_| {}).unwrap();
+        let target = PathBuf::from(&result.project.directory);
+        assert!(target.join(".git").is_dir());
+        assert_eq!(
+            crate::git::run(
+                &result.project.directory,
+                &["symbolic-ref", "--short", "HEAD"]
+            )
+            .unwrap()
+            .trim_ascii(),
+            b"trunk"
+        );
     }
 
     #[test]

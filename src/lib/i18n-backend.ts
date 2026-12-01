@@ -2,8 +2,8 @@ export const backendMessages: Record<string, string> = {
   "项目复制已取消。": "Project copy was cancelled.",
   "目标目录已存在，请改用其他名称。":
     "The destination folder already exists. Choose a different name.",
-  "仓库使用外部或共享 Git 数据，请选择复制当前文件。":
-    "This repository uses external or shared Git data. Select Copy current files.",
+  "无法独立复制此仓库的 Git 元数据，可选择仅复制当前文件。":
+    "This repository's Git data cannot be copied independently. You can copy its current files instead.",
   "复制任务标识无效。": "Invalid project copy ID.",
   "此项目复制任务正在运行。": "This project copy is already running.",
   "请输入有效的项目目录名。": "Enter a valid project folder name.",
