@@ -563,6 +563,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().to_str().unwrap();
         git(directory, &["init", "-q", "-b", "main"]);
+        git(directory, &["config", "core.autocrlf", "false"]);
         identity(directory);
         fs::create_dir(temp.path().join("src")).unwrap();
         fs::write(temp.path().join("src/state"), "base\n").unwrap();

@@ -1698,7 +1698,8 @@ remote update uses an explicit lease for the tip shown in the preview.
 #### Validation
 
 Git tests use real repositories to check all three reset modes, the backup branch, Worktree
-isolation and protection for local changes, ignored paths and files Git skips. A bare remote and
+isolation and protection for local changes, ignored paths and files Git skips. Reset fixtures use
+the same checkout line endings even when the global Git setting enables CRLF. A bare remote and
 second checkout verify normal push, force push, server rejection and refusal after a concurrent
 push. An isolated Linux desktop verifies the context menus, keyboard access, reset and backup,
 unsaved draft protection, reopening a file from disk after a hard reset, push confirmation and
