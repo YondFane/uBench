@@ -1205,6 +1205,7 @@ export const messages: Record<string, string> = {
   对比: "Compare",
   历史: "History",
   提交详情: "Commit details",
+  "已选 {p0} 个提交": "{p0} commits selected",
   调整分支与提交历史宽度: "Resize branches and commit history",
   调整提交历史与详情宽度: "Resize commit history and details",
   调整差异对比宽度: "Resize diff columns",

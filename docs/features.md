@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # uBench feature guide
@@ -1851,10 +1851,15 @@ Drag either divider to resize the two neighboring columns. With a divider focuse
 Right arrows to resize or Home and End to reach the limits. Double-click a divider to restore the
 default widths.
 
-Select a commit to see its changed files, full message, hash, author and time on the right. Click a
-file to open its diff in the center. To open the commit comparison, right-click the commit or press
-Shift+F10 and choose **View commit diff**. For a branch, use **Compare with current branch** or
-**Compare with working directory** in the branch menu.
+Select a commit to see its changed files, full message, hash, author and time on the right. Hold
+Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on Windows
+and Linux and click to add or remove individual commits. The right pane groups files by commit and
+shows the selection count. Click a file to open the diff from that commit, including when the same
+path appears in several groups.
+
+To open the commit comparison, right-click the commit or press Shift+F10 and choose **View commit
+diff**. For a branch, use **Compare with current branch** or **Compare with working directory** in
+the branch menu.
 
 Right-click a changed file in **Commit details** or press Shift+F10 for **Open file**, **Copy file
 name**, and **Copy file path**. **Open file** opens the working copy in the editor. The path command
@@ -1878,6 +1883,11 @@ effect before the 2,000-entry limit. Native macOS and Windows checks of this lay
 The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
 Git history requests retain the original path. File menu tests cover both lists using a simulated
 Windows checkout. They verify renamed paths, file names and the selected project boundary.
+
+The component test covers range selection, individual toggles and opening diffs for a path shared by
+multiple commits. An isolated Linux Tauri window with a real Git repository verifies Ctrl and Shift
+clicks, grouped files, the diff from each selected commit and clearing the selection when switching
+branches. Native macOS and Windows multi-selection checks remain pending.
 
 An isolated Linux Tauri window with a real Git repository verifies both menus, clipboard contents,
 opening the working copy, the missing-file error, keyboard focus and viewport placement. Native

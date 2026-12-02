@@ -49,6 +49,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   const opened = [];
   let checkoutRoot;
   let pending;
+  let lastCommitFiles;
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (text) => copied.push(text) },
   });
@@ -75,7 +76,10 @@ test("Git history shows full messages, metadata and files without stale commit r
     if (command === "git_history") return commits;
     if (command === "git_files") {
       if (args.reference === commits[0].id) return pending?.promise ?? files;
-      if (args.reference === commits[2].id) throw Error("Commit file read failed");
+      if (args.reference === commits[2].id) {
+        if (lastCommitFiles) return lastCommitFiles;
+        throw Error("Commit file read failed");
+      }
       return [];
     }
     if (command === "git_diff") return { text: "commit file diff", truncated: false };
@@ -91,10 +95,14 @@ test("Git history shows full messages, metadata and files without stale commit r
         resizeHandle: null,
       }),
     );
-  const click = async (selector) => {
+  const click = async (selector, modifiers) => {
     const button = document.querySelector(selector);
     assert.ok(button, selector);
-    await act(async () => button.click());
+    await act(async () => {
+      if (modifiers)
+        button.dispatchEvent(new window.MouseEvent("click", { bubbles: true, ...modifiers }));
+      else button.click();
+    });
   };
   try {
     setUiLanguage("en");
@@ -184,7 +192,7 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(document.querySelector(".git-commit-details"), null);
 
     await context.test(
-      "the three-column dock loads the selected files and opens the chosen rename diff",
+      "the three-column dock shows selected commits and opens each file's own diff",
       async () => {
         const noop = () => {};
         function DockHarness({ directory }) {
@@ -324,6 +332,59 @@ test("Git history shows full messages, metadata and files without stale commit r
         }
         assert.deepEqual(opened, ["中文 file.ts", "中文 file.ts"]);
         assert.equal(calls.filter((call) => call.command === "git_diff").length, diffCount);
+
+        lastCommitFiles = [{ ...files[1], original: undefined, index: "M" }];
+        checkoutRoot = undefined;
+        await act(async () =>
+          root.render(React.createElement(DockHarness, { directory: "/repo" })),
+        );
+        const historyRow = (index) => `.git-dock-commits .git-commit:nth-child(${index + 1})`;
+        const selectedSubjects = () =>
+          [...document.querySelectorAll('.git-dock-commits [aria-pressed="true"]')].map(
+            (button) => button.querySelector(".git-dock-commit-subject").textContent,
+          );
+        const groups = () => [...right().querySelectorAll(".git-dock-commit-group")];
+
+        await click(historyRow(0));
+        await click(historyRow(2), { metaKey: true });
+        assert.deepEqual(selectedSubjects(), [commits[0].subject, commits[2].subject]);
+        assert.match(right().textContent, /2 commits selected/);
+        assert.equal(groups().length, 2);
+        assert.match(groups()[1].textContent, /Unavailable files/);
+        for (const [group, commit] of [
+          [0, commits[0]],
+          [1, commits[2]],
+        ]) {
+          const path = groups()[group].querySelector(".git-file:last-child");
+          await act(async () => path.click());
+          assert.equal(right().querySelectorAll('.git-file[aria-pressed="true"]').length, 1);
+          assert.equal(path.getAttribute("aria-pressed"), "true");
+          const change = calls.filter((call) => call.command === "git_diff").at(-1).args;
+          assert.equal(change.reference, commit.id);
+          assert.equal(change.path, files[1].path);
+          assert.equal(change.original, group === 0 ? "old.js" : undefined);
+        }
+
+        await showMenu(document.querySelector(historyRow(2)));
+        assert.equal(selectedSubjects().length, 2);
+        await click('[role="menuitem"]');
+        assert.equal(
+          calls.filter((call) => call.command === "git_diff").at(-1).args.reference,
+          commits[2].id,
+        );
+        await click(historyRow(2), { ctrlKey: true });
+        assert.deepEqual(selectedSubjects(), [commits[0].subject]);
+        assert.equal(right().querySelector("pre").textContent, message);
+
+        await click(historyRow(0));
+        await click(historyRow(2), { shiftKey: true });
+        assert.deepEqual(
+          selectedSubjects(),
+          commits.map((commit) => commit.subject),
+        );
+        assert.match(groups()[1].textContent, /This commit has no changed files/);
+        await click(historyRow(1));
+        assert.deepEqual(selectedSubjects(), [commits[1].subject]);
       },
     );
   } finally {
