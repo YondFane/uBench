@@ -3,6 +3,7 @@ import { messages } from "./i18n-messages.ts";
 import { agentConfigMessages } from "./i18n-agent-config.ts";
 import { backendMessages } from "./i18n-backend.ts";
 import { javaMessages } from "./i18n-java.ts";
+import { navigationMessages } from "./i18n-navigation.ts";
 import { noteMessages } from "./i18n-notes.ts";
 import { pythonMessages } from "./i18n-python.ts";
 export const supportedLanguages = ["zh-Hans", "en"] as const;
@@ -44,6 +45,7 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     ...javaMessages,
     ...pythonMessages,
     ...noteMessages,
+    ...navigationMessages,
     ...agentConfigMessages,
     "无法识别项目类型，返回窗口后重试。":
       "Could not identify the project. Return to the window to retry.",

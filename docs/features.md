@@ -25,6 +25,7 @@ updated: 2026-12-02
 - [Run panel and frontend scripts](#run-panel-and-frontend-scripts)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
+- [Java and Python code navigation](#java-and-python-code-navigation)
 - [Agents and settings](#agents-and-settings)
 - [Interface](#interface)
 - [Architecture](#architecture)
@@ -3357,6 +3358,52 @@ be installed elsewhere.
   warning. Narrow-window and light-mode native acceptance remain pending.
 - macOS/Linux runtime acceptance and final installer size remain unmeasured. Framework fixtures are
   local and do not connect to existing databases or external services.
+
+## Java and Python code navigation
+
+Open **Settings → Development tools → Code navigation** to install Eclipse JDT LS or Pyright. The
+optional tools support verified downloads and offline archive import. JDT LS 1.61.0 requires a local
+JDK 21 for the server. Pyright 1.1.414 uses local Node.js and the project's Python interpreter.
+
+Open a local Java or Python file from the project and choose **Enable code navigation**. Approve the
+first start for each language and project or Worktree. Java imports a Maven root with `pom.xml` and
+its modules. Import uses the configured project JDK, Maven user settings, local repository and
+offline option. Maven may need to resolve project dependencies and build plugins to import the
+classpath. Eclipse indexing metadata is stored in the app cache. Python uses the interpreter
+selected in **Python run** or the project's `.venv` or `venv`.
+
+| Action               | In the editor                                                          |
+| -------------------- | ---------------------------------------------------------------------- |
+| Go to definition     | Ctrl-click on Windows, Command-click on macOS, F12 or the context menu |
+| Go to implementation | Ctrl+F12 or Command+F12 in Java, or the context menu                   |
+| Find usages          | Shift+F12 or the context menu                                          |
+| Walk jump history    | Back and Forward in the editor toolbar                                 |
+
+One definition or implementation opens directly. Multiple targets and usage results are grouped by
+file with line and column positions. Navigation uses current editor text, including unsaved changes,
+and follows the editor's existing save and conflict flow when opening a different file.
+
+Maven and JDK sources open in read-only dependency tabs. Python dependency tabs show available
+source or a type stub from the selected interpreter. Missing Java source archives show a message.
+Python runtime-generated symbols depend on static types and available stubs. Navigation applies to
+the current local editor. Gradle, SSH files, historical Git diffs, Java decompilation and
+refactoring are outside this feature.
+
+Choose **Reindex** to rebuild the current project's index. Changing the saved Maven or Python run
+configuration or changing branches from uBench refreshes the language session on the next query.
+
+### Validation and limits
+
+- Isolated Linux Tauri checks with the real JDT LS and Pyright archives cover component
+  verification, Maven multi-module definitions, implementations and references, a custom offline
+  Maven repository and read-only dependency and JDK sources. A Spring annotation opens its source.
+  The tested Lombok-generated getter has no definition target with the default JDT LS setup.
+
+- The Python fixture covers virtual environment source, references and an unsaved target buffer at a
+  Unicode position. Two linked Git Worktrees resolve their own versions of a file. Desktop checks
+  cover opt-in, F12, Ctrl-click, Find usages from the context menu, result selection and jump
+  history. The component regression checks draft synchronization and reopening a read-only
+  dependency tab. Native Windows and macOS validation remains pending.
 
 ## Agents and settings
 

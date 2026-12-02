@@ -77,6 +77,7 @@ function DevelopmentToolsSettings({
     ["database", tx("数据库组件")],
     ["maven", tx("Maven 设置")],
     ["java", tx("Java 开发环境")],
+    ["navigation", tx("代码导航")],
   ] as const;
   type DevelopmentTab = (typeof developmentTabs)[number][0];
   const id = useId();
@@ -149,8 +150,10 @@ function DevelopmentToolsSettings({
               <DatabaseComponents showHeading={false} />
             ) : tab === "maven" ? (
               <MavenSettings busyChanged={mavenBusyChanged} />
-            ) : (
+            ) : tab === "java" ? (
               <JavaComponents />
+            ) : (
+              <JavaComponents navigation />
             ))}
         </div>
       ))}

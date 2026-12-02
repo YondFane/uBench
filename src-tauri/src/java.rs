@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use utermd_local::daemon::{Client, Operation, Reply, SessionSpec, TaskSession};
 use utermd_local::tasks::{Launch, Step, TaskInfo};
 
@@ -509,6 +509,15 @@ fn configuration(
         jdks: if discover { find_jdks(app)? } else { vec![] },
         maven_home: maven_home().map(|path| path.to_string_lossy().into_owned()),
     })
+}
+
+pub(crate) fn navigation_configuration(
+    app: &tauri::AppHandle,
+    directory: &str,
+) -> Result<(ProjectConfig, MavenConfig, Vec<JavaHome>)> {
+    let configuration = configuration(app, Some(directory), true)?;
+    let maven = project_maven(app, &configuration.project)?;
+    Ok((configuration.project, maven, configuration.jdks))
 }
 
 fn read_pom(root: &Path, folder: &Path) -> Result<(Module, Vec<String>)> {
@@ -1286,6 +1295,7 @@ pub async fn java_save_configuration(
             .map(|value| Ok::<_, anyhow::Error>((key.context("JAVA_PROJECT_INVALID")?, value)))
             .transpose()?;
         save_store(&configuration_path(&app)?, &revision, global, project)?;
+        let _ = app.emit("navigation-configuration-changed", "java");
         configuration(&app, directory.as_deref(), false)
     })
     .await

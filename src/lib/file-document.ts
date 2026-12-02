@@ -14,6 +14,9 @@ export interface FileData {
   readonly: boolean;
   notice: string | null;
 }
+export type CodePosition = { line: number; character: number };
+export type CodeRange = { start: CodePosition; end: CodePosition };
+
 export interface OpenFile extends FileData {
   id: number;
   directory: string;
@@ -21,6 +24,8 @@ export interface OpenFile extends FileData {
   external?: boolean;
   saved: string;
   line?: number;
+  range?: CodeRange;
+  dependency?: boolean;
   jump: number;
 }
 export function clipboardPath(path: string): string {

@@ -9,7 +9,14 @@ import type { JavaConfiguration } from "../lib/java-build";
 
 type ComponentAction = "install" | "import" | "cancel";
 
-export function JavaComponents({ changed }: { changed?: () => void }) {
+export function JavaComponents({
+  changed,
+  navigation = false,
+}: {
+  changed?: () => void;
+  navigation?: boolean;
+}) {
+  const componentCommand = navigation ? "navigation_components" : "java_components";
   useUiLanguage();
   const jdkHomeId = useId();
   const [componentStatus, setComponentStatus] = useState<JavaComponentsStatus | null>(null),
@@ -94,7 +101,7 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
     const request = ++statusRequestVersion.current;
     if (clearError) setError("");
     try {
-      const next = await invoke<JavaComponentsStatus>("java_components", {
+      const next = await invoke<JavaComponentsStatus>(componentCommand, {
         action: "status",
         id: null,
       });
@@ -108,18 +115,19 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
     let disposed = false;
     const stops: (() => void)[] = [];
     void refreshStatus();
-    void refreshJdks();
+    if (!navigation) void refreshJdks();
     for (const promise of [
       listen<{ id: string; received: number; total: number }>(
         "java-component-progress",
         (event) => {
-          if (!disposed) setProgress(event.payload);
+          if (!disposed && navigation === ["jdtls", "pyright"].includes(event.payload.id))
+            setProgress(event.payload);
         },
       ),
       listen("java-components-changed", () => {
         if (!disposed) {
           void refreshStatus();
-          if (!pendingOperations.current) void refreshJdks();
+          if (!navigation && !pendingOperations.current) void refreshJdks();
           onComponentsChanged.current?.();
         }
       }),
@@ -145,7 +153,7 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
     setError("");
     if (action !== "cancel") setProgress(null);
     try {
-      await invoke<JavaComponentsStatus>("java_components", { action, id: id ?? null });
+      await invoke<JavaComponentsStatus>(componentCommand, { action, id: id ?? null });
       if (mounted.current && action !== "cancel") onComponentsChanged.current?.();
     } catch (reason) {
       if (mounted.current) setError(javaError(reason));
@@ -156,108 +164,115 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
         // An action reply may already be stale after another action; read a versioned snapshot.
         // 另一操作可能已使当前响应过期，因此重新读取带请求版本校验的状态快照。
         void refreshStatus();
-        if (action !== "cancel") void refreshJdks();
+        if (!navigation && action !== "cancel") void refreshJdks();
       }
     }
   }
   const installationPending = busy || componentStatus?.busy === true;
   return (
-    <section className="java-components" aria-label={tx("Java 开发环境")}>
+    <section
+      className="java-components"
+      aria-label={navigation ? tx("代码导航") : tx("Java 开发环境")}
+    >
       <p className="java-help">
-        {tx(
-          "优先使用本机 JDK，仅按需安装选择的版本。Maven 编译需要完整 JDK，数据库 JRE 不能代替。",
-        )}
+        {navigation
+          ? tx("Java 使用 JDT LS 和本机 JDK 21。Python 使用 Pyright、本机 Node.js 和项目解释器。")
+          : tx(
+              "优先使用本机 JDK，仅按需安装选择的版本。Maven 编译需要完整 JDK，数据库 JRE 不能代替。",
+            )}
       </p>
       <p className="java-help">
         {tx("安装前显示下载体积；下载中断可继续，也可手动下载后离线安装。")}
       </p>
-      <section className="java-detected-jdks" aria-label={tx("检测到的 JDK")}>
-        <header className="java-components-heading">
-          <h3>{tx("检测到的 JDK")}</h3>
-          <div className="java-component-actions">
-            <button
-              type="button"
-              disabled={busy || detecting || jdkBusy}
-              onClick={() => {
-                void refreshStatus(true);
-                void refreshJdks();
-              }}
-            >
-              {tx("检测本机 JDK")}
-            </button>
-            <button type="button" disabled={jdkBusy} onClick={() => setAdding(true)}>
-              {tx("手动添加 JDK")}
-            </button>
-          </div>
-        </header>
-        {adding && (
-          <form
-            className="java-add-jdk"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void updateJdk(jdkHome.trim());
-            }}
-          >
-            <label htmlFor={jdkHomeId}>{tx("JDK 主目录")}</label>
-            <div className="java-path-input">
-              <input
-                id={jdkHomeId}
-                autoFocus
-                value={jdkHome}
-                disabled={jdkBusy}
-                onChange={(event) => setJdkHome(event.target.value)}
-              />
-              <button type="button" disabled={jdkBusy} onClick={() => void chooseJdkHome()}>
-                {tx("选择 JDK 主目录")}
-              </button>
-            </div>
-            <p className="java-help">
-              {tx("选择包含 bin/java 和 bin/javac 的 JDK 8、11、17 或 21 目录。")}
-            </p>
-            <div className="java-form-actions">
-              <button type="submit" disabled={jdkBusy || !jdkHome.trim()}>
-                {tx("添加")}
-              </button>
-              <button type="button" disabled={jdkBusy} onClick={() => setAdding(false)}>
-                {tx("取消")}
-              </button>
-            </div>
-          </form>
-        )}
-        {localJdks === null && !jdkError && <p className="java-help">{tx("正在读取…")}</p>}
-        {localJdks?.length === 0 && (
-          <p className="java-help">{tx("未检测到本机 JDK。可选择本机路径或安装所需版本。")}</p>
-        )}
-        {localJdks?.map((jdk) => (
-          <div className="java-component-row" key={jdk.home}>
-            <div>
-              <strong>{`JDK ${jdk.version}`}</strong>
-              <small>
-                {jdk.registered ? tx("手动添加") : tx("自动检测")}
-                {jdk.available === false ? ` · ${tx("当前不可用")}` : ""}
-              </small>
-              <span className="java-local-path" title={displayLocalPath(jdk.home)}>
-                {displayLocalPath(jdk.home)}
-              </span>
-            </div>
-            {jdk.registered && (
+      {!navigation && (
+        <section className="java-detected-jdks" aria-label={tx("检测到的 JDK")}>
+          <header className="java-components-heading">
+            <h3>{tx("检测到的 JDK")}</h3>
+            <div className="java-component-actions">
               <button
                 type="button"
-                disabled={jdkBusy || detecting}
-                title={tx("仅移除记录，不删除 JDK 文件。")}
-                onClick={() => void updateJdk(jdk.home, true)}
+                disabled={busy || detecting || jdkBusy}
+                onClick={() => {
+                  void refreshStatus(true);
+                  void refreshJdks();
+                }}
               >
-                {tx("移除记录")}
+                {tx("检测本机 JDK")}
               </button>
-            )}
-          </div>
-        ))}
-        {jdkError && (
-          <p role="alert" className="java-error">
-            {jdkError}
-          </p>
-        )}
-      </section>
+              <button type="button" disabled={jdkBusy} onClick={() => setAdding(true)}>
+                {tx("手动添加 JDK")}
+              </button>
+            </div>
+          </header>
+          {adding && (
+            <form
+              className="java-add-jdk"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void updateJdk(jdkHome.trim());
+              }}
+            >
+              <label htmlFor={jdkHomeId}>{tx("JDK 主目录")}</label>
+              <div className="java-path-input">
+                <input
+                  id={jdkHomeId}
+                  autoFocus
+                  value={jdkHome}
+                  disabled={jdkBusy}
+                  onChange={(event) => setJdkHome(event.target.value)}
+                />
+                <button type="button" disabled={jdkBusy} onClick={() => void chooseJdkHome()}>
+                  {tx("选择 JDK 主目录")}
+                </button>
+              </div>
+              <p className="java-help">
+                {tx("选择包含 bin/java 和 bin/javac 的 JDK 8、11、17 或 21 目录。")}
+              </p>
+              <div className="java-form-actions">
+                <button type="submit" disabled={jdkBusy || !jdkHome.trim()}>
+                  {tx("添加")}
+                </button>
+                <button type="button" disabled={jdkBusy} onClick={() => setAdding(false)}>
+                  {tx("取消")}
+                </button>
+              </div>
+            </form>
+          )}
+          {localJdks === null && !jdkError && <p className="java-help">{tx("正在读取…")}</p>}
+          {localJdks?.length === 0 && (
+            <p className="java-help">{tx("未检测到本机 JDK。可选择本机路径或安装所需版本。")}</p>
+          )}
+          {localJdks?.map((jdk) => (
+            <div className="java-component-row" key={jdk.home}>
+              <div>
+                <strong>{`JDK ${jdk.version}`}</strong>
+                <small>
+                  {jdk.registered ? tx("手动添加") : tx("自动检测")}
+                  {jdk.available === false ? ` · ${tx("当前不可用")}` : ""}
+                </small>
+                <span className="java-local-path" title={displayLocalPath(jdk.home)}>
+                  {displayLocalPath(jdk.home)}
+                </span>
+              </div>
+              {jdk.registered && (
+                <button
+                  type="button"
+                  disabled={jdkBusy || detecting}
+                  title={tx("仅移除记录，不删除 JDK 文件。")}
+                  onClick={() => void updateJdk(jdk.home, true)}
+                >
+                  {tx("移除记录")}
+                </button>
+              )}
+            </div>
+          ))}
+          {jdkError && (
+            <p role="alert" className="java-error">
+              {jdkError}
+            </p>
+          )}
+        </section>
+      )}
       <section aria-label={tx("可选托管工具")}>
         <header className="java-components-heading">
           <h3>{tx("可选托管工具")}</h3>
@@ -271,7 +286,13 @@ export function JavaComponents({ changed }: { changed?: () => void }) {
           <div className="java-component-row" key={item.id}>
             <div>
               <strong>
-                {item.id === "maven" ? tx("托管 Maven") : item.id.replace("jdk-", "JDK ")}
+                {item.id === "jdtls"
+                  ? "Eclipse JDT LS"
+                  : item.id === "pyright"
+                    ? "Pyright"
+                    : item.id === "maven"
+                      ? tx("托管 Maven")
+                      : item.id.replace("jdk-", "JDK ")}
               </strong>
               <small>
                 {item.version} · {javaSize(item.size)} ·{" "}

@@ -11,7 +11,7 @@ import {
   readDraft,
   DocumentSaveQueue,
 } from "./file-document";
-import type { FileData, OpenFile } from "./file-document";
+import type { CodeRange, FileData, OpenFile } from "./file-document";
 
 function readDropped(directory: string, source: string) {
   return invoke<{ path: string; external: boolean; data: FileData }>("file_open_dropped", {
@@ -44,7 +44,10 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     render(value);
     if (value) {
       const index = retained.current.findIndex(
-        (item) => item.directory === value.directory && item.path === value.path,
+        (item) =>
+          item.directory === value.directory &&
+          item.path === value.path &&
+          !!item.dependency === !!value.dependency,
       );
       setDocuments(
         index < 0
@@ -140,35 +143,84 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     )
       void request(trimTabs);
   }, [fileTabLimit, documents, transitioning, pending]);
-  async function open(directory: string, path: string, line?: number, external = false) {
-    if (transition.current || pendingAction.current) return;
+  function open(directory: string, path: string, line?: number, external = false) {
+    return openDocument(directory, path, { line, external });
+  }
+  function openSymbol(
+    directory: string,
+    path: string,
+    range: CodeRange,
+    options: {
+      source?: () => Promise<FileData>;
+      valid: () => boolean;
+      onOpened: () => void;
+    },
+  ) {
+    return openDocument(directory, path, {
+      ...options,
+      line: range.start.line + 1,
+      range,
+      external: !!options.source,
+    });
+  }
+  async function openDocument(
+    directory: string,
+    path: string,
+    {
+      line,
+      range,
+      external,
+      source,
+      valid,
+      onOpened,
+    }: {
+      line?: number;
+      range?: CodeRange;
+      external?: boolean;
+      source?: () => Promise<FileData>;
+      valid?: () => boolean;
+      onOpened?: () => void;
+    },
+  ) {
+    if (transition.current || pendingAction.current || (valid && !valid())) return;
     const existing = current.current;
-    if (existing?.directory === directory && existing.path === path) {
-      setDocument({ ...existing, line, jump: existing.jump + 1 });
+    const matches = (file: OpenFile | null) =>
+      file?.directory === directory &&
+      file.path === path &&
+      (source ? file.dependency : !!file.external === !!external);
+    if (existing && matches(existing)) {
+      setDocument({ ...existing, line, range, jump: existing.jump + 1 });
+      onOpened?.();
       return;
     }
     await request(async () => {
-      const cached = retained.current.find(
-        (item) => item.directory === directory && item.path === path,
-      );
+      if (valid && !valid()) return;
+      const cached = retained.current.find(matches);
       if (cached) {
-        await activateDocument({ ...cached, line, jump: cached.jump + 1 });
+        await activateDocument({ ...cached, line, range, jump: cached.jump + 1 });
+        onOpened?.();
         return;
       }
-      const data = external
-        ? (await readDropped(directory, path)).data
-        : await fileInvoke<FileData>("file_read", { directory, path });
+      const data = source
+        ? await source()
+        : external
+          ? (await readDropped(directory, path)).data
+          : await fileInvoke<FileData>("file_read", { directory, path });
+      if (valid && !valid()) return;
       await activateDocument({
         ...data,
         ...(external ? { external, readonly: true } : {}),
+        ...(source ? { dependency: true } : {}),
         id: ++sequence.current,
         directory,
         path,
         saved: data.text,
         line,
+        range,
         jump: 0,
       });
       await trimTabs();
+      onOpened?.();
     });
   }
   async function openDropped(
@@ -265,6 +317,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     const snapshot = current.current;
     if (!snapshot) return;
     const action = async () => {
+      if (snapshot.dependency) return;
       const data = snapshot.external
         ? { ...(await readDropped(snapshot.directory, snapshot.path)).data, readonly: true }
         : await fileInvoke<FileData>("file_read", {
@@ -408,6 +461,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     transitioning,
     pending,
     open,
+    openSymbol,
     openDropped,
     close,
     closeFiles,

@@ -8730,3 +8730,85 @@ dialog.project-search-dialog > footer {
 .git-commit-controls .primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent) 32%, var(--ui-surface));
 }
+
+.code-navigation-status {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.code-navigation-menu,
+.code-navigation-dialog {
+  color: var(--ui-text);
+  background: var(--ui-surface, var(--ui-canvas));
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  box-shadow: 0 10px 28px #0005;
+}
+.code-navigation-menu {
+  position: fixed;
+  z-index: 70;
+  display: grid;
+  gap: 2px;
+  width: 240px;
+  padding: 5px;
+}
+.code-navigation-menu button,
+.code-navigation-results button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.code-navigation-menu button:is(:focus-visible, :hover),
+.code-navigation-results button:is(:focus-visible, :hover) {
+  background: var(--ui-hover);
+}
+.code-navigation-menu kbd {
+  color: var(--ui-muted);
+}
+.code-navigation-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(680px, calc(100vh - 48px));
+  padding: 0;
+  overflow: auto;
+}
+.code-navigation-dialog::backdrop {
+  background: #0006;
+}
+.code-navigation-dialog > header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--ui-surface, var(--ui-canvas));
+  border-bottom: 1px solid var(--ui-border);
+}
+.code-navigation-confirm {
+  padding: 4px 12px 12px;
+  overflow-wrap: anywhere;
+}
+.code-navigation-results {
+  padding: 6px 10px 12px;
+}
+.code-navigation-results h3 {
+  font-size: 12px;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-navigation-results button {
+  justify-content: flex-start;
+  width: 100%;
+}
+.code-navigation-results code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

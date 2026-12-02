@@ -158,3 +158,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Optional code navigation tools / 可选代码导航工具
+
+uBench downloads Eclipse JDT LS (EPL-2.0) and Pyright (MIT) on request from
+the upstream archives listed in components/navigation/catalog.json.
+The archives retain their original license and notice files.
+
+uBench 按需从 components/navigation/catalog.json 记录的上游归档下载
+Eclipse JDT LS（EPL-2.0）和 Pyright（MIT），归档保留其原始许可及声明文件。
+
+https://github.com/eclipse-jdtls/eclipse.jdt.ls
+https://github.com/microsoft/pyright

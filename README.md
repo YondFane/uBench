@@ -50,6 +50,10 @@ account.
    bottom of the left rail. Review output below the editor and inspect changes in **Git** on the
    right.
 
+Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
+definitions and usages in local Maven and Python projects.
+[Code navigation guide](docs/features.md#java-and-python-code-navigation)
+
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
 Session** terminates the selected process.
 

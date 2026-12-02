@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use utermd_local::daemon::{Client, Operation, Reply, SessionSpec, TaskSession};
 use utermd_local::tasks::{Launch, Step, TaskInfo};
 
@@ -308,6 +308,27 @@ fn module_name(value: &str) -> bool {
                 })
         })
 }
+pub(crate) fn navigation_interpreter(app: &tauri::AppHandle, directory: &Path) -> Result<PathBuf> {
+    let config = configuration(&config_path(app)?, directory)?.project;
+    if !config.interpreter.is_empty() {
+        let executable = PathBuf::from(config.interpreter);
+        if executable.is_absolute() && executable.is_file() {
+            return Ok(executable);
+        }
+        bail!("NAVIGATION_PYTHON_REQUIRED");
+    }
+    let executable = if cfg!(windows) {
+        "Scripts/python.exe"
+    } else {
+        "bin/python"
+    };
+    [".venv", "venv"]
+        .into_iter()
+        .map(|name| directory.join(name).join(executable))
+        .find(|path| path.is_file())
+        .context("NAVIGATION_PYTHON_REQUIRED")
+}
+
 fn project_info(root: &Path) -> Result<ProjectInfo> {
     let mut pending = vec![(root.to_owned(), 0)];
     let mut candidates = Vec::new();
@@ -588,8 +609,13 @@ pub async fn python_save_configuration(
     revision: String,
     config: RunConfig,
 ) -> Result<Configuration, String> {
-    blocking(move || save_configuration(&config_path(&app)?, &root(&directory)?, &revision, config))
-        .await
+    blocking(move || {
+        let configuration =
+            save_configuration(&config_path(&app)?, &root(&directory)?, &revision, config)?;
+        let _ = app.emit("navigation-configuration-changed", "python");
+        Ok(configuration)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn python_detect_interpreters(

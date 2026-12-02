@@ -16,6 +16,7 @@ mod github;
 mod global_agent_config;
 mod java;
 mod java_components;
+mod navigation;
 mod notes;
 mod project_search;
 mod projects;
@@ -419,6 +420,7 @@ fn main() {
         .manage(database::DatabaseState::default())
         .manage(database_components::Components::default())
         .manage(java_components::Components::default())
+        .manage(navigation::Navigation::default())
         .invoke_handler(tauri::generate_handler![
             sessions::project_run_summary,
             sessions::project_run_list,
@@ -444,6 +446,12 @@ fn main() {
             java::java_start,
             java::java_stop,
             java_components::java_components,
+            java_components::navigation_components,
+            navigation::navigation_start,
+            navigation::navigation_sync,
+            navigation::navigation_query,
+            navigation::navigation_source,
+            navigation::navigation_stop,
             database_components::database_components,
             database::database_connect,
             database::database_request,
@@ -674,6 +682,7 @@ fn main() {
                 _ => {}
             }
             if matches!(event, tauri::RunEvent::Exit) {
+                handle.state::<navigation::Navigation>().stop_all();
                 handle.state::<ssh_tunnels::SshTunnels>().stop();
                 handle.state::<redis::RedisState>().stop();
                 handle.state::<database::DatabaseState>().stop();

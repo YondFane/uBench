@@ -33,6 +33,19 @@ import { isDirty, editorText, documentText, openFilePath } from "../lib/file-doc
 import type { OpenFile } from "../lib/file-document";
 import type { useFileDocument } from "../lib/useFileDocument";
 
+import {
+  codeOffset,
+  codePosition,
+  useCodeNavigation,
+  type NavigationQuery,
+} from "../lib/code-navigation";
+import {
+  NavigationDialogs,
+  NavigationMenu,
+  NavigationToolbar,
+  type NavigationAnchor,
+} from "./CodeNavigation";
+
 const PdfReader = lazy(() =>
   import("./PdfReader").then((module) => ({ default: module.PdfReader })),
 );
@@ -53,10 +66,11 @@ export function CodeEditor({
   filePresentation = false,
   gitBlame = null,
   gitBlameError = "",
+  navigation,
 }: {
   document: Pick<
     OpenFile,
-    "id" | "text" | "path" | "readonly" | "line_ending" | "bom" | "line" | "jump"
+    "id" | "text" | "path" | "readonly" | "line_ending" | "bom" | "line" | "range" | "jump"
   >;
   blocked: boolean;
   change: (text: string) => void;
@@ -73,6 +87,10 @@ export function CodeEditor({
   filePresentation?: boolean;
   gitBlame?: LineBlame | null;
   gitBlameError?: string;
+  navigation?: {
+    query: (query: NavigationQuery, view: EditorView, offset?: number) => boolean;
+    menu: (view: EditorView, event?: MouseEvent) => boolean;
+  };
 }) {
   const uiLanguage = useUiLanguage();
 
@@ -95,8 +113,8 @@ export function CodeEditor({
   const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
-  const latest = useRef({ change, save, close });
-  latest.current = { change, save, close };
+  const latest = useRef({ change, save, close, navigation });
+  latest.current = { change, save, close, navigation };
   const editable = useRef(new Compartment());
   const language = useRef(new Compartment());
   const [selection, setSelection] = useState({ documentId: document.id, line: 1, column: 1 });
@@ -129,7 +147,44 @@ export function CodeEditor({
             }),
             EditorState.phrases.of(editorPhrases()),
           ]),
+          EditorView.domEventHandlers({
+            mousedown(event, view) {
+              if (event.button === 2) return latest.current.navigation?.menu(view, event) ?? false;
+              const target = event.target;
+              const modifier = navigator.platform.startsWith("Mac") ? event.metaKey : event.ctrlKey;
+              if (
+                event.button !== 0 ||
+                !modifier ||
+                event.shiftKey ||
+                event.altKey ||
+                !(target instanceof Element) ||
+                !target.closest(".cm-content")
+              )
+                return false;
+              const offset = view.posAtCoords({ x: event.clientX, y: event.clientY });
+              return (
+                offset !== null &&
+                (latest.current.navigation?.query("definition", view, offset) ?? false)
+              );
+            },
+            contextmenu(event, view) {
+              return latest.current.navigation?.menu(view, event) ?? false;
+            },
+          }),
           keymap.of([
+            {
+              key: "F12",
+              run: (view) => latest.current.navigation?.query("definition", view) ?? false,
+            },
+            {
+              key: "Mod-F12",
+              run: (view) => latest.current.navigation?.query("implementation", view) ?? false,
+            },
+            {
+              key: "Shift-F12",
+              run: (view) => latest.current.navigation?.query("references", view) ?? false,
+            },
+            { key: "Shift-F10", run: (view) => latest.current.navigation?.menu(view) ?? false },
             {
               key: "Mod-s",
               run: () => {
@@ -264,12 +319,14 @@ export function CodeEditor({
     const view = controls.current;
     if (!view || !document.line) return;
     const line = view.state.doc.line(Math.min(view.state.doc.lines, Math.max(1, document.line)));
+    const anchor = document.range ? codeOffset(view, document.range.start) : line.from;
+    const head = document.range ? codeOffset(view, document.range.end) : line.to;
     view.dispatch({
-      selection: { anchor: line.from, head: line.to },
-      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      selection: { anchor, head },
+      effects: EditorView.scrollIntoView(anchor, { y: "center" }),
     });
     view.focus();
-  }, [document.id, document.line, document.jump]);
+  }, [document.id, document.line, document.range, document.jump]);
   const {
     placement: gitLinePlacement,
     measured: gitLineMeasured,
@@ -422,6 +479,10 @@ export function FileEditor({
 
   const { document } = editor;
   const view = useRef<EditorView | null>(null);
+  const codeNavigation = useCodeNavigation(editor, projectDirectory, repositoryRevision);
+  const [navigationAnchor, setNavigationAnchor] = useState<NavigationAnchor>();
+  useEffect(() => setNavigationAnchor(undefined), [document?.id, projectDirectory]);
+
   const [preview, setPreview] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const markdownArticle = useRef<HTMLElement | null>(null);
@@ -520,10 +581,15 @@ export function FileEditor({
             ? tx("正在保存…")
             : isDirty(document)
               ? tx("未保存")
-              : document.readonly
-                ? tx("只读")
-                : tx("已保存")}
+              : document.dependency
+                ? document.path.toLowerCase().endsWith(".pyi")
+                  ? tx("类型存根，只读")
+                  : tx("依赖源码，只读")
+                : document.readonly
+                  ? tx("只读")
+                  : tx("已保存")}
         </span>
+        <NavigationToolbar navigation={codeNavigation} />
         {(isMarkdown || isHtml) && (
           <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
             {preview ? tx("编辑") : tx("预览")}
@@ -601,9 +667,11 @@ export function FileEditor({
             </button>
           </>
         )}
-        <button disabled={editor.transitioning} onClick={() => void editor.reload()}>
-          {tx("重新读取")}
-        </button>
+        {!document.dependency && (
+          <button disabled={editor.transitioning} onClick={() => void editor.reload()}>
+            {tx("重新读取")}
+          </button>
+        )}
       </header>
       {fontError && (
         <p className="editor-error" role="alert">
@@ -653,6 +721,37 @@ export function FileEditor({
               lineWrapping={codeFile ? settings.codeLineWrapping : true}
               gitBlame={blame}
               gitBlameError={gitBlameError}
+              navigation={
+                codeNavigation.language && !editor.transitioning && !editor.pending
+                  ? {
+                      query(query, view, offset = view.state.selection.main.head) {
+                        if (query === "implementation" && codeNavigation.language !== "java")
+                          return false;
+                        codeNavigation.runQuery(query, codePosition(view, offset));
+                        return true;
+                      },
+                      menu(view, event) {
+                        if (
+                          event &&
+                          (!(event.target instanceof Element) ||
+                            !event.target.closest(".cm-content"))
+                        )
+                          return false;
+                        const offset = event
+                          ? view.posAtCoords({ x: event.clientX, y: event.clientY })
+                          : view.state.selection.main.head;
+                        if (offset === null) return false;
+                        const point = event
+                          ? { x: event.clientX, y: event.clientY }
+                          : view.coordsAtPos(offset);
+                        const x = point && "x" in point ? point.x : (point?.left ?? 0);
+                        const y = point && "y" in point ? point.y : (point?.bottom ?? 0);
+                        setNavigationAnchor({ x, y, position: codePosition(view, offset) });
+                        return true;
+                      },
+                    }
+                  : undefined
+              }
             />
           </div>
           {preview && isHtml && <StaticHtmlPreview key={document.id} file={document} />}
@@ -692,6 +791,22 @@ export function FileEditor({
           )}
         </>
       )}
+      {codeNavigation.error && (
+        <p className="editor-error" role="alert">
+          {codeNavigation.error}
+        </p>
+      )}
+      {navigationAnchor && codeNavigation.language && (
+        <NavigationMenu
+          anchor={navigationAnchor}
+          navigation={codeNavigation}
+          close={() => {
+            setNavigationAnchor(undefined);
+            view.current?.focus();
+          }}
+        />
+      )}
+      <NavigationDialogs navigation={codeNavigation} />
     </section>
   );
 }

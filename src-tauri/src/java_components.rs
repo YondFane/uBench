@@ -32,7 +32,12 @@ pub struct Status {
     items: Vec<Item>,
     busy: bool,
 }
-fn catalog() -> Result<HashMap<String, Artifact>> {
+fn catalog(navigation: bool) -> Result<HashMap<String, Artifact>> {
+    if navigation {
+        return Ok(serde_json::from_str(include_str!(
+            "../../components/navigation/catalog.json"
+        ))?);
+    }
     if !cfg!(any(windows, target_os = "macos")) {
         bail!("JAVA_PLATFORM_UNSUPPORTED");
     }
@@ -56,9 +61,9 @@ fn catalog() -> Result<HashMap<String, Artifact>> {
         .cloned()
         .context("JAVA_PLATFORM_UNSUPPORTED")
 }
-fn status(app: &tauri::AppHandle) -> Result<Status> {
+fn status(app: &tauri::AppHandle, navigation: bool) -> Result<Status> {
     let root = crate::java::managed_root(app)?;
-    let mut items: Vec<_> = catalog()?
+    let mut items: Vec<_> = catalog(navigation)?
         .into_iter()
         .map(|(id, artifact)| {
             let installed = tool_installed(&root, &id);
@@ -84,34 +89,52 @@ fn status(app: &tauri::AppHandle) -> Result<Status> {
         busy: app.state::<Components>().busy.load(Ordering::SeqCst),
     })
 }
-fn tool_executable(id: &str) -> &'static str {
-    if id == "maven" {
-        if cfg!(windows) {
-            "mvn.cmd"
-        } else {
-            "mvn"
+fn tool_present(home: &Path, id: &str) -> bool {
+    match id {
+        "jdtls" => home.join("plugins").is_dir() && home.join("config_win/config.ini").is_file(),
+        "pyright" => {
+            home.join("langserver.index.js").is_file()
+                && home.join("dist/typeshed-fallback/stdlib").is_dir()
         }
-    } else if cfg!(windows) {
-        "javac.exe"
-    } else {
-        "javac"
+        "maven" => home
+            .join(if cfg!(windows) {
+                "bin/mvn.cmd"
+            } else {
+                "bin/mvn"
+            })
+            .is_file(),
+        _ => home
+            .join(if cfg!(windows) {
+                "bin/javac.exe"
+            } else {
+                "bin/javac"
+            })
+            .is_file(),
     }
+}
+pub(crate) fn navigation_home(app: &tauri::AppHandle, id: &str) -> Result<PathBuf> {
+    let artifact = catalog(true)?
+        .remove(id)
+        .context("NAVIGATION_COMPONENT_REQUIRED")?;
+    let root = crate::java::managed_root(app)?.join(id);
+    let home = fs::read_to_string(root.join("home.txt"))
+        .map_err(|_| anyhow::anyhow!("NAVIGATION_COMPONENT_REQUIRED"))?;
+    let home = PathBuf::from(home.trim()).canonicalize()?;
+    if !home.starts_with(root.join(artifact.sha256).canonicalize()?) || !tool_present(&home, id) {
+        bail!("NAVIGATION_COMPONENT_REQUIRED");
+    }
+    Ok(home)
 }
 fn tool_installed(root: &Path, id: &str) -> bool {
     fs::read_to_string(root.join(id).join("home.txt"))
         .ok()
-        .is_some_and(|home| {
-            Path::new(home.trim())
-                .join("bin")
-                .join(tool_executable(id))
-                .is_file()
-        })
+        .is_some_and(|home| tool_present(Path::new(home.trim()), id))
 }
 fn find_tool_home(root: &Path, id: &str, depth: usize) -> Option<PathBuf> {
     if depth > MAX_TOOL_HOME_DEPTH {
         return None;
     }
-    if root.join("bin").join(tool_executable(id)).is_file() {
+    if tool_present(root, id) {
         return Some(root.into());
     }
     for entry in fs::read_dir(root)
@@ -127,8 +150,15 @@ fn find_tool_home(root: &Path, id: &str, depth: usize) -> Option<PathBuf> {
     }
     None
 }
-async fn install(app: &tauri::AppHandle, id: &str, source: Option<PathBuf>) -> Result<()> {
-    let artifact = catalog()?.remove(id).context("JAVA_COMPONENT_MISSING")?;
+async fn install(
+    app: &tauri::AppHandle,
+    id: &str,
+    source: Option<PathBuf>,
+    navigation: bool,
+) -> Result<()> {
+    let artifact = catalog(navigation)?
+        .remove(id)
+        .context("JAVA_COMPONENT_MISSING")?;
     let root = crate::java::managed_root(app)?;
     fs::create_dir_all(&root)?;
     let downloaded = if source.is_none() {
@@ -231,7 +261,7 @@ fn install_archive(
             &artifact.filename,
             stage.path(),
             MAX_EXTRACTED_BYTES,
-            true,
+            !matches!(id, "jdtls" | "pyright"),
         )?;
         if cancelled.load(Ordering::SeqCst) {
             bail!("DB_COMPONENT_CANCELLED");
@@ -240,7 +270,7 @@ fn install_archive(
         fs::rename(stage.path(), &destination)?;
     }
     let home = find_tool_home(&destination, id, 0).context("JAVA_COMPONENT_INVALID")?;
-    if id != "maven" {
+    if !matches!(id, "maven" | "jdtls" | "pyright") {
         crate::java::probe(&home)?;
     }
     if cancelled.load(Ordering::SeqCst) {
@@ -260,8 +290,26 @@ pub async fn java_components(
     action: String,
     id: Option<String>,
 ) -> Result<Status, String> {
+    component_action(app, action, id, false).await
+}
+
+#[tauri::command]
+pub async fn navigation_components(
+    app: tauri::AppHandle,
+    action: String,
+    id: Option<String>,
+) -> Result<Status, String> {
+    component_action(app, action, id, true).await
+}
+
+async fn component_action(
+    app: tauri::AppHandle,
+    action: String,
+    id: Option<String>,
+    navigation: bool,
+) -> Result<Status, String> {
     if action == "status" {
-        return tauri::async_runtime::spawn_blocking(move || status(&app))
+        return tauri::async_runtime::spawn_blocking(move || status(&app, navigation))
             .await
             .map_err(|_| "JAVA_OPERATION_FAILED")?
             .map_err(|error| error.to_string());
@@ -270,14 +318,14 @@ pub async fn java_components(
         app.state::<Components>()
             .cancelled
             .store(true, Ordering::SeqCst);
-        return status(&app).map_err(|error| error.to_string());
+        return status(&app, navigation).map_err(|error| error.to_string());
     }
     if !["install", "import"].contains(&action.as_str()) {
         return Err("JAVA_TASK_INVALID".into());
     }
     let source = if action == "import" {
         let Some(path) = app.dialog().file().blocking_pick_file() else {
-            return status(&app).map_err(|error| error.to_string());
+            return status(&app, navigation).map_err(|error| error.to_string());
         };
         Some(path.into_path().map_err(|_| "JAVA_PROJECT_INVALID")?)
     } else {
@@ -293,12 +341,12 @@ pub async fn java_components(
         return Err("JAVA_TASK_BUSY".into());
     }
     components.cancelled.store(false, Ordering::SeqCst);
-    let result = install(&app, &id, source).await;
+    let result = install(&app, &id, source, navigation).await;
     components.busy.store(false, Ordering::SeqCst);
     app.emit("java-components-changed", ())
         .map_err(|error| error.to_string())?;
     result.map_err(|error| error.to_string())?;
-    status(&app).map_err(|error| error.to_string())
+    status(&app, navigation).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

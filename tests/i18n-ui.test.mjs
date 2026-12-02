@@ -972,7 +972,7 @@ test("real settings tabs, commands and panels render in both languages without u
         const [database, maven, java] = toolTabs;
         assert.deepEqual(
           toolTabs.map((tab) => tab.textContent),
-          ["Database components", "Maven settings", "Java development tools"],
+          ["Database components", "Maven settings", "Java development tools", "Code navigation"],
         );
         const navigation = [...host.querySelectorAll(".settings-layout nav button")];
         assert.ok(

@@ -1,0 +1,16 @@
+{
+  "jdtls": {
+    "version": "1.61.0",
+    "filename": "jdt-language-server-1.61.0-202609031315.tar.gz",
+    "url": "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz",
+    "sha256": "338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64",
+    "size": 51037522
+  },
+  "pyright": {
+    "version": "1.1.414",
+    "filename": "pyright-1.1.414.tgz",
+    "url": "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz",
+    "sha256": "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42",
+    "size": 4226827
+  }
+}
