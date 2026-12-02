@@ -85,7 +85,8 @@ test("Git history shows full messages, metadata and files without stale commit r
     }
     if (command === "git_selection_files")
       return args.commits.includes(commits[0].id) ? [combinedFile] : [];
-    if (command === "git_selection_diff") return { text: "combined file diff", truncated: false };
+    if (command === "git_selection_diff")
+      return { text: "@@ -1 +1 @@\n-before\n+combined file diff", truncated: false };
     if (command === "git_diff")
       return {
         text: "@@ -1,3 +1,3 @@\n-before\n+after\n context\n-previous\n+next",
@@ -326,13 +327,19 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(central().querySelector(".git-file"), null);
         assert.equal(central().querySelector(".git-list-area").hidden, true);
         assert.equal(central().querySelector(".git-changes-view"), null);
+        assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.ok(central().querySelector('[aria-label="Next change"]'));
         await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
         assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
+        assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').dataset.path,
           files[0].path,
         );
+        await click('.git-comparison-view [aria-label="Switch to unified diff"]');
+        await altArrow(central().querySelector(".git-diff"), "ArrowRight");
+        assert.equal(central().querySelector(".git-diff-path").textContent, files[1].path);
+        assert.ok(central().querySelector(".git-unified-diff"));
         await click('.git-comparison-view [aria-label="Close diff"]');
         assert.equal(central(), null);
 
@@ -389,6 +396,7 @@ test("Git history shows full messages, metadata and files without stale commit r
         await showMenu(document.querySelector(historyRow(0)));
         await click('[role="menuitem"]');
         assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
+        assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').dataset.path,
           files[0].path,
@@ -406,6 +414,7 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(right().querySelectorAll(".git-file").length, 1);
         await click(".git-dock-details .git-file");
         assert.equal(central().querySelector(".git-file"), null);
+        assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').title,
           "old.js → src/中文 file.ts",

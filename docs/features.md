@@ -1904,10 +1904,13 @@ File comparisons open by default as a closable Git/file-name tab in the central 
 terminal or file hides the comparison while retaining its tab; selecting the comparison tab restores
 it.
 
-A file selected in **Commit details** opens its diff across the full central pane. Use the file list
-at the bottom to choose another file. Toolbar buttons and keyboard shortcuts that switch files also
-update the selection in **Commit details**. **View commit diff** opens the first changed file when
-no file is specified.
+A file selected in **Commit details** opens its diff across the full central pane. Text changes open
+in **Linked diff** by default. Use the diff toolbar to change the layout. The selected layout stays
+in effect while browsing files in the same comparison.
+
+Use the file list at the bottom to choose another file. Toolbar buttons and keyboard shortcuts that
+switch files also update the selection in **Commit details**. **View commit diff** opens the first
+changed file when no file is specified.
 
 For branch comparisons, right-click a file in the comparison list or press Shift+F10 for the same
 file actions as in **Commit details**. Click a file to open its diff.
@@ -1979,9 +1982,10 @@ remains resizable in central display mode.
   isolated Linux Tauri window with a real Git repository verifies scrolling to change blocks in each
   view, including synchronized linked panes, and switching files from code or list focus. A Linux
   commit-history fixture verifies the full-width diff, selection sync with **Commit details**,
-  toolbar and shortcut navigation, closing the diff, and opening the first changed file. Component
-  tests also cover diffs for multiple selected commits. Native macOS and Windows checks remain
-  pending.
+  toolbar and shortcut navigation, closing the diff, and opening the first changed file. The Linux
+  check also verifies the default linked layout and retention of a manually selected layout when
+  switching files. Component tests cover the linked default for multiple selected commits. Native
+  macOS and Windows checks remain pending.
 
 - An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
   using a temporary Git repository. Checks covered context-based scrolling from both columns, change

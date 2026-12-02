@@ -243,7 +243,7 @@ export function GitPanel({
   const sideBySide = tab === "changes" ? selection !== unifiedChange : preferredSideBySide;
   const diffSplit = useRef(50);
   const [diffWrap, setDiffWrap] = useState(false);
-  const [showLinkedDiff, setShowLinkedDiff] = useState(false);
+  const [showLinkedDiff, setShowLinkedDiff] = useState(commitComparison);
   const [linkedWrap, setLinkedWrap] = useState(true);
   const [activeBlock, setActiveBlock] = useState(0);
   const diffContentRef = useRef<GitDiffContentHandle>(null);
