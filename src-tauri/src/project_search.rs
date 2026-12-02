@@ -1,4 +1,4 @@
-use crate::files::{read_bytes, resolve, walker};
+use crate::files::{read_bytes, resolve, walker, TEXT_LIMIT};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -12,12 +12,41 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::{ipc::Channel, Manager};
 
-const FILE_LIMIT: usize = 512 * 1024;
-const SCAN_LIMIT: usize = 32 * 1024 * 1024;
 const RESULT_LIMIT: usize = 300;
 const SNIPPET_LENGTH: usize = 240;
 const BATCH_SIZE: usize = 32;
-const SCAN_TIME: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SearchScope {
+    Quick,
+    #[default]
+    Standard,
+    Deep,
+}
+
+struct SearchLimits {
+    file_bytes: usize,
+    total_bytes: usize,
+    entries: usize,
+    time: Duration,
+}
+
+impl SearchScope {
+    fn limits(self) -> SearchLimits {
+        let (file_kib, total_mib, entries, seconds) = match self {
+            Self::Quick => (512, 32, 30_000, 3),
+            Self::Standard => (1024, 64, 60_000, 5),
+            Self::Deep => (TEXT_LIMIT / 1024, 256, 120_000, 10),
+        };
+        SearchLimits {
+            file_bytes: file_kib * 1024,
+            total_bytes: total_mib * 1024 * 1024,
+            entries,
+            time: Duration::from_secs(seconds),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +61,8 @@ pub(crate) struct SearchOptions {
     pub regex: bool,
     #[serde(default)]
     pub mask: String,
+    #[serde(default)]
+    pub scope: SearchScope,
 }
 
 #[derive(Serialize)]
@@ -185,6 +216,7 @@ pub(crate) fn scan(
     let (root, _) = resolve(directory, "")?;
     let matcher = Matcher::new(options)?;
     let masks = file_masks(&options.mask)?;
+    let limits = options.scope.limits();
     let mut summary = SearchSummary::default();
     if options.content && options.query.is_empty() {
         return Ok(summary);
@@ -194,7 +226,7 @@ pub(crate) fn scan(
     let mut last_batch = None;
     let mut batch = Vec::new();
     let mut count = 0;
-    let mut bytes_remaining = SCAN_LIMIT;
+    let mut bytes_remaining = limits.total_bytes;
     let mut push = |hit: SearchMatch| {
         count += 1;
         batch.push(hit);
@@ -213,7 +245,7 @@ pub(crate) fn scan(
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        if index >= 30_000 || started.elapsed() >= SCAN_TIME {
+        if index >= limits.entries || started.elapsed() >= limits.time {
             summary.partial = true;
             break;
         }
@@ -249,7 +281,7 @@ pub(crate) fn scan(
             }
             Matcher::Content(pattern) => {
                 let bytes = match item.path().canonicalize() {
-                    Ok(path) if path.starts_with(&root) => read_bytes(&path, FILE_LIMIT),
+                    Ok(path) if path.starts_with(&root) => read_bytes(&path, limits.file_bytes),
                     _ => Err("文件路径无效。".into()),
                 };
                 let Ok(bytes) = bytes else {
@@ -268,7 +300,7 @@ pub(crate) fn scan(
                     if cancelled.load(Ordering::Relaxed) {
                         break 'scan;
                     }
-                    if started.elapsed() >= SCAN_TIME {
+                    if started.elapsed() >= limits.time {
                         summary.partial = true;
                         break 'scan;
                     }
@@ -405,7 +437,7 @@ fn preview(
     options: &SearchOptions,
 ) -> Result<SearchPreview, String> {
     let (_, target) = resolve(directory, path)?;
-    let bytes = read_bytes(&target, FILE_LIMIT)?;
+    let bytes = read_bytes(&target, options.scope.limits().file_bytes)?;
     let text = utf8_text(&bytes).ok_or("此文件无法显示文本预览。")?;
     let matcher = Matcher::new(options)?;
     let start = line.saturating_sub(9);
@@ -462,6 +494,7 @@ mod tests {
             whole_word: false,
             regex: false,
             mask: String::new(),
+            scope: SearchScope::Standard,
         }
     }
 
@@ -534,6 +567,40 @@ mod tests {
         .unwrap();
         assert_eq!(sizes, [1]);
         assert!(stopped.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn wider_scopes_search_and_preview_larger_files() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().to_str().unwrap();
+        for (name, size) in [("medium.txt", 768 * 1024), ("large.txt", 1536 * 1024)] {
+            std::fs::write(
+                fixture.path().join(name),
+                format!("needle\n{}", "x".repeat(size)),
+            )
+            .unwrap();
+        }
+        let mut request = options("needle");
+        for (scope, skipped) in [
+            (SearchScope::Quick, 2),
+            (SearchScope::Standard, 1),
+            (SearchScope::Deep, 0),
+        ] {
+            request.scope = scope;
+            let mut hits = Vec::new();
+            let summary = scan(root, &request, &AtomicBool::new(false), |batch| {
+                hits.extend(batch);
+                true
+            })
+            .unwrap();
+            assert!(!summary.partial);
+            assert_eq!(summary.skipped, skipped);
+            assert_eq!(hits.len(), 2 - skipped);
+            for hit in hits {
+                let result = preview(root, &hit.path, hit.line, &hit.text, &request).unwrap();
+                assert!(!result.changed);
+            }
+        }
     }
 
     #[test]

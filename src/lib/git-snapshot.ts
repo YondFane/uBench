@@ -5,6 +5,11 @@ export interface GitChange {
   working: string;
 }
 
+export interface GitSelectionChange extends GitChange {
+  before: string | null;
+  after: string | null;
+}
+
 export interface GitSnapshot {
   root: string;
   branch: string;

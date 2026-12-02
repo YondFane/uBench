@@ -41,6 +41,7 @@ export const commands = [
 ] as const;
 export type CommandId = (typeof commands)[number][0];
 export type FontSizeSetting = "fontSize" | "fileFontSize" | "gitDiffFontSize" | "noteFontSize";
+export type ProjectSearchScope = "quick" | "standard" | "deep";
 export const defaultMonospaceFont = '"Cascadia Code", "SFMono-Regular", Consolas, monospace';
 export interface Settings {
   automaticUpdates: boolean;
@@ -81,6 +82,7 @@ export interface Settings {
   defaultAgent: string;
   enabledAgents: string[];
   projectOrder: "manual" | "name";
+  projectSearchScope: ProjectSearchScope;
   showSshConnections: boolean;
   showRedisConnections: boolean;
   showDatabaseConnections: boolean;
@@ -128,6 +130,7 @@ export const defaults: Settings = {
   defaultAgent: "codex",
   enabledAgents: [],
   projectOrder: "manual",
+  projectSearchScope: "standard",
   showSshConnections: true,
   showRedisConnections: true,
   showDatabaseConnections: true,
@@ -280,6 +283,10 @@ export function readSettings(raw: string | null): Settings {
       parsed.noteLineWrapping === undefined ? defaults.noteLineWrapping : parsed.noteLineWrapping,
     automaticUpdates: parsed.automaticUpdates === undefined ? false : parsed.automaticUpdates,
     fileTabLimit: parsed.fileTabLimit === undefined ? defaults.fileTabLimit : parsed.fileTabLimit,
+    projectSearchScope:
+      parsed.projectSearchScope === undefined
+        ? defaults.projectSearchScope
+        : parsed.projectSearchScope,
     enabledAgents: parsed.enabledAgents === undefined ? [] : parsed.enabledAgents,
     showSshConnections:
       parsed.showSshConnections === undefined
@@ -357,6 +364,7 @@ export function readSettings(raw: string | null): Settings {
     ) ||
     new Set(v.enabledAgents).size !== v.enabledAgents.length ||
     !["manual", "name"].includes(v.projectOrder) ||
+    !["quick", "standard", "deep"].includes(v.projectSearchScope) ||
     typeof v.usageRemote !== "boolean" ||
     !Number.isInteger(v.usageRefreshInterval) ||
     !finite(v.usageRefreshInterval, 10, 3600) ||

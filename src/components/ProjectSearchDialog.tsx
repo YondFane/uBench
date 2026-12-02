@@ -14,6 +14,8 @@ import {
 import { fileCodeHighlightStyle, fileLanguage } from "../lib/file-code";
 import { displayLocalPath } from "../lib/file-target";
 import { localizeMessage, tx } from "../lib/i18n";
+import { useSettings } from "../lib/SettingsContext";
+import type { ProjectSearchScope } from "../lib/settings";
 import { useDialogBackdrop } from "../lib/useDialogBackdrop";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -32,6 +34,7 @@ type SearchOptions = {
   wholeWord: boolean;
   regex: boolean;
   mask: string;
+  scope: ProjectSearchScope;
 };
 type Summary = { partial: boolean; skipped: number };
 type SearchEvent =
@@ -185,6 +188,7 @@ export function ProjectSearchDialog({
   directory,
   label,
   light,
+  mac,
   close,
   open,
   fallbackFocus,
@@ -192,11 +196,15 @@ export function ProjectSearchDialog({
   directory: string;
   label: string;
   light: boolean;
+  mac: boolean;
   close: () => void;
   open: (path: string, line?: number) => void;
   fallbackFocus: () => HTMLElement | null;
 }) {
   useUiLanguage();
+  const { settings, save } = useSettings();
+  const scope = settings.projectSearchScope;
+  const [scopeError, setScopeError] = useState("");
   const title = useId();
   const resultId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -235,8 +243,9 @@ export function ProjectSearchDialog({
       wholeWord: content && wholeWord,
       regex: content && regex,
       mask,
+      scope,
     }),
-    [query, content, sensitive, wholeWord, regex, mask],
+    [query, content, sensitive, wholeWord, regex, mask, scope],
   );
   const current =
     !composing && result?.options === options && result.revision === revision ? result : null;
@@ -486,6 +495,26 @@ export function ProjectSearchDialog({
       <header className="project-search-header">
         <h2 id={title}>{tx("项目搜索")}</h2>
         <span title={displayLocalPath(directory)}>{label}</span>
+        <label className="project-search-scope">
+          {tx("搜索范围")}
+          <select
+            value={scope}
+            onChange={(event) => {
+              const next = event.currentTarget.value as ProjectSearchScope;
+              try {
+                save({ ...settings, projectSearchScope: next }, mac);
+                setSelectedKey("");
+                setScopeError("");
+              } catch (reason) {
+                setScopeError(String(reason));
+              }
+            }}
+          >
+            <option value="quick">{tx("快速")}</option>
+            <option value="standard">{tx("标准")}</option>
+            <option value="deep">{tx("深度")}</option>
+          </select>
+        </label>
         <button type="button" className="dialog-close" aria-label={tx("关闭搜索")} onClick={close}>
           <ToolbarIcon name="close" plain />
         </button>
@@ -645,6 +674,11 @@ export function ProjectSearchDialog({
           {current?.error && (
             <p role="alert" className="project-search-message">
               {localizeMessage(current.error)}
+            </p>
+          )}
+          {scopeError && (
+            <p role="alert" className="project-search-message">
+              {tx("无法保存搜索范围：{p0}", { p0: localizeMessage(scopeError) })}
             </p>
           )}
           {!!current?.summary?.skipped && (

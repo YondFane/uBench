@@ -340,6 +340,19 @@ test("automatic updates are opt-in and compatible with previous settings", () =>
   );
 });
 
+test("project search scope defaults to standard and only accepts supported presets", () => {
+  const old = { ...defaults };
+  delete old.projectSearchScope;
+  assert.deepEqual(readSettings(JSON.stringify(old)), defaults);
+  for (const projectSearchScope of ["quick", "standard", "deep"]) {
+    assert.equal(
+      readSettings(JSON.stringify({ ...old, projectSearchScope })).projectSearchScope,
+      projectSearchScope,
+    );
+  }
+  assert.throws(() => readSettings(JSON.stringify({ ...old, projectSearchScope: "unlimited" })));
+});
+
 test("file and diff font sizes upgrade old settings and validate independently", () => {
   const old = { ...defaults };
   delete old.fileFontSize;

@@ -1853,9 +1853,13 @@ default widths.
 
 Select a commit to see its changed files, full message, hash, author and time on the right. Hold
 Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on Windows
-and Linux and click to add or remove individual commits. The right pane groups files by commit and
-shows the selection count. Click a file to open the diff from that commit, including when the same
-path appears in several groups.
+and Linux and click to add or remove individual commits. The right pane shows a single file tree for
+the selected commits, with the commit details below. Click a file to compare its state before the
+earliest selected change with its state after the latest selected change.
+
+The tree combines repeated edits and consecutive renames. A file disappears from the list when the
+selected changes restore its original state. The tree includes only files touched by the selected
+commits.
 
 To open the commit comparison, right-click the commit or press Shift+F10 and choose **View commit
 diff**. For a branch, use **Compare with current branch** or **Compare with working directory** in
@@ -1884,10 +1888,11 @@ The dock component check verifies the header and tooltip with simulated Windows 
 Git history requests retain the original path. File menu tests cover both lists using a simulated
 Windows checkout. They verify renamed paths, file names and the selected project boundary.
 
-The component test covers range selection, individual toggles and opening diffs for a path shared by
-multiple commits. An isolated Linux Tauri window with a real Git repository verifies Ctrl and Shift
-clicks, grouped files, the diff from each selected commit and clearing the selection when switching
-branches. Native macOS and Windows multi-selection checks remain pending.
+The component test covers range selection, individual toggles, the combined tree and opening a
+combined diff. A real Git fixture covers the before and after versions, skipped commits, chains of
+renames and reverted changes. An isolated Linux Tauri window verifies Ctrl and Shift clicks, the
+combined tree, its file diffs and clearing selections when switching branches. Native macOS and
+Windows multi-selection checks remain pending.
 
 An isolated Linux Tauri window with a real Git repository verifies both menus, clipboard contents,
 opening the working copy, the missing-file error, keyboard focus and viewport placement. Native
@@ -2297,12 +2302,19 @@ is a subdirectory of a Git repository.
   changed, use Search again to refresh its location. Opening a result uses the editor's existing
   tabs and draft protection.
 
-Search reads one file at a time after a short typing delay and displays results in batches. One
-search worker handles the latest request. Changing the query, switching projects or closing the
-dialog cancels the old search. The scan respects Git ignore rules, skips hidden files and uses the
-selected root. It reads up to 512 KiB per text file, with a 32 MiB cumulative read budget, a
-three-second scan budget and a 300-result cap. The dialog identifies partial results and unreadable
-or oversized files.
+Use **Search scope** in the dialog header to choose Quick, Standard or Deep. The app saves the
+selection automatically and reruns the current query. Standard is the default.
+
+| Search scope |  Scan time | Entries | Per text file | Total content read |
+| ------------ | ---------: | ------: | ------------: | -----------------: |
+| Quick        |  3 seconds |  30,000 |       512 KiB |             32 MiB |
+| Standard     |  5 seconds |  60,000 |         1 MiB |             64 MiB |
+| Deep         | 10 seconds | 120,000 |         2 MiB |            256 MiB |
+
+Search reads one file at a time after a short typing delay and displays up to 300 results in
+batches. Changing the query or scope, switching projects or closing the dialog cancels the old
+search. The scan respects Git ignore rules, skips hidden files and uses the selected root. The
+dialog identifies partial results and unreadable or oversized files.
 
 #### Validation and limits
 
@@ -2311,8 +2323,12 @@ or oversized files.
   syntax tokens and consistent colors in the read-only preview. Result coloring uses each returned
   excerpt. Syntax that depends on surrounding lines may display differently from the preview.
 - JavaScript and Rust tests cover matching, Unicode highlights, stale queries and previews, and
-  opening the selected line. The frontend suite passes 402 tests with 10 skipped. The Rust backend
-  passes 170 with 10 ignored.
+  opening the selected line. Tests also cover automatic saving, rerunning queries after a scope
+  change and reading larger files in each scope. The frontend suite passes 408 tests with 10
+  skipped. The Rust backend passes 192 with 10 ignored.
+- An isolated Linux Tauri window verifies all three scopes with real text files. It previews a
+  larger match in Deep, retains the selection after reopening and reloading, and keeps the control
+  visible in the header at 760 pixels.
 - An isolated Linux desktop app verifies the toolbar, shortcut, Files panel and command palette
   entries, a linked Git Worktree, an external edit that moves a match, and dark and narrow light
   layouts. Native macOS and Windows acceptance remains pending.

@@ -7804,22 +7804,17 @@ button:hover:not(:disabled) > .close-icon > circle {
   font-size: 11px;
   font-weight: 600;
 }
-.git-dock-commit-group + .git-dock-commit-group {
-  margin-top: 4px;
-  border-top: 1px solid var(--ui-border);
+.git-dock-commit-files summary {
+  cursor: pointer;
 }
-.git-dock-commit-group-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+.git-dock-commit-files summary:hover {
+  background: var(--ui-hover);
 }
-.git-dock-commit-group-heading code {
-  flex-shrink: 0;
+.git-dock-commit-files details[open] > summary .git-change-chevron {
+  transform: rotate(90deg);
 }
-.git-dock-commit-group-heading span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.git-dock-commit-files details > ul {
+  padding-inline-start: 16px;
 }
 .git-dock-commit-details {
   max-height: 45%;
@@ -7833,6 +7828,11 @@ button:hover:not(:disabled) > .close-icon > circle {
   margin: 4px 0 0;
   white-space: pre-wrap;
   font: inherit;
+}
+.git-dock-commit-details article + article {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--ui-border);
 }
 .git-dock-commit-details :is(code, pre) {
   user-select: text;
@@ -7928,6 +7928,23 @@ button:hover:not(:disabled) > .close-icon > circle {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.name-dialog .project-search-scope {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 7px;
+  margin: 0 auto;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+.project-search-scope select {
+  padding: 3px 6px;
+  font-size: inherit;
+}
+dialog.project-search-dialog .dialog-close {
+  margin-inline-start: 0;
 }
 .project-search-modes {
   gap: 4px;

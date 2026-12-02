@@ -1,4 +1,6 @@
-use crate::project_search::{scan, ProjectSearch, SearchMatch, SearchOptions, SearchSummary};
+use crate::project_search::{
+    scan, ProjectSearch, SearchMatch, SearchOptions, SearchScope, SearchSummary,
+};
 use base64::Engine;
 use ignore::WalkBuilder;
 use serde::Serialize;
@@ -743,6 +745,7 @@ fn search(
         whole_word: false,
         regex: false,
         mask: String::new(),
+        scope: SearchScope::Quick,
     };
     let mut matches = Vec::new();
     let summary = scan(directory, &options, &AtomicBool::new(false), |batch| {

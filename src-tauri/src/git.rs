@@ -8,6 +8,7 @@ const LIMIT: usize = 2 * 1024 * 1024;
 
 pub(crate) mod blame;
 pub(crate) mod commit;
+pub(crate) mod selection;
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     run_command(git_command(directory, arguments))
@@ -386,11 +387,15 @@ fn diff(
         }
         _ => return Err("未知的 Diff 类型。".into()),
     };
+    Ok(format_diff(&bytes))
+}
+
+fn format_diff(bytes: &[u8]) -> Diff {
     let content = String::from_utf8_lossy(&bytes[..bytes.len().min(LIMIT)]);
     let mut lines = content.lines();
     let text = lines.by_ref().take(10000).collect::<Vec<_>>().join("\n");
     let truncated = bytes.len() > LIMIT || lines.next().is_some();
-    Ok(Diff { text, truncated })
+    Diff { text, truncated }
 }
 #[derive(Serialize)]
 pub struct Commit {

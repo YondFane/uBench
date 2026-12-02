@@ -4307,6 +4307,7 @@ export function App() {
             directory={projectSearch.directory}
             label={projectSearch.label}
             light={isLightInterfaceTheme(settings.interfaceTheme, light)}
+            mac={runtime?.platform === "macos"}
             fallbackFocus={searchFallbackFocus}
             close={() => setSearchScope(null)}
             open={(path, line) => void editor.open(projectSearch.directory, path, line)}

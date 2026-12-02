@@ -11,8 +11,20 @@ import {
   type GraphRow,
 } from "../lib/git-history";
 import { referenceView, type GitReference } from "../lib/git-references";
-import { gitFilePath, gitReadError, type GitChange } from "../lib/git-snapshot";
-import { changeFileName, changeStatus } from "../lib/git-changes";
+import {
+  gitFilePath,
+  gitReadError,
+  type GitChange,
+  type GitSelectionChange,
+} from "../lib/git-snapshot";
+import {
+  changeFileName,
+  changeStatus,
+  changesTree,
+  type ChangeDirectory,
+} from "../lib/git-changes";
+import type { ReactNode } from "react";
+import { FileTypeIcon } from "./FileTypeIcon";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitChangeLabel } from "./GitChangeLabel";
 import {
@@ -74,105 +86,163 @@ export function GitCommitLane({
   );
 }
 
+function CommitFileTree({
+  node,
+  renderFile,
+}: {
+  node: ChangeDirectory;
+  renderFile: (change: GitChange) => ReactNode;
+}) {
+  return (
+    <ul className="git-changes-tree">
+      {node.directories.map((directory) => (
+        <li key={directory.path}>
+          <details open>
+            <summary className="git-change-directory" title={directory.path}>
+              <span className="git-change-chevron" aria-hidden="true">
+                ▸
+              </span>
+              <FileTypeIcon filename={directory.name} directory />
+              <span className="git-directory-name">{directory.name}</span>
+              <span className="git-change-count">{directory.count}</span>
+            </summary>
+            <CommitFileTree node={directory} renderFile={renderFile} />
+          </details>
+        </li>
+      ))}
+      {node.files.map((change) => (
+        <li key={change.path}>{renderFile(change)}</li>
+      ))}
+    </ul>
+  );
+}
+
 function CommitFiles({
   directory,
-  commit,
-  grouped,
+  commits,
   requests,
-  selectedPath,
   disabled,
   checkoutRoot,
   onOpenFile,
-  onSelectFile,
+  onComparison,
 }: {
   directory: string;
-  commit: GitCommit;
-  grouped: boolean;
+  commits: GitCommit[];
   requests: RefObject<Promise<void>[]>;
-  selectedPath?: string;
   disabled: boolean;
   checkoutRoot?: string;
   onOpenFile?: (path: string) => void;
-  onSelectFile: (change: GitChange) => void;
+  onComparison: (comparison: GitComparison) => void;
 }) {
-  const [result, setResult] = useState<{ files: GitChange[]; error: string }>();
+  const [result, setResult] = useState<{
+    files: GitChange[];
+    selectionFiles?: GitSelectionChange[];
+  }>();
+  const [error, setError] = useState("");
+  const [selectedPath, setSelectedPath] = useState<string>();
   const [menu, setMenu] = useState<{ anchor: GitFileMenuAnchor; path: string }>();
   const [copyError, setCopyError] = useState("");
   const localPath = menu && checkoutRoot ? gitFilePath(directory, checkoutRoot, menu.path) : null;
+  const combined = commits.length > 1;
+  const tree = useMemo(
+    () => (result?.selectionFiles ? changesTree(result.selectionFiles) : null),
+    [result],
+  );
+
   useEffect(() => {
     let disposed = false;
-    // Bound the Git processes started by a large selection.
-    // 限制大量选中提交同时启动的 Git 进程数。
+    // Bound Git requests after rapid selection changes.
+    // 限制快速切换选择时同时发出的 Git 请求数。
     const [previous, ...remaining] = requests.current;
     const request = previous.then(async () => {
       if (disposed) return;
       try {
-        const files = await invoke<GitChange[]>("git_files", {
-          directory,
-          reference: commit.id,
-          compare: false,
-        });
-        if (!disposed) setResult({ files, error: "" });
+        if (combined) {
+          const files = await invoke<GitSelectionChange[]>("git_selection_files", {
+            directory,
+            commits: commits.map((commit) => commit.id),
+          });
+          if (!disposed) setResult({ files, selectionFiles: files });
+        } else {
+          const files = await invoke<GitChange[]>("git_files", {
+            directory,
+            reference: commits[0].id,
+            compare: false,
+          });
+          if (!disposed) setResult({ files });
+        }
       } catch (reason) {
-        if (!disposed) setResult({ files: [], error: gitReadError(reason) });
+        if (!disposed) setError(gitReadError(reason));
       }
     });
     requests.current = [...remaining, request];
     return () => {
       disposed = true;
     };
-  }, [directory, commit.id, requests]);
+  }, [directory, commits, combined, requests]);
+
+  function renderFile(change: GitChange) {
+    return (
+      <button
+        key={change.path}
+        type="button"
+        className={`git-file${selectedPath === change.path ? " selected" : ""}`}
+        aria-pressed={selectedPath === change.path}
+        title={change.original ? `${change.original} → ${change.path}` : change.path}
+        data-path={change.path}
+        disabled={disabled}
+        {...gitFileMenuTrigger((anchor) => {
+          if (!disabled) setMenu({ anchor, path: change.path });
+        })}
+        onClick={() => {
+          setSelectedPath(change.path);
+          onComparison({
+            mode: "commit",
+            reference: combined ? JSON.stringify(commits.map(({ id }) => id)) : commits[0].id,
+            title: combined ? tx("{p0} 个提交", { p0: commits.length }) : commits[0].id.slice(0, 8),
+            file: { path: change.path, original: change.original },
+            selectionFiles: result?.selectionFiles,
+          });
+        }}
+      >
+        <GitChangeLabel
+          change={change}
+          status={changeStatus(change, "commit")}
+          showDirectory={!combined}
+        />
+      </button>
+    );
+  }
 
   return (
-    <>
-      <section className="git-dock-commit-group">
-        {grouped && (
-          <h3 className="git-dock-commit-group-heading" title={commit.message || commit.subject}>
-            <code>{commit.id.slice(0, 8)}</code>
-            <span>{commit.subject}</span>
-          </h3>
-        )}
-        {copyError && (
-          <p className="inspector-message" role="alert">
-            {copyError}
-          </p>
-        )}
-        {!result ? (
-          <p className="inspector-message" role="status">
-            {tx("正在读取…")}
-          </p>
-        ) : result.error ? (
-          <p className="inspector-message" role="alert">
-            {localizeMessage(result.error)}
-          </p>
-        ) : result.files.length ? (
-          <>
-            {!grouped && <h3>{tx("变动文件（{p0}）", { p0: result.files.length })}</h3>}
-            {result.files.map((change) => (
-              <button
-                key={change.path}
-                type="button"
-                className={`git-file${selectedPath === change.path ? " selected" : ""}`}
-                aria-pressed={selectedPath === change.path}
-                title={change.original ? `${change.original} → ${change.path}` : change.path}
-                disabled={disabled}
-                {...gitFileMenuTrigger((anchor) => {
-                  if (!disabled) setMenu({ anchor, path: change.path });
-                })}
-                onClick={() => onSelectFile(change)}
-              >
-                <GitChangeLabel
-                  change={change}
-                  status={changeStatus(change, "commit")}
-                  showDirectory
-                />
-              </button>
-            ))}
-          </>
-        ) : (
-          <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
-        )}
-      </section>
+    <div className="git-dock-commit-files">
+      {copyError && (
+        <p className="inspector-message" role="alert">
+          {copyError}
+        </p>
+      )}
+      {error ? (
+        <p className="inspector-message" role="alert">
+          {localizeMessage(error)}
+        </p>
+      ) : !result ? (
+        <p className="inspector-message" role="status">
+          {tx("正在读取…")}
+        </p>
+      ) : result.files.length ? (
+        <>
+          <h3>{tx("变动文件（{p0}）", { p0: result.files.length })}</h3>
+          {tree ? (
+            <CommitFileTree node={tree} renderFile={renderFile} />
+          ) : (
+            result.files.map(renderFile)
+          )}
+        </>
+      ) : (
+        <p className="inspector-message">
+          {combined ? tx("所选提交没有净变更。") : tx("此提交没有变动文件。")}
+        </p>
+      )}
       {menu && (
         <GitFileMenu
           anchor={menu.anchor}
@@ -184,7 +254,7 @@ function CommitFiles({
           onCopyError={setCopyError}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -235,7 +305,6 @@ export function GitHistoryDock({
   const [history, setHistory] = useState(pager.current.state);
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(emptySelection);
-  const [selectedFile, setSelectedFile] = useState<{ commit: string; path: string }>();
   const fileRequests = useRef(Array.from({ length: 4 }, () => Promise.resolve()));
   const [menu, setMenu] = useState<{ commit: GitCommit; x: number; y: number } | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -247,8 +316,11 @@ export function GitHistoryDock({
           item.subject.toLowerCase().includes(filter) || item.id.toLowerCase().includes(filter),
       )
     : history.items;
-  const selectedCommits = history.items.filter((commit) => selection.ids.has(commit.id));
-  const singleCommit = selectedCommits.length === 1 ? selectedCommits[0] : undefined;
+  const selectedCommits = useMemo(
+    () => history.items.filter((commit) => selection.ids.has(commit.id)),
+    [history.items, selection.ids],
+  );
+  const selectionKey = JSON.stringify([directory, ...selectedCommits.map(({ id }) => id)]);
   const graph = useMemo(() => commitGraph(history.items), [history.items]);
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
 
@@ -286,7 +358,6 @@ export function GitHistoryDock({
   function preview(next: GitReference) {
     if (next.full_name !== reference.full_name || next.oid !== reference.oid) {
       setSelection(emptySelection);
-      setSelectedFile(undefined);
       setMenu(null);
     }
     setReference(next);
@@ -471,43 +542,31 @@ export function GitHistoryDock({
               )}
             </header>
             {selectedCommits.length ? (
-              <div className="git-dock-commit-files">
-                {selectedCommits.map((commit) => (
-                  <CommitFiles
-                    key={JSON.stringify([directory, commit.id])}
-                    directory={directory}
-                    commit={commit}
-                    grouped={selectedCommits.length > 1}
-                    requests={fileRequests}
-                    selectedPath={
-                      selectedFile?.commit === commit.id ? selectedFile.path : undefined
-                    }
-                    disabled={disabled}
-                    checkoutRoot={checkoutRoot}
-                    onOpenFile={onOpenFile}
-                    onSelectFile={(change) => {
-                      setSelectedFile({ commit: commit.id, path: change.path });
-                      onComparison({
-                        mode: "commit",
-                        reference: commit.id,
-                        title: commit.id.slice(0, 8),
-                        file: { path: change.path, original: change.original },
-                      });
-                    }}
-                  />
-                ))}
-              </div>
+              <>
+                <CommitFiles
+                  key={selectionKey}
+                  directory={directory}
+                  commits={selectedCommits}
+                  requests={fileRequests}
+                  disabled={disabled}
+                  checkoutRoot={checkoutRoot}
+                  onOpenFile={onOpenFile}
+                  onComparison={onComparison}
+                />
+                <div className="git-dock-commit-details">
+                  {selectedCommits.map((commit) => (
+                    <article key={commit.id}>
+                      <div>
+                        {commit.author} · {formatCommitTimestamp(commit.timestamp, language)}
+                      </div>
+                      <code>{commit.id}</code>
+                      <pre>{commit.message || commit.subject}</pre>
+                    </article>
+                  ))}
+                </div>
+              </>
             ) : (
               <p className="inspector-message">{tx("请选择提交。")}</p>
-            )}
-            {singleCommit && (
-              <div className="git-dock-commit-details">
-                <div>
-                  {singleCommit.author} · {formatCommitTimestamp(singleCommit.timestamp, language)}
-                </div>
-                <code>{singleCommit.id}</code>
-                <pre>{singleCommit.message || singleCommit.subject}</pre>
-              </div>
             )}
           </aside>
         }

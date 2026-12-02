@@ -44,12 +44,16 @@ test("Git history shows full messages, metadata and files without stale commit r
     { path: "new.txt", index: "A", working: " " },
     { path: "src/中文 file.ts", original: "old.js", index: "R", working: " " },
   ];
+  const combinedFile = {
+    ...files[1],
+    before: "d".repeat(40),
+    after: commits[0].id,
+  };
   const calls = [];
   const copied = [];
   const opened = [];
   let checkoutRoot;
   let pending;
-  let lastCommitFiles;
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (text) => copied.push(text) },
   });
@@ -76,12 +80,12 @@ test("Git history shows full messages, metadata and files without stale commit r
     if (command === "git_history") return commits;
     if (command === "git_files") {
       if (args.reference === commits[0].id) return pending?.promise ?? files;
-      if (args.reference === commits[2].id) {
-        if (lastCommitFiles) return lastCommitFiles;
-        throw Error("Commit file read failed");
-      }
+      if (args.reference === commits[2].id) throw Error("Commit file read failed");
       return [];
     }
+    if (command === "git_selection_files")
+      return args.commits.includes(commits[0].id) ? [combinedFile] : [];
+    if (command === "git_selection_diff") return { text: "combined file diff", truncated: false };
     if (command === "git_diff") return { text: "commit file diff", truncated: false };
     throw Error(command);
   });
@@ -192,7 +196,7 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(document.querySelector(".git-commit-details"), null);
 
     await context.test(
-      "the three-column dock shows selected commits and opens each file's own diff",
+      "the three-column dock combines selected commits into one file tree",
       async () => {
         const noop = () => {};
         function DockHarness({ directory }) {
@@ -333,7 +337,6 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.deepEqual(opened, ["中文 file.ts", "中文 file.ts"]);
         assert.equal(calls.filter((call) => call.command === "git_diff").length, diffCount);
 
-        lastCommitFiles = [{ ...files[1], original: undefined, index: "M" }];
         checkoutRoot = undefined;
         await act(async () =>
           root.render(React.createElement(DockHarness, { directory: "/repo" })),
@@ -343,33 +346,43 @@ test("Git history shows full messages, metadata and files without stale commit r
           [...document.querySelectorAll('.git-dock-commits [aria-pressed="true"]')].map(
             (button) => button.querySelector(".git-dock-commit-subject").textContent,
           );
-        const groups = () => [...right().querySelectorAll(".git-dock-commit-group")];
-
         await click(historyRow(0));
         await click(historyRow(2), { metaKey: true });
         assert.deepEqual(selectedSubjects(), [commits[0].subject, commits[2].subject]);
         assert.match(right().textContent, /2 commits selected/);
-        assert.equal(groups().length, 2);
-        assert.match(groups()[1].textContent, /Unavailable files/);
-        for (const [group, commit] of [
-          [0, commits[0]],
-          [1, commits[2]],
-        ]) {
-          const path = groups()[group].querySelector(".git-file:last-child");
-          await act(async () => path.click());
-          assert.equal(right().querySelectorAll('.git-file[aria-pressed="true"]').length, 1);
-          assert.equal(path.getAttribute("aria-pressed"), "true");
-          const change = calls.filter((call) => call.command === "git_diff").at(-1).args;
-          assert.equal(change.reference, commit.id);
-          assert.equal(change.path, files[1].path);
-          assert.equal(change.original, group === 0 ? "old.js" : undefined);
-        }
+        assert.deepEqual(
+          calls.filter((call) => call.command === "git_selection_files").at(-1).args.commits,
+          [commits[0].id, commits[2].id],
+        );
+        assert.equal(right().querySelectorAll(".git-dock-commit-details article").length, 2);
+        const folder = right().querySelector(".git-changes-tree summary");
+        assert.equal(folder.title, "src");
+        assert.equal(right().querySelectorAll(".git-file").length, 1);
+        await click(".git-dock-details .git-file");
+        assert.equal(
+          right().querySelector('.git-file[aria-pressed="true"]').title,
+          "old.js → src/中文 file.ts",
+        );
+        assert.deepEqual(
+          calls.filter((call) => call.command === "git_selection_diff").at(-1).args,
+          {
+            directory: "/repo",
+            path: combinedFile.path,
+            original: combinedFile.original,
+            before: combinedFile.before,
+            after: combinedFile.after,
+          },
+        );
+        assert.match(
+          document.querySelector(".git-comparison-view .git-diff").textContent,
+          /combined file diff/,
+        );
 
         await showMenu(document.querySelector(historyRow(2)));
         assert.equal(selectedSubjects().length, 2);
         await click('[role="menuitem"]');
         assert.equal(
-          calls.filter((call) => call.command === "git_diff").at(-1).args.reference,
+          calls.filter((call) => call.command === "git_files").at(-1).args.reference,
           commits[2].id,
         );
         await click(historyRow(2), { ctrlKey: true });
@@ -382,7 +395,12 @@ test("Git history shows full messages, metadata and files without stale commit r
           selectedSubjects(),
           commits.map((commit) => commit.subject),
         );
-        assert.match(groups()[1].textContent, /This commit has no changed files/);
+        assert.deepEqual(
+          calls.filter((call) => call.command === "git_selection_files").at(-1).args.commits,
+          commits.map((commit) => commit.id),
+        );
+        await click(historyRow(0), { metaKey: true });
+        assert.match(right().textContent, /The selected commits have no net file changes/);
         await click(historyRow(1));
         assert.deepEqual(selectedSubjects(), [commits[1].subject]);
       },

@@ -160,6 +160,7 @@ export const backendMessages: Record<string, string> = {
   "文件不在仓库中。": "The file is not in the repository.",
   "文件不是 UTF-8 文本，无法在此编辑。": "This file is not UTF-8 text and cannot be edited here.",
   "文件列表过大，请在终端中查看。": "The file list is too large. View it in a terminal.",
+  "无法读取所选提交的文件变更。": "Could not read file changes in the selected commits.",
   "文件包含混合换行符，当前以只读方式打开。":
     "The file contains mixed line endings and is opened read-only.",
   "文件尚未暂存。": "The file is not staged.",

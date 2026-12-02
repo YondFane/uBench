@@ -14,6 +14,11 @@ test("project search streams results, discards superseded queries and opens the 
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.matchMedia = () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  });
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -44,6 +49,7 @@ test("project search streams results, discards superseded queries and opens the 
     range: [start, start + "needle".length],
   };
   mockIPC((command, args) => {
+    if (command === "window_appearance") return;
     if (command === "project_search_start") {
       started.push(args);
       return;
@@ -71,20 +77,28 @@ test("project search streams results, discards superseded queries and opens the 
       "/src/components/ProjectSearchDialog.tsx",
     );
     const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+    const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
+    const { settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
     const fallbackFocus = () => launcher;
     const close = () => root.render(null);
     const mount = () =>
       root.render(
-        React.createElement(ProjectSearchDialog, {
-          directory: "/repo/worktree",
-          label: "Project / Worktree",
-          light,
-          close,
-          open: (...args) => opened.push(args),
-          fallbackFocus,
-        }),
+        React.createElement(
+          SettingsProvider,
+          null,
+          React.createElement(ProjectSearchDialog, {
+            directory: "/repo/worktree",
+            label: "Project / Worktree",
+            light,
+            mac: false,
+            close,
+            open: (...args) => opened.push(args),
+            fallbackFocus,
+          }),
+        ),
       );
     const input = () => document.querySelector('[role="combobox"]');
+    const scope = () => document.querySelector(".project-search-header select");
     const fill = (value) =>
       act(async () => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
@@ -105,6 +119,7 @@ test("project search streams results, discards superseded queries and opens the 
     launcher.focus();
     await act(async () => mount());
     assert.equal(document.activeElement, input());
+    assert.equal(scope().value, "standard");
     assert.equal(started.length, 0);
     await fill("old");
     await queryDelay();
@@ -117,6 +132,7 @@ test("project search streams results, discards superseded queries and opens the 
 
     const request = started[1];
     assert.equal(request.options.query, "needle");
+    assert.equal(request.options.scope, "standard");
     assert.equal(request.options.content, true);
     assert.equal(request.options.hidden, false);
     await emit(request, { kind: "results", matches: [first] });
@@ -181,13 +197,29 @@ test("project search streams results, discards superseded queries and opens the 
     });
     assert.equal(resultRows()[0].title, "docs/document.txt");
     assert.equal(resultRows()[0].querySelector("mark").textContent, "document.txt");
+    await act(async () => {
+      scope().value = "deep";
+      scope().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(JSON.parse(localStorage.getItem(settingsKey)).projectSearchScope, "deep");
+    assert.equal(resultRows().length, 0);
+    assert.deepEqual(cancelled, [started[0].id, names.id]);
+    await queryDelay();
+    const deep = started.at(-1);
+    assert.notEqual(deep.id, names.id);
+    assert.equal(deep.options.scope, "deep");
+    assert.equal(deep.options.query, names.options.query);
+    await emit(names, { kind: "results", matches: [first] });
+    assert.equal(resultRows().length, 0);
     await act(async () =>
       document
         .querySelector("dialog")
         .dispatchEvent(new dom.window.Event("cancel", { cancelable: true })),
     );
     assert.equal(document.activeElement, launcher);
-    assert.deepEqual(cancelled, [started[0].id, names.id]);
+    assert.deepEqual(cancelled, [started[0].id, names.id, deep.id]);
+    await act(async () => mount());
+    assert.equal(scope().value, "deep");
   } finally {
     await act(async () => root.unmount());
     clearMocks();

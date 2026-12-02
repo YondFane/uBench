@@ -560,6 +560,8 @@ fn main() {
             git::git_history,
             git::blame::git_line_blame,
             git::git_files,
+            git::selection::git_selection_files,
+            git::selection::git_selection_diff,
             agents::agent_definitions,
             agents::save_agents,
             agents::agent_hooks,

@@ -24,7 +24,7 @@ import {
   parseGitDiff,
 } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
-import type { GitChange, GitSnapshot } from "../lib/git-snapshot";
+import type { GitChange, GitSelectionChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitCommitLane } from "./GitHistoryDock";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitCommitForm } from "./GitCommitForm";
@@ -68,6 +68,7 @@ export type GitComparison = {
   reference: string;
   title: string;
   file?: Pick<GitChange, "path" | "original">;
+  selectionFiles?: GitSelectionChange[];
 };
 export type GitPanelHandle = { closeDiff: () => void };
 type RollbackConfirmation = (
@@ -163,6 +164,7 @@ export function GitPanel({
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
   const commitReference = comparison?.mode === "commit" ? comparison.reference : commit?.id;
   const requestedFile = comparison?.mode === "commit" ? comparison.file : undefined;
+  const selectionFiles = comparison?.selectionFiles;
   const workingComparisonReference = comparison?.reference ?? workingReference?.full_name;
   useEffect(() => setCommit(null), [directory]);
   useEffect(() => {
@@ -585,6 +587,11 @@ export function GitPanel({
     return () => pager.invalidate();
   }, [directory, tab, revision, refreshRevision, preview.full_name, preview.oid, comparison]);
   useEffect(() => {
+    if (selectionFiles) {
+      setFiles(selectionFiles);
+      setLoading(false);
+      return;
+    }
     if (
       tab === "changes" ||
       (tab === "compare"
@@ -635,9 +642,10 @@ export function GitPanel({
     revision,
     refreshRevision,
     workingComparisonReference,
+    selectionFiles,
   ]);
   const commitOriginal =
-    selection?.mode === "commit"
+    selection?.mode === "commit" && !selectionFiles
       ? (files.find((file) => file.path === selection.path)?.original ??
         (requestedFile?.path === selection.path ? requestedFile.original : null))
       : null;
@@ -653,19 +661,29 @@ export function GitPanel({
       setDiff(null);
       return;
     }
-    invoke<{ text: string; truncated: boolean }>("git_diff", {
-      directory,
-      ...selection,
-      ...(commitOriginal ? { original: commitOriginal } : {}),
-      reference:
-        tab === "compare"
-          ? base
-          : tab === "history"
-            ? commitReference
-            : tab === "working"
-              ? workingComparisonReference
-              : null,
-    })
+    const scopedFile = selectionFiles?.find((file) => file.path === selection.path);
+    (scopedFile
+      ? invoke<{ text: string; truncated: boolean }>("git_selection_diff", {
+          directory,
+          path: scopedFile.path,
+          original: scopedFile.original,
+          before: scopedFile.before,
+          after: scopedFile.after,
+        })
+      : invoke<{ text: string; truncated: boolean }>("git_diff", {
+          directory,
+          ...selection,
+          ...(commitOriginal ? { original: commitOriginal } : {}),
+          reference:
+            tab === "compare"
+              ? base
+              : tab === "history"
+                ? commitReference
+                : tab === "working"
+                  ? workingComparisonReference
+                  : null,
+        })
+    )
       .then((result) => {
         if (current === request.current) {
           setDiff(result);
@@ -696,6 +714,7 @@ export function GitPanel({
     scopedChanges,
     diffRefresh,
     workingComparisonReference,
+    selectionFiles,
   ]);
   const navigableFiles =
     tab === "changes"
