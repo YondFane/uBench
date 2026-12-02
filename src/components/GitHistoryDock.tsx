@@ -48,6 +48,7 @@ export interface GitCommit {
 }
 
 const graphColors = ["#78b85b", "#d6a04a", "#728ee5", "#b778cf", "#54b7af", "#d87878"];
+type ActiveCommitFile = { reference: string; path: string };
 
 export function GitCommitLane({
   row,
@@ -125,6 +126,7 @@ function CommitFiles({
   checkoutRoot,
   onOpenFile,
   onComparison,
+  activeCommitFile,
 }: {
   directory: string;
   commits: GitCommit[];
@@ -133,17 +135,20 @@ function CommitFiles({
   checkoutRoot?: string;
   onOpenFile?: (path: string) => void;
   onComparison: (comparison: GitComparison) => void;
+  activeCommitFile?: ActiveCommitFile;
 }) {
   const [result, setResult] = useState<{
     files: GitChange[];
     selectionFiles?: GitSelectionChange[];
   }>();
   const [error, setError] = useState("");
-  const [selectedPath, setSelectedPath] = useState<string>();
   const [menu, setMenu] = useState<{ anchor: GitFileMenuAnchor; path: string }>();
   const [copyError, setCopyError] = useState("");
   const localPath = menu && checkoutRoot ? gitFilePath(directory, checkoutRoot, menu.path) : null;
   const combined = commits.length > 1;
+  const reference = combined ? JSON.stringify(commits.map(({ id }) => id)) : commits[0].id;
+  const selectedPath =
+    activeCommitFile?.reference === reference ? activeCommitFile.path : undefined;
   const tree = useMemo(
     () => (result?.selectionFiles ? changesTree(result.selectionFiles) : null),
     [result],
@@ -195,10 +200,9 @@ function CommitFiles({
           if (!disabled) setMenu({ anchor, path: change.path });
         })}
         onClick={() => {
-          setSelectedPath(change.path);
           onComparison({
             mode: "commit",
-            reference: combined ? JSON.stringify(commits.map(({ id }) => id)) : commits[0].id,
+            reference,
             title: combined ? tx("{p0} 个提交", { p0: commits.length }) : commits[0].id.slice(0, 8),
             file: { path: change.path, original: change.original },
             selectionFiles: result?.selectionFiles,
@@ -279,6 +283,7 @@ export function GitHistoryDock({
   checkoutRoot,
   onCheckoutRoot,
   onComparison,
+  activeCommitFile,
 }: {
   directory: string;
   name: string;
@@ -293,6 +298,7 @@ export function GitHistoryDock({
   checkoutRoot?: string;
   onCheckoutRoot?: (root: string | undefined) => void;
   onComparison: (comparison: GitComparison) => void;
+  activeCommitFile?: ActiveCommitFile;
 }) {
   const language = useUiLanguage();
   const [reference, setReference] = useState<
@@ -552,6 +558,7 @@ export function GitHistoryDock({
                   checkoutRoot={checkoutRoot}
                   onOpenFile={onOpenFile}
                   onComparison={onComparison}
+                  activeCommitFile={activeCommitFile}
                 />
                 <div className="git-dock-commit-details">
                   {selectedCommits.map((commit) => (

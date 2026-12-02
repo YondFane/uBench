@@ -3625,13 +3625,13 @@ select:focus-visible {
   flex-wrap: wrap;
   max-width: 100%;
 }
-.git-diff[data-linked] {
-  container: linked-diff / inline-size;
+.git-diff {
+  container: git-diff / inline-size;
 }
 .git-diff-compact-action svg {
   display: none;
 }
-@container linked-diff (max-width: 540px) {
+@container git-diff (max-width: 540px) {
   .git-diff-actions {
     gap: 2px;
   }

@@ -1,4 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CSSProperties, Ref, RefObject } from "react";
 import type { Language } from "@codemirror/language";
 import { tx } from "../lib/i18n";
@@ -15,9 +23,11 @@ import {
 } from "../lib/git-diff";
 import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
+export type GitDiffContentHandle = { jump: (index: number) => void };
 const diffStyles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
 const minimumSplit = 20;
 const maximumSplit = 80;
+const navigationInset = 8;
 
 function DiffDivider({
   viewport,
@@ -160,23 +170,25 @@ function CodeCell({
 }
 
 export const GitDiffContent = memo(function GitDiffContent({
+  ref,
   path,
   lines,
   patchLength,
   sideBySide,
+  layout,
   linked,
-  linkedRef,
   onActiveBlock,
   split,
   wrap,
   light,
 }: {
+  ref?: Ref<GitDiffContentHandle>;
   path: string;
   lines: readonly DiffLine[];
   patchLength: number;
   sideBySide: boolean;
-  linked?: LinkedDiffLayout | null;
-  linkedRef?: Ref<GitLinkedDiffHandle>;
+  layout: LinkedDiffLayout;
+  linked: boolean;
   onActiveBlock?: (index: number) => void;
   split: RefObject<number>;
   wrap: boolean;
@@ -187,6 +199,16 @@ export const GitDiffContent = memo(function GitDiffContent({
     () => (sideBySide && !linked ? sideBySideDiff(lines) : []),
     [lines, linked, sideBySide],
   );
+  const changeStarts = useMemo(() => {
+    const starts = new Map<DiffLine, number>();
+    if (!linked)
+      for (const [index, { before, after }] of layout.blocks.entries()) {
+        const line =
+          before[0] < before[1] ? layout.rows.before[before[0]] : layout.rows.after[after[0]];
+        starts.set(line, index);
+      }
+    return starts;
+  }, [layout, linked]);
   const style = light ? diffStyles.light : diffStyles.dark;
   const language = useMemo(
     () =>
@@ -227,8 +249,41 @@ export const GitDiffContent = memo(function GitDiffContent({
   }, [lines]);
 
   const viewport = useRef<HTMLDivElement>(null);
+  const linkedRef = useRef<GitLinkedDiffHandle>(null);
+  const pendingJump = useRef<number | undefined>(undefined);
   const scrollbar = useRef<HTMLInputElement>(null);
   const measureScrollbar = useRef<() => void>(null);
+
+  function navigationTop(view: HTMLDivElement) {
+    return (
+      view.getBoundingClientRect().top +
+      (view.querySelector("thead")?.offsetHeight ?? 0) +
+      navigationInset
+    );
+  }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      jump(index) {
+        if (linked) {
+          linkedRef.current?.jump(index);
+          return;
+        }
+        const view = viewport.current;
+        const row = view?.querySelector(`[data-change-block="${index}"]`);
+        if (!view || !row) return;
+        const previous = view.scrollTop;
+        view.scrollTop = Math.max(
+          0,
+          previous + row.getBoundingClientRect().top - navigationTop(view),
+        );
+        if (view.scrollTop !== previous) pendingJump.current = view.scrollTop;
+        onActiveBlock?.(index);
+      },
+    }),
+    [linked, onActiveBlock],
+  );
 
   function positionCode() {
     viewport.current?.style.setProperty(
@@ -349,6 +404,23 @@ export const GitDiffContent = memo(function GitDiffContent({
             "--git-diff-split": split.current,
           } as CSSProperties
         }
+        onScroll={
+          linked
+            ? undefined
+            : (event) => {
+                const view = event.currentTarget;
+                const expected = pendingJump.current;
+                pendingJump.current = undefined;
+                if (expected !== undefined && Math.abs(view.scrollTop - expected) < 0.5) return;
+                const top = navigationTop(view);
+                let active = 0;
+                for (const row of view.querySelectorAll<HTMLElement>("[data-change-block]")) {
+                  if (row.getBoundingClientRect().top > top) break;
+                  active = Number(row.dataset.changeBlock);
+                }
+                onActiveBlock?.(active);
+              }
+        }
         onKeyDown={(event) => {
           if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
           if (
@@ -362,7 +434,7 @@ export const GitDiffContent = memo(function GitDiffContent({
           <>
             <GitLinkedDiff
               ref={linkedRef}
-              layout={linked}
+              layout={layout}
               wrap={wrap}
               onActiveBlock={onActiveBlock}
               renderLine={(line, side, index) =>
@@ -393,7 +465,14 @@ export const GitDiffContent = memo(function GitDiffContent({
               <tbody>
                 {pairs.map((row, index) =>
                   row.kind === "pair" ? (
-                    <tr key={index}>
+                    <tr
+                      key={index}
+                      data-change-block={
+                        row.left
+                          ? changeStarts.get(row.left)
+                          : row.right && changeStarts.get(row.right)
+                      }
+                    >
                       <CodeCell
                         line={row.left}
                         side="before"
@@ -418,7 +497,7 @@ export const GitDiffContent = memo(function GitDiffContent({
             <tbody>
               {lines.map((line, index) =>
                 isDiffCodeLine(line) ? (
-                  <tr key={index}>
+                  <tr key={index} data-change-block={changeStarts.get(line)}>
                     <CodeCell
                       line={line}
                       tokens={(line.kind === "removed"

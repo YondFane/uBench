@@ -37,8 +37,7 @@ import {
   type GitCommitResult,
   type GitCommitVersion,
 } from "../lib/git-commit";
-import { GitDiffContent } from "./GitDiffContent";
-import type { GitLinkedDiffHandle } from "./GitLinkedDiff";
+import { GitDiffContent, type GitDiffContentHandle } from "./GitDiffContent";
 import { referenceView, type GitReference } from "../lib/git-references";
 import {
   changeFileName,
@@ -85,6 +84,7 @@ export function GitPanel({
   expanded,
   diffTarget,
   onDiffPathChange,
+  onCloseComparison,
   onOpenFile,
   onExpandedChange,
   disabled = false,
@@ -107,6 +107,7 @@ export function GitPanel({
   expanded: boolean;
   diffTarget?: HTMLElement | null;
   onDiffPathChange?: (path: string | null) => void;
+  onCloseComparison?: () => void;
   onOpenFile?: (path: string) => void;
   onExpandedChange: (expanded: boolean) => void;
   disabled?: boolean;
@@ -162,8 +163,9 @@ export function GitPanel({
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
   const [selectedCommit, setCommit] = useState<(Commit & { directory: string }) | null>(null);
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
-  const commitReference = comparison?.mode === "commit" ? comparison.reference : commit?.id;
-  const requestedFile = comparison?.mode === "commit" ? comparison.file : undefined;
+  const commitComparison = comparison?.mode === "commit";
+  const commitReference = commitComparison ? comparison.reference : commit?.id;
+  const requestedFile = commitComparison ? comparison.file : undefined;
   const selectionFiles = comparison?.selectionFiles;
   const workingComparisonReference = comparison?.reference ?? workingReference?.full_name;
   useEffect(() => setCommit(null), [directory]);
@@ -173,13 +175,13 @@ export function GitPanel({
       return retained.length === previous.size ? previous : new Set(retained);
     });
   }, [commit?.id]);
-  const showCommitFiles = tab === "history" && !!commitReference;
+  const showCommitFiles = tab === "history" && !!commitReference && !commitComparison;
   const showFileView = tab === "changes" || showCommitFiles;
   const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
   const commitTree = useMemo(
-    () => (showCommitFiles && treeView ? changesTree(files) : null),
-    [files, showCommitFiles, treeView],
+    () => ((showCommitFiles && treeView) || selectionFiles ? changesTree(files) : null),
+    [files, showCommitFiles, treeView, selectionFiles],
   );
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -244,27 +246,31 @@ export function GitPanel({
   const [showLinkedDiff, setShowLinkedDiff] = useState(false);
   const [linkedWrap, setLinkedWrap] = useState(true);
   const [activeBlock, setActiveBlock] = useState(0);
-  const linkedRef = useRef<GitLinkedDiffHandle>(null);
+  const diffContentRef = useRef<GitDiffContentHandle>(null);
+  const diffRegion = useRef<HTMLElement>(null);
   const visibleDiffLines = showDiffFileHeader ? diffLines : compactLines;
-  const canLink = useMemo(
-    () => visibleDiffLines.some((line) => line.kind === "added" || line.kind === "removed"),
-    [visibleDiffLines],
-  );
-  const linked = useMemo(
-    () => (showLinkedDiff && canLink ? linkedDiffLayout(visibleDiffLines) : null),
-    [showLinkedDiff, canLink, visibleDiffLines],
-  );
+  const layout = useMemo(() => linkedDiffLayout(visibleDiffLines), [visibleDiffLines]);
+  const blockCount = layout.blocks.length;
+  const canLink = blockCount > 0;
+  const linked = showLinkedDiff && canLink;
   const wrap = linked ? linkedWrap : diffWrap;
   const compareLabel = linked || sideBySide ? tx("切换统一 Diff") : tx("切换左右对比");
-  const blockCount = linked?.blocks.length ?? 0;
   const currentBlock = Math.min(activeBlock, blockCount - 1);
+  useEffect(
+    () => setActiveBlock(0),
+    [selection?.path, selection?.mode, sideBySide, showLinkedDiff],
+  );
   const [diffFocused, setDiffFocused] = useState(false);
   const closeDiff = useCallback(() => {
+    if (commitComparison && onCloseComparison) {
+      onCloseComparison();
+      return;
+    }
     setSelection(null);
     setDiff(null);
     setDiffFocused(false);
     onExpandedChange(false);
-  }, [onExpandedChange]);
+  }, [commitComparison, onCloseComparison, onExpandedChange]);
   useImperativeHandle(ref, () => ({ closeDiff }), [closeDiff]);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -572,6 +578,15 @@ export function GitPanel({
     setError("");
   }, [tab, base, commit, preview.full_name, workingReference, requestedFile]);
   useEffect(() => {
+    if (commitComparison && !requestedFile && files[0]) {
+      const first = files[0].path;
+      setSelection((current) => current ?? { path: first, mode: "commit" });
+    }
+  }, [commitComparison, files, requestedFile]);
+  useEffect(() => {
+    if (commitComparison && selection) diffRegion.current?.focus({ preventScroll: true });
+  }, [commitComparison, selection]);
+  useEffect(() => {
     if (tab !== "history" || comparison) return;
     const pager = historyPager.current;
     if (preview.oid === null) {
@@ -746,11 +761,40 @@ export function GitPanel({
     (file) => file.path === selection?.path && file.mode === selection.mode,
   );
   function navigateFile(offset: number) {
-    if (selectedFileIndex < 0) return;
+    if (loading || selectedFileIndex < 0) return;
     const next = navigableFiles[selectedFileIndex + offset];
     if (!next) return;
     setDiff(null);
     setSelection(next);
+  }
+  function navigateBlock(offset: number) {
+    const next = currentBlock + offset;
+    if (currentBlock >= 0 && next >= 0 && next < blockCount) diffContentRef.current?.jump(next);
+  }
+  function diffShortcut(event: KeyboardEvent<HTMLElement>) {
+    if (
+      !selection ||
+      menu ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !(event.target instanceof HTMLElement) ||
+      !event.target.closest(".git-diff, .git-file")
+    )
+      return;
+    const key = event.key;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      navigateBlock(key === "ArrowUp" ? -1 : 1);
+    } else {
+      diffRegion.current?.focus({ preventScroll: true });
+      navigateFile(key === "ArrowLeft" ? -1 : 1);
+    }
   }
   function fileRow(change: Change, mode: string, depth?: number) {
     const contextMenu =
@@ -1006,9 +1050,11 @@ export function GitPanel({
   }
   const diffView = selection && (
     <section
+      ref={diffRegion}
       className="git-diff"
       data-linked={!!linked || undefined}
       aria-label={tx("{p0} 的差异", { p0: selection.path })}
+      tabIndex={-1}
     >
       <header>
         <span className="git-diff-path" title={selection.path}>
@@ -1016,14 +1062,14 @@ export function GitPanel({
         </span>
         {linked && (
           <div className="git-linked-counts">
-            <span data-kind="added" aria-label={tx("新增 {p0} 行", { p0: linked.counts.added })}>
-              +{linked.counts.added}
+            <span data-kind="added" aria-label={tx("新增 {p0} 行", { p0: layout.counts.added })}>
+              +{layout.counts.added}
             </span>
             <span
               data-kind="removed"
-              aria-label={tx("删除 {p0} 行", { p0: linked.counts.removed })}
+              aria-label={tx("删除 {p0} 行", { p0: layout.counts.removed })}
             >
-              −{linked.counts.removed}
+              −{layout.counts.removed}
             </span>
           </div>
         )}
@@ -1088,14 +1134,15 @@ export function GitPanel({
             <ToolbarIcon name="wrap" />
             <span>{tx("自动换行")}</span>
           </button>
-          {linked && (
+          {canLink && (
             <div className="git-linked-navigation">
               <button
                 className="icon-button"
-                title={tx("上一个改动")}
+                title={`${tx("上一个改动")} (Alt+↑)`}
                 aria-label={tx("上一个改动")}
+                aria-keyshortcuts="Alt+ArrowUp"
                 disabled={currentBlock <= 0}
-                onClick={() => linkedRef.current?.jump(currentBlock - 1)}
+                onClick={() => navigateBlock(-1)}
               >
                 <ToolbarIcon name="previous" />
               </button>
@@ -1107,10 +1154,11 @@ export function GitPanel({
               </output>
               <button
                 className="icon-button"
-                title={tx("下一个改动")}
+                title={`${tx("下一个改动")} (Alt+↓)`}
                 aria-label={tx("下一个改动")}
+                aria-keyshortcuts="Alt+ArrowDown"
                 disabled={currentBlock >= blockCount - 1}
-                onClick={() => linkedRef.current?.jump(currentBlock + 1)}
+                onClick={() => navigateBlock(1)}
               >
                 <ToolbarIcon name="next" />
               </button>
@@ -1118,8 +1166,9 @@ export function GitPanel({
           )}
           <button
             className="icon-button"
-            title={tx("上一个文件")}
+            title={`${tx("上一个文件")} (Alt+←)`}
             aria-label={tx("上一个文件")}
+            aria-keyshortcuts="Alt+ArrowLeft"
             disabled={loading || selectedFileIndex <= 0}
             onClick={() => navigateFile(-1)}
           >
@@ -1127,8 +1176,9 @@ export function GitPanel({
           </button>
           <button
             className="icon-button"
-            title={tx("下一个文件")}
+            title={`${tx("下一个文件")} (Alt+→)`}
             aria-label={tx("下一个文件")}
+            aria-keyshortcuts="Alt+ArrowRight"
             disabled={
               loading || selectedFileIndex < 0 || selectedFileIndex >= navigableFiles.length - 1
             }
@@ -1181,6 +1231,7 @@ export function GitPanel({
           )}
           {diff.text ? (
             <GitDiffContent
+              ref={diffContentRef}
               key={JSON.stringify([selection.path, selection.mode, !!linked, sideBySide])}
               path={selection.path}
               lines={visibleDiffLines}
@@ -1188,8 +1239,8 @@ export function GitPanel({
               sideBySide={sideBySide}
               split={diffSplit}
               wrap={wrap}
+              layout={layout}
               linked={linked}
-              linkedRef={linkedRef}
               onActiveBlock={setActiveBlock}
               light={light}
             />
@@ -1207,6 +1258,7 @@ export function GitPanel({
       className={comparison ? "git-panel git-comparison-view" : "git-panel"}
       data-diff-focused={(!!selection && diffFocused && !expanded) || undefined}
       aria-label={tx("Git 面板")}
+      onKeyDownCapture={diffShortcut}
     >
       {resizeHandle}
       <header className="inspector-header">
@@ -1346,7 +1398,7 @@ export function GitPanel({
             </h3>
           )}
           <div className="git-content">
-            <div ref={listArea} className="git-list-area">
+            <div ref={listArea} className="git-list-area" hidden={commitComparison}>
               {tab === "changes" && snapshot && (
                 <>
                   {snapshot.truncated && (
@@ -1417,14 +1469,6 @@ export function GitPanel({
                         "working",
                       )}
                     </>
-                  )}
-                </>
-              )}
-              {comparison?.mode === "commit" && (
-                <>
-                  {fileList(files, "commit", commitTree)}
-                  {!loading && !files.length && !error && (
-                    <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
                   )}
                 </>
               )}
@@ -1519,6 +1563,11 @@ export function GitPanel({
                 <p className="inspector-message">{tx("正在读取…")}</p>
               )}
             </div>
+            {commitComparison && !selection && !error && (
+              <p className="inspector-message">
+                {tx(loading || files.length ? "正在读取…" : "此提交没有变动文件。")}
+              </p>
+            )}
             {expanded && diffTarget ? createPortal(diffView, diffTarget) : diffView}
           </div>
           {changesOnly && snapshot && (

@@ -136,6 +136,22 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     assert.ok(document.querySelector(".git-side-diff"));
     assert.equal(folder("working", "b").getAttribute("aria-expanded"), "true");
     assert.equal(row("working", "b/main.py").classList.contains("selected"), true);
+    const altArrow = async (target, key) => {
+      const event = new window.KeyboardEvent("keydown", {
+        key,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => target.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    assert.equal(await altArrow(document.body, "ArrowLeft"), false);
+    assert.equal(await altArrow(row("working", "b/main.py"), "ArrowLeft"), true);
+    assert.equal(row("working", "a/main.py").classList.contains("selected"), true);
+    assert.equal(document.activeElement, document.querySelector(".git-diff"));
+    assert.equal(await altArrow(document.activeElement, "ArrowRight"), true);
+    assert.equal(row("working", "b/main.py").classList.contains("selected"), true);
     const selected = row("working", "b/main.py");
     assert.ok(selected.querySelector('[data-file-icon="python"][aria-hidden="true"]'));
     await act(async () =>

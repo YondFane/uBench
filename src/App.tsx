@@ -254,6 +254,7 @@ export function App() {
     directory: string;
     request: GitComparison;
   } | null>(null);
+  const [gitComparisonFile, setGitComparisonFile] = useState<string | null>(null);
   const [gitCheckout, setGitCheckout] = useState<{ directory: string; root?: string }>();
   const [gitExpanded, setGitExpanded] = useState(false);
   const [gitDiffSource, setGitDiffSource] = useState<"working" | "comparison" | null>(null);
@@ -4085,6 +4086,10 @@ export function App() {
                   activeGitComparison.reference,
                 ])}
                 comparison={activeGitComparison}
+                onDiffPathChange={
+                  activeGitComparison.mode === "commit" ? setGitComparisonFile : undefined
+                }
+                onCloseComparison={closeGitComparison}
                 directory={fileDirectory}
                 checkoutRoot={gitCheckoutRoot}
                 headerActions={
@@ -4161,6 +4166,11 @@ export function App() {
             onChanged={() => setRepositoryRevision((value) => value + 1)}
             onWorktreeCreated={onGitWorktreeCreated}
             onComparison={openGitComparison}
+            activeCommitFile={
+              gitDiffActive && activeGitComparison?.mode === "commit" && gitComparisonFile
+                ? { reference: activeGitComparison.reference, path: gitComparisonFile }
+                : undefined
+            }
             onOpenFile={openGitFile}
           />
         )}

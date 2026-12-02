@@ -1885,8 +1885,8 @@ the columns with the keyboard at 760 px. A backend regression verifies that proj
 effect before the 2,000-entry limit. Native macOS and Windows checks of this layout remain pending.
 
 The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
-Git history requests retain the original path. File menu tests cover both lists using a simulated
-Windows checkout. They verify renamed paths, file names and the selected project boundary.
+Git history requests retain the original path. File menu tests in **Commit details** use a simulated
+Windows checkout to verify renamed paths, file names and the selected project boundary.
 
 The component test covers range selection, individual toggles, the combined tree and opening a
 combined diff. A real Git fixture covers the before and after versions, skipped commits, chains of
@@ -1894,9 +1894,9 @@ renames and reverted changes. An isolated Linux Tauri window verifies Ctrl and S
 combined tree, its file diffs and clearing selections when switching branches. Native macOS and
 Windows multi-selection checks remain pending.
 
-An isolated Linux Tauri window with a real Git repository verifies both menus, clipboard contents,
-opening the working copy, the missing-file error, keyboard focus and viewport placement. Native
-macOS and Windows checks for these file actions remain pending.
+An isolated Linux Tauri window with a real Git repository verifies the file menu, clipboard
+contents, opening the working copy, the missing-file error, keyboard focus and viewport placement.
+Native macOS and Windows checks for these file actions remain pending.
 
 ### Git comparison tabs
 
@@ -1904,8 +1904,13 @@ File comparisons open by default as a closable Git/file-name tab in the central 
 terminal or file hides the comparison while retaining its tab; selecting the comparison tab restores
 it.
 
-Right-click a file in the comparison list or press Shift+F10 for the same three file actions as in
-**Commit details**. A left click opens the diff.
+A file selected in **Commit details** opens its diff across the full central pane. Use the file list
+at the bottom to choose another file. Toolbar buttons and keyboard shortcuts that switch files also
+update the selection in **Commit details**. **View commit diff** opens the first changed file when
+no file is specified.
+
+For branch comparisons, right-click a file in the comparison list or press Shift+F10 for the same
+file actions as in **Commit details**. Click a file to open its diff.
 
 Closing a Git diff tab clears the diff and restores the workspace underneath. Closing a Changes
 file’s diff leaves the file list and commit form in the right inspector. To move the diff into the
@@ -1929,11 +1934,12 @@ inspector, use **Expand in inspector** in the diff toolbar.
 
 ### Expanded Git diffs
 
-Click a file in Changes or a comparison tab to view its diff in the center. The right inspector
-keeps the current project’s changes, and the bottom Git dock keeps the branch tree and history.
+Click a file in **Changes**, **Commit details** or a branch comparison to view its diff in the
+center. The right inspector keeps the current project’s changes, and the bottom Git dock keeps the
+branch tree and history.
 
-The diff toolbar provides Copy Diff, unified or side-by-side comparison, previous and next file, and
-Close diff. Working-tree changes can also move between the center and the right inspector.
+The diff toolbar provides Copy Diff, unified or side-by-side comparison and Close diff. Working-tree
+changes can also move between the center and the right inspector.
 
 Single-file text diffs fold the repeated Git file header by default. Use **Git file header** in the
 compact toolbar to show the original path and index lines. Rename and mode information, binary
@@ -1941,8 +1947,13 @@ messages and multi-file boundaries remain visible.
 
 Choose **Linked diff** in the toolbar to give each column its own layout. Colored bands connect
 replacement blocks and mark where insertions or deletions occur on the opposite side. The toolbar
-shows added and removed line counts. Use the up and down arrows beside the change count to jump
-between change blocks. Scroll either column to follow the matching context in the other.
+shows added and removed line counts. Scroll either column to follow the matching context in the
+other.
+
+With focus in the diff or its changed-file list, use Alt+↑ and Alt+↓ to jump between changes in the
+current file in all three views. Alt+← and Alt+→ switch to the previous or next changed file in the
+list. On macOS, use Option in place of Alt. Hover over the toolbar navigation buttons to see their
+shortcuts.
 
 Side-by-side and linked diffs place the before and after line numbers between the code columns. Drag
 the middle divider to resize the columns, or double-click it to restore equal widths. The split
@@ -1963,6 +1974,14 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- Component tests cover the four shortcuts, focus isolation and navigation in all three views. An
+  isolated Linux Tauri window with a real Git repository verifies scrolling to change blocks in each
+  view, including synchronized linked panes, and switching files from code or list focus. A Linux
+  commit-history fixture verifies the full-width diff, selection sync with **Commit details**,
+  toolbar and shortcut navigation, closing the diff, and opening the first changed file. Component
+  tests also cover diffs for multiple selected commits. Native macOS and Windows checks remain
+  pending.
 
 - An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
   using a temporary Git repository. Checks covered context-based scrolling from both columns, change

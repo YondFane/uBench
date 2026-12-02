@@ -212,6 +212,21 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("M font.txt");
     const sideDiff = target.querySelector(".git-side-diff");
     assert.ok(sideDiff);
+    const progress = () => target.querySelector(".git-linked-navigation output").textContent;
+    const altArrow = async (element, key) => {
+      const event = new dom.window.KeyboardEvent("keydown", {
+        key,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => element.dispatchEvent(event));
+      assert.equal(event.defaultPrevented, true);
+    };
+    await altArrow(sideDiff, "ArrowDown");
+    assert.equal(progress(), "2 / 2");
+    await altArrow(sideDiff, "ArrowUp");
+    assert.equal(progress(), "1 / 2");
     const diffDivider = () => target.querySelector('[aria-label="Resize diff columns"]');
     const divider = diffDivider();
     Object.defineProperty(sideDiff, "clientWidth", { value: 600 });
@@ -241,7 +256,12 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.equal(fileHeader().getAttribute("aria-pressed"), "true");
     assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
     await click("Switch to unified diff");
-    assert.ok(target.querySelector(".git-unified-diff"));
+    const unifiedDiff = target.querySelector(".git-unified-diff");
+    assert.ok(unifiedDiff);
+    await altArrow(unifiedDiff, "ArrowDown");
+    assert.equal(progress(), "2 / 2");
+    await altArrow(unifiedDiff, "ArrowUp");
+    assert.equal(progress(), "1 / 2");
     assert.equal(diffDivider(), null);
     assert.match(target.querySelector(".diff-meta").textContent, /diff --git/);
     await click("Git file header");
@@ -271,9 +291,8 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.equal(before.querySelector(".diff-removed .git-diff-text").textContent, "before");
     assert.equal(after.querySelectorAll(".diff-added").length, 2);
     assert.equal(linked.querySelectorAll('.git-linked-bands [data-kind="added"]').length, 1);
-    const progress = () => target.querySelector(".git-linked-navigation output").textContent;
     assert.equal(progress(), "1 / 2");
-    await click("Next change");
+    await altArrow(before, "ArrowDown");
     assert.equal(progress(), "2 / 2");
     assert.equal(target.querySelector('[aria-label="Next change"]').disabled, true);
     await click("Previous change");
