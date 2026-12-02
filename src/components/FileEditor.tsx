@@ -36,7 +36,7 @@ import type { useFileDocument } from "../lib/useFileDocument";
 import {
   codeOffset,
   codePosition,
-  useCodeNavigation,
+  type CodeNavigation,
   type NavigationQuery,
 } from "../lib/code-navigation";
 import {
@@ -67,6 +67,7 @@ export function CodeEditor({
   gitBlame = null,
   gitBlameError = "",
   navigation,
+  onCaretChange,
 }: {
   document: Pick<
     OpenFile,
@@ -91,6 +92,7 @@ export function CodeEditor({
     query: (query: NavigationQuery, view: EditorView, offset?: number) => boolean;
     menu: (view: EditorView, event?: MouseEvent) => boolean;
   };
+  onCaretChange?: (documentId: number, offset: number) => void;
 }) {
   const uiLanguage = useUiLanguage();
 
@@ -113,8 +115,8 @@ export function CodeEditor({
   const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
-  const latest = useRef({ change, save, close, navigation });
-  latest.current = { change, save, close, navigation };
+  const latest = useRef({ change, save, close, navigation, onCaretChange });
+  latest.current = { change, save, close, navigation, onCaretChange };
   const editable = useRef(new Compartment());
   const language = useRef(new Compartment());
   const [selection, setSelection] = useState({ documentId: document.id, line: 1, column: 1 });
@@ -209,6 +211,7 @@ export function CodeEditor({
                 documentText(update.state.doc.toString(), document.line_ending),
               );
             if (update.selectionSet || update.docChanged) {
+              latest.current.onCaretChange?.(document.id, update.state.selection.main.head);
               const line = update.state.doc.lineAt(update.state.selection.main.head);
               setSelection({
                 documentId: document.id,
@@ -307,6 +310,10 @@ export function CodeEditor({
   useEffect(() => {
     controls.current?.requestMeasure();
   }, [settings.fileFontSize, fontSize, fontFamily, document.id]);
+  useEffect(() => {
+    const view = controls.current;
+    if (view) onCaretChange?.(document.id, view.state.selection.main.head);
+  }, [onCaretChange, document.id]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: editable.current.reconfigure([
@@ -458,10 +465,14 @@ export function FileEditor({
   editor,
   projectDirectory = null,
   repositoryRevision = 0,
+  codeNavigation,
+  onCaretChange,
 }: {
   editor: ReturnType<typeof useFileDocument>;
   projectDirectory?: string | null;
   repositoryRevision?: number;
+  codeNavigation?: CodeNavigation;
+  onCaretChange?: (documentId: number, offset: number) => void;
 }) {
   const uiLanguage = useUiLanguage();
   const { settings, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
@@ -479,7 +490,6 @@ export function FileEditor({
 
   const { document } = editor;
   const view = useRef<EditorView | null>(null);
-  const codeNavigation = useCodeNavigation(editor, projectDirectory, repositoryRevision);
   const [navigationAnchor, setNavigationAnchor] = useState<NavigationAnchor>();
   useEffect(() => setNavigationAnchor(undefined), [document?.id, projectDirectory]);
 
@@ -589,7 +599,7 @@ export function FileEditor({
                   ? tx("只读")
                   : tx("已保存")}
         </span>
-        <NavigationToolbar navigation={codeNavigation} />
+        {codeNavigation && <NavigationToolbar navigation={codeNavigation} />}
         {(isMarkdown || isHtml) && (
           <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
             {preview ? tx("编辑") : tx("预览")}
@@ -721,8 +731,9 @@ export function FileEditor({
               lineWrapping={codeFile ? settings.codeLineWrapping : true}
               gitBlame={blame}
               gitBlameError={gitBlameError}
+              onCaretChange={onCaretChange}
               navigation={
-                codeNavigation.language && !editor.transitioning && !editor.pending
+                codeNavigation?.language && !editor.transitioning && !editor.pending
                   ? {
                       query(query, view, offset = view.state.selection.main.head) {
                         if (query === "implementation" && codeNavigation.language !== "java")
@@ -791,12 +802,12 @@ export function FileEditor({
           )}
         </>
       )}
-      {codeNavigation.error && (
+      {codeNavigation?.error && (
         <p className="editor-error" role="alert">
           {codeNavigation.error}
         </p>
       )}
-      {navigationAnchor && codeNavigation.language && (
+      {navigationAnchor && codeNavigation?.language && (
         <NavigationMenu
           anchor={navigationAnchor}
           navigation={codeNavigation}
@@ -806,7 +817,7 @@ export function FileEditor({
           }}
         />
       )}
-      <NavigationDialogs navigation={codeNavigation} />
+      {codeNavigation && <NavigationDialogs navigation={codeNavigation} />}
     </section>
   );
 }

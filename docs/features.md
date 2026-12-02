@@ -1367,6 +1367,31 @@ limits, read-only access, BOM/line endings and save/conflict protection still ap
   gutter stays opaque, fixed horizontally and aligned vertically in Black and Paper themes. It also
   verified word wrap in a 640-pixel window. Windows and macOS interactive checks remain pending.
 
+### File structure
+
+Open a source file and select **File structure** in the left rail. The sidebar lists declarations
+from the current editor tab, including classes, interfaces, Java records, methods, functions and
+fields. Expand a group to inspect its members. Select a declaration to jump to its name in the
+editor. The tree highlights the innermost listed declaration at the caret and refreshes as you edit.
+
+Type a name in **Filter declarations** to find a symbol within its enclosing declarations. The tree
+follows source order by default. Use **A–Z** to sort each level by name. Close the panel or select
+another left-rail view to return to the rest of the workspace.
+
+The outline uses the text in the active editor buffer, including drafts and read-only files. It
+works with Java, Python and Python stubs, JavaScript and TypeScript, including JSX and TSX, without
+starting a language server. The tree displays declarations recognized by the parser within the
+current file. The size limit is 262,144 UTF-16 code units.
+
+#### Validation
+
+An isolated Linux Tauri window verifies Java records, overloaded methods, collapsing, filtering,
+sorting and jump highlighting. It follows Java, TSX and Python editor tabs, restores focus to the
+rail on close and updates after a Python declaration is renamed in an unsaved draft. Parser tests
+cover CRLF coordinates, Python type stubs and exported TSX declarations. A narrow light window
+checks the unsupported-file message and switching sidebar views. Native Windows and macOS checks
+remain pending.
+
 ### View the current line's Git commit
 
 Open a tracked text file in a local Git project or Worktree and move the cursor to a line. The
@@ -1624,7 +1649,7 @@ Use a reference's context menu for these operations:
   update failure retains the completed switch and reports that result.
 - **Push branch** sends the selected local branch's committed content to its upstream, including a
   branch that is not checked out. For the first push, choose a remote and target name; tracking is
-  established after success. Push never forces an update.
+  established after success. This action uses a normal push.
 - **New worktree** creates a new branch from the selected reference. Enter the branch name and
   accept or edit the generated absolute directory. The Worktree joins the project tree while
   retaining the current project/session selection; no terminal starts automatically.
@@ -1643,6 +1668,42 @@ it, or choose **Close** or **Refresh branches** to clear it sooner. Repository a
 errors remain visible while the read is failing.
 
 Branch deletion, general merge/rebase and tag creation/deletion are not available in the tree.
+
+### Reset a branch and review a force push
+
+In **Git history**, right-click one older commit on the checked-out branch and choose **Reset
+current branch to this commit…**. Check the source and target commits and how many commits will
+leave the branch. uBench creates a local backup branch that points to the previous tip before moving
+HEAD.
+
+| Mode                  | Result                                                    |
+| --------------------- | --------------------------------------------------------- |
+| Soft reset            | Keeps the index and working tree.                         |
+| Mixed reset (default) | Keeps the working tree and unstages all changes.          |
+| Hard reset            | Restores the index and working tree to the target commit. |
+
+The hard reset option is disabled when the checkout has uncommitted or unsaved changes, or when the
+target would overwrite untracked or ignored files. Finish or abort any Git operation before
+resetting. Reset applies to the entire current Worktree, including when the project is a subfolder.
+
+Select **Review push…** in the reset result or **Force push…** from a local branch's context menu.
+The review checks the configured upstream at its push address and lists the remote commits that
+would leave the branch. If they would be removed, confirm the history change explicitly. A
+fast-forward uses a normal push. The remote's authorization and branch protection still apply.
+
+An upstream with an existing branch and one push address is required. If the local tip, upstream, or
+remote tip changes after preview, refresh and review the new values before confirming again. The
+remote update uses an explicit lease for the tip shown in the preview.
+
+#### Validation
+
+Git tests use real repositories to check all three reset modes, the backup branch, Worktree
+isolation and protection for local changes, ignored paths and files Git skips. A bare remote and
+second checkout verify normal push, force push, server rejection and refusal after a concurrent
+push. An isolated Linux desktop verifies the context menus, keyboard access, reset and backup,
+unsaved draft protection, reopening a file from disk after a hard reset, push confirmation and
+refresh after the remote changes. Windows and macOS native checks and hosted remote authentication
+remain pending.
 
 ### Comparing a reference with the working directory
 
@@ -3379,9 +3440,19 @@ selected in **Python run** or the project's `.venv` or `venv`.
 | Find usages          | Shift+F12 or the context menu                                          |
 | Walk jump history    | Back and Forward in the editor toolbar                                 |
 
-One definition or implementation opens directly. Multiple targets and usage results are grouped by
-file with line and column positions. Navigation uses current editor text, including unsaved changes,
-and follows the editor's existing save and conflict flow when opening a different file.
+One definition or implementation opens directly. Multiple targets are grouped by file with line and
+column positions. Navigation uses current editor text, including unsaved changes, and follows the
+editor's save and conflict flow when opening a different file.
+
+**Find usages** opens a panel below the editor. Filter by **All**, **Project**, or **Dependencies**.
+The panel groups matches by file and shows the line, column and highlighted code snippet. Hover over
+a file name for the full path. Dependency groups include the archive or directory location. Expand a
+dependency file to load any missing snippets from available source.
+
+Click a match to jump in the editor and keep the list open. With a match focused, use the up and
+down arrows to move through results and Enter to jump. Drag the top edge to resize the panel, or use
+the header controls to collapse or close it. After switching to Git history or a run panel, select
+**Show usages** in the left rail to return to the same list.
 
 Maven and JDK sources open in read-only dependency tabs. Python dependency tabs show available
 source or a type stub from the selected interpreter. Missing Java source archives show a message.
@@ -3402,8 +3473,14 @@ configuration or changing branches from uBench refreshes the language session on
 - The Python fixture covers virtual environment source, references and an unsaved target buffer at a
   Unicode position. Two linked Git Worktrees resolve their own versions of a file. Desktop checks
   cover opt-in, F12, Ctrl-click, Find usages from the context menu, result selection and jump
-  history. The component regression checks draft synchronization and reopening a read-only
-  dependency tab. Native Windows and macOS validation remains pending.
+  history.
+
+- The isolated Linux desktop exercises the bottom panel with Pyright and JDT LS. It checks Unicode
+  highlights, keyboard selection, repeated jumps, resizing, collapsing and restoring results after
+  switching to Git history or a run panel. The Maven fixture groups two references from one JAR and
+  opens the corresponding read-only source. Automated checks cover draft synchronization, UTF-16
+  snippet offsets and keeping results across file jumps. Native Windows and macOS validation remains
+  pending.
 
 ## Agents and settings
 

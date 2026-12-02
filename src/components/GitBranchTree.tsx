@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../lib/i18n";
 import { gitReadError } from "../lib/git-snapshot";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import { GitForcePushDialog, type PushSource } from "./GitRewriteDialog";
 import { ToolbarIcon } from "./SidebarIcon";
 import {
   mergeRemoteReferences,
@@ -33,6 +34,7 @@ export function GitBranchTree({
   onBusyChange,
   onWorktreeCreated,
   onCheckoutRoot,
+  onCurrentReference,
 }: {
   directory: string;
   disabled: boolean;
@@ -46,6 +48,7 @@ export function GitBranchTree({
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
   onCheckoutRoot?: (root: string | undefined) => void;
+  onCurrentReference?: (reference: GitReference | undefined) => void;
 }) {
   useUiLanguage();
   const [view, setView] = useState(() => referenceView(directory));
@@ -58,6 +61,7 @@ export function GitBranchTree({
   const [busy, setBusy] = useState(false);
   const [readingRemote, setReadingRemote] = useState(false);
   const [result, setResult] = useState("");
+  const [pushSource, setPushSource] = useState<PushSource>();
   const [revision, setRevision] = useState(0);
   const [menu, setMenu] = useState<{
     node: ReferenceNode;
@@ -196,6 +200,10 @@ export function GitBranchTree({
     };
   }, [directory, revision, refreshRevision]);
   const repository = catalog?.repository;
+  const currentReference = catalog?.references.find(
+    (item) => item.kind === "local" && item.current,
+  );
+  useEffect(() => onCurrentReference?.(currentReference), [onCurrentReference, currentReference]);
   useEffect(() => {
     if (!repository) return;
     try {
@@ -463,7 +471,7 @@ export function GitBranchTree({
             : form?.kind === "worktree"
               ? tx("新建 Worktree")
               : tx("切换后更新…");
-  const actions: { label: string; disabled?: boolean; run: () => void }[] = [];
+  const actions: { label: string; disabled?: boolean; warning?: boolean; run: () => void }[] = [];
   if (menu) {
     const target = menu.node.reference;
     if (!target) {
@@ -545,6 +553,16 @@ export function GitBranchTree({
         actions.push({
           label: tx("推送分支"),
           run: () => (target.upstream ? execute("push", target) : openForm("push", target)),
+        });
+        actions.push({
+          label: tx("强制推送…"),
+          disabled: !target.upstream || !target.oid,
+          warning: true,
+          run: () => {
+            if (!target.upstream || !target.oid) return;
+            closeMenu();
+            setPushSource({ reference: target.full_name, oid: target.oid });
+          },
         });
         actions.push({
           label: target.upstream ? tx("更换上游") : tx("设置上游"),
@@ -649,7 +667,11 @@ export function GitBranchTree({
                   style={{ paddingLeft: 8 + (node.level - 1) * 14 }}
                   title={title}
                   onFocus={() => setFocused(node.id)}
-                  onClick={() => (item ? preview(item) : toggle(node))}
+                  onClick={(event) => {
+                    if (menu || event.button !== 0) return;
+                    if (item) preview(item);
+                    else toggle(node);
+                  }}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     trigger.current = event.currentTarget;
@@ -804,6 +826,7 @@ export function GitBranchTree({
               <button
                 role="menuitem"
                 key={action.label}
+                className={action.warning ? "git-rewrite-menu-item" : undefined}
                 disabled={disabled || busy || action.disabled}
                 onClick={action.run}
               >
@@ -813,6 +836,22 @@ export function GitBranchTree({
           </div>,
           document.body,
         )}
+      {pushSource && (
+        <GitForcePushDialog
+          directory={directory}
+          source={pushSource}
+          onBusyChange={onBusyChange}
+          onChanged={() => {
+            callbacks.current.onChanged?.();
+            if (alive.current) refreshBranches();
+          }}
+          onSuccess={setResult}
+          onClose={() => {
+            setPushSource(undefined);
+            window.requestAnimationFrame(() => trigger.current?.focus());
+          }}
+        />
+      )}
       {form &&
         createPortal(
           <dialog

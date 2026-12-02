@@ -8,6 +8,7 @@ const LIMIT: usize = 2 * 1024 * 1024;
 
 pub(crate) mod blame;
 pub(crate) mod commit;
+pub(crate) mod rewrite;
 pub(crate) mod selection;
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {

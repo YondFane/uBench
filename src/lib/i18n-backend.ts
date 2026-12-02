@@ -13,6 +13,24 @@ export const backendMessages: Record<string, string> = {
   "复制期间源文件已更改，请保存后重试。":
     "A source file changed during the copy. Save and try again.",
   "请选择现有引用。": "Select an existing reference.",
+  "无法读取提交数量。": "Could not count the commits.",
+  "请先检出一个本地分支。": "Check out a local branch first.",
+  "当前分支或提交已改变，请重新预览。":
+    "The current branch or commit changed. Refresh the preview.",
+  "请选择当前分支上的一条旧提交。": "Select a single older commit on the current branch.",
+  "请先完成或取消当前 Git 操作。": "Complete or abort the current Git operation first.",
+  "文件列表过大，无法验证硬重置。": "The file list is too large to verify a hard reset.",
+  "暂存区或工作目录有未提交的改动，无法硬重置。": "Commit or stash changes before a hard reset.",
+  "硬重置会覆盖未跟踪或忽略的文件。": "A hard reset would overwrite untracked or ignored files.",
+  "受影响文件已被 Git 标记为跳过检查，无法硬重置。":
+    "Git is skipping checks on an affected file, so a hard reset is unavailable.",
+  "Git 工作目录已改变，请重新预览。": "The Git checkout changed. Refresh the preview.",
+  "已保留本地备份分支 {p0}。 {p1}": "Local backup branch {p0} was retained. {p1}",
+  "请为远程仓库配置单一推送地址。": "Configure a single push URL for this remote.",
+  "无法读取推送目标。请检查远端分支和访问权限。":
+    "Could not read the push target. Check the remote branch and access permissions.",
+  "推送目标已改变，请重新预览。": "The push destination changed. Refresh the preview.",
+  "远端分支已更新，请重新预览。": "The remote branch changed. Refresh the preview.",
   "引用列表过大，请在终端中查看。": "Too many references. View them in the terminal.",
   "目标引用已改变，请刷新后重试。": "The target reference has changed. Refresh and try again.",
   "分支名无效。": "Invalid branch name.",

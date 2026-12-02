@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { displayLocalPath } from "../lib/file-target";
@@ -34,6 +34,16 @@ import {
   type GitFileMenuAnchor,
 } from "./GitFileMenu";
 import { GitHistoryLayout } from "./GitHistoryLayout";
+import {
+  GitForcePushDialog,
+  GitResetDialog,
+  shortCommit,
+  type PushSource,
+  type ResetMode,
+  type ResetPreview,
+  type ResetResult,
+  type ResetTarget,
+} from "./GitRewriteDialog";
 import type { GitComparison } from "./GitPanel";
 import type { RunDockControls } from "./RunDock";
 import { ToolbarIcon } from "./SidebarIcon";
@@ -276,6 +286,9 @@ export function GitHistoryDock({
   disabled,
   dock,
   beforeMutation,
+  guardReset,
+  hasCheckoutDraft,
+  onHardReset,
   onBusyChange,
   onChanged,
   onWorktreeCreated,
@@ -291,6 +304,9 @@ export function GitHistoryDock({
   disabled: boolean;
   dock: RunDockControls;
   beforeMutation: (action: () => Promise<void>) => void;
+  guardReset?: (action: () => Promise<void>) => void;
+  hasCheckoutDraft?: (root: string) => boolean;
+  onHardReset?: (root: string, paths: string[]) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
   onChanged: () => void;
   onWorktreeCreated: (root: string) => Promise<void>;
@@ -313,8 +329,25 @@ export function GitHistoryDock({
   const [selection, setSelection] = useState(emptySelection);
   const fileRequests = useRef(Array.from({ length: 4 }, () => Promise.resolve()));
   const [menu, setMenu] = useState<{ commit: GitCommit; x: number; y: number } | null>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuElement = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const pushTrigger = useRef<HTMLButtonElement>(null);
+  const [currentBranch, setCurrentBranch] = useState<GitReference>();
+  const [resetTarget, setResetTarget] = useState<ResetTarget>();
+  const [pushSource, setPushSource] = useState<PushSource>();
+  const [rewriteResult, setRewriteResult] = useState<{
+    message: string;
+    error?: boolean;
+    push?: PushSource;
+  }>();
+  const alive = useRef(false);
+  const resetting = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const filter = query.trim().toLowerCase();
   const commits = filter
     ? history.items.filter(
@@ -344,12 +377,19 @@ export function GitHistoryDock({
     return () => historyPager.invalidate();
   }, [directory, revision, reference.full_name, reference.oid]);
 
+  useLayoutEffect(() => {
+    if (!menu || !menuElement.current) return;
+    const element = menuElement.current;
+    const rect = element.getBoundingClientRect();
+    element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - rect.width - 4))}px`;
+    element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - rect.height - 4))}px`;
+    element.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [menu]);
   useEffect(() => {
     if (!menu) return;
-    menuButton.current?.focus();
     const dismiss = () => setMenu(null);
     const outside = (event: PointerEvent) => {
-      if (!menuButton.current?.contains(event.target as Node)) dismiss();
+      if (!menuElement.current?.contains(event.target as Node)) dismiss();
     };
     document.addEventListener("pointerdown", outside);
     window.addEventListener("blur", dismiss);
@@ -393,8 +433,55 @@ export function GitHistoryDock({
     trigger.current = button;
     setMenu({
       commit,
-      x: Math.max(4, Math.min(x, window.innerWidth - 224)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 45)),
+      x,
+      y,
+    });
+  }
+  const canReset =
+    menu &&
+    currentBranch?.oid &&
+    selection.ids.size === 1 &&
+    (reference.full_name === "HEAD" || reference.full_name === currentBranch.full_name) &&
+    menu.commit.id !== currentBranch.oid &&
+    !disabled;
+
+  function reset(preview: ResetPreview, mode: ResetMode) {
+    if (disabled || resetting.current || !guardReset) return;
+    setResetTarget(undefined);
+    setRewriteResult(undefined);
+    guardReset(async () => {
+      if (!alive.current || resetting.current) return;
+      resetting.current = true;
+      onBusyChange(true);
+      const target = preview.target;
+      try {
+        const result = await invoke<ResetResult>("git_reset_apply", {
+          directory,
+          root: preview.root,
+          target,
+          mode,
+        });
+        const push = result.upstream
+          ? { reference: target.reference, oid: target.commit }
+          : undefined;
+        setRewriteResult({
+          message: tx("本地重置成功 · {p0}。备份分支 {p1}。", {
+            p0: shortCommit(target.commit),
+            p1: result.backup,
+          }),
+          push,
+        });
+        setQuery("");
+        setSelection({ ids: new Set([target.commit]), anchor: target.commit });
+        if (mode === "hard") await onHardReset?.(preview.root, preview.changed_paths);
+      } catch (reason) {
+        setRewriteResult({ message: localizeMessage(String(reason)), error: true });
+      } finally {
+        resetting.current = false;
+        onBusyChange(false);
+        onChanged();
+        window.requestAnimationFrame(() => trigger.current?.focus());
+      }
     });
   }
   const error = gitReadError(history.error);
@@ -432,6 +519,7 @@ export function GitHistoryDock({
           <GitBranchTree
             directory={directory}
             onCheckoutRoot={onCheckoutRoot}
+            onCurrentReference={setCurrentBranch}
             hideHead
             disabled={disabled}
             refreshRevision={revision}
@@ -476,9 +564,10 @@ export function GitHistoryDock({
                   aria-pressed={selection.ids.has(item.id)}
                   aria-haspopup="menu"
                   title={`${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`}
-                  onClick={(event) =>
-                    selectCommit(index, event.shiftKey, event.metaKey || event.ctrlKey)
-                  }
+                  onClick={(event) => {
+                    if (!menu && event.button === 0)
+                      selectCommit(index, event.shiftKey, event.metaKey || event.ctrlKey);
+                  }}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     showCommitMenu(item, event.currentTarget, event.clientX, event.clientY);
@@ -578,14 +667,50 @@ export function GitHistoryDock({
           </aside>
         }
       />
+      {rewriteResult && (
+        <div className="git-rewrite-result">
+          <span role={rewriteResult.error ? "alert" : "status"}>{rewriteResult.message}</span>
+          {rewriteResult.push && (
+            <button
+              type="button"
+              ref={pushTrigger}
+              disabled={disabled}
+              onClick={() => setPushSource(rewriteResult.push)}
+            >
+              {tx("检查推送…")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label={tx("关闭")}
+            onClick={() => setRewriteResult(undefined)}
+          >
+            <ToolbarIcon name="close" />
+          </button>
+        </div>
+      )}
       {menu &&
         createPortal(
           <div
+            ref={menuElement}
             role="menu"
             aria-label={tx("提交操作")}
             className="context-menu"
             style={{ left: menu.x, top: menu.y }}
             onKeyDown={(event) => {
+              if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+                event.preventDefault();
+                const buttons = [
+                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"),
+                ];
+                if (event.key === "Home" || event.key === "End")
+                  (event.key === "Home" ? buttons[0] : buttons.at(-1))?.focus();
+                else
+                  (
+                    buttons.find((button) => button !== document.activeElement) ?? buttons[0]
+                  )?.focus();
+              }
               if (event.key === "Escape" || event.key === "Tab") {
                 setMenu(null);
                 if (event.key === "Escape") {
@@ -598,7 +723,6 @@ export function GitHistoryDock({
             <button
               type="button"
               role="menuitem"
-              ref={menuButton}
               onClick={() => {
                 setMenu(null);
                 onComparison({
@@ -610,9 +734,53 @@ export function GitHistoryDock({
             >
               {tx("查看提交差异")}
             </button>
+            {guardReset && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canReset}
+                title={!canReset ? tx("请选择当前分支上的一条旧提交。") : undefined}
+                onClick={() => {
+                  if (!canReset || !currentBranch?.oid) return;
+                  setResetTarget({
+                    reference: currentBranch.full_name,
+                    head: currentBranch.oid,
+                    commit: menu.commit.id,
+                  });
+                  setMenu(null);
+                }}
+              >
+                {tx("重置当前分支到此提交…")}
+              </button>
+            )}
           </div>,
           document.body,
         )}
+      {resetTarget && (
+        <GitResetDialog
+          directory={directory}
+          target={resetTarget}
+          hasDraft={(root) => hasCheckoutDraft?.(root) ?? false}
+          onReset={reset}
+          onClose={() => {
+            setResetTarget(undefined);
+            window.requestAnimationFrame(() => trigger.current?.focus());
+          }}
+        />
+      )}
+      {pushSource && (
+        <GitForcePushDialog
+          directory={directory}
+          source={pushSource}
+          onBusyChange={onBusyChange}
+          onChanged={onChanged}
+          onSuccess={(message) => setRewriteResult({ message })}
+          onClose={() => {
+            setPushSource(undefined);
+            window.requestAnimationFrame(() => (pushTrigger.current ?? trigger.current)?.focus());
+          }}
+        />
+      )}
     </section>
   );
 }

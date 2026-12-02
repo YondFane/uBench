@@ -160,7 +160,8 @@ test("welcome connection actions follow visibility and open the existing dialogs
       names,
     );
     const rail = Array.from(document.querySelectorAll(".sidebar-rail-items button"));
-    assert.equal(rail.length, 7);
+    assert.equal(rail.length, 8);
+    assert.equal(rail[2].querySelector(".icon-structure")?.localName, "svg");
     assert.equal(rail.at(-1).querySelector(".icon-agentConfig")?.localName, "svg");
     assert.equal(rail.at(-2).querySelector(".icon-notebook")?.localName, "svg");
     assert.equal(rail.at(-3).querySelector(".icon-sqlDatabase")?.localName, "svg");

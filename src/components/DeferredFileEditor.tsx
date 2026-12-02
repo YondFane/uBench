@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
 import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import type { CodeNavigation } from "../lib/code-navigation";
 import type { useFileDocument } from "../lib/useFileDocument";
 
 export function DeferredFileEditor({
   editor,
   projectDirectory,
   repositoryRevision,
+  codeNavigation,
+  onCaretChange,
 }: {
   editor: ReturnType<typeof useFileDocument>;
   projectDirectory: string | null;
   repositoryRevision: number;
+  codeNavigation: CodeNavigation;
+  onCaretChange?: (documentId: number, offset: number) => void;
 }) {
   useUiLanguage();
   const [module, setModule] = useState<typeof import("./FileEditor") | null>(null);
@@ -51,6 +56,8 @@ export function DeferredFileEditor({
         editor={editor}
         projectDirectory={projectDirectory}
         repositoryRevision={repositoryRevision}
+        codeNavigation={codeNavigation}
+        onCaretChange={onCaretChange}
       />
       <module.UnsavedDialog editor={editor} />
     </>

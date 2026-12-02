@@ -44,7 +44,18 @@ test("code navigation confirms first start, syncs drafts and reuses read-only de
     if (command === "file_read") return disk;
     if (command === "file_save") return "b".repeat(64);
     if (command === "navigation_start") return "engine";
-    if (command === "navigation_query") return { locations: [destination], truncated: false };
+    if (command === "navigation_query") {
+      const locations = [destination];
+      if (args.query === "references")
+        locations.unshift({
+          path: "main.py",
+          range: { start: { line: 1, character: 0 }, end: { line: 1, character: 7 } },
+          source: null,
+          preview: "feature(value)",
+          preview_offset: 0,
+        });
+      return { locations, truncated: false };
+    }
     if (command === "navigation_source") {
       assert.equal(args.source, destination.source);
       return { ...disk, readonly: true, text: destination.preview };
@@ -98,6 +109,23 @@ test("code navigation confirms first start, syncs drafts and reuses read-only de
     assert.equal(editor.document.readonly, true);
     assert.equal(calls.filter(({ command }) => command === "navigation_source").length, 1);
     assert.ok(!calls.some(({ command }) => command === "file_open_dropped"));
+
+    await act(async () => editor.open("/repo", "main.py"));
+    await act(async () => navigation.runQuery("references", origin));
+    const usages = navigation.usages;
+    assert.equal(usages.symbol, "feature");
+    assert.equal(usages.locations.length, 2);
+    assert.equal(navigation.results, undefined);
+    await act(async () => navigation.chooseUsage(usages.locations[1]));
+    assert.equal(editor.document.path, destination.path);
+    assert.equal(navigation.usages, usages);
+    await act(async () => navigation.chooseUsage(usages.locations[0]));
+    assert.equal(editor.document.path, "main.py");
+    assert.equal(navigation.usages, usages);
+    await act(async () => navigation.travel(-1));
+    assert.equal(editor.document.path, destination.path);
+    await act(async () => navigation.closeUsages());
+    assert.equal(navigation.usages, undefined);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

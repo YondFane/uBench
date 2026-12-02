@@ -146,6 +146,17 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
   function open(directory: string, path: string, line?: number, external = false) {
     return openDocument(directory, path, { line, external });
   }
+  function revealRange(snapshot: Pick<OpenFile, "id" | "text">, range: CodeRange) {
+    const file = current.current;
+    if (
+      file?.id !== snapshot.id ||
+      file.text !== snapshot.text ||
+      transition.current ||
+      pendingAction.current
+    )
+      return;
+    setDocument({ ...file, line: range.start.line + 1, range, jump: file.jump + 1 });
+  }
   function openSymbol(
     directory: string,
     path: string,
@@ -313,6 +324,20 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       await action();
     });
   }
+  async function invalidateCleanFiles(matches: (file: OpenFile) => boolean) {
+    const invalidate = (file: OpenFile) => !isDirty(file) && matches(file);
+    const file = current.current;
+    setDocuments(retained.current.filter((item) => !invalidate(item)));
+    if (!file || !invalidate(file)) return;
+    setDocument(null);
+    setRecovered(false);
+    setConflict(false);
+    try {
+      await invoke("editor_guard", { active: false });
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
   async function reload() {
     const snapshot = current.current;
     if (!snapshot) return;
@@ -462,12 +487,14 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     pending,
     open,
     openSymbol,
+    revealRange,
     openDropped,
     close,
     closeFiles,
     hide,
     closeDirectory,
     guardMutation,
+    invalidateCleanFiles,
     save,
     reload,
     discard,

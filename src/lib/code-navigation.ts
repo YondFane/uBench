@@ -15,8 +15,17 @@ export type NavigationLocation = {
   range: CodeRange;
   source: string | null;
   preview: string;
+  preview_offset?: number;
 };
-type Destination = NavigationLocation & { session?: string };
+export type NavigationDestination = NavigationLocation & { session?: string };
+export type UsageResults = {
+  id: number;
+  directory: string;
+  symbol: string;
+  locations: NavigationDestination[];
+  truncated: boolean;
+  origin: NavigationDestination;
+};
 type Request = { query: NavigationQuery; position: CodePosition; document: number };
 type Status = "off" | "indexing" | "ready" | "querying";
 type Editor = ReturnType<typeof useFileDocument>;
@@ -57,6 +66,12 @@ function projectBuffers(editor: Editor, root: string, language: NavigationLangua
       text: editorText(file.text),
       saved: file.text === file.saved,
     }));
+}
+function symbolAt(text: string, position: CodePosition) {
+  const line = editorText(text).split("\n")[position.line] ?? "";
+  const before = line.slice(0, position.character).match(/[$_\p{ID_Continue}]+$/u)?.[0] ?? "";
+  const after = line.slice(position.character).match(/^[$_\p{ID_Continue}]+/u)?.[0] ?? "";
+  return before + after;
 }
 function trusted(root: string, language: NavigationLanguage) {
   return localStorage.getItem(JSON.stringify([enabledKey, root, language])) === "true";
@@ -124,11 +139,12 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   }>();
   const [results, setResults] = useState<{
     title: NavigationQuery;
-    locations: Destination[];
+    locations: NavigationDestination[];
     truncated: boolean;
-    origin: Destination;
+    origin: NavigationDestination;
   }>();
-  const [history, setHistory] = useState<{ items: Destination[]; index: number }>({
+  const [usages, setUsages] = useState<UsageResults>();
+  const [history, setHistory] = useState<{ items: NavigationDestination[]; index: number }>({
     items: [],
     index: -1,
   });
@@ -152,6 +168,7 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   useEffect(() => {
     setConfirmation(undefined);
     setResults(undefined);
+    setUsages(undefined);
     setHistory({ items: [], index: -1 });
     setError("");
     setStatus("off");
@@ -171,6 +188,7 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     const refresh = () => {
       void invalidate();
       setResults(undefined);
+      setUsages(undefined);
       setHistory({ items: [], index: -1 });
       setStatus("off");
       setError("");
@@ -234,7 +252,12 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     }
   }
 
-  function move(target: Destination, origin: Destination, project: string, version: number) {
+  function move(
+    target: NavigationDestination,
+    origin: NavigationDestination,
+    project: string,
+    version: number,
+  ) {
     if (active.current.root !== project || version !== requestVersion.current) return;
     setResults(undefined);
     void active.current.editor.openSymbol(project, target.path, target.range, {
@@ -271,6 +294,7 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       await invalidate();
       if (active.current.root !== root || active.current.editor.document?.id !== document.id)
         return;
+      setUsages(undefined);
       setHistory({ items: [], index: -1 });
     }
     const epoch = generation.current;
@@ -316,9 +340,17 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
         source: null,
         preview: "",
       };
-      if (!locations.length) setError(tx("未找到对应的符号位置。"));
-      else if (locations.length === 1 && request.query !== "references")
-        move(locations[0], origin, root, version);
+      if (request.query === "references") {
+        setUsages({
+          ...response,
+          locations,
+          id: version,
+          directory: root,
+          symbol: symbolAt(document.text, request.position),
+          origin,
+        });
+      } else if (!locations.length) setError(tx("未找到对应的符号位置。"));
+      else if (locations.length === 1) move(locations[0], origin, root, version);
       else setResults({ ...response, locations, title: request.query, origin });
     } catch (reason) {
       if (!current()) return;
@@ -340,7 +372,7 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       setError(String(reason));
     }
   }
-  function choose(target: Destination) {
+  function choose(target: NavigationDestination) {
     if (results && root) move(target, results.origin, root, ++requestVersion.current);
   }
   function travel(delta: number) {
@@ -376,6 +408,14 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     error,
     confirmation,
     results,
+    usages,
+    closeUsages: () => setUsages(undefined),
+    chooseUsage: (target: NavigationDestination) => {
+      if (!root || usages?.directory !== root) return;
+      const last = history.items[history.index];
+      const origin = last?.path === doc?.path ? last : usages.origin;
+      move(target, origin ?? usages.origin, root, ++requestVersion.current);
+    },
     confirm,
     cancel,
     choose,
@@ -389,3 +429,5 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     reindex: () => void run(undefined, true),
   };
 }
+
+export type CodeNavigation = ReturnType<typeof useCodeNavigation>;

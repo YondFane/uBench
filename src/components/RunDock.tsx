@@ -18,12 +18,16 @@ export function RunDock({
   shell,
   visible,
   expanded,
+  collapsed = false,
+  label,
   children,
   taskList,
 }: {
   shell: RefObject<HTMLDivElement | null>;
   visible: boolean;
   expanded: boolean;
+  collapsed?: boolean;
+  label?: string;
   children: ReactNode;
   taskList?: ReactNode;
 }) {
@@ -53,11 +57,11 @@ export function RunDock({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [visible, expanded, shell]);
+  }, [visible, expanded, collapsed, shell]);
 
   useEffect(() => {
-    if (!visible || expanded) finishDrag(true);
-  }, [visible, expanded]);
+    if (!visible || expanded || collapsed) finishDrag(true);
+  }, [visible, expanded, collapsed]);
 
   function resize(height: number) {
     // Update the grid track directly so dragging does not rerender the open editors and terminals.
@@ -71,18 +75,22 @@ export function RunDock({
       className="run-dock"
       ref={dock}
       hidden={!visible}
-      aria-label={tx("运行面板")}
+      aria-label={label ?? tx("运行面板")}
     >
-      {visible && !expanded && (
+      {visible && !expanded && !collapsed && (
         <div
           ref={divider}
           className="run-dock-divider"
           role="separator"
           tabIndex={0}
-          aria-label={tx("调整运行面板高度")}
+          aria-label={label ? tx("调整用法面板高度") : tx("调整运行面板高度")}
           aria-orientation="horizontal"
           aria-controls="workspace-run-dock"
-          title={tx("拖动调整运行面板高度，双击恢复默认高度")}
+          title={
+            label
+              ? tx("拖动调整用法面板高度，双击恢复默认高度")
+              : tx("拖动调整运行面板高度，双击恢复默认高度")
+          }
           onPointerDown={(event) => {
             if (event.button !== 0 || !dock.current || !shell.current) return;
             event.preventDefault();

@@ -51,7 +51,8 @@ account.
    right.
 
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
-definitions and usages in local Maven and Python projects.
+definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
+below the editor as you jump between matches.
 [Code navigation guide](docs/features.md#java-and-python-code-navigation)
 
 Quitting detaches the window while local sessions keep running. Reopen to reconnect; **Close
@@ -105,6 +106,9 @@ the selected line. [Project search guide](docs/features.md#project-search)
 Use the file tree to open and edit code with conflict checks and draft recovery. Preview Markdown
 and PDF in tabs. Use Notepad's outline to navigate longer Markdown notes.
 
+Select **File structure** in the left rail to browse and jump to declarations in the active editor
+tab. [File structure guide](docs/features.md#file-structure)
+
 ### Git changes and history
 
 Click a changed file to open the side-by-side diff. Choose **Linked diff** to connect corresponding
@@ -117,6 +121,10 @@ changes across the two columns, then drag between the line numbers to resize eit
 
 Open **Git history** to browse branches, commits and the selected commit's files in three resizable
 panes. [Git history guide](docs/features.md#git-commit-history)
+
+Reset the current branch from a commit's menu, or review a protected force push from a local
+branch's menu.
+[Branch reset and push guide](docs/features.md#reset-a-branch-and-review-a-force-push)
 
 ![Git history with branches on the left, the commit graph in the middle and files on the right](site/media/git-history.png)
 

@@ -1,6 +1,9 @@
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
 import { RunDock, RunDockTaskList } from "./components/RunDock";
+import { CodeUsageDock } from "./components/CodeUsageDock";
+import { CodeStructure } from "./components/CodeStructure";
+import { useCodeNavigation } from "./lib/code-navigation";
 import {
   isProjectLaunch,
   runTabKey,
@@ -72,6 +75,7 @@ import {
 } from "./lib/settings";
 import type { CommandId, FontSizeSetting } from "./lib/settings";
 import { clipboardPath, isDirty } from "./lib/file-document";
+import { gitFilePath } from "./lib/git-snapshot";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { agentNames, SidebarIcon, ToolbarIcon } from "./components/SidebarIcon";
@@ -197,6 +201,15 @@ export function App() {
   const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [structureOpen, setStructureOpen] = useState(false);
+  const [structureCaret, setStructureCaret] = useState<{ documentId: number; offset: number }>();
+  const reportStructureCaret = useCallback((documentId: number, offset: number) => {
+    setStructureCaret((previous) =>
+      previous?.documentId === documentId && previous.offset === offset
+        ? previous
+        : { documentId, offset },
+    );
+  }, []);
   const [sidebarView, setSidebarView] = useState<SidebarView>("all");
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
@@ -205,6 +218,8 @@ export function App() {
     workbenchRoot?: string | null;
   } | null>(null);
   const [runDockExpanded, setRunDockExpanded] = useState(false);
+  const [suspendedUsage, setSuspendedUsage] = useState<number>();
+  const [collapsedUsage, setCollapsedUsage] = useState<number>();
   const runPreparers = useRef(new Map<string, () => Promise<boolean>>());
   const registerRunClose = useCallback((key: string, prepare: (() => Promise<boolean>) | null) => {
     if (prepare) runPreparers.current.set(key, prepare);
@@ -1896,8 +1911,16 @@ export function App() {
         )
       : undefined;
   const activeRun = activeRunTab?.key ?? null;
-  const gitDockVisible = showProjectTools && gitDockOpen && !!projectTitlePath;
-  const dockVisible = showProjectTools && (gitDockVisible || activeRun !== null);
+  const codeNavigation = useCodeNavigation(editor, selectedRunDirectory, repositoryRevision);
+  const usages =
+    codeNavigation.usages?.directory === selectedRunDirectory ? codeNavigation.usages : undefined;
+  const usageDockVisible =
+    showProjectTools && !!projectTitlePath && !!usages && suspendedUsage !== usages.id;
+  const usageDockCollapsed = usageDockVisible && collapsedUsage === usages.id;
+  const gitDockVisible = showProjectTools && gitDockOpen && !!projectTitlePath && !usageDockVisible;
+  const dockVisible =
+    showProjectTools && (usageDockVisible || gitDockVisible || activeRun !== null);
+  const dockExpanded = dockVisible && !usageDockVisible && runDockExpanded;
   useEffect(() => {
     if (runSelection && !activeRun) setActiveRun(null);
   }, [activeRun, runSelection]);
@@ -2577,6 +2600,7 @@ export function App() {
           )
         : [...previous, { key, language, directory, open: true, taskId, restartRequest }],
     );
+    setSuspendedUsage(usages?.id);
     setGitDockOpen(false);
     setActiveRun({ key, workbenchRoot });
   }
@@ -2683,13 +2707,13 @@ export function App() {
   function toggleProjectRun(language: RunLanguage) {
     if (selectedRunDirectory && runCapabilities.available(language)) {
       const key = runTabKey(language, selectedRunDirectory);
-      if (activeRun === key) void closeRun(key);
+      if (activeRun === key && !usageDockVisible) void closeRun(key);
       else void openRun(language, selectedRunDirectory);
       return;
     }
     const task = latestRunTasks[language];
     if (!task) return;
-    if (activeRunTab?.language === language) void closeRun(activeRunTab.key);
+    if (activeRunTab?.language === language && !usageDockVisible) void closeRun(activeRunTab.key);
     else void selectDockRun(task);
   }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
@@ -2890,7 +2914,8 @@ export function App() {
       }
       data-tool-rail={showToolRail || undefined}
       data-run-dock-open={dockVisible || undefined}
-      data-run-dock-expanded={(dockVisible && runDockExpanded) || undefined}
+      data-run-dock-expanded={dockExpanded || undefined}
+      data-run-dock-collapsed={usageDockCollapsed || undefined}
       data-sidebar-style={settings.sidebarStyle}
       data-sidebar-collapsed={!sidebarVisible || agentConfig.active || undefined}
       data-resizing-inspector={resizingInspector || undefined}
@@ -2907,6 +2932,33 @@ export function App() {
       <Sidebar
         view={sidebarView}
         onViewChange={setSidebarView}
+        codeStructure={{
+          active: structureOpen && !documentMode,
+          disabled: documentMode || editor.transitioning || !!editor.pending,
+          onToggle: () => {
+            setStructureOpen(!structureOpen || !sidebarVisible);
+            setSidebarVisible(true);
+          },
+          onClose: () => setStructureOpen(false),
+          content: (
+            <CodeStructure
+              file={gitDiffActive ? null : editor.document}
+              caret={
+                structureCaret?.documentId === editor.document?.id
+                  ? structureCaret?.offset
+                  : undefined
+              }
+              blocked={editor.transitioning || !!editor.pending}
+              onJump={editor.revealRange}
+              onClose={() => {
+                setStructureOpen(false);
+                shellElement.current
+                  ?.querySelector<HTMLButtonElement>(".code-structure-launcher")
+                  ?.focus();
+              }}
+            />
+          ),
+        }}
         headerHost={sidebarHeaderHost}
         notes={notes}
         agentConfig={agentConfig}
@@ -3114,6 +3166,7 @@ export function App() {
                   onClick={() => {
                     if (gitDockVisible) closeGitDock();
                     else {
+                      setSuspendedUsage(usages?.id);
                       setActiveRun(null);
                       setRunDockExpanded(false);
                       setGitDockOpen(true);
@@ -3121,6 +3174,21 @@ export function App() {
                   }}
                 >
                   <ToolbarIcon name="git" />
+                </button>
+              )}
+              {usages && !usageDockVisible && (
+                <button
+                  type="button"
+                  className="toolbar-icon-button usage-dock-launcher"
+                  title={tx("显示用法结果")}
+                  aria-label={tx("显示用法结果")}
+                  aria-controls="workspace-run-dock"
+                  onClick={() => {
+                    setSuspendedUsage(undefined);
+                    setCollapsedUsage(undefined);
+                  }}
+                >
+                  <ToolbarIcon name="outline" />
                 </button>
               )}
               {(["java", "python", "frontend"] as const).map((language) => {
@@ -3136,7 +3204,7 @@ export function App() {
                     disabledReason={runCapabilities.reason(language)}
                     title={!supported && running ? `${title} · ${tx("查看最近启动的任务")}` : title}
                     running={running}
-                    pressed={activeRunTab?.language === language}
+                    pressed={!usageDockVisible && activeRunTab?.language === language}
                     onClick={() => toggleProjectRun(language)}
                     onSelect={(task) => revealProjectRun(language, task)}
                   />
@@ -4070,6 +4138,12 @@ export function App() {
               editor={editor}
               projectDirectory={selectedRunDirectory}
               repositoryRevision={repositoryRevision}
+              codeNavigation={codeNavigation}
+              onCaretChange={
+                structureOpen && sidebarVisible && !documentMode && !gitDiffActive
+                  ? reportStructureCaret
+                  : undefined
+              }
             />
           </div>
           <div className="git-main-diff" hidden={!gitDiffActive}>
@@ -4126,8 +4200,11 @@ export function App() {
       <RunDock
         shell={shellElement}
         visible={dockVisible}
-        expanded={runDockExpanded}
+        expanded={dockExpanded}
+        collapsed={usageDockCollapsed}
+        label={usageDockVisible ? tx("查找用法") : undefined}
         taskList={
+          !usageDockVisible &&
           !gitDockVisible &&
           dockVisible && (
             <RunDockTaskList
@@ -4141,6 +4218,24 @@ export function App() {
           )
         }
       >
+        {usages && (
+          <CodeUsageDock
+            key={usages.id}
+            results={usages}
+            visible={usageDockVisible}
+            collapsed={usageDockCollapsed}
+            disabled={editor.pending || editor.transitioning || gitBusy}
+            onToggle={() => setCollapsedUsage(usageDockCollapsed ? undefined : usages.id)}
+            onClose={() => {
+              codeNavigation.closeUsages();
+              shellElement.current?.querySelector<HTMLElement>(".file-editor .cm-content")?.focus();
+            }}
+            onOpen={(target) => {
+              setGitDiffSource(null);
+              codeNavigation.chooseUsage(target);
+            }}
+          />
+        )}
         {gitDockVisible && (
           <GitHistoryDock
             key={fileDirectory}
@@ -4162,6 +4257,26 @@ export function App() {
               close: closeGitDock,
             }}
             beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
+            guardReset={(action) => void editor.guardMutation(action)}
+            hasCheckoutDraft={(root) =>
+              editor.documents.some(
+                (file) =>
+                  !file.external &&
+                  isDirty(file) &&
+                  gitFilePath(root, file.directory, file.path) !== null,
+              )
+            }
+            onHardReset={(root, paths) => {
+              const windows =
+                /^[a-z]:/i.test(root) || root.startsWith("\\\\") || root.startsWith("//");
+              const pathKey = (path: string) => (windows ? path.toLowerCase() : path);
+              const changed = new Set(paths.map(pathKey));
+              return editor.invalidateCleanFiles((file) => {
+                if (file.external) return false;
+                const path = gitFilePath(root, file.directory, file.path);
+                return path !== null && changed.has(pathKey(path));
+              });
+            }}
             onBusyChange={setGitBusy}
             onChanged={() => setRepositoryRevision((value) => value + 1)}
             onWorktreeCreated={onGitWorktreeCreated}
@@ -4178,7 +4293,7 @@ export function App() {
           <RunPanel
             key={tab.key}
             tab={tab}
-            visible={!gitDockVisible && dockVisible && activeRun === tab.key}
+            visible={!usageDockVisible && !gitDockVisible && dockVisible && activeRun === tab.key}
             register={registerRunClose}
             onSelectTask={selectRunTask}
             dock={{

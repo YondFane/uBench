@@ -100,6 +100,7 @@ export function Sidebar({
   activeSessionId,
   activityDisabled = false,
   runActions,
+  codeStructure,
   view,
   onViewChange,
   addSsh,
@@ -165,6 +166,13 @@ export function Sidebar({
   visible: boolean;
   toggleVisibility: () => void;
   runActions?: ReactNode;
+  codeStructure?: {
+    active: boolean;
+    disabled: boolean;
+    content: ReactNode;
+    onToggle: () => void;
+    onClose: () => void;
+  };
   view?: SidebarView;
   onViewChange?: (view: SidebarView) => void;
   agentStates: Record<string, string>;
@@ -1427,7 +1435,7 @@ export function Sidebar({
             ? view === "agent-config"
             : notes?.active
               ? view === "notes"
-              : shownView === view
+              : !codeStructure?.active && shownView === view
         }
         aria-controls={
           view === "agent-config"
@@ -1445,6 +1453,7 @@ export function Sidebar({
           if (notes && !(await notes.setVisible(view === "notes"))) return;
           setPopover(null);
           setConnectionMenu(null);
+          codeStructure?.onClose();
           if (view === "agent-config") {
             await agentConfig?.setVisible(true);
             return;
@@ -1539,6 +1548,24 @@ export function Sidebar({
         <div className="sidebar-rail-items">
           {navigationButton("all", tx("全部"), <SidebarIcon name="home" />)}
           {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
+          {codeStructure && (
+            <button
+              type="button"
+              className="sidebar-rail-button code-structure-launcher"
+              aria-label={tx("文件结构")}
+              title={tx("文件结构")}
+              aria-pressed={codeStructure.active && visible}
+              aria-controls={codeStructure.active && visible ? "code-structure" : undefined}
+              disabled={codeStructure.disabled}
+              onClick={() => {
+                setPopover(null);
+                setConnectionMenu(null);
+                codeStructure.onToggle();
+              }}
+            >
+              <SidebarIcon name="structure" />
+            </button>
+          )}
           {viewAvailable.ssh &&
             navigationButton("ssh", tx("SSH 连接"), <SidebarIcon name="terminal" />)}
           {viewAvailable.redis &&
@@ -1558,9 +1585,10 @@ export function Sidebar({
             {visible && <NotesList notes={notes} />}
           </div>
         ) : null}
+        {visible && codeStructure?.active && codeStructure.content}
         <nav
           id={notes?.active ? undefined : "sidebar-sections"}
-          hidden={notes?.active}
+          hidden={!!notes?.active || !!codeStructure?.active}
           className="project-list"
           aria-label={tx("项目与会话")}
         >

@@ -75,6 +75,7 @@ pub struct Location {
     range: Range,
     source: Option<String>,
     preview: String,
+    preview_offset: u32,
 }
 
 #[derive(Serialize)]
@@ -372,6 +373,7 @@ impl Session {
         }
         let truncated = items.len() > MAX_RESULTS;
         let mut previews = HashMap::<PathBuf, String>::new();
+        let mut source_tokens = HashMap::<String, String>::new();
         let mut blocked_target = false;
         for item in items.into_iter().take(MAX_RESULTS) {
             let Some(uri) = item["targetUri"].as_str().or_else(|| item["uri"].as_str()) else {
@@ -406,7 +408,7 @@ impl Session {
                     continue;
                 }
                 let preview = if let Some(open) = documents.open.get(uri) {
-                    excerpt(&open.text, range.start.line)
+                    excerpt(&open.text, range.start)
                 } else {
                     if !previews.contains_key(&path) && previews.len() < 64 {
                         if let Ok(bytes) = crate::files::read_bytes(&path, 128 * 1024) {
@@ -417,7 +419,7 @@ impl Session {
                     }
                     previews
                         .get(&path)
-                        .map_or_else(String::new, |text| excerpt(text, range.start.line))
+                        .map_or_else(Default::default, |text| excerpt(text, range.start))
                 };
                 if dependency {
                     (display_path(&path), Some(Source::File(path)), preview)
@@ -438,7 +440,7 @@ impl Session {
                 (
                     class_name(&parsed),
                     Some(Source::Class(uri.into())),
-                    String::new(),
+                    Default::default(),
                 )
             } else {
                 blocked_target = true;
@@ -447,15 +449,21 @@ impl Session {
             let key = (uri.to_owned(), range.start.line, range.start.character);
             found.entry(key).or_insert_with(|| {
                 let source = source.map(|source| {
-                    let token = uuid::Uuid::new_v4().to_string();
-                    tokens.insert(token.clone(), source);
-                    token
+                    source_tokens
+                        .entry(uri.to_owned())
+                        .or_insert_with(|| {
+                            let token = uuid::Uuid::new_v4().to_string();
+                            tokens.insert(token.clone(), source);
+                            token
+                        })
+                        .clone()
                 });
                 Location {
                     path,
                     range,
                     source,
-                    preview,
+                    preview: preview.0,
+                    preview_offset: preview.1,
                 }
             });
         }
@@ -513,14 +521,25 @@ impl Session {
     }
 }
 
-fn excerpt(text: &str, line: u32) -> String {
-    text.lines()
-        .nth(line as usize)
-        .unwrap_or_default()
-        .trim()
-        .chars()
-        .take(280)
-        .collect()
+fn excerpt(text: &str, position: Position) -> (String, u32) {
+    let line = text.lines().nth(position.line as usize).unwrap_or_default();
+    let trimmed = line.trim_start();
+    let mut offset = line[..line.len() - trimmed.len()].encode_utf16().count() as u32;
+    let mut start = 0;
+    if position.character.saturating_sub(offset) > 220 {
+        for character in trimmed.chars() {
+            let next = offset + character.len_utf16() as u32;
+            if next > position.character.saturating_sub(60) {
+                break;
+            }
+            offset = next;
+            start += character.len_utf8();
+        }
+    }
+    (
+        trimmed[start..].trim_end().chars().take(280).collect(),
+        offset,
+    )
 }
 
 fn has_java_source(content: &str) -> bool {
@@ -534,10 +553,19 @@ fn class_name(uri: &Url) -> String {
     let path = uri.path();
     let name = path.rsplit('/').next().unwrap_or("Source.class");
     let name = name.strip_suffix(".class").unwrap_or(name);
+    let name = if name.ends_with(".java") {
+        name.to_owned()
+    } else {
+        format!("{name}.java")
+    };
     let path = path
         .rsplit_once('/')
         .map_or("", |(parent, _)| parent.trim_start_matches('/'));
-    format!("{path}/{name}.java")
+    if path.is_empty() {
+        name
+    } else {
+        format!("{path}/{name}")
+    }
 }
 
 fn display_path(path: &Path) -> String {
@@ -692,9 +720,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn usage_excerpts_preserve_utf16_coordinates() {
+        let (preview, offset) = excerpt(
+            "    😀 checkAccess();",
+            Position {
+                line: 0,
+                character: 7,
+            },
+        );
+        assert_eq!(preview, "😀 checkAccess();");
+        assert_eq!(offset, 4);
+        let line = format!("{}hit()", "😀".repeat(150));
+        let (preview, offset) = excerpt(
+            &line,
+            Position {
+                line: 0,
+                character: 300,
+            },
+        );
+        assert_eq!(offset, 240);
+        assert!(preview.ends_with("hit()"));
+    }
+
+    #[test]
     fn source_labels_preserve_project_and_archive_identity() {
         let source =
             Url::parse("jdt://contents/example.jar/org.example/Main.class?handle").unwrap();
+        assert_eq!(class_name(&source), "example.jar/org.example/Main.java");
+        let source = Url::parse("jdt://contents/example.jar/org.example/Main.java?handle").unwrap();
         assert_eq!(class_name(&source), "example.jar/org.example/Main.java");
         assert!(!has_java_source("// Source code is decompiled from a .class file using FernFlower decompiler.\nclass A {}"));
         assert!(!has_java_source(
