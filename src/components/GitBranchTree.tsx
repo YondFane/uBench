@@ -84,6 +84,7 @@ export function GitBranchTree({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const alive = useRef(true);
   const changing = useRef(false);
+  const previewGeneration = useRef(0);
   const generation = useRef(0);
   const remoteGeneration = useRef(0);
   const formGeneration = useRef(0);
@@ -137,6 +138,7 @@ export function GitBranchTree({
         );
         setReadError("");
         onCheckoutRoot?.(next.root);
+        return next;
       }
     } catch (reason) {
       if (alive.current && request === generation.current) {
@@ -249,6 +251,7 @@ export function GitBranchTree({
     previousPreview.current = selected ?? null;
   }, [selected]);
   function preview(reference: GitReference) {
+    previewGeneration.current++;
     setView((previous) => ({ ...previous, selected: reference.full_name }));
     callbacks.current.onPreview(reference);
   }
@@ -334,6 +337,7 @@ export function GitBranchTree({
     setForm(null);
     const operation = async () => {
       if (!alive.current || changing.current) return;
+      const previewRequest = previewGeneration.current;
       changing.current = true;
       generation.current++;
       remoteGeneration.current++;
@@ -365,6 +369,12 @@ export function GitBranchTree({
               ...extra,
             },
           });
+        }
+        if (action === "fetch" && target?.kind === "remote") {
+          const updated = await readLocal();
+          const reference = updated?.references.find((item) => item.full_name === target.full_name);
+          if (alive.current && reference?.oid && previewRequest === previewGeneration.current)
+            preview(reference);
         }
         if (alive.current) {
           setResult(
@@ -577,7 +587,7 @@ export function GitBranchTree({
         });
       }
       if (target.kind === "remote")
-        actions.push({ label: tx("获取此分支"), run: () => execute("fetch", target) });
+        actions.push({ label: tx("更新分支"), run: () => execute("fetch", target) });
       if (target.kind === "local" || target.kind === "remote")
         actions.push({
           label: favorites.has(target.full_name) ? tx("取消收藏") : tx("收藏分支"),

@@ -1653,9 +1653,11 @@ Use a reference's context menu for these operations:
 - **New worktree** creates a new branch from the selected reference. Enter the branch name and
   accept or edit the generated absolute directory. The Worktree joins the project tree while
   retaining the current project/session selection; no terminal starts automatically.
-- Remote-branch menus provide **Fetch this branch**; remote-group menus fetch all that remote's
-  branches. Folder menus also expand/collapse and refresh. Branch and tag menus can copy the full
-  name.
+- Right-click a remote branch and choose **Update branch** to fetch just that branch and open its
+  history at the newest commit. The same action fetches branches listed as **Fetch to preview**. It
+  leaves the local branches, checkout, staged changes and working files in place.
+- Remote-group menus fetch all that remote's branches. Folder menus also expand, collapse and
+  refresh. Branch and tag menus can copy the full name.
 
 Operations run in the background and are serialized with existing Git writes. Targets are checked
 again before mutation. Switching branches and updating the current branch use the editor's
@@ -1668,6 +1670,13 @@ it, or choose **Close** or **Refresh branches** to clear it sooner. Repository a
 errors remain visible while the read is failing.
 
 Branch deletion, general merge/rebase and tag creation/deletion are not available in the tree.
+
+#### Remote branch update checks
+
+An isolated Linux desktop with a bare Git remote verifies updating a cached branch and fetching a
+newly discovered branch. Both open at the latest commit with the local branches, index and working
+files preserved. Component tests also verify that a later branch selection stays active when a fetch
+finishes. Native macOS and Windows verification is pending.
 
 ### Reset a branch and review a force push
 

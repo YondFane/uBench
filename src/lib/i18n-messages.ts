@@ -93,7 +93,6 @@ export const messages: Record<string, string> = {
   预览历史: "Preview history",
   与工作目录比较: "Compare with working directory",
   更新分支: "Update branch",
-  获取此分支: "Fetch this branch",
   取消收藏: "Unfavorite",
   收藏分支: "Favorite branch",
   复制名称: "Copy name",

@@ -29,6 +29,7 @@ test("branch tree previews without switching, isolates late history and applies 
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const oid = "a".repeat(40);
+  const updatedRemoteOid = "e".repeat(40);
   const ref = (kind, name, extra = {}) => ({
     kind,
     name,
@@ -72,6 +73,7 @@ test("branch tree previews without switching, isolates late history and applies 
   let worktreeRefreshFails = false;
   let delayed,
     delayedPage,
+    pendingRemoteUpdate,
     failAction = false,
     saveConflict = false,
     guarded = 0,
@@ -115,6 +117,11 @@ test("branch tree previews without switching, isolates late history and applies 
         delayedPage = Promise.withResolvers();
         return delayedPage.promise;
       }
+      const remote = catalog.references.find(
+        (item) => item.full_name === args.reference && item.oid === updatedRemoteOid,
+      );
+      if (remote && !args.skip)
+        return [{ ...commit(args.reference), id: remote.oid, subject: `Newest on ${remote.name}` }];
       return Array.from({ length: args.skip ? 1 : 100 }, (_, index) =>
         commit(args.reference, index + args.skip),
       );
@@ -131,6 +138,20 @@ test("branch tree previews without switching, isolates late history and applies 
     if (command === "create_worktree") return [];
     if (command === "git_reference_action") {
       if (failAction) throw new Error("Git operation failed");
+      const { action, branch, remote, reference } = args.target;
+      if (action === "fetch" && branch) {
+        const update = () => {
+          catalog = {
+            ...catalog,
+            references: [
+              ...catalog.references.filter((item) => item.full_name !== reference),
+              ref("remote", `${remote}/${branch}`, { oid: updatedRemoteOid, remote, branch }),
+            ],
+          };
+        };
+        if (pendingRemoteUpdate) return pendingRemoteUpdate.promise.then(update);
+        update();
+      }
       if (args.target.action === "create")
         catalog = {
           ...catalog,
@@ -281,11 +302,27 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.match(document.body.textContent, /Fetch to preview/);
     assert.equal(document.querySelector(".git-commit"), null);
     assert.equal(mutationCalls().length, 0);
+    await click(row("refs/heads/main"));
     await menu("refs/remotes/origin/unfetched");
     assert.equal(action("New branch").disabled, true);
-    await click(action("Fetch this branch"));
+    await click(action("Update branch"));
     assert.equal(mutationCalls().at(-1).args.target.reference, "refs/remotes/origin/unfetched");
     assert.equal(mutationCalls().at(-1).args.target.action, "fetch");
+    assert.equal(row("refs/remotes/origin/unfetched").getAttribute("aria-selected"), "true");
+    assert.match(document.querySelector(".git-commit").textContent, /Newest on origin\/unfetched/);
+    await menu("refs/remotes/origin/main");
+    await click(action("Update branch"));
+    assert.equal(mutationCalls().at(-1).args.target.reference, "refs/remotes/origin/main");
+    assert.match(document.querySelector(".git-commit").textContent, /Newest on origin\/main/);
+    assert.equal(row("refs/heads/main").getAttribute("aria-current"), "true");
+    assert.equal(guarded, 0);
+    pendingRemoteUpdate = Promise.withResolvers();
+    await menu("refs/remotes/origin/main");
+    await click(action("Update branch"));
+    await click(row("refs/heads/main"));
+    await act(async () => pendingRemoteUpdate.resolve());
+    pendingRemoteUpdate = undefined;
+    assert.equal(row("refs/heads/main").getAttribute("aria-selected"), "true");
     await menu("refs/heads/main");
     await click(action("Favorite branch"));
     assert.deepEqual(JSON.parse(window.localStorage.getItem("uterm.git.favorites:/repo/.git")), [

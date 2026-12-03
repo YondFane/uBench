@@ -326,6 +326,7 @@ export function GitHistoryDock({
   const pager = useRef(new HistoryPager<GitCommit>());
   const [history, setHistory] = useState(pager.current.state);
   const [query, setQuery] = useState("");
+  const commitList = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(emptySelection);
   const fileRequests = useRef(Array.from({ length: 4 }, () => Promise.resolve()));
   const [menu, setMenu] = useState<{ commit: GitCommit; x: number; y: number } | null>(null);
@@ -401,7 +402,8 @@ export function GitHistoryDock({
     };
   }, [menu]);
 
-  function preview(next: GitReference) {
+  function preview(next: GitReference, navigate = true) {
+    if (navigate && commitList.current) commitList.current.scrollTop = 0;
     if (next.full_name !== reference.full_name || next.oid !== reference.oid) {
       setSelection(emptySelection);
       setMenu(null);
@@ -555,7 +557,7 @@ export function GitHistoryDock({
                 onChange={(event) => setQuery(event.target.value)}
               />
             </header>
-            <div className="git-dock-commits">
+            <div ref={commitList} className="git-dock-commits">
               {commits.map((item, index) => (
                 <button
                   type="button"
