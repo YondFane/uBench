@@ -64,7 +64,11 @@ rail. It is 42 px high, matching the width of both side rails. Agent and Setting
 end.
 
 Drag the divider below the toolbar to resize the left list. The workspace controls and project title
-stay in place.
+stay in place. In the left rail, a thin line marks the start of the tool group at **SSH
+connections**.
+
+Select **All** or **Projects and sessions** to return to the local project from a connection
+workbench. Running sessions stay available in their connection category.
 
 Agent installation, configuration, Hooks and notifications are in **Settings → Agent**. Select a
 supported Agent to view its usage below the configuration controls. See
@@ -112,7 +116,8 @@ tab. [File structure guide](docs/features.md#file-structure)
 ### Git changes and history
 
 Click a changed file to open the side-by-side diff. Choose **Linked diff** to connect corresponding
-changes across the two columns, then drag between the line numbers to resize either side. In
+changes across the two columns, then drag between the line numbers to resize either side. Long lines
+scroll horizontally by default. Select **Word wrap** in the diff toolbar to wrap them. In
 **Changes**, select files to commit or roll back together.
 [Diff guide](docs/features.md#expanded-git-diffs)
 [Commit selected files](docs/features.md#commit-selected-git-changes)

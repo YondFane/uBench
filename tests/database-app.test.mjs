@@ -96,6 +96,21 @@ test("App isolates Database views from inspectors, restores the selected tool an
   ];
   state.selectedProject = "project";
   state.groups[0].databaseConnections = [connection];
+  state.groups[0].redisConnections = [
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Redis App QA",
+      host: "127.0.0.1",
+      port: 6379,
+      db: 0,
+      username: "",
+      tls: false,
+      ca_file: "",
+      server_name: "",
+      ssh_host: "",
+      credential_id: null,
+    },
+  ];
   state.groups[0].terminals = [
     { id: "local-session", name: "Local", shell: "default", directory: "/local" },
   ];
@@ -195,9 +210,6 @@ test("App isolates Database views from inspectors, restores the selected tool an
         `${tool} must stop reading when Database is visible`,
       );
       await navigate("All");
-      await act(async () =>
-        document.querySelector('.folder-row[data-project-id="project"] > .row-label').click(),
-      );
       assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, true);
       assert.ok(shell().classList.contains("with-inspector"));
       assert.equal(
@@ -243,6 +255,17 @@ test("App isolates Database views from inspectors, restores the selected tool an
     assert.equal(globalThis.databaseAppTerminalProps.closeRequest, null);
     assert.equal(JSON.parse(localStorage.getItem(workspaceKey)).groups[0].terminals.length, 1);
     assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, true);
+    await navigate("Redis connections");
+    await act(async () =>
+      [...document.querySelectorAll(".row-label")]
+        .find((button) => button.textContent.endsWith("Redis App QA"))
+        .click(),
+    );
+    const redis = document.querySelector(".redis-workspace");
+    assert.equal(redis.hidden, false);
+    await navigate("Projects and sessions");
+    assert.equal(redis.hidden, true);
+    assert.ok(inspector());
   } finally {
     await act(async () => root.unmount());
     context.mock.timers.reset();

@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # uBench feature guide
@@ -2026,10 +2026,11 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
-Linked diff turns on **Word wrap** by default. Unified and side-by-side diffs start with horizontal
-scrolling. Use the bottom scrollbar or Shift+wheel when wrapping is off. Line numbers and change
-markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
-paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel is open.
+Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar
+or Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and
+change markers stay in place, and unified diff shows both old and new line numbers. Side-by-side
+diff keeps paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel
+is open.
 
 Code coloring follows the selected file type and interface theme. Each change block is highlighted
 from its before and after text. Unknown types, binary messages and diffs above the file editor's
@@ -2049,6 +2050,10 @@ remains resizable in central display mode.
   check also verifies the default linked layout and retention of a manually selected layout when
   switching files. Component tests cover the linked default for multiple selected commits. Native
   macOS and Windows checks remain pending.
+
+- A Linux desktop check with long Markdown lines verifies default horizontal scrolling in commit
+  history and working-tree diffs. It also verifies that manually enabled wrapping stays selected
+  when switching between files in the same commit.
 
 - An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
   using a temporary Git repository. Checks covered context-based scrolling from both columns, change
@@ -4785,9 +4790,11 @@ The application uses an icon navigation sidebar with a vertical rail beside the 
 Settings → Appearance starts with Interface theme; no sidebar-style picker is needed. Existing
 settings and restored defaults use the same navigation layout.
 
-- The rail offers All, Projects and sessions, SSH connections, Redis connections and Database
-  connections. Connection categories, lists, Add actions and welcome actions stay available
+- A thin horizontal line separates **All**, **Projects and sessions** and **File structure** from
+  **SSH connections**, **Redis connections**, **Database connections**, **Notepad** and **Global
+  configuration**. Connection categories, lists, Add actions and welcome actions stay available
   regardless of saved connection-visibility preferences.
+
 - **All** groups projects without open sessions or running tasks by workspace, in workspace menu
   order. Each group starts expanded and keeps its collapse state during this run. Select a project's
   row or session to open its workspace, with the usual editor save and conflict checks. **Projects
@@ -4828,11 +4835,14 @@ settings and restored defaults use the same navigation layout.
   project search, Git and run tools. An open SSH connection can show **Files** on the right for
   remote files. Agent and Settings stay available in the top bar.
 
-- Return to **All** or **Projects and sessions** to see the tools for the current project. A
-  project run panel hidden by a category switch reappears when its project tools return. Category
-  selection keeps the current editor, session and running tasks.
+- Select **All** or **Projects and sessions** to return to the previous local project or Worktree.
+  SSH details, remote files, port forwarding, and the Redis or database workbench leave the screen
+  as soon as you switch. Project tools and the project run panel become available again. Running
+  sessions, connections and tasks continue in the background. When leaving an edited remote file,
+  the editor resolves unsaved changes before switching views.
 
-- The app remembers the sidebar category during the current run and starts at **All** after restart.
+- The app starts at **All** after restart, or at **SSH connections** when restoring a selected SSH
+  session.
 - Use the sidebar shortcut or drag the divider left to hide the content list. The workspace controls
   and the 42 px rail stay visible. Click a category or press the shortcut to restore the previous
   width, or drag the rail's right edge below the toolbar to expand it.
@@ -4843,10 +4853,15 @@ settings and restored defaults use the same navigation layout.
 
 #### Sidebar checks and limits
 
-- An isolated Linux x86-64 desktop with a temporary Git project and SSH profile verifies the
-  toolbar changes in SSH, Redis, Database, Notepad and Global Configuration, the restored project
-  dock, and the Files action for the selected SSH profile. A component test verifies that the
-  current editor stays open. Live SSH file access and native macOS and Windows checks remain pending.
+- An isolated Linux desktop verifies the rail separator in dark and light themes, including when the
+  content list is collapsed.
+
+- An isolated Linux desktop with temporary Git projects and saved connection profiles verifies
+  switching back from SSH, Redis, Database, Notepad and Global configuration. It covers SSH profiles
+  from both the current and another workspace, leaving the remote Files and port forwarding views,
+  and restoring the previous project or Worktree with local Files and Git history. Component tests
+  cover the sidebar return with a restored SSH session and with Redis or database open. Live SSH
+  file access and native macOS and Windows checks remain pending.
 
 - An isolated Linux desktop verifies a new terminal and a restored Agent entry from another
   workspace in **All → Active**. Component tests cover Worktree activity, closing the last session

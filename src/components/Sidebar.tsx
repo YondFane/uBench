@@ -1566,6 +1566,11 @@ export function Sidebar({
               <SidebarIcon name="structure" />
             </button>
           )}
+          {(viewAvailable.ssh ||
+            viewAvailable.redis ||
+            viewAvailable.database ||
+            notes ||
+            agentConfig) && <div className="sidebar-rail-divider" aria-hidden="true" />}
           {viewAvailable.ssh &&
             navigationButton("ssh", tx("SSH 连接"), <SidebarIcon name="terminal" />)}
           {viewAvailable.redis &&

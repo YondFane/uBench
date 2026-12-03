@@ -202,11 +202,14 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     await openRedis();
     assert.equal(globalThis.redisAppJavaProps.visible, false);
     assert.equal(globalThis.redisAppJavaMounts, 1);
-    await openProject();
+    await navigate("All");
+    assert.equal(globalThis.redisAppJavaProps.visible, true);
+    const restoredJavaAction = document
+      .querySelector(".sidebar-rail-footer .toolbar-icon-java")
+      .closest("button");
+    await act(async () => restoredJavaAction.click());
     assert.equal(globalThis.redisAppJavaProps.visible, false);
-    await act(async () =>
-      document.querySelector(".sidebar-rail-footer .toolbar-icon-java").closest("button").click(),
-    );
+    await act(async () => restoredJavaAction.click());
     assert.equal(globalThis.redisAppJavaProps.visible, true);
     assert.equal(globalThis.redisAppJavaMounts, 1);
   } finally {

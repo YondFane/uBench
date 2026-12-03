@@ -4128,6 +4128,11 @@ select:focus-visible {
   flex: 1;
   gap: 6px;
 }
+.sidebar-rail-divider {
+  flex: 0 0 1px;
+  width: 24px;
+  background: var(--ui-border);
+}
 .sidebar .sidebar-rail-button {
   position: relative;
   display: flex;

@@ -597,6 +597,7 @@ export function App() {
         setSelectedRedisId(null);
         setSelectedDatabaseId(id);
       } else setSelectedDatabaseId("components");
+      setSidebarView("database");
       setDatabaseExit(true);
     })
       .then((value) => {
@@ -621,12 +622,19 @@ export function App() {
     connection?: SshConnection;
   } | null>(null);
   const [quickSshOpen, setQuickSshOpen] = useState(false);
+  const [sshFilesOpen, setSshFilesOpen] = useState(false);
   const [tunnelsOpen, setTunnelsOpen] = useState(false);
   const [tunnelStatuses, setTunnelStatuses] = useState<SshTunnelStatus[]>([]);
   const [tunnelError, setTunnelError] = useState("");
   const tunnelRevision = useRef(0);
   const tunnelRequests = useRef(0);
   const [selectedSshId, setSelectedSshId] = useState<string | null>(null);
+  const localSelections = useRef(
+    new Map<
+      string | undefined,
+      Pick<Workspace, "selectedProject" | "selectedWorktree" | "selectedSession">
+    >(),
+  );
   const [foreignSsh, setForeignSsh] = useState<{
     connectionId: string;
     sessionId: string | null;
@@ -844,6 +852,7 @@ export function App() {
       if (cancelled()) return;
       currentWorkspace.current = saved;
       setWorkspace(saved);
+      if (selectedRoster(saved)?.connection) setSidebarView("ssh");
     } catch (reason) {
       if (!cancelled()) setError(tx("无法读取工作区：{p0}", { p0: String(reason) }));
     }
@@ -884,12 +893,19 @@ export function App() {
       if (
         next.selectedWorkspace !== previous.selectedWorkspace ||
         next.selectedProject !== previous.selectedProject ||
+        next.selectedWorktree !== previous.selectedWorktree ||
         next.selectedSession !== previous.selectedSession
       ) {
-        setSelectedRedisId(null);
-        setSelectedDatabaseId(null);
-        setSelectedSshId(null);
-        setForeignSsh(null);
+        if (
+          (previous.selectedProject || previous.selectedSession) &&
+          !selectedRoster(previous)?.connection
+        )
+          localSelections.current.set(previous.selectedWorkspace, {
+            selectedProject: previous.selectedProject,
+            selectedWorktree: previous.selectedWorktree,
+            selectedSession: previous.selectedSession,
+          });
+        clearConnectionSelection();
       }
       currentWorkspace.current = next;
       setWorkspace(next);
@@ -1117,10 +1133,8 @@ export function App() {
       else if (
         update((previous) => selectSession(switchWorkspace(previous, target.workspaceId), id))
       ) {
-        setForeignSsh(null);
-        setSelectedSshId(null);
-        setSelectedRedisId(null);
-        setSelectedDatabaseId(null);
+        clearConnectionSelection();
+        if (!projectCategory) setSidebarView("projects");
       }
       setFocusRequest((value) => value + 1);
       acknowledgeCompletedSession(id);
@@ -1697,9 +1711,7 @@ export function App() {
     setSelectedDatabaseId(null);
     setSelectedSshId(connection.id);
     setForeignSsh(isForeign ? { connectionId: connection.id, sessionId } : null);
-    setGitOpen(false);
-    setGithubOpen(false);
-    setDirectoryOpen(false);
+    setSidebarView("ssh");
   }
 
   function newSshTerminal(connection: SshConnection, axis?: SplitAxis) {
@@ -1762,6 +1774,7 @@ export function App() {
           setSelectedSshId(null);
           setSelectedDatabaseId(null);
           setSelectedRedisId(view.id);
+          setSidebarView("redis");
         };
         if (editor.document) void editor.hide(reveal);
         else reveal();
@@ -1809,18 +1822,14 @@ export function App() {
           ? sshTarget(activeSshConnection, activeSshOwner.id)
           : null));
   useEffect(() => {
-    if (activeSsh) {
-      setGitOpen(false);
-      setGithubOpen(false);
-      setDirectoryOpen(false);
-      setFileMode("tree");
-    }
+    setSshFilesOpen(false);
+    setTunnelsOpen(false);
   }, [activeSsh?.connection_id]);
   const sshTargetKey = activeSsh ? JSON.stringify(activeSsh) : "";
   const projectCategory = sidebarView === "all" || sidebarView === "projects";
   const showProjectTools =
     !documentMode && projectCategory && !activeSsh && !activeRedis && !activeDatabase;
-  const showSshFiles = !documentMode && !!activeSsh && (projectCategory || sidebarView === "ssh");
+  const showSshFiles = !documentMode && !!activeSsh && sidebarView === "ssh";
   const showToolRail = showProjectTools || showSshFiles;
   const categoryTitle =
     sidebarView === "ssh"
@@ -1857,9 +1866,11 @@ export function App() {
   const activeGitComparison =
     projectTitlePath && gitComparison?.directory === fileDirectory ? gitComparison.request : null;
   const gitCheckoutRoot = gitCheckout?.directory === fileDirectory ? gitCheckout.root : undefined;
+  const gitWorkingDiffAvailable =
+    !activeSsh && !activeRedis && !activeDatabase && gitOpen && gitExpanded;
   const gitDiffActive = activeGitComparison
     ? gitDiffSource === "comparison"
-    : gitOpen && gitExpanded && gitDiffSource === "working";
+    : gitWorkingDiffAvailable && gitDiffSource === "working";
   const gitWorkingDiffActive = gitDiffActive && !activeGitComparison;
   useEffect(() => {
     setGitComparison((current) => (current?.directory === fileDirectory ? current : null));
@@ -1922,11 +1933,12 @@ export function App() {
     showProjectTools && (usageDockVisible || gitDockVisible || activeRun !== null);
   const dockExpanded = dockVisible && !usageDockVisible && runDockExpanded;
   useEffect(() => {
-    if (runSelection && !activeRun) setActiveRun(null);
-  }, [activeRun, runSelection]);
+    if (showProjectTools && runSelection && !activeRun) setActiveRun(null);
+  }, [activeRun, runSelection, showProjectTools]);
   useEffect(() => {
-    if (!(gitDockOpen && projectTitlePath) && !activeRun) setRunDockExpanded(false);
-  }, [activeRun, gitDockOpen, projectTitlePath]);
+    if (showProjectTools && !(gitDockOpen && projectTitlePath) && !activeRun)
+      setRunDockExpanded(false);
+  }, [activeRun, gitDockOpen, projectTitlePath, showProjectTools]);
   useEffect(() => {
     if (!editor.document) setFocusRequest((value) => value + 1);
   }, [editor.document?.id]);
@@ -1934,12 +1946,12 @@ export function App() {
   const activeGroupId = activeGroup?.kind === "split" ? activeGroup.id : null;
   const zoomed = activeGroupId !== null && activeGroupId === zoomedGroup;
   useEffect(() => {
-    if (githubOpen && !selected) {
+    if (showProjectTools && githubOpen && !selected) {
       setGithubOpen(false);
       setDirectoryOpen(false);
       setFilesOpen(true);
     }
-  }, [githubOpen, selected]);
+  }, [githubOpen, selected, showProjectTools]);
   function toggleZoom() {
     if (activeGroupId) setZoomedGroup(zoomed ? null : activeGroupId);
   }
@@ -1963,6 +1975,9 @@ export function App() {
     const select = () => {
       if (!currentWorkspace.current?.groups?.some((group) => group.id === id)) return;
       if (update((previous) => switchWorkspace(previous, id))) {
+        if (currentWorkspace.current && selectedRoster(currentWorkspace.current)?.connection)
+          setSidebarView("ssh");
+        else if (!projectCategory) setSidebarView("projects");
         setActiveRun(null);
         setGitDiffSource(null);
         setFocusRequest((value) => value + 1);
@@ -1984,6 +1999,7 @@ export function App() {
       ) {
         setGitDiffSource(null);
         clearConnectionSelection();
+        if (!projectCategory) setSidebarView("projects");
         setFocusRequest((value) => value + 1);
       }
     });
@@ -2116,6 +2132,11 @@ export function App() {
       else addLoose("chats", chatAgent);
     } else if (id === "agents") setAgentOpen(true);
     else if (id === "files") {
+      if (activeSsh) {
+        setTunnelsOpen(false);
+        setSshFilesOpen((value) => !value);
+        return;
+      }
       setGithubOpen(false);
       setDirectoryOpen(false);
       setGitOpen(false);
@@ -2159,7 +2180,7 @@ export function App() {
       if (target && target !== activeSessionId) revealTaskbarSession(target);
     } else if (id === "terminalSearch") window.dispatchEvent(new Event("uterm-search"));
     else if (id === "close" && editor.document) void editor.close();
-    else if (id === "close" && activeSsh && !activeSessionId) focusWorkspaceContent();
+    else if (id === "close" && activeSsh && !activeSessionId) selectSidebarView("projects");
     else if (id === "close" && workspace) {
       const target = foreignSsh ? activeSessionId : nextSessionToClose(workspace);
       if (target) {
@@ -2457,7 +2478,7 @@ export function App() {
     setMenu(null);
   }
   const inspectorVisible =
-    (showSshFiles && filesOpen) ||
+    (showSshFiles && sshFilesOpen) ||
     (showProjectTools &&
       hasInspectorContent(fileDirectory, !!selected, {
         files: filesOpen,
@@ -2477,7 +2498,7 @@ export function App() {
     redisDialog ||
     sshDialog ||
     quickSshOpen ||
-    tunnelsOpen ||
+    (showSshFiles && tunnelsOpen) ||
     databaseExit ||
     agentConfig.exitPrompt ||
     updates.confirmation !== null ||
@@ -2496,9 +2517,9 @@ export function App() {
       checked: {
         toggleSidebar: sidebarVisible,
         toggleInspector: inspectorVisible,
-        files: filesOpen && inspectorVisible,
-        git: gitOpen && inspectorVisible,
-        github: githubOpen && inspectorVisible,
+        files: (activeSsh ? sshFilesOpen : filesOpen) && inspectorVisible,
+        git: showProjectTools && gitOpen && inspectorVisible,
+        github: showProjectTools && githubOpen && inspectorVisible,
         zoom: zoomed,
       },
       navigationEnabled: !!runtime && !!workspace && !nativeMenuBlocked,
@@ -2547,6 +2568,11 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [inspectorCollapseHint, inspectorVisible]);
   function toggleInspector() {
+    if (activeSsh) {
+      setTunnelsOpen(false);
+      setSshFilesOpen((value) => !value);
+      return;
+    }
     if (inspectorVisible) {
       lastInspector.current = directoryOpen
         ? "directory"
@@ -2560,9 +2586,8 @@ export function App() {
       setGithubOpen(false);
       setDirectoryOpen(false);
     } else {
-      const panel = activeSsh
-        ? "files"
-        : ["github", "git"].includes(lastInspector.current) && !selected
+      const panel =
+        ["github", "git"].includes(lastInspector.current) && !selected
           ? "files"
           : lastInspector.current;
       setFilesOpen(panel === "files");
@@ -2759,6 +2784,65 @@ export function App() {
     setSelectedRedisId(null);
     setSelectedDatabaseId(null);
   }
+  function selectSidebarView(view: SidebarView) {
+    if (editor.transitioning || editor.pending) return;
+    const select = () => {
+      if (view !== "ssh" && (activeSshId || sidebarView === "ssh")) {
+        const state = currentWorkspace.current;
+        if (
+          state &&
+          !state.selectedProject &&
+          (!state.selectedSession || selectedRoster(state)?.connection)
+        ) {
+          const previous = localSelections.current.get(state.selectedWorkspace);
+          const project =
+            state.projects.find(
+              (item) =>
+                item.id === previous?.selectedProject &&
+                item.workspaceId === state.selectedWorkspace,
+            ) ?? state.projects.find((item) => item.workspaceId === state.selectedWorkspace);
+          const worktree = project?.worktrees?.find(
+            (item) => item.id === previous?.selectedWorktree,
+          );
+          const localSession =
+            previous?.selectedSession &&
+            selectedRoster({ ...state, ...previous })?.sessions.find(
+              (session) => session.id === previous.selectedSession && !session.ssh,
+            );
+          if (
+            !update((current) =>
+              localSession
+                ? selectSession(current, localSession.id)
+                : project
+                  ? selectProject(current, project.id, worktree?.id)
+                  : {
+                      ...current,
+                      selectedProject: null,
+                      selectedSession: null,
+                      selectedWorktree: null,
+                    },
+            )
+          )
+            return;
+        }
+        setForeignSsh(null);
+        setSelectedSshId(null);
+        setSshFilesOpen(false);
+        setTunnelsOpen(false);
+      }
+      if (view !== "redis") setSelectedRedisId(null);
+      if (view !== "database") setSelectedDatabaseId(null);
+      setSidebarView(view);
+    };
+    if (
+      view !== "ssh" &&
+      activeSshId &&
+      editor.document &&
+      fileTarget(editor.document.directory).kind === "ssh"
+    )
+      revealWithEditorGuard(select);
+    else select();
+  }
   function focusWorkspaceContent() {
     clearConnectionSelection();
     if (editor.document) void editor.hide();
@@ -2774,6 +2858,7 @@ export function App() {
       setSelectedRedisId(null);
       setSelectedSshId(null);
       setSelectedDatabaseId(connection.id);
+      setSidebarView("database");
       setDatabaseViews((previous) =>
         previous.some((item) => item.id === connection.id) ? previous : [...previous, connection],
       );
@@ -2787,11 +2872,9 @@ export function App() {
     revealWithEditorGuard(() => {
       setForeignSsh(null);
       setSelectedSshId(null);
-      setGitOpen(false);
-      setGithubOpen(false);
-      setDirectoryOpen(false);
       setSelectedDatabaseId(null);
       setSelectedRedisId(connection.id);
+      setSidebarView("redis");
       setRedisViews((previous) =>
         previous.some((item) => item.id === connection.id) ? previous : [...previous, connection],
       );
@@ -2806,7 +2889,6 @@ export function App() {
         current.sessions.find((item) => item.id === lastSshSessions.current[current.id]) ??
         current.sessions[0];
       showSsh(current, owner.id, session?.id ?? null);
-      setFilesOpen(false);
       setFocusRequest((value) => value + 1);
     });
   }
@@ -2816,10 +2898,11 @@ export function App() {
       <button
         className="toolbar-icon-button"
         aria-label={tx("文件")}
-        aria-pressed={filesOpen}
+        aria-pressed={activeSsh ? sshFilesOpen : filesOpen}
         data-collapse-hint={inspectorHint === "files" || undefined}
         disabled={!runtime || (!fileDirectory && !activeSsh)}
         onClick={() => {
+          if (activeSsh) return toggleInspector();
           if (filesOpen && inspectorVisible) return toggleInspector();
           setGithubOpen(false);
           setDirectoryOpen(false);
@@ -2921,7 +3004,7 @@ export function App() {
       data-resizing-inspector={resizingInspector || undefined}
       data-resizing-sidebar={resizingSidebar || undefined}
       data-expanded-inspector={(inspectorVisible && gitWorkingDiffActive) || undefined}
-      className={`app-shell${runtime?.platform === "macos" ? " platform-macos" : ""}${inspectorVisible ? " with-inspector" : ""}${inspectorVisible && (filesOpen || directoryOpen) ? " with-files" : ""}`}
+      className={`app-shell${runtime?.platform === "macos" ? " platform-macos" : ""}${inspectorVisible ? " with-inspector" : ""}${inspectorVisible && (activeSsh ? sshFilesOpen : filesOpen || directoryOpen) ? " with-files" : ""}`}
     >
       <BreakReminder />
       {agentConfig.exitPrompt && (
@@ -2931,7 +3014,7 @@ export function App() {
       )}
       <Sidebar
         view={sidebarView}
-        onViewChange={setSidebarView}
+        onViewChange={selectSidebarView}
         codeStructure={{
           active: structureOpen && !documentMode,
           disabled: documentMode || editor.transitioning || !!editor.pending,
@@ -3382,8 +3465,8 @@ export function App() {
             );
             if (saved) {
               setSshLaunches((previous) => new Set(previous).add(id));
-              setSelectedSshId(connection.id);
-              setFilesOpen(false);
+              showSsh(value, group.id, id);
+              setSshFilesOpen(false);
               setTunnelsOpen(false);
             }
             return saved;
@@ -3441,7 +3524,7 @@ export function App() {
             if (saved) {
               setRedisViews((previous) => previous.map(updateRedis));
               showSsh(connection, owner.id, null);
-              setFilesOpen(false);
+              setSshFilesOpen(false);
             }
             return saved;
           }}
@@ -3665,17 +3748,11 @@ export function App() {
             terminalStatus={activeSession ? terminalStatuses[activeSession.id] : undefined}
             sessions={activeSshConnection.sessions.length}
             filesStatus={remoteFileStates[sshTargetKey]?.status ?? "idle"}
-            filesVisible={filesOpen}
+            filesVisible={sshFilesOpen}
             disabled={!runtime || editor.transitioning || editor.pending}
             canEdit={canEditSsh(activeSshConnection)}
             newTerminal={() => newSshTerminal(activeSshConnection)}
-            showFiles={() => {
-              setTunnelsOpen(false);
-              setFilesOpen((value) => !value);
-              setGitOpen(false);
-              setGithubOpen(false);
-              setDirectoryOpen(false);
-            }}
+            showFiles={toggleInspector}
             edit={() =>
               activeSshOwner &&
               setSshDialog({ workspaceId: activeSshOwner.id, connection: activeSshConnection })
@@ -3696,7 +3773,7 @@ export function App() {
             }
             tunnelsVisible={tunnelsOpen}
             showTunnels={() => {
-              if (!tunnelsOpen) setFilesOpen(false);
+              if (!tunnelsOpen) setSshFilesOpen(false);
               setTunnelsOpen((value) => !value);
             }}
           />
@@ -3789,7 +3866,7 @@ export function App() {
                     label: tx("Git 对比 · {p0}", { p0: activeGitComparison.title }),
                     active: gitDiffActive,
                   }
-                : gitOpen && gitExpanded && gitDiffPath
+                : gitWorkingDiffAvailable && gitDiffPath
                   ? { path: gitDiffPath, active: gitDiffActive }
                   : undefined
             }
@@ -4313,7 +4390,7 @@ export function App() {
           headerActions={<strong>{tx("工作目录")}</strong>}
         />
       )}
-      {inspectorVisible && filesOpen && activeSsh && (
+      {showSshFiles && sshFilesOpen && activeSsh && (
         <RemoteFiles
           key={sshTargetKey}
           connection={activeSsh}

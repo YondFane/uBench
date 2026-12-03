@@ -86,6 +86,22 @@ test("App restores SSH sessions without authorizing new logins or running local 
     },
   ];
   state.selectedSession = "existing";
+  state.projects = [
+    {
+      id: "fallback",
+      name: "First project",
+      directory: "/first",
+      workspaceId: "local",
+      sessions: [],
+    },
+    {
+      id: "project",
+      name: "Local project",
+      directory: "/project",
+      workspaceId: "local",
+      sessions: [],
+    },
+  ];
   const foreignTarget = {
     ...target,
     connection_id: "foreign",
@@ -276,6 +292,23 @@ test("App restores SSH sessions without authorizing new logins or running local 
     assert.equal(crossWorkspace.selectedWorkspace, "local");
     assert.equal(newRemoteSession.ssh.workspace_id, "other");
     assert.equal(globalThis.sshWorkspaceProps.workspace.selectedSession, newRemoteSession.id);
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
+    await navigate("Projects and sessions");
+    assert.equal(document.querySelector(".ssh-context"), null);
+    assert.equal(globalThis.sshWorkspaceProps.workspace.selectedProject, "fallback");
+    await click("Local project");
+    await navigate("SSH connections");
+    await click("Remote QA");
+    assert.ok(document.querySelector('section.welcome[aria-label="SSH connections"]'));
+    await click("Remote files");
+    assert.ok(document.querySelector(".remote-files"));
+    await navigate("Projects and sessions");
+    assert.equal(document.querySelector('section.welcome[aria-label="SSH connections"]'), null);
+    assert.equal(document.querySelector(".remote-files"), null);
+    assert.ok(document.querySelector(".file-panel:not(.remote-files)"));
+    assert.equal(globalThis.sshWorkspaceProps.workspace.selectedProject, "project");
+    assert.ok(document.querySelector(".project-search-trigger"));
   } finally {
     await act(async () => root.unmount());
     clearMocks();

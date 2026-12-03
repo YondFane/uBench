@@ -281,8 +281,10 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("Switch to side-by-side diff");
     assert.ok(target.querySelector(".git-side-diff"));
     await click("Linked diff");
-    const linked = target.querySelector(".git-linked-diff[data-wrap]");
+    const linked = target.querySelector(".git-linked-diff:not([data-wrap])");
     assert.ok(linked);
+    const wrapButton = () => target.querySelector('[aria-label="Word wrap"]');
+    assert.equal(wrapButton().getAttribute("aria-pressed"), "false");
     assert.equal(diffDivider().getAttribute("aria-valuenow"), "53");
     assert.equal(linked.style.getPropertyValue("--git-diff-split"), "53");
     assert.equal(linked.querySelectorAll(".diff-empty").length, 0);
@@ -298,7 +300,8 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("Previous change");
     assert.equal(progress(), "1 / 2");
     await click("Word wrap");
-    assert.equal(linked.hasAttribute("data-wrap"), false);
+    assert.equal(linked.hasAttribute("data-wrap"), true);
+    assert.equal(wrapButton().getAttribute("aria-pressed"), "true");
     await click("Linked diff");
     assert.ok(target.querySelector(".git-side-diff:not([data-wrap])"));
     await click("Word wrap");

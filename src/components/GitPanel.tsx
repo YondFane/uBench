@@ -244,7 +244,7 @@ export function GitPanel({
   const diffSplit = useRef(50);
   const [diffWrap, setDiffWrap] = useState(false);
   const [showLinkedDiff, setShowLinkedDiff] = useState(commitComparison);
-  const [linkedWrap, setLinkedWrap] = useState(true);
+  const [linkedWrap, setLinkedWrap] = useState(false);
   const [activeBlock, setActiveBlock] = useState(0);
   const diffContentRef = useRef<GitDiffContentHandle>(null);
   const diffRegion = useRef<HTMLElement>(null);
