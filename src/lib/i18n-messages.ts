@@ -95,6 +95,18 @@ export const messages: Record<string, string> = {
   预览历史: "Preview history",
   与工作目录比较: "Compare with working directory",
   更新分支: "Update branch",
+  "合入到当前分支…": "Merge into current branch…",
+  合入到当前分支: "Merge into current branch",
+  确认合并: "Merge",
+  "将所选分支的已提交改动合入当前分支。当前检出中的已跟踪文件需无改动。":
+    "Merge committed changes from the selected branch into the current branch. Tracked files in the checkout must be clean.",
+  "合并进行中。解决冲突并暂存文件后运行 git merge --continue，或运行 git merge --abort 取消。":
+    "Merge in progress. Resolve the conflicts and stage the files, then run git merge --continue. To cancel, run git merge --abort.",
+  "请选择要合入的分支。": "Choose a branch to merge.",
+  "请先切换到要接收合并的本地分支。": "Check out the local branch that should receive the merge.",
+  "请选择要合入的其他分支。": "Choose another branch to merge.",
+  "请先提交或储藏当前检出中的改动，再合并分支。":
+    "Commit or stash changes in the current checkout before merging branches.",
   取消收藏: "Unfavorite",
   收藏分支: "Favorite branch",
   复制名称: "Copy name",

@@ -309,7 +309,7 @@ export function GitHistoryDock({
   revision: number;
   disabled: boolean;
   dock: RunDockControls;
-  beforeMutation: (action: () => Promise<void>) => void;
+  beforeMutation: (action: () => Promise<void>, checkoutRoot?: string) => void;
   guardReset?: (action: () => Promise<void>) => void;
   hasCheckoutDraft?: (root: string) => boolean;
   onHardReset?: (root: string, paths: string[]) => Promise<void>;

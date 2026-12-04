@@ -1227,6 +1227,7 @@ pub struct References {
     root: String,
     repository: String,
     current: Option<String>,
+    merge_in_progress: bool,
     remotes: Vec<String>,
     references: Vec<Reference>,
 }
@@ -1317,6 +1318,7 @@ fn references(directory: &str) -> Result<References, String> {
         });
     }
     Ok(References {
+        merge_in_progress: merge_in_progress(&directory)?,
         root: directory,
         repository,
         current,
@@ -1481,9 +1483,74 @@ pub struct ReferenceAction {
     reference: String,
     oid: Option<String>,
     current: Option<String>,
+    head: Option<String>,
     name: Option<String>,
     remote: Option<String>,
     branch: Option<String>,
+}
+fn merge_in_progress(directory: &str) -> Result<bool, String> {
+    let marker = text(run(
+        directory,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "MERGE_HEAD",
+        ],
+    )?);
+    Path::new(&marker)
+        .try_exists()
+        .map_err(|error| error.to_string())
+}
+fn merge_reference(directory: &str, target: &ReferenceAction, oid: &str) -> Result<(), String> {
+    let source = target
+        .reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| target.reference.strip_prefix("refs/remotes/"))
+        .ok_or("请选择要合入的分支。")?;
+    let current = target
+        .current
+        .as_deref()
+        .ok_or("请先切换到要接收合并的本地分支。")?;
+    validate_branch_name(directory, current)?;
+    let current_ref = format!("refs/heads/{current}");
+    if target.reference == current_ref {
+        return Err("请选择要合入的其他分支。".into());
+    }
+    rewrite::ensure_idle(directory)?;
+    if !run(
+        directory,
+        &["status", "--porcelain=v1", "-z", "--untracked-files=no"],
+    )?
+    .is_empty()
+    {
+        return Err("请先提交或储藏当前检出中的改动，再合并分支。".into());
+    }
+    if run(directory, &["symbolic-ref", "--quiet", "HEAD"])
+        .map(text)
+        .as_deref()
+        != Ok(current_ref.as_str())
+        || Some(revision(directory, "HEAD")?.as_str()) != target.head.as_deref()
+    {
+        return Err("当前分支或提交已改变，请刷新后重试。".into());
+    }
+    let message = format!("Merge '{source}' into '{current}'");
+    run(
+        directory,
+        &[
+            "merge",
+            "--no-edit",
+            "--commit",
+            "--no-squash",
+            "--no-autostash",
+            "--no-overwrite-ignore",
+            "-m",
+            &message,
+            "--",
+            oid,
+        ],
+    )?;
+    Ok(())
 }
 fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), String> {
     let directory = root(directory)?;
@@ -1513,6 +1580,9 @@ fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), Str
         );
     }
     let oid = validate_reference(&directory, &target.reference, target.oid.as_deref())?;
+    if target.action == "merge" {
+        return merge_reference(&directory, target, &oid);
+    }
     if target.action == "create" {
         let name = target.name.as_deref().ok_or("分支名无效。")?;
         validate_branch_name(&directory, name)?;
@@ -1784,10 +1854,82 @@ mod tests {
             reference: reference.into(),
             oid: revision(directory, reference).ok(),
             current: current_branch(directory).unwrap(),
+            head: revision(directory, "HEAD").ok(),
             name: None,
             remote: None,
             branch: None,
         }
+    }
+    #[test]
+    fn merges_fetched_and_local_branches_into_the_current_checkout() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        for (key, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.com"),
+            ("merge.ff", "true"),
+            ("commit.gpgsign", "false"),
+        ] {
+            run(directory, &["config", key, value]).unwrap();
+        }
+        let local = "refs/heads/feature/中文";
+        let remote = "refs/remotes/origin/feature/中文";
+        run(directory, &["switch", "feature/中文"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "source\n").unwrap();
+        fixture_commit(directory);
+        let source = revision(directory, "HEAD").unwrap();
+        run(directory, &["update-ref", remote, &source]).unwrap();
+        run(directory, &["switch", "main"]).unwrap();
+        let first = target(directory, "merge", remote);
+        std::fs::write(temp.path().join("file.txt"), "working\n").unwrap();
+        assert!(reference_action(directory, &first)
+            .unwrap_err()
+            .contains("储藏"));
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("file.txt")).unwrap(),
+            "working\n"
+        );
+        run(directory, &["restore", "file.txt"]).unwrap();
+        reference_action(directory, &first).unwrap();
+        assert_eq!(revision(directory, "HEAD").unwrap(), source);
+        assert_eq!(current_branch(directory).unwrap().as_deref(), Some("main"));
+
+        std::fs::write(temp.path().join("main.txt"), "main change\n").unwrap();
+        run(directory, &["add", "main.txt"]).unwrap();
+        fixture_commit(directory);
+        let previous_head = revision(directory, "HEAD").unwrap();
+        run(directory, &["switch", "feature/中文"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "follow-up\n").unwrap();
+        fixture_commit(directory);
+        let source = revision(directory, "HEAD").unwrap();
+        run(directory, &["switch", "main"]).unwrap();
+        assert!(reference_action(directory, &first)
+            .unwrap_err()
+            .contains("当前分支或提交已改变"));
+        reference_action(directory, &target(directory, "merge", local)).unwrap();
+        assert_eq!(revision(directory, "HEAD^1").unwrap(), previous_head);
+        assert_eq!(revision(directory, "HEAD^2").unwrap(), source);
+        assert_eq!(revision(directory, local).unwrap(), source);
+
+        std::fs::write(temp.path().join("file.txt"), "main conflict\n").unwrap();
+        fixture_commit(directory);
+        let before_conflict = revision(directory, "HEAD").unwrap();
+        run(directory, &["switch", "feature/中文"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "source conflict\n").unwrap();
+        fixture_commit(directory);
+        run(directory, &["switch", "main"]).unwrap();
+        let conflicting = target(directory, "merge", local);
+        assert!(reference_action(directory, &conflicting).is_err());
+        assert!(references(directory).unwrap().merge_in_progress);
+        assert!(!run(directory, &["ls-files", "--unmerged"])
+            .unwrap()
+            .is_empty());
+        assert_eq!(revision(directory, "HEAD").unwrap(), before_conflict);
+        assert!(reference_action(directory, &conflicting)
+            .unwrap_err()
+            .contains("当前 Git 操作"));
+        run(directory, &["merge", "--abort"]).unwrap();
+        assert!(!references(directory).unwrap().merge_in_progress);
     }
     #[test]
     fn reference_catalog_and_history_separate_heads_tags_and_occupied_branches() {

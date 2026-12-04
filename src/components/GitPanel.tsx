@@ -103,7 +103,7 @@ export function GitPanel({
   onOpenFile?: (path: string) => void;
   onExpandedChange: (expanded: boolean) => void;
   disabled?: boolean;
-  beforeMutation?: (action: () => Promise<void>) => void;
+  beforeMutation?: (action: () => Promise<void>, checkoutRoot?: string) => void;
   onChanged?: () => void;
   light?: boolean;
   refreshRevision?: number;

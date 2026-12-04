@@ -1647,6 +1647,10 @@ Use a reference's context menu for these operations:
   An update that would discard local commits is rejected.
 - **Switch and update…** confirms a non-current branch before switching and fast-forwarding it. An
   update failure retains the completed switch and reports that result.
+- **Merge into current branch…** merges a local or fetched remote branch into the current checkout.
+  Confirm the source and destination in the dialog. Commit or stash tracked changes first. Use
+  **Update branch** before merging a remote branch to fetch its latest tip. The merge uses Git's
+  configured fast-forward policy.
 - **Push branch** sends the selected local branch's committed content to its upstream, including a
   branch that is not checked out. For the first push, choose a remote and target name; tracking is
   established after success. This action uses a normal push.
@@ -1660,23 +1664,32 @@ Use a reference's context menu for these operations:
   refresh. Branch and tag menus can copy the full name.
 
 Operations run in the background and are serialized with existing Git writes. Targets are checked
-again before mutation. Switching branches and updating the current branch use the editor's
+again before mutation. Switching branches, updating the current branch and merging use the editor's
 save/conflict and draft protection. Updating a non-current branch keeps the open editor and its
 draft. After success or partial failure, the toolbar branch name, Git content and Worktree discovery
 refresh together.
+
+A merge that encounters conflicts remains in progress. Resolve the conflicts and stage the files,
+then run `git merge --continue` in the terminal. Use `git merge --abort` to cancel the merge. Use
+**Push branch** when ready to publish the merged branch.
 
 Branch action errors clear after about 12 seconds. Hover over or focus the notice to keep reading
 it, or choose **Close** or **Refresh branches** to clear it sooner. Repository and remote read
 errors remain visible while the read is failing.
 
-Branch deletion, general merge/rebase and tag creation/deletion are not available in the tree.
+Branch deletion, rebase and tag creation/deletion are not available in the tree.
 
-#### Remote branch update checks
+#### Branch update and merge checks
 
 An isolated Linux desktop with a bare Git remote verifies updating a cached branch and fetching a
 newly discovered branch. Both open at the latest commit with the local branches, index and working
 files preserved. Component tests also verify that a later branch selection stays active when a fetch
-finishes. Native macOS and Windows verification is pending.
+finishes.
+
+The Linux desktop checks cover the confirmation dialog, cancellation, a fast-forward from a fetched
+remote branch, a local merge commit, preservation of uncommitted changes, and conflict guidance
+that stays visible until the merge ends. Git tests also verify rejection when the current branch tip
+has changed. Native macOS and Windows merge verification is pending.
 
 ### Reset a branch and review a force push
 

@@ -15,6 +15,7 @@ export interface ReferenceCatalog {
   root?: string;
   repository: string;
   current: string | null;
+  merge_in_progress?: boolean;
   remotes: string[];
   references: GitReference[];
 }

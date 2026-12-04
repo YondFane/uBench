@@ -17,8 +17,14 @@ import {
   type ReferenceNode,
 } from "../lib/git-references";
 
-type FormKind = "create" | "rename" | "upstream" | "push" | "worktree" | "update";
-type ActionFields = { name?: string; remote?: string; branch?: string; path?: string };
+type FormKind = "create" | "rename" | "upstream" | "push" | "worktree" | "update" | "merge";
+type ActionFields = {
+  name?: string;
+  remote?: string;
+  branch?: string;
+  path?: string;
+  head?: string;
+};
 const actionErrorDuration = 12_000;
 
 export function GitBranchTree({
@@ -39,7 +45,7 @@ export function GitBranchTree({
   directory: string;
   disabled: boolean;
   refreshRevision: number;
-  beforeMutation: (action: () => Promise<void>) => void;
+  beforeMutation: (action: () => Promise<void>, checkoutRoot?: string) => void;
   onChanged?: () => void;
   onPreview: (reference: GitReference, navigate?: boolean) => void;
   onCompare: (reference: GitReference) => void;
@@ -66,6 +72,7 @@ export function GitBranchTree({
   const [menu, setMenu] = useState<{
     node: ReferenceNode;
     current: string | null;
+    currentBranch?: GitReference;
     x: number;
     y: number;
   } | null>(null);
@@ -73,6 +80,7 @@ export function GitBranchTree({
     kind: FormKind;
     target: GitReference;
     current: string | null;
+    currentHead: string | null;
   } | null>(null);
   const [fields, setFields] = useState({ name: "", remote: "", branch: "", path: "" });
   const [focused, setFocused] = useState(view.selected);
@@ -306,7 +314,15 @@ export function GitBranchTree({
       branch: target.name,
       path: "",
     });
-    setForm({ kind, target, current: menu?.current ?? catalog?.current ?? null });
+    setForm({
+      kind,
+      target,
+      current:
+        kind === "merge"
+          ? (menu?.currentBranch?.name ?? null)
+          : (menu?.current ?? catalog?.current ?? null),
+      currentHead: menu?.currentBranch?.oid ?? null,
+    });
     if (kind === "worktree") {
       void invoke<{ branch: string; path: string }>("worktree_suggestion", {
         directory,
@@ -435,7 +451,8 @@ export function GitBranchTree({
         }
       }
     };
-    if (action === "switch" || action === "update") beforeMutation(operation);
+    if (action === "merge") beforeMutation(operation, catalog?.root ?? directory);
+    else if (action === "switch" || action === "update") beforeMutation(operation);
     else void operation();
   }
   function favorite(target: GitReference) {
@@ -480,7 +497,9 @@ export function GitBranchTree({
             ? tx("推送分支")
             : form?.kind === "worktree"
               ? tx("新建 Worktree")
-              : tx("切换后更新…");
+              : form?.kind === "merge"
+                ? tx("合入到当前分支")
+                : tx("切换后更新…");
   const actions: { label: string; disabled?: boolean; warning?: boolean; run: () => void }[] = [];
   if (menu) {
     const target = menu.node.reference;
@@ -542,6 +561,13 @@ export function GitBranchTree({
             callbacks.current.onCompareBranches?.(target);
             closeMenu(true);
           },
+        });
+      if (target.kind === "local" || target.kind === "remote")
+        actions.push({
+          label: tx("合入到当前分支…"),
+          disabled:
+            !target.oid || !menu.currentBranch?.oid || target.current || catalog?.merge_in_progress,
+          run: () => openForm("merge", target),
         });
       actions.push({
         label: tx("新建 Worktree"),
@@ -689,6 +715,7 @@ export function GitBranchTree({
                     setMenu({
                       node,
                       current: catalog?.current ?? null,
+                      currentBranch: currentReference,
                       x: event.clientX,
                       y: event.clientY,
                     });
@@ -702,6 +729,7 @@ export function GitBranchTree({
                       setMenu({
                         node,
                         current: catalog?.current ?? null,
+                        currentBranch: currentReference,
                         x: rect.left,
                         y: rect.bottom,
                       });
@@ -795,6 +823,13 @@ export function GitBranchTree({
           {busy ? tx("正在执行 Git 操作…") : result}
         </p>
       )}
+      {catalog?.merge_in_progress && (
+        <p role="status" className="inspector-message">
+          {tx(
+            "合并进行中。解决冲突并暂存文件后运行 git merge --continue，或运行 git merge --abort 取消。",
+          )}
+        </p>
+      )}
       {menu &&
         createPortal(
           <div
@@ -885,14 +920,20 @@ export function GitBranchTree({
                     ? { remote: fields.remote, branch: fields.branch }
                     : form.kind === "worktree"
                       ? { name: fields.name, path: fields.path }
-                      : { name: fields.name },
+                      : form.kind === "merge"
+                        ? { head: form.currentHead ?? undefined }
+                        : { name: fields.name },
                   form.current,
                 );
               }}
             >
               <h2 id="git-reference-title">{formTitle}</h2>
-              <p className="git-reference-target">{form.target.name}</p>
-              {form.kind === "update" ? (
+              <p className="git-reference-target">
+                {form.kind === "merge" ? `${form.target.name} → ${form.current}` : form.target.name}
+              </p>
+              {form.kind === "merge" ? (
+                <p>{tx("将所选分支的已提交改动合入当前分支。当前检出中的已跟踪文件需无改动。")}</p>
+              ) : form.kind === "update" ? (
                 <p>{tx("将切换到此分支并仅快进更新。若更新失败，将保留已完成的切换。")}</p>
               ) : (
                 <>
@@ -969,7 +1010,7 @@ export function GitBranchTree({
                   {tx("取消")}
                 </button>
                 <button type="submit" disabled={disabled || busy}>
-                  {formTitle}
+                  {form.kind === "merge" ? tx("确认合并") : formTitle}
                 </button>
               </div>
             </form>

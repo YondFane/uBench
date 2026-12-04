@@ -83,6 +83,10 @@ fn validate_reset(directory: &str, target: &ResetTarget) -> Result<(), String> {
     {
         return Err("请选择当前分支上的一条旧提交。".into());
     }
+    ensure_idle(directory)
+}
+
+pub(super) fn ensure_idle(directory: &str) -> Result<(), String> {
     let git_dir = text(run(directory, &["rev-parse", "--absolute-git-dir"])?);
     let git_dir = Path::new(&git_dir);
     for marker in [

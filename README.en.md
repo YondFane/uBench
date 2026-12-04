@@ -128,6 +128,8 @@ Open **Git history** to browse branches, commits and the selected commit's files
 panes. Select another branch to see which commits the current checkout contains.
 [Git history guide](docs/features.md#git-commit-history)
 
+Right-click a branch and choose **Merge into current branch…** to merge it into the current checkout.
+
 Reset the current branch from a commit's menu, or review a protected force push from a local
 branch's menu.
 [Branch reset and push guide](docs/features.md#reset-a-branch-and-review-a-force-push)

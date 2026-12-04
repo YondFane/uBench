@@ -2729,6 +2729,18 @@ export function App() {
     setGitComparison(null);
     setGitDiffSource(null);
   }
+  function beforeGitBranchMutation(action: () => Promise<void>, checkoutRoot?: string) {
+    if (!checkoutRoot) {
+      void editor.closeDirectory(fileDirectory, action);
+      return;
+    }
+    void editor.guardMutation(async () => {
+      await action();
+      await editor.invalidateCleanFiles(
+        (file) => !file.external && gitFilePath(checkoutRoot, file.directory, file.path) !== null,
+      );
+    });
+  }
   function toggleProjectRun(language: RunLanguage) {
     if (selectedRunDirectory && runCapabilities.available(language)) {
       const key = runTabKey(language, selectedRunDirectory);
@@ -4333,7 +4345,7 @@ export function App() {
               toggleExpanded: () => setRunDockExpanded((value) => !value),
               close: closeGitDock,
             }}
-            beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
+            beforeMutation={beforeGitBranchMutation}
             guardReset={(action) => void editor.guardMutation(action)}
             hasCheckoutDraft={(root) =>
               editor.documents.some(
@@ -4562,7 +4574,7 @@ export function App() {
           refreshRevision={repositoryRevision}
           disabled={editor.transitioning || editor.pending || gitBusy}
           onBusyChange={setGitBusy}
-          beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
+          beforeMutation={beforeGitBranchMutation}
           onChanged={() => setRepositoryRevision((value) => value + 1)}
         />
       )}
