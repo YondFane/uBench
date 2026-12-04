@@ -10,7 +10,7 @@ import {
   formatCommitTimestamp,
   type GraphRow,
 } from "../lib/git-history";
-import { referenceView, type GitReference } from "../lib/git-references";
+import { referenceView, type GitMutationGuard, type GitReference } from "../lib/git-references";
 import {
   gitFilePath,
   gitReadError,
@@ -296,6 +296,7 @@ export function GitHistoryDock({
   hasCheckoutDraft,
   onHardReset,
   onBusyChange,
+  onBranchError,
   onChanged,
   onWorktreeCreated,
   onOpenFile,
@@ -309,11 +310,12 @@ export function GitHistoryDock({
   revision: number;
   disabled: boolean;
   dock: RunDockControls;
-  beforeMutation: (action: () => Promise<void>, checkoutRoot?: string) => void;
+  beforeMutation: GitMutationGuard;
   guardReset?: (action: () => Promise<void>) => void;
   hasCheckoutDraft?: (root: string) => boolean;
   onHardReset?: (root: string, paths: string[]) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
+  onBranchError?: (reason: string) => void;
   onChanged: () => void;
   onWorktreeCreated: (root: string) => Promise<void>;
   onOpenFile?: (path: string) => void;
@@ -541,6 +543,7 @@ export function GitHistoryDock({
             refreshRevision={revision}
             beforeMutation={beforeMutation}
             onBusyChange={onBusyChange}
+            onBackgroundError={onBranchError}
             onChanged={onChanged}
             onWorktreeCreated={onWorktreeCreated}
             onPreview={preview}

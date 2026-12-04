@@ -12,6 +12,7 @@ import {
   referenceView,
   rememberReferenceView,
   visibleReferenceNodes,
+  type GitMutationGuard,
   type GitReference,
   type ReferenceCatalog,
   type ReferenceNode,
@@ -38,6 +39,7 @@ export function GitBranchTree({
   onCompareBranches,
   hideHead = false,
   onBusyChange,
+  onBackgroundError,
   onWorktreeCreated,
   onCheckoutRoot,
   onCurrentReference,
@@ -45,13 +47,14 @@ export function GitBranchTree({
   directory: string;
   disabled: boolean;
   refreshRevision: number;
-  beforeMutation: (action: () => Promise<void>, checkoutRoot?: string) => void;
+  beforeMutation: GitMutationGuard;
   onChanged?: () => void;
   onPreview: (reference: GitReference, navigate?: boolean) => void;
   onCompare: (reference: GitReference) => void;
   onCompareBranches?: (reference: GitReference) => void;
   hideHead?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  onBackgroundError?: (reason: string) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
   onCheckoutRoot?: (root: string | undefined) => void;
   onCurrentReference?: (reference: GitReference | undefined) => void;
@@ -102,6 +105,7 @@ export function GitBranchTree({
     onCompare,
     onCompareBranches,
     onBusyChange,
+    onBackgroundError,
     onWorktreeCreated,
   });
   callbacks.current = {
@@ -110,6 +114,7 @@ export function GitBranchTree({
     onCompare,
     onCompareBranches,
     onBusyChange,
+    onBackgroundError,
     onWorktreeCreated,
   };
   useEffect(() => {
@@ -439,6 +444,7 @@ export function GitBranchTree({
         }
       } catch (reason) {
         if (alive.current) reportActionError(reason);
+        else callbacks.current.onBackgroundError?.(String(reason));
       } finally {
         changing.current = false;
         callbacks.current.onBusyChange?.(false);
@@ -451,8 +457,11 @@ export function GitBranchTree({
         }
       }
     };
-    if (action === "merge") beforeMutation(operation, catalog?.root ?? directory);
-    else if (action === "switch" || action === "update") beforeMutation(operation);
+    if (action === "merge" || action === "switch" || action === "update")
+      beforeMutation(operation, {
+        root: catalog?.root ?? directory,
+        background: action !== "merge",
+      });
     else void operation();
   }
   function favorite(target: GitReference) {

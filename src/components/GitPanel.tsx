@@ -38,7 +38,7 @@ import {
   type GitCommitVersion,
 } from "../lib/git-commit";
 import { GitDiffContent, type GitDiffContentHandle } from "./GitDiffContent";
-import { referenceView, type GitReference } from "../lib/git-references";
+import { referenceView, type GitMutationGuard, type GitReference } from "../lib/git-references";
 import {
   changeFileName,
   changeParents,
@@ -103,7 +103,7 @@ export function GitPanel({
   onOpenFile?: (path: string) => void;
   onExpandedChange: (expanded: boolean) => void;
   disabled?: boolean;
-  beforeMutation?: (action: () => Promise<void>, checkoutRoot?: string) => void;
+  beforeMutation?: GitMutationGuard;
   onChanged?: () => void;
   light?: boolean;
   refreshRevision?: number;

@@ -101,6 +101,7 @@ import {
 } from "./lib/useDirectoryWorkspaces";
 import { DeferredFileEditor } from "./components/DeferredFileEditor";
 import { useFileDocument } from "./lib/useFileDocument";
+import type { GitMutationGuard } from "./lib/git-references";
 import { useAgentConfig } from "./lib/useAgentConfig";
 import { useNotes } from "./lib/useNotes";
 import { useDesktopFileDrop } from "./lib/useDesktopFileDrop";
@@ -725,7 +726,7 @@ export function App() {
     const pending = pendingAgentNotifications.current;
     return () => pending.clear();
   }, []);
-  const [repositoryRevision, setRepositoryRevision] = useState(0);
+  const [repositoryRevisions, setRepositoryRevisions] = useState(new Map<string, number>());
   const [gitBusy, setGitBusy] = useState(false);
   const gitCommitDrafts = useRef(new Map<string, GitCommitDraft>());
   const lastInspector = useRef<"files" | "git" | "github" | "directory">("files");
@@ -1234,14 +1235,14 @@ export function App() {
   }
   useEffect(() => {
     if (runtime) return loadWorktrees(logicalWorktreeProjects);
-  }, [runtime, projectDirectories, repositoryRevision]);
+  }, [runtime, projectDirectories, repositoryRevisions]);
   useEffect(() => {
     if (runtime && selectedDirectoryProject) return loadWorktrees([selectedDirectoryProject]);
   }, [
     runtime,
     selectedDirectoryProject?.id,
     selectedDirectoryProject?.directory,
-    repositoryRevision,
+    repositoryRevisions,
   ]);
 
   function openProjectDialog() {
@@ -1852,6 +1853,7 @@ export function App() {
             runtime?.home ??
             "");
   const [fileImportRevision, setFileImportRevision] = useState(0);
+  const repositoryRevision = repositoryRevisions.get(fileDirectory) ?? 0;
   const projectTitlePath =
     !documentMode && !activeRedis && !activeDatabase && !activeSsh ? selectedRunDirectory : null;
   const projectSearch =
@@ -2729,18 +2731,33 @@ export function App() {
     setGitComparison(null);
     setGitDiffSource(null);
   }
-  function beforeGitBranchMutation(action: () => Promise<void>, checkoutRoot?: string) {
-    if (!checkoutRoot) {
+  function refreshGitRepository() {
+    setRepositoryRevisions((previous) =>
+      new Map(previous).set(fileDirectory, (previous.get(fileDirectory) ?? 0) + 1),
+    );
+  }
+  function reportGitBranchError(reason: string) {
+    setError(`${displayLocalPath(fileDirectory)} · ${localizeMessage(reason)}`);
+  }
+  const beforeGitBranchMutation: GitMutationGuard = (action, checkout) => {
+    if (!checkout) {
       void editor.closeDirectory(fileDirectory, action);
       return;
     }
-    void editor.guardMutation(async () => {
+    const run = async () => {
       await action();
       await editor.invalidateCleanFiles(
-        (file) => !file.external && gitFilePath(checkoutRoot, file.directory, file.path) !== null,
+        (file) => !file.external && gitFilePath(checkout.root, file.directory, file.path) !== null,
       );
-    });
-  }
+    };
+    if (checkout.background) {
+      // Release the editor transition after saving, while Git waits for the remote.
+      // 保存后结束编辑器切换状态，等待远端响应时继续使用工作台。
+      void editor.closeDirectory(fileDirectory, () => {
+        void run().catch((reason) => reportGitBranchError(String(reason)));
+      });
+    } else void editor.guardMutation(run);
+  };
   function toggleProjectRun(language: RunLanguage) {
     if (selectedRunDirectory && runCapabilities.available(language)) {
       const key = runTabKey(language, selectedRunDirectory);
@@ -3596,9 +3613,14 @@ export function App() {
                 disabled={editor.transitioning || editor.pending || gitBusy}
                 refreshRevision={repositoryRevision}
                 onBusyChange={setGitBusy}
-                beforeSwitch={(action) => void editor.closeDirectory(fileDirectory, action)}
-                onChanged={() => setRepositoryRevision((value) => value + 1)}
-                onError={setError}
+                beforeSwitch={(action) =>
+                  beforeGitBranchMutation(action, {
+                    root: gitCheckoutRoot ?? fileDirectory,
+                    background: true,
+                  })
+                }
+                onChanged={refreshGitRepository}
+                onError={reportGitBranchError}
               />
             )}
           </div>
@@ -4367,7 +4389,8 @@ export function App() {
               });
             }}
             onBusyChange={setGitBusy}
-            onChanged={() => setRepositoryRevision((value) => value + 1)}
+            onBranchError={reportGitBranchError}
+            onChanged={refreshGitRepository}
             onWorktreeCreated={onGitWorktreeCreated}
             onComparison={openGitComparison}
             activeCommitFile={
@@ -4575,7 +4598,7 @@ export function App() {
           disabled={editor.transitioning || editor.pending || gitBusy}
           onBusyChange={setGitBusy}
           beforeMutation={beforeGitBranchMutation}
-          onChanged={() => setRepositoryRevision((value) => value + 1)}
+          onChanged={refreshGitRepository}
         />
       )}
       {menu && menuItem && (

@@ -19,6 +19,10 @@ export interface ReferenceCatalog {
   remotes: string[];
   references: GitReference[];
 }
+export type GitMutationGuard = (
+  action: () => Promise<void>,
+  checkout?: { root: string; background?: boolean },
+) => void;
 export interface ReferenceNode {
   id: string;
   label: string;

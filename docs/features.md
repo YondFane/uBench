@@ -1583,6 +1583,9 @@ configuration; tags and symbolic remote HEAD entries are excluded.
 
 - Detached HEAD and repositories without a first commit can select an available branch.
 
+- **Pull** from the toolbar branch menu runs in the background after the editor's save check. You
+  can switch projects and use their files while Git waits for the remote.
+
 ### Branch tree and reference previews
 
 Open **Git history** at the bottom of the left rail, above Java, Python and Frontend. The bottom
@@ -1666,8 +1669,9 @@ Use a reference's context menu for these operations:
 Operations run in the background and are serialized with existing Git writes. Targets are checked
 again before mutation. Switching branches, updating the current branch and merging use the editor's
 save/conflict and draft protection. Updating a non-current branch keeps the open editor and its
-draft. After success or partial failure, the toolbar branch name, Git content and Worktree discovery
-refresh together.
+draft. While a pull or branch update waits for the remote, you can select another project. After
+success or partial failure, the originating project refreshes its branch name and Git content. A
+failure that arrives after switching projects identifies its originating checkout.
 
 A merge that encounters conflicts remains in progress. Resolve the conflicts and stage the files,
 then run `git merge --continue` in the terminal. Use `git merge --abort` to cancel the merge. Use
@@ -1685,6 +1689,12 @@ An isolated Linux desktop with a bare Git remote verifies updating a cached bran
 newly discovered branch. Both open at the latest commit with the local branches, index and working
 files preserved. Component tests also verify that a later branch selection stays active when a fetch
 finishes.
+
+A Linux desktop fixture with a deliberately delayed Git remote verifies that toolbar **Pull** and
+history **Update branch** allow selecting another project and opening a file before Git returns. The
+original checkout fast-forwards, and the second project's open file and selection stay in place. A
+failed update identifies the originating checkout after leaving it. Native macOS and Windows
+verification of this interaction is pending.
 
 The Linux desktop checks cover the confirmation dialog, cancellation, a fast-forward from a fetched
 remote branch, a local merge commit, preservation of uncommitted changes, and conflict guidance

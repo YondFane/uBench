@@ -97,6 +97,13 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       sessions: [session],
       worktrees: [existing],
     },
+    {
+      id: "another",
+      name: "Another project",
+      directory: "/another",
+      workspaceId: state.selectedWorkspace,
+      sessions: [],
+    },
   ];
   state.selectedProject = "project";
   state.selectedWorktree = existing.id;
@@ -107,6 +114,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     JSON.stringify({ ...defaults, language: "en", defaultShell: "cmd" }),
   );
   let created = false;
+  let pull;
   const calls = [];
   mockIPC((command, args) => {
     if (command === "project_run_summary") return { java: 0, python: 0 };
@@ -124,13 +132,23 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     if (command === "local_session_list" || command === "ssh_session_list")
       return { sessions: [], closed: [] };
     if (command === "project_worktrees")
-      return [
-        existing,
-        ...(created ? [{ path: "/repo/new-tree", branch: "feature/new", missing: false }] : []),
-      ];
+      return args.directory === "/repo"
+        ? [
+            existing,
+            ...(created ? [{ path: "/repo/new-tree", branch: "feature/new", missing: false }] : []),
+          ]
+        : [];
     if (command === "files_list") return { entries: [], partial: false, skipped: 0 };
     if (command === "git_branches")
-      return { current: "feature/existing", local: ["feature/existing"] };
+      return {
+        current: "feature/existing",
+        local: ["feature/existing"],
+        upstream: "origin/feature/existing",
+      };
+    if (command === "git_branch_action") {
+      pull = Promise.withResolvers();
+      return pull.promise;
+    }
     if (command === "update_status") return { enabled: false, version: "", downloaded: false };
     return null;
   });
@@ -216,6 +234,43 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       assert.equal(second.shell, "cmd");
       assert.notEqual(second.id, first.id);
     });
+    await t.test(
+      "a pending Pull keeps the project list interactive and refreshes its own checkout",
+      async () => {
+        await act(async () =>
+          document.querySelector('[data-project-id="project"] .row-label').click(),
+        );
+        const checkout = globalThis.gitWorktreeAppProps.directory;
+        const trigger = document.querySelector(".branch-trigger");
+        await act(async () =>
+          trigger.dispatchEvent(
+            new window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }),
+          ),
+        );
+        const pullButton = [...document.querySelectorAll('.branch-menu [role="menuitem"]')].find(
+          (item) => item.textContent === "Pull (fast-forward only)",
+        );
+        await act(async () => pullButton.click());
+        assert.ok(pull);
+        assert.deepEqual(calls.findLast((call) => call.command === "git_branch_action").args, {
+          directory: checkout,
+          expected: "feature/existing",
+          action: "pull",
+        });
+        assert.equal(trigger.getAttribute("aria-busy"), "true");
+        assert.equal(document.querySelector(".file-open-error"), null);
+        const another = document.querySelector('[data-project-id="another"] .row-label');
+        assert.equal(another.disabled, false);
+        await act(async () => another.click());
+        assert.equal(JSON.parse(localStorage.getItem(workspaceKey)).selectedProject, "another");
+        assert.equal(globalThis.gitWorktreeAppProps.directory, "/another");
+        const revision = globalThis.gitWorktreeAppProps.revision;
+        await act(async () => pull.resolve());
+        assert.equal(globalThis.gitWorktreeAppProps.directory, "/another");
+        assert.equal(globalThis.gitWorktreeAppProps.revision, revision);
+        assert.equal(document.querySelector(".branch-trigger").disabled, false);
+      },
+    );
   } finally {
     await act(async () => root.unmount());
     clearMocks();

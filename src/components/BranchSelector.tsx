@@ -155,7 +155,7 @@ export function BranchSelector({
     const expected = branches?.current;
     if (disabled || changing.current || !expected) return;
     closeMenu(true);
-    beforeSwitch(async () => {
+    const operation = async () => {
       // Deferred editor saves must not operate on an unmounted repository selector.
       // 编辑器延迟保存后，不能操作已卸载选择器对应的仓库。
       if (!alive.current || changing.current) return;
@@ -172,15 +172,12 @@ export function BranchSelector({
         succeeded = true;
         if (alive.current) setResult(tx("{p0} 已完成", { p0: label }));
       } catch (reason) {
-        if (alive.current) {
-          setError(String(reason));
-          onError(String(reason));
-        }
+        if (alive.current) setError(String(reason));
+        onError(String(reason));
       } finally {
         if (alive.current) {
           // Refresh even after partial failure, since fetch or switch may already have succeeded.
           // 即使部分失败也刷新，因为获取或切换可能已经成功。
-          onChanged();
           try {
             await readBranches();
           } catch (reason) {
@@ -189,9 +186,12 @@ export function BranchSelector({
         }
         changing.current = false;
         onBusyChange?.(false);
+        onChanged();
         if (alive.current) setBusy("");
       }
-    });
+    };
+    if (command === "git_branch_action" && args.action !== "pull") void operation();
+    else beforeSwitch(operation);
   }
   if (!branches?.current && !error) return null;
   const current = branches?.current ?? "";
