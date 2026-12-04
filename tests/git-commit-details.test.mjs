@@ -54,6 +54,21 @@ test("Git history shows full messages, metadata and files without stale commit r
   const opened = [];
   let checkoutRoot;
   let pending;
+  let comparisonHead;
+  const topic = "refs/heads/topic";
+  const branch = (name, oid, current) => ({
+    kind: "local",
+    name,
+    full_name: `refs/heads/${name}`,
+    oid,
+    current,
+    upstream: null,
+    ahead: null,
+    behind: null,
+    worktree: null,
+    remote: null,
+    branch: null,
+  });
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (text) => copied.push(text) },
   });
@@ -64,7 +79,9 @@ test("Git history shows full messages, metadata and files without stale commit r
         repository: args.directory,
         current: "release",
         remotes: [],
-        references: [],
+        references: comparisonHead
+          ? [branch("release", comparisonHead, true), branch("topic", commits[1].id, false)]
+          : [],
       };
     if (command === "git_remote_branches") return { branches: [], errors: [] };
     calls.push({ command, args });
@@ -77,7 +94,13 @@ test("Git history shows full messages, metadata and files without stale commit r
         changes: [],
         truncated: false,
       };
-    if (command === "git_history") return commits;
+    if (command === "git_history")
+      return args.reference === topic
+        ? [
+            { ...commits[1], in_current_branch: comparisonHead === commits[1].id },
+            { ...commits[0], in_current_branch: true },
+          ]
+        : commits;
     if (command === "git_files") {
       if (args.reference === commits[0].id) return pending?.promise ?? files;
       if (args.reference === commits[2].id) throw Error("Commit file read failed");
@@ -266,6 +289,7 @@ test("Git history shows full messages, metadata and files without stale commit r
         await act(async () => {
           setUiLanguage("en");
         });
+        comparisonHead = commits[0].id;
         for (const [directory, displayed] of [
           [String.raw`\\?\D:\workspace\repo`, String.raw`D:\workspace\repo`],
           ["//?/UNC/server/share/repo", String.raw`\\server\share\repo`],
@@ -287,6 +311,19 @@ test("Git history shows full messages, metadata and files without stale commit r
         const right = () =>
           document.querySelector('.git-dock-details[aria-label="Commit details"]');
         assert.match(right().textContent, /Select a commit/);
+        const statuses = () =>
+          [...document.querySelectorAll(".git-dock-commits .git-commit-branch-status")].map(
+            (item) => item.textContent,
+          );
+        assert.deepEqual(statuses(), []);
+        await click(`[data-node="${topic}"]`);
+        assert.deepEqual(statuses(), ["Not merged", "Merged"]);
+        comparisonHead = commits[1].id;
+        await act(async () => window.dispatchEvent(new window.Event("focus")));
+        assert.deepEqual(statuses(), ["Merged", "Merged"]);
+        await click('[data-node="refs/heads/release"]');
+        assert.deepEqual(statuses(), []);
+        comparisonHead = undefined;
         const first = ".git-dock-commits .git-commit:nth-child(1)";
         pending = Promise.withResolvers();
         await click(first);

@@ -37,6 +37,8 @@ export const messages: Record<string, string> = {
   "隐藏 Git 面板": "Hide Git panel",
   "Git 对比 · {p0}": "Git comparison · {p0}",
   提交历史: "Commit history",
+  已合入: "Merged",
+  未合入: "Not merged",
   提交操作: "Commit actions",
   搜索已加载的提交: "Search loaded commits",
   提交标题或哈希: "Commit subject or hash",

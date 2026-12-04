@@ -25,7 +25,7 @@ import {
 } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSelectionChange, GitSnapshot } from "../lib/git-snapshot";
-import { GitCommitLane } from "./GitHistoryDock";
+import { GitCommitBranchStatus, GitCommitLane, type GitCommit as Commit } from "./GitHistoryDock";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitCommitForm } from "./GitCommitForm";
 import {
@@ -54,14 +54,6 @@ import {
 } from "../lib/git-changes";
 type Change = GitChange;
 type Snapshot = GitSnapshot;
-interface Commit {
-  id: string;
-  parents: string[];
-  subject: string;
-  message?: string;
-  author: string;
-  timestamp: string;
-}
 export type GitComparison = {
   mode: "compare" | "commit" | "reference-working";
   reference: string;
@@ -153,6 +145,8 @@ export function GitPanel({
     }),
   );
   const [workingReference, setWorkingReference] = useState<GitReference | null>(null);
+  const [currentBranch, setCurrentBranch] = useState<GitReference>();
+  const comparisonBranch = preview.full_name === "HEAD" ? undefined : currentBranch;
   const [branchBusy, setBranchBusy] = useState(false);
   const [base, setBase] = useState(comparison?.reference ?? "");
   const historyPager = useRef(new HistoryPager<Commit>());
@@ -600,7 +594,17 @@ export function GitPanel({
       true,
     );
     return () => pager.invalidate();
-  }, [directory, tab, revision, refreshRevision, preview.full_name, preview.oid, comparison]);
+  }, [
+    directory,
+    tab,
+    revision,
+    refreshRevision,
+    preview.full_name,
+    preview.oid,
+    comparison,
+    comparisonBranch?.full_name,
+    comparisonBranch?.oid,
+  ]);
   useEffect(() => {
     if (selectionFiles) {
       setFiles(selectionFiles);
@@ -1316,6 +1320,7 @@ export function GitPanel({
             beforeMutation={beforeMutation}
             onChanged={onChanged}
             onWorktreeCreated={onWorktreeCreated}
+            onCurrentReference={setCurrentBranch}
             onPreview={previewReference}
             onCompare={(reference) => {
               setWorkingReference(reference);
@@ -1506,6 +1511,7 @@ export function GitPanel({
                         <button
                           key={item.id}
                           className="git-commit"
+                          data-in-current-branch={item.in_current_branch}
                           title={`${item.message || item.subject}\n\n${item.id}\n${item.author} · ${formatCommitTimestamp(item.timestamp, getUiLanguage())}`}
                           onClick={() => setCommit({ ...item, directory })}
                         >
@@ -1524,6 +1530,7 @@ export function GitPanel({
                               {formatCommitTimestamp(item.timestamp, getUiLanguage())}
                             </small>
                           </div>
+                          <GitCommitBranchStatus included={item.in_current_branch} />
                         </button>
                       ))}
                       {(preview.oid !== null || preview.full_name === "HEAD") &&

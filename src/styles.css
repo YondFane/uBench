@@ -3970,6 +3970,24 @@ select:focus-visible {
   margin-block: 0;
   padding-block: 0;
 }
+.git-commit[data-in-current-branch="true"] {
+  --git-merged-color: #8ed7a0;
+}
+:root[data-appearance="light"] .git-commit[data-in-current-branch="true"] {
+  --git-merged-color: #146839;
+}
+.git-commit[data-in-current-branch="true"]:not(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--git-merged-color) 10%, transparent);
+}
+.git-commit .git-commit-branch-status {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ui-hover);
+  color: var(--git-merged-color, var(--ui-muted));
+  font-size: 10px;
+  line-height: 16px;
+}
 .commit-graph {
   flex-shrink: 0;
   overflow: visible;

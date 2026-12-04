@@ -125,7 +125,8 @@ scroll horizontally by default. Select **Word wrap** in the diff toolbar to wrap
 ![Linked Git diff with line numbers in the center and bands connecting the changed Python lines](site/media/git-diff.png)
 
 Open **Git history** to browse branches, commits and the selected commit's files in three resizable
-panes. [Git history guide](docs/features.md#git-commit-history)
+panes. Select another branch to see which commits the current checkout contains.
+[Git history guide](docs/features.md#git-commit-history)
 
 Reset the current branch from a commit's menu, or review a protected force push from a local
 branch's menu.

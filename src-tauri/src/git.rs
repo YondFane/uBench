@@ -406,6 +406,8 @@ pub struct Commit {
     message: String,
     author: String,
     timestamp: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    in_current_branch: Option<bool>,
 }
 fn current_branch(directory: &str) -> Result<Option<String>, String> {
     let path = Path::new(directory);
@@ -1047,13 +1049,12 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
     if skip > 100_000 {
         return Err("请在终端中查看更早的提交。".into());
     }
-    if reference.unwrap_or("HEAD") == "HEAD"
-        && run(&directory, &["rev-parse", "--verify", "HEAD"]).is_err()
-    {
+    let reference = reference.unwrap_or("HEAD");
+    if reference == "HEAD" && run(directory, &["rev-parse", "--verify", "HEAD"]).is_err() {
         snapshot(&directory)?;
         return Ok(vec![]);
     }
-    let reference = revision(directory, reference.unwrap_or("HEAD"))?;
+    let oid = revision(directory, reference)?;
     let output = run(
         &directory,
         &[
@@ -1064,7 +1065,7 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
             "--no-show-signature",
             "--no-notes",
             "--format=%H%x00%s%x00%an%x00%aI%x00%P%x00%B%x00",
-            &reference,
+            &oid,
             "--",
         ],
     )?;
@@ -1073,7 +1074,7 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
     }
     let raw = String::from_utf8_lossy(&output);
     let fields: Vec<_> = raw.split('\0').collect();
-    Ok(fields
+    let mut commits: Vec<_> = fields
         .chunks(6)
         .filter(|parts| parts.len() == 6)
         .map(|parts| Commit {
@@ -1083,8 +1084,51 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
             author: parts[2].into(),
             timestamp: parts[3].into(),
             parents: parts[4].split_whitespace().map(String::from).collect(),
+            in_current_branch: None,
         })
-        .collect())
+        .collect();
+    if !commits.is_empty()
+        && (reference.starts_with("refs/heads/") || reference.starts_with("refs/remotes/"))
+    {
+        if let Ok(current) = run(directory, &["symbolic-ref", "--quiet", "HEAD"]) {
+            let current = text(current);
+            if current != reference {
+                if let Ok(head) = revision(directory, &current) {
+                    mark_commits_in_current_branch(directory, &head, &mut commits)?;
+                }
+            }
+        }
+    }
+    Ok(commits)
+}
+fn mark_commits_in_current_branch(
+    directory: &str,
+    head: &str,
+    commits: &mut [Commit],
+) -> Result<(), String> {
+    const LIMIT: usize = 2_000;
+    let exclude = format!("^{head}");
+    let mut input = commits
+        .iter()
+        .map(|commit| commit.id.as_str())
+        .collect::<Vec<_>>();
+    input.push(&exclude);
+    let output = text(run_command_with_input(
+        git_command(
+            directory,
+            &["rev-list", &format!("--max-count={LIMIT}"), "--stdin", "--"],
+        ),
+        Some(format!("{}\n", input.join("\n")).into_bytes()),
+    )?);
+    let unmerged = output.lines().collect::<HashSet<_>>();
+    for commit in commits {
+        commit.in_current_branch = Some(
+            !unmerged.contains(commit.id.as_str())
+                && (unmerged.len() < LIMIT
+                    || run(directory, &["rev-list", "-1", &commit.id, &exclude, "--"])?.is_empty()),
+        );
+    }
+    Ok(())
 }
 fn name_status(output: &[u8]) -> Result<Vec<Change>, String> {
     if output.len() > LIMIT {
@@ -2149,6 +2193,70 @@ mod tests {
         assert_eq!(older.len(), 1);
         assert_eq!(older[0].id, parent);
         assert!(history(directory, 2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn branch_history_marks_commits_reachable_from_the_current_checkout() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let common = revision(directory, "HEAD").unwrap();
+        run(directory, &["switch", "feature/中文"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "merged change\n").unwrap();
+        fixture_commit(directory);
+        let merged = revision(directory, "HEAD").unwrap();
+        run(directory, &["switch", "main"]).unwrap();
+        run(
+            directory,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                "--no-gpg-sign",
+                "feature/中文",
+            ],
+        )
+        .unwrap();
+        run(directory, &["switch", "feature/中文"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "pending change\n").unwrap();
+        fixture_commit(directory);
+        let pending = revision(directory, "HEAD").unwrap();
+        run(
+            directory,
+            &["update-ref", "refs/remotes/origin/topic", &pending],
+        )
+        .unwrap();
+        run(directory, &["switch", "main"]).unwrap();
+
+        for branch in ["refs/heads/feature/中文", "refs/remotes/origin/topic"] {
+            let commits = history_at(directory, 0, Some(branch)).unwrap();
+            assert_eq!(
+                commits
+                    .iter()
+                    .map(|item| (&item.id, item.in_current_branch))
+                    .collect::<Vec<_>>(),
+                [
+                    (&pending, Some(false)),
+                    (&merged, Some(true)),
+                    (&common, Some(true))
+                ],
+            );
+            let older = history_at(directory, 1, Some(branch)).unwrap();
+            assert_eq!(older[0].id, merged);
+            assert_eq!(older[0].in_current_branch, Some(true));
+        }
+        assert!(history_at(directory, 0, Some("refs/heads/main"))
+            .unwrap()
+            .iter()
+            .all(|commit| commit.in_current_branch.is_none()));
+        run(directory, &["switch", "--detach", &common]).unwrap();
+        assert!(history_at(directory, 0, Some("refs/heads/feature/中文"))
+            .unwrap()
+            .iter()
+            .all(|commit| commit.in_current_branch.is_none()));
     }
 
     #[test]

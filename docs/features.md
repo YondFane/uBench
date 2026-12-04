@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # uBench feature guide
@@ -1916,6 +1916,11 @@ history. The graph shows commit relationships and merges. The search field filte
 subject or hash, and the graph returns when the search is cleared. Use **Load earlier commits** to
 load another page of up to 100 commits.
 
+When you preview another local or remote branch, commit rows show **Merged** or **Not merged**
+against the currently checked-out branch. Merged rows receive a subtle highlight. Click a commit to
+inspect its changed files. The status uses the original commit hash in the available Git history.
+Squash merges, cherry-picks and rebases create separate commits with their own status.
+
 The header and its tooltip show standard drive-letter and UNC paths on Windows.
 
 The panel has branches on the left, commit history in the middle and commit details on the right.
@@ -1946,6 +1951,12 @@ Switching projects or Worktrees keeps the Git panel open and loads the destinati
 oversized history page displays an error and can be read in the terminal with `git log`.
 
 #### Git dock validation
+
+An isolated Linux desktop with a temporary repository and bare remote verifies the merge status for
+local and remote branch previews, the dark and light highlights, opening a marked commit's file
+diff, and refreshing the status after the current branch advances. Git regression tests use a real
+merge and cover later pages, current branch history and detached HEAD. Component tests cover the
+labels and refresh without switching the preview. Native macOS and Windows checks are pending.
 
 The isolated Linux desktop uses temporary repositories and a linked Worktree. It verifies that
 branch preview leaves the selected Changes file and diff in place, commit and branch comparisons

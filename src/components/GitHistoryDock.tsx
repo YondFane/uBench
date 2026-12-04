@@ -55,6 +55,12 @@ export interface GitCommit {
   message?: string;
   author: string;
   timestamp: string;
+  in_current_branch?: boolean;
+}
+
+export function GitCommitBranchStatus({ included }: { included?: boolean }) {
+  if (included === undefined) return null;
+  return <span className="git-commit-branch-status">{included ? tx("已合入") : tx("未合入")}</span>;
 }
 
 const graphColors = ["#78b85b", "#d6a04a", "#728ee5", "#b778cf", "#54b7af", "#d87878"];
@@ -363,6 +369,7 @@ export function GitHistoryDock({
   const selectionKey = JSON.stringify([directory, ...selectedCommits.map(({ id }) => id)]);
   const graph = useMemo(() => commitGraph(history.items), [history.items]);
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
+  const comparisonBranch = reference.full_name === "HEAD" ? undefined : currentBranch;
 
   function requestPage(skip: number) {
     return invoke<GitCommit[]>("git_history", { directory, skip, reference: reference.full_name });
@@ -376,7 +383,14 @@ export function GitHistoryDock({
     }
     void historyPager.load(requestPage, setHistory, true);
     return () => historyPager.invalidate();
-  }, [directory, revision, reference.full_name, reference.oid]);
+  }, [
+    directory,
+    revision,
+    reference.full_name,
+    reference.oid,
+    comparisonBranch?.full_name,
+    comparisonBranch?.oid,
+  ]);
 
   useLayoutEffect(() => {
     if (!menu || !menuElement.current) return;
@@ -563,6 +577,7 @@ export function GitHistoryDock({
                   type="button"
                   key={item.id}
                   className="git-commit"
+                  data-in-current-branch={item.in_current_branch}
                   aria-pressed={selection.ids.has(item.id)}
                   aria-haspopup="menu"
                   title={`${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`}
@@ -599,6 +614,7 @@ export function GitHistoryDock({
                     />
                   )}
                   <span className="git-dock-commit-subject">{item.subject}</span>
+                  <GitCommitBranchStatus included={item.in_current_branch} />
                   <code>{item.id.slice(0, 8)}</code>
                   <span className="git-dock-commit-author">{item.author}</span>
                   <time dateTime={item.timestamp}>
