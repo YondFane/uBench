@@ -6932,7 +6932,12 @@ button:hover:not(:disabled) > .close-icon > circle {
   border-top: 1px solid var(--ui-border);
   background: var(--ui-canvas);
 }
-.run-dock-task-list > h2 {
+.run-dock-list-header button[aria-pressed="true"] {
+  background: var(--ui-selected);
+  color: var(--ui-active-icon);
+}
+.run-dock-list-header {
+  gap: 4px;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -8606,14 +8611,16 @@ dialog.project-search-dialog > footer {
   }
 }
 
-.inspector-header > .git-changes-rollback {
+.inspector-header > .git-changes-select-all {
   margin-inline-start: auto;
+}
+.inspector-header > :is(.git-changes-select-all, .git-changes-rollback) {
   flex-shrink: 0;
   border: 1px solid var(--ui-border);
   white-space: nowrap;
   font-size: 12px;
 }
-.inspector-header > .git-changes-rollback:hover:not(:disabled) {
+.inspector-header > :is(.git-changes-select-all, .git-changes-rollback):hover:not(:disabled) {
   background: var(--ui-selected);
 }
 .git-changes-refresh + .git-changes-view {

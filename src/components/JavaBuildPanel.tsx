@@ -84,7 +84,7 @@ export function JavaBuildPanel({
     [componentsOpen, setComponentsOpen] = useState(false),
     [stopping, setStopping] = useState(false),
     [expanded, setExpanded] = useState(false);
-  const runConfiguration = useRunConfiguration(visible);
+  const runConfiguration = useRunConfiguration(visible && !dock?.projectActionsDisabled);
   const configurationOpen = !!dock && runConfiguration.open;
   const [buildGoal, setBuildGoal] = useState("build"),
     [jvmArgumentsText, setJvmArgumentsText] = useState(""),
@@ -469,7 +469,11 @@ export function JavaBuildPanel({
     restarted.current = restartRequest;
     void startTask(selectedTask?.task.action ?? "run");
   }, [restartRequest, busy, projectDraft, selectedTask]);
-  const canRun = !busy && !!selectedModule && selectedModule.packaging !== "pom";
+  const canRun =
+    !dock?.projectActionsDisabled &&
+    !busy &&
+    !!selectedModule &&
+    selectedModule.packaging !== "pom";
   const stopPending = !!runningTask && stopping;
   const statusNotice =
     stopPending && !error ? tx("已请求停止；进程仍在运行时可强制停止。") : notice;

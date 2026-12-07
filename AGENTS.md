@@ -20,7 +20,12 @@ These instructions apply to this repository. It is a self-contained Tauri deskto
   fallback is not acceptable. Versioned release notes are required release
   artifacts, not a reason to add history to the current-product feature guides.
 - uBench builds and releases from `release`. Branch work from it and target
-  pull requests to it.
+  pull requests to it. At the start of every new development task, run
+  `git fetch origin refs/heads/release` and create the development branch from
+  the fetched commit (`FETCH_HEAD`). Before editing, compare `git rev-parse HEAD`
+  in the development worktree with the commit ID from
+  `git ls-remote --exit-code origin refs/heads/release`. Proceed only when they
+  match. If the remote has advanced, fetch again and use the updated base.
 - Create `uBench-vMAJOR.MINOR.PATCH` release tags from reviewed commits on
   `release`, push that branch first, then push the version tag. CI builds the
   tag's immutable commit and verifies it belongs to `origin/release`.

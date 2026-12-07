@@ -414,6 +414,14 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.deepEqual(opened, ["中文 file.ts"]);
 
         const outside = right().querySelector('.git-file[title="new.txt"]');
+        const middleClick = (row) =>
+          act(async () =>
+            row.dispatchEvent(new window.MouseEvent("auxclick", { button: 1, bubbles: true })),
+          );
+        await middleClick(renamedFile);
+        await middleClick(outside);
+        assert.deepEqual(opened, ["中文 file.ts", "中文 file.ts"]);
+        assert.equal(menuButtons().length, 0);
         await showMenu(outside);
         assert.equal(menuButtons()[0].disabled, true);
         await act(async () => menuButtons()[2].click());

@@ -73,7 +73,7 @@ export function PythonRunPanel({
   const [busy, setBusy] = useState(true);
   const [stopping, setStopping] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const runConfiguration = useRunConfiguration(visible);
+  const runConfiguration = useRunConfiguration(visible && !dock?.projectActionsDisabled);
   const configurationOpen = !!dock && runConfiguration.open;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -339,7 +339,7 @@ export function PythonRunPanel({
     restarted.current = restartRequest;
     void start();
   }, [restartRequest, busy, draft]);
-  const canStart = !busy && !!draft?.interpreter && !!draft.target;
+  const canStart = !dock?.projectActionsDisabled && !busy && !!draft?.interpreter && !!draft.target;
   const stopPending = !!running && stopping;
   const statusNotice =
     stopPending && !error ? tx("已请求停止；进程仍在运行时可强制停止。") : notice;

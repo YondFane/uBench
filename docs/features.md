@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # uBench feature guide
@@ -1478,6 +1478,8 @@ colors apply to the local Git file tree.
 
 ### Opening changed files
 
+In **Commit details → Changed files**, middle-click a file to open its current working copy in the editor. Left-click to view the commit diff.
+
 In **Git → Changes**, middle-click a file to open its current contents in a file tab. You can also
 right-click and choose **Open file**. Left-click opens the diff in the central workspace. If the
 file is already open, the editor focuses its existing tab.
@@ -1523,6 +1525,7 @@ In Git → Changes, right-click a file in Staged or Working directory (or focus 
 Shift+F10), choose Roll back file, review the path and confirm. This restores both the file's staged
 and working changes to HEAD.
 
+- **Select All** checks every selectable file, including collapsed groups. For a file with two versions, it keeps your choice or defaults to the staged version. **Deselect all** clears the selection.
 - To roll back several files, check them under **Changes** and choose **Roll back selected** in the
   header. Review the file list and choose **Confirm rollback**. The action uses the same rollback
   rules for each checked file and keeps unchecked files and the commit message draft.
@@ -2898,8 +2901,7 @@ Windows and macOS interactive checks remain pending.
 
 ## Run panel and frontend scripts
 
-Select a local project or Worktree, then choose Java, Python or Frontend at the bottom of the left
-rail. The run panel opens below the project list, editor and inspector at 40% of the window height.
+Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the Java, Python or Frontend icon at the top of the left pane to switch types. The project or Worktree remembers its last selected type during the session. The run panel opens below the project list, editor and inspector at 40% of the window height.
 Click the highlighted launcher again or use the close button to hide it. Drag its top edge to
 resize, double-click the edge for the default height or use the expand and restore buttons. With the
 divider focused, use the Up and Down arrows to resize, Home for the minimum and End for the maximum.
@@ -2913,15 +2915,12 @@ to dismiss the dialog and return focus to **Configure**.
 Files, Git, GitHub and Working directory open from the right rail. While the run panel is open, you
 can continue working in the editor or terminal and open Git diffs above it.
 
-- When the selected project or Worktree supports the language, click its toolbar button to open its
+- When the selected project or Worktree supports the language, choose its type to open its
   run panel. Use **Run** in the panel or the configuration dialog to start the task.
 
-- When the selected project cannot run that language or no project is selected, the button opens the
-  most recently started live task for that language. The bottom panel shows its log beneath the
-  current workbench. With no live task of that language, the button is disabled and its tooltip
-  explains why. Live tasks are available during project detection and after a detection failure.
+- All three type icons are available while project detection runs and for unsupported types. **Configure** and **Run** require a matching project or Worktree.
 
-The button background indicates the open panel. A green dot indicates a live launch of that language
+The button background indicates the open panel. A green dot indicates a live launch of any supported type
 in any workspace. Standalone builds and dependency installs do not light the toolbar run buttons.
 
 Detection enables Java for a root `pom.xml`, Frontend for a root `package.json` and Python for
@@ -2930,7 +2929,7 @@ build output, visits at most 2,000 entries and descends four directory levels. S
 directory for sources outside that range. Detection reads files and refreshes on window focus and
 every five seconds. Switching projects ignores a previous directory's pending result.
 
-The left side of the bottom run panel lists running launches across workspaces, grouped by project
+The left side of the bottom run panel lists running launches of the selected type across workspaces, grouped by project
 or Worktree. Select a task to switch the log on the right while the editor and workspace above stay
 in place. The context menu offers Open, Restart and Stop. A task leaves the list after exit, and
 its output remains in the run panel's task history. A failed status read keeps the last confirmed

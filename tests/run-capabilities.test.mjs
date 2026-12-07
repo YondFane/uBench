@@ -34,7 +34,6 @@ test("run buttons follow project capabilities, reject stale responses and disabl
       ...["java", "python", "frontend"].map((language) =>
         React.createElement(ProjectRunButton, {
           key: language,
-          language,
           title: language,
           running: false,
           pressed: false,
@@ -48,8 +47,7 @@ test("run buttons follow project capabilities, reject stale responses and disabl
   }
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
-  const button = (language) =>
-    document.querySelector(`.toolbar-icon-${language}`).closest("button");
+  const button = (language) => document.querySelector(`button[title^="${language}"]`);
   const render = (directory) =>
     act(async () => root.render(React.createElement(Probe, { directory })));
   try {

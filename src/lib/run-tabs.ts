@@ -1,7 +1,8 @@
 import { tx } from "./i18n";
 import type { JavaTask } from "./java-build";
 import { projectRunRootKey } from "./useProjectRunSummary";
-export type RunLanguage = "java" | "python" | "frontend";
+export const runLanguages = ["java", "python", "frontend"] as const;
+export type RunLanguage = (typeof runLanguages)[number];
 export interface RunTab {
   key: string;
   language: RunLanguage;

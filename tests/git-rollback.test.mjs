@@ -381,6 +381,16 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
         item.getAttribute("aria-label").endsWith(path),
       );
     assert.equal(batchButton.disabled, true);
+    const mixedRows = [...document.querySelectorAll(".git-commit-checkbox")].filter((item) =>
+      item.getAttribute("aria-label").endsWith(tracked.path),
+    );
+    await act(async () => mixedRows[1].click());
+    await act(async () => button("Select All").click());
+    assert.equal(document.querySelectorAll(".git-commit-checkbox:checked").length, 3);
+    assert.equal(mixedRows[1].checked, true);
+    assert.equal(batchCalls().length, 0);
+    await act(async () => button("Deselect all").click());
+    assert.equal(batchButton.disabled, true);
     await act(async () => checkbox(tracked.path).click());
     await act(async () => checkbox(added.path).click());
     assert.equal(batchButton.disabled, false);

@@ -5,11 +5,10 @@ import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { displayLocalPath } from "../lib/file-target";
 import type { JavaTask } from "../lib/java-build";
-import { isProjectLaunch, taskLanguage, type RunLanguage } from "../lib/run-tabs";
+import { isProjectLaunch } from "../lib/run-tabs";
 import { ToolbarIcon } from "./SidebarIcon";
 
 export function ProjectRunButton({
-  language,
   title,
   running,
   pressed,
@@ -18,7 +17,6 @@ export function ProjectRunButton({
   onClick,
   onSelect,
 }: {
-  language: RunLanguage;
   title: string;
   running: boolean;
   pressed: boolean;
@@ -46,9 +44,7 @@ export function ProjectRunButton({
         if (disposed) return;
         setTasks(
           values
-            .filter(
-              (task) => task.running && isProjectLaunch(task) && taskLanguage(task) === language,
-            )
+            .filter((task) => task.running && isProjectLaunch(task))
             .sort((a, b) => b.task.created - a.task.created),
         );
         setError("");
@@ -83,7 +79,7 @@ export function ProjectRunButton({
       document.removeEventListener("pointerdown", outside);
       window.removeEventListener("keydown", dismiss, true);
     };
-  }, [open, language]);
+  }, [open]);
   return (
     <>
       <button
@@ -116,7 +112,7 @@ export function ProjectRunButton({
           }
         }}
       >
-        <ToolbarIcon name={language} running={running} />
+        <ToolbarIcon name="play" running={running} />
       </button>
       {position &&
         createPortal(
@@ -124,13 +120,7 @@ export function ProjectRunButton({
             ref={menu}
             role="menu"
             tabIndex={-1}
-            aria-label={
-              language === "java"
-                ? tx("Java 启动列表")
-                : language === "frontend"
-                  ? tx("前端启动列表")
-                  : tx("Python 启动列表")
-            }
+            aria-label={tx("运行列表")}
             className="context-menu project-run-menu"
             style={{
               left: Math.max(8, Math.min(position.x, window.innerWidth - 368)),
@@ -161,13 +151,7 @@ export function ProjectRunButton({
               ]?.focus();
             }}
           >
-            <p className="project-run-menu-heading">
-              {language === "java"
-                ? tx("Java 启动列表")
-                : language === "frontend"
-                  ? tx("前端启动列表")
-                  : tx("Python 启动列表")}
-            </p>
+            <p className="project-run-menu-heading">{tx("运行列表")}</p>
             {error ? (
               <p role="alert">{error}</p>
             ) : tasks === null ? (

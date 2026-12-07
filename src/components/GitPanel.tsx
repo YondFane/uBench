@@ -33,6 +33,7 @@ import {
   emptyGitCommitDraft,
   gitCommitVersion,
   reconcileGitChoices,
+  type GitCommitChoice,
   type GitCommitDraft,
   type GitCommitResult,
   type GitCommitVersion,
@@ -222,6 +223,20 @@ export function GitPanel({
     () => (changesOnly ? unstaged.filter(isUntrackedChange) : []),
     [unstaged, changesOnly],
   );
+  const selectableFiles = useMemo(() => {
+    const files = new Map<string, GitCommitChoice>();
+    for (const [version, changes] of [
+      ["staged", stagedChanges],
+      ["working", unstaged],
+    ] as const) {
+      for (const change of changes) {
+        if (!files.has(change.path) && canSelectGitChange(change, version))
+          files.set(change.path, { change, version });
+      }
+    }
+    return files;
+  }, [stagedChanges, unstaged]);
+  const allFilesSelected = selectableFiles.size > 0 && draft.choices.size === selectableFiles.size;
   const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
@@ -834,13 +849,13 @@ export function GitPanel({
         aria-haspopup={contextMenu?.["aria-haspopup"]}
         disabled={mutating || branchBusy || committing}
         onMouseDown={(event) => {
-          if (tab === "changes" && event.button === 1) event.preventDefault();
+          if ((tab === "changes" || tab === "history") && event.button === 1) event.preventDefault();
         }}
         onAuxClick={(event) => {
-          if (tab !== "changes" || event.button !== 1) return;
+          if ((tab !== "changes" && tab !== "history") || event.button !== 1) return;
           event.preventDefault();
-          if (disabled || changing.current || branchBusy || confirmation || !snapshot) return;
-          const path = gitFilePath(directory, snapshot.root, change.path);
+          if (disabled || changing.current || branchBusy || confirmation || !menuRoot) return;
+          const path = gitFilePath(directory, menuRoot, change.path);
           if (path === null || !onOpenFile) return;
           closeMenu();
           onOpenFile(path);
@@ -1269,6 +1284,33 @@ export function GitPanel({
         {headerActions}
         {changesOnly && (
           <>
+            <button
+              type="button"
+              className="git-changes-select-all"
+              disabled={
+                !selectableFiles.size ||
+                disabled ||
+                mutating ||
+                committing ||
+                branchBusy ||
+                !!error ||
+                !!draft.result?.index_error
+              }
+              onClick={() => {
+                if (changing.current || confirmation) return;
+                const choices = allFilesSelected
+                  ? new Map<string, GitCommitChoice>()
+                  : new Map(selectableFiles);
+                if (!allFilesSelected) {
+                  for (const [path, choice] of draft.choices) {
+                    if (choices.has(path)) choices.set(path, choice);
+                  }
+                }
+                editDraft({ choices, error: undefined, result: undefined });
+              }}
+            >
+              {allFilesSelected ? tx("取消全选") : tx("全选")}
+            </button>
             <button
               type="button"
               className="git-changes-rollback"

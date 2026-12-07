@@ -45,7 +45,7 @@ export function FrontendRunPanel({
   close: () => void;
 }) {
   useUiLanguage();
-  const runConfiguration = useRunConfiguration(visible);
+  const runConfiguration = useRunConfiguration(visible && !dock?.projectActionsDisabled);
   const configurationOpen = !!dock && runConfiguration.open;
   const [info, setInfo] = useState<Info | null>(null),
     [manager, setManager] = useState("npm"),
@@ -259,7 +259,7 @@ export function FrontendRunPanel({
   const startButton = (
     <button
       className={dock ? "primary" : undefined}
-      disabled={busy || !!running || !!installing || !script}
+      disabled={dock?.projectActionsDisabled || busy || !!running || !!installing || !script}
       onClick={() => void start()}
     >
       {dock && <ToolbarIcon name="play" />}

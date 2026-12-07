@@ -6,6 +6,7 @@ import { CodeStructure } from "./components/CodeStructure";
 import { useCodeNavigation } from "./lib/code-navigation";
 import {
   isProjectLaunch,
+  runLanguages,
   runTabKey,
   taskLanguage,
   type RunLanguage,
@@ -115,7 +116,6 @@ import { useMacosMenu } from "./lib/useMacosMenu";
 import {
   findRunProject,
   projectRunRootKey,
-  projectRunTitle,
   useProjectRunSummary,
 } from "./lib/useProjectRunSummary";
 import { ProjectRunButton } from "./components/ProjectRunButton";
@@ -1545,6 +1545,7 @@ export function App() {
   const selectedRunDirectory =
     selectedWorktree?.path ?? (selected?.directoryMissing ? null : (selected?.directory ?? null));
   const workbenchRunRoot = selectedRunDirectory ? projectRunRootKey(selectedRunDirectory) : null;
+  const lastRunLanguage = useRef(new Map<string, RunLanguage>());
   const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
   const activeSession = roster?.sessions.find((session) => session.id === activeSessionId);
   const [chatUsageWindows, setChatUsage] = useState<UsageWindow[] | null>(null);
@@ -1923,6 +1924,15 @@ export function App() {
                 tab.key === runTabKey(tab.language, selectedRunDirectory)),
         )
       : undefined;
+  const rememberedRun = workbenchRunRoot
+    ? lastRunLanguage.current.get(workbenchRunRoot)
+    : undefined;
+  const entryLanguage =
+    activeRunTab?.language ??
+    rememberedRun ??
+    (selectedRunDirectory
+      ? (runLanguages.find(runCapabilities.available) ?? "java")
+      : runLanguages.find((language) => !!latestRunTasks[language]));
   const activeRun = activeRunTab?.key ?? null;
   const codeNavigation = useCodeNavigation(editor, selectedRunDirectory, repositoryRevision);
   const usages =
@@ -2611,6 +2621,7 @@ export function App() {
     restart = false,
     workbenchRoot?: string | null,
   ) {
+    lastRunLanguage.current.set(workbenchRoot ?? projectRunRootKey(directory), language);
     const key = runTabKey(language, directory);
     const restartRequest = restart ? Date.now() : undefined;
     setRunTabs((previous) =>
@@ -2758,17 +2769,14 @@ export function App() {
       });
     } else void editor.guardMutation(run);
   };
-  function toggleProjectRun(language: RunLanguage) {
-    if (selectedRunDirectory && runCapabilities.available(language)) {
-      const key = runTabKey(language, selectedRunDirectory);
-      if (activeRun === key && !usageDockVisible) void closeRun(key);
-      else void openRun(language, selectedRunDirectory);
-      return;
+  function openProjectRun(language: RunLanguage) {
+    if (selectedRunDirectory) {
+      void openRun(language, selectedRunDirectory);
+    } else if (latestRunTasks[language]) {
+      void selectDockRun(latestRunTasks[language]);
+    } else if (activeRunTab) {
+      showRun(language, activeRunTab.directory, undefined, false, workbenchRunRoot);
     }
-    const task = latestRunTasks[language];
-    if (!task) return;
-    if (activeRunTab?.language === language && !usageDockVisible) void closeRun(activeRunTab.key);
-    else void selectDockRun(task);
   }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
@@ -3303,25 +3311,18 @@ export function App() {
                   <ToolbarIcon name="outline" />
                 </button>
               )}
-              {(["java", "python", "frontend"] as const).map((language) => {
-                const supported = runCapabilities.available(language);
-                const running = !!latestRunTasks[language];
-                const title =
-                  language === "frontend" ? tx("前端运行") : projectRunTitle(language, projectRuns);
-                return (
-                  <ProjectRunButton
-                    key={language}
-                    language={language}
-                    disabled={!supported && !running}
-                    disabledReason={runCapabilities.reason(language)}
-                    title={!supported && running ? `${title} · ${tx("查看最近启动的任务")}` : title}
-                    running={running}
-                    pressed={!usageDockVisible && activeRunTab?.language === language}
-                    onClick={() => toggleProjectRun(language)}
-                    onSelect={(task) => revealProjectRun(language, task)}
-                  />
-                );
-              })}
+              <ProjectRunButton
+                title={tx("运行")}
+                disabled={!entryLanguage}
+                disabledReason={tx("没有可用的运行类型")}
+                running={runLanguages.some((language) => !!latestRunTasks[language])}
+                pressed={!usageDockVisible && !!activeRunTab}
+                onClick={() => {
+                  if (activeRunTab && !usageDockVisible) void closeRun(activeRunTab.key);
+                  else if (entryLanguage) openProjectRun(entryLanguage);
+                }}
+                onSelect={(task) => revealProjectRun(taskLanguage(task), task)}
+              />
             </>
           )
         }
@@ -4319,6 +4320,8 @@ export function App() {
           !gitDockVisible &&
           dockVisible && (
             <RunDockTaskList
+              language={activeRunTab?.language ?? entryLanguage ?? "java"}
+              selectLanguage={openProjectRun}
               tasks={runTasks.tasks}
               workspace={workspace}
               activeTask={activeRunTab?.taskId}
@@ -4409,6 +4412,9 @@ export function App() {
             register={registerRunClose}
             onSelectTask={selectRunTask}
             dock={{
+              projectActionsDisabled:
+                projectRunRootKey(tab.directory) !== workbenchRunRoot ||
+                !runCapabilities.available(tab.language),
               expanded: runDockExpanded,
               toggleExpanded: () => setRunDockExpanded((value) => !value),
               close: () => void closeRun(tab.key),

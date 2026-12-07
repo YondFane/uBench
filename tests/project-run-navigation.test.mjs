@@ -208,8 +208,8 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     return null;
   });
   const root = createRoot(document.getElementById("root"));
-  const button = (language) =>
-    document.querySelector(`.sidebar-rail-footer .toolbar-icon-${language}`).closest("button");
+  const button = () =>
+    document.querySelector(".sidebar-rail-footer .toolbar-icon-play").closest("button");
   const panel = () => document.querySelector("[data-run-panel]:not([hidden])");
   const settlePanel = async () => {
     for (let attempt = 0; attempt < 50 && !panel(); attempt++)
@@ -228,9 +228,9 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
         .find((item) => item.title.startsWith(`${name} — `))
         .click(),
     );
-  const openList = (language) =>
+  const openList = () =>
     act(async () =>
-      button(language).dispatchEvent(
+      button().dispatchEvent(
         new dom.window.MouseEvent("contextmenu", {
           bubbles: true,
           cancelable: true,
@@ -288,16 +288,20 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(document.querySelectorAll(".sidebar-top-actions button").length, 1);
     assert.equal(document.querySelector(".inspector-toggle"), null);
     const filesTool = rail.querySelector('[aria-label="Files"]');
+    const chooseLanguage = async (language) => {
+      if (dock().hidden) await click(button());
+      const icon = dock().querySelector(`.run-dock-list-header .toolbar-icon-${language}`);
+      await click(icon.closest("button"));
+    };
     for (const language of ["java", "python", "frontend"]) {
       const previousInspector = files();
       assert.ok(previousInspector);
-      await click(button(language));
+      await chooseLanguage(language);
       await settlePanel();
       const activePanel = panel();
       assert.equal(activePanel.dataset.runPanel, language);
-      assert.equal(button(language).getAttribute("aria-pressed"), "true");
-      if (language === "frontend")
-        assert.equal(button(language).hasAttribute("data-running"), false);
+      assert.equal(button().getAttribute("aria-pressed"), "true");
+      if (language === "frontend") assert.equal(button().hasAttribute("data-running"), true);
       assert.ok(dock().contains(activePanel));
       assert.equal(dock().hidden, false);
       assert.equal(document.querySelector("#workspace-content").hidden, false);
@@ -306,9 +310,9 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
       assert.equal(filesTool.getAttribute("aria-pressed"), "false");
       assert.equal(files(), null);
       assert.equal(panel(), activePanel);
-      await click(button(language));
+      await click(button());
       assert.equal(dock().hidden, true);
-      await click(button(language));
+      await click(button());
       assert.equal(panel(), activePanel, "reopening preserves the mounted panel");
       await click(filesTool);
       assert.equal(filesTool.getAttribute("aria-pressed"), "true");
@@ -328,17 +332,17 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await click(document.querySelector('.file-row[title="notes.txt"]'));
     assert.equal(panel().dataset.runPanel, "frontend");
     assert.equal(activeTab().textContent, "notes.txt");
-    await click(button("java"));
+    await chooseLanguage("java");
     await settlePanel();
     assert.equal(panel().dataset.directory, "/one");
     assert.equal(activeTab().textContent, "notes.txt", "opening a run leaves the editor selected");
-    const taskList = dock().querySelector("aside[aria-labelledby]");
+    const taskList = dock().querySelector(".run-dock-task-list");
     const runningRows = [...taskList.querySelectorAll(".session-row .row-label")];
     assert.deepEqual(
       runningRows.map((row) => row.querySelector(".sidebar-row-name").textContent),
-      ["Java · Java one", "Java · Java third", "Python · Python tree"],
+      ["Java · Java one", "Java · Java third"],
     );
-    assert.ok(taskList.querySelector('section[aria-label="One / Tree"]'));
+    assert.equal(taskList.querySelector('section[aria-label="One / Tree"]'), null);
     await click(runningRows[1]);
     await settlePanel();
     assert.equal(panel().dataset.directory, "/third");
@@ -353,7 +357,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await click(change);
     assert.equal(panel().dataset.runPanel, "java");
     assert.equal(document.querySelector(".git-main-diff").hidden, false);
-    await click(button("python"));
+    await chooseLanguage("python");
     assert.equal(document.querySelector(".git-file"), change);
     assert.equal(document.querySelector(".git-main-diff").hidden, false);
     assert.equal(panel().dataset.runPanel, "python");
@@ -371,18 +375,18 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
       ),
     );
     assert.ok(document.querySelector(".git-panel"), "the shortcut reopens the previous tool");
-    await click(button("java"));
+    await chooseLanguage("java");
     const originalPanel = panel();
     assert.equal(document.querySelector('[id^="run-tab-"]'), null);
     await clickProject("Two");
     assert.equal(panel(), null);
     assert.ok(originalPanel.isConnected, "switching projects retains the draft panel");
-    await click(button("java"));
+    await chooseLanguage("java");
     assert.equal(panel().dataset.directory, "/two");
     assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 3);
     await clickProject("One");
     assert.equal(panel(), null);
-    await click(button("java"));
+    await chooseLanguage("java");
     assert.equal(stored().selectedProject, "one");
     assert.equal(panel(), originalPanel);
     prepare = async () => false;
@@ -392,7 +396,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await click(panel().querySelector("[data-test-run-close]"));
     assert.equal(dock().hidden, true);
     assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 3);
-    await click(button("python"));
+    await chooseLanguage("python");
     await settlePanel();
     assert.equal(panel().dataset.runPanel, "python");
     await clickProject("Two");
@@ -408,39 +412,40 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
       ),
     );
 
-    await openList("java");
+    await openList();
     assert.deepEqual(
       [...document.querySelectorAll('.project-run-menu [role="menuitem"]')].map(
         (item) => item.textContent,
       ),
-      ["Java third/third", "Java one/one"],
+      ["Java third/third", "Java one/one", "Python tree/one/tree"],
     );
     await key(document.querySelector(".project-run-menu"), "ArrowUp");
-    assert.match(document.activeElement.textContent, /Java one/);
+    assert.match(document.activeElement.textContent, /Python tree/);
     await key(document.activeElement, "Escape");
     assert.equal(document.querySelector(".project-run-menu"), null);
-    assert.equal(document.activeElement, button("java"));
-    await openList("java");
+    assert.equal(document.activeElement, button());
+    await openList();
     await act(async () => document.querySelector('.project-run-menu [role="menuitem"]').click());
     assert.equal(stored().selectedWorkspace, "other");
     assert.equal(stored().selectedProject, "third");
     assert.ok(resource("Third").querySelector(".toolbar-icon-java.toolbar-icon-running"));
     assert.equal(panel().dataset.directory, "/third");
     assert.equal(panel().dataset.runPanel, "java");
-    await openList("python");
-    assert.equal(document.querySelectorAll('.project-run-menu [role="menuitem"]').length, 1);
-    await act(async () => document.querySelector('.project-run-menu [role="menuitem"]').click());
+    await openList();
+    const liveItems = document.querySelectorAll('.project-run-menu [role="menuitem"]');
+    assert.equal(liveItems.length, 3);
+    await click(liveItems[2]);
     assert.equal(stored().selectedWorkspace, "local");
     assert.equal(stored().selectedWorktree, "tree");
     assert.equal(panel().dataset.directory, "/one/tree");
     assert.equal(panel().dataset.runPanel, "python");
     assert.equal(document.querySelector('[id^="run-tab-"]'), null);
     await clickProject("One");
-    await click(button("python"));
+    await chooseLanguage("python");
     assert.equal(panel().dataset.directory, "/one");
 
     listFailure = true;
-    await openList("java");
+    await openList();
     assert.match(
       document.querySelector('.project-run-menu [role="alert"]').textContent,
       /Could not read running projects/,
@@ -451,7 +456,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(document.querySelector(".project-run-menu"), null);
     listFailure = false;
     listValues = [];
-    await openList("java");
+    await openList();
     assert.match(
       document.querySelector('.project-run-menu [role="status"]').textContent,
       /No running projects/,
@@ -462,7 +467,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     listPending = new Promise((resolve) => {
       finishList = resolve;
     });
-    await openList("python");
+    await openList();
     await key(document.querySelector(".project-run-menu"), "Escape");
     await act(async () => finishList(tasks));
     assert.equal(document.querySelector(".project-run-menu"), null);
@@ -486,26 +491,23 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await clickProject("Two");
     if (!files()) await click(filesTool);
     await click(document.querySelector('.file-row[title="notes.txt"]'));
-    assert.equal(button("frontend").disabled, true);
-    assert.match(button("frontend").title, /package\.json/);
-    await click(button("frontend"));
-    assert.equal(dock().hidden, true);
-    assert.equal(button("java").disabled, false);
-    assert.ok(button("java").hasAttribute("data-running"));
-    assert.match(button("java").title, /most recently started task/);
-    await click(button("java"));
-    assert.equal(panel().dataset.directory, "/third");
-    assert.equal(panel().dataset.requestedTask, "Java third");
-    assert.equal(button("java").getAttribute("aria-pressed"), "true");
+    assert.equal(button().disabled, false);
+    assert.ok(button().hasAttribute("data-running"));
+    await click(button());
+    for (const language of ["frontend", "java", "python"]) {
+      await chooseLanguage(language);
+      assert.equal(panel().dataset.runPanel, language);
+      assert.equal(panel().dataset.directory, "/two");
+    }
+    assert.equal(button().getAttribute("aria-pressed"), "true");
     assert.equal(stored().selectedWorkspace, "local");
     assert.equal(stored().selectedProject, "two");
     assert.equal(activeTab().textContent, "notes.txt");
-    await click(button("java"));
+    await click(button());
     assert.equal(dock().hidden, true);
-    assert.ok(button("java").hasAttribute("data-running"));
-    await click(button("python"));
-    assert.equal(panel().dataset.directory, "/one/tree");
-    assert.equal(panel().dataset.requestedTask, "Python tree");
+    assert.ok(button().hasAttribute("data-running"));
+    await chooseLanguage("python");
+    assert.equal(panel().dataset.directory, "/two");
     assert.equal(stored().selectedProject, "two");
 
     const selectCategory = (label) =>

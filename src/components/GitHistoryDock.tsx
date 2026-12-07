@@ -215,6 +215,16 @@ function CommitFiles({
         {...gitFileMenuTrigger((anchor) => {
           if (!disabled) setMenu({ anchor, path: change.path });
         })}
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          if (disabled || !checkoutRoot || !onOpenFile) return;
+          const path = gitFilePath(directory, checkoutRoot, change.path);
+          if (path !== null) onOpenFile(path);
+        }}
         onClick={() => {
           onComparison({
             mode: "commit",

@@ -4,7 +4,13 @@ import { createPortal } from "react-dom";
 import { displayLocalPath } from "../lib/file-target";
 import { tx } from "../lib/i18n";
 import type { JavaTask } from "../lib/java-build";
-import { isProjectLaunch } from "../lib/run-tabs";
+import {
+  isProjectLaunch,
+  runLanguages,
+  runLabel,
+  taskLanguage,
+  type RunLanguage,
+} from "../lib/run-tabs";
 import { findRunProject, projectRunRootKey } from "../lib/useProjectRunSummary";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { Workspace } from "../lib/workspace";
@@ -141,6 +147,8 @@ export function RunDock({
 }
 
 export function RunDockTaskList({
+  language,
+  selectLanguage,
   tasks,
   workspace,
   activeTask,
@@ -148,6 +156,8 @@ export function RunDockTaskList({
   onRestart,
   onStop,
 }: {
+  language: RunLanguage;
+  selectLanguage: (language: RunLanguage) => void;
   tasks: JavaTask[];
   workspace: Workspace | null;
   activeTask?: string;
@@ -158,7 +168,7 @@ export function RunDockTaskList({
   const groups = useMemo(() => {
     const byRoot = new Map<string, { path: string; label: string; tasks: JavaTask[] }>();
     for (const task of tasks) {
-      if (!task.running || !isProjectLaunch(task)) continue;
+      if (!task.running || !isProjectLaunch(task) || taskLanguage(task) !== language) continue;
       const root = task.task.root;
       const key = projectRunRootKey(root);
       const group = byRoot.get(key);
@@ -174,11 +184,26 @@ export function RunDockTaskList({
       }
     }
     return [...byRoot.values()];
-  }, [tasks, workspace]);
-  const id = useId();
+  }, [tasks, workspace, language]);
   return (
-    <aside className="run-dock-task-list" aria-labelledby={id}>
-      <h2 id={id}>{tx("运行列表")}</h2>
+    <aside className="run-dock-task-list" aria-label={tx("运行列表")}>
+      <div className="run-dock-list-header" role="group" aria-label={tx("运行类型")}>
+        {runLanguages.map((type) => (
+          <button
+            key={type}
+            type="button"
+            className="toolbar-icon-button"
+            aria-label={runLabel(type)}
+            title={runLabel(type)}
+            aria-pressed={language === type}
+            onClick={() => {
+              if (type !== language) selectLanguage(type);
+            }}
+          >
+            <ToolbarIcon name={type} />
+          </button>
+        ))}
+      </div>
       <div className="run-dock-task-groups">
         {groups.length === 0 && <p>{tx("暂无运行项目")}</p>}
         {groups.map(({ path, label, tasks }) => (
@@ -203,6 +228,7 @@ export function RunDockTaskList({
 }
 
 export interface RunDockControls {
+  projectActionsDisabled?: boolean;
   expanded: boolean;
   toggleExpanded: () => void;
   close: () => void;
@@ -305,6 +331,7 @@ export function RunDockHeaderActions({
         aria-haspopup="dialog"
         aria-expanded={configurationOpen}
         aria-controls={id}
+        disabled={dock.projectActionsDisabled}
         onClick={toggleConfiguration}
       >
         <ToolbarIcon name="settings" />

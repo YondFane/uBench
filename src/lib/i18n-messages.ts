@@ -150,6 +150,7 @@ export const messages: Record<string, string> = {
   撤销: "Undo",
   重做: "Redo",
   剪切: "Cut",
+  取消全选: "Deselect all",
   全选: "Select All",
   会话: "Session",
   工作区: "Workspace",
