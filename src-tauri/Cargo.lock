@@ -5282,7 +5282,7 @@ dependencies = [
 
 [[package]]
 name = "uterm"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

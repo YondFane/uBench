@@ -231,6 +231,9 @@ not the desktop application. The package is published on npm as `@yondfane/uterm
 
 ### Project and Worktree rows
 
+If a linked checkout directory is missing, close its sessions and choose **Delete Worktree** from
+its sidebar menu to remove the Git registration. The local branch is preserved.
+
 Project and Worktree rows keep their folder icons when hovered or focused, with no separate dropdown
 button. Their inline actions show New terminal and enabled Agents, without a More actions (ellipsis)
 button; right-click the row for its existing menu.
@@ -246,6 +249,12 @@ editor transition guards remain in effect.
 Right-click menus, dragging and the row's quick-action buttons do not toggle folding. Active-tree
 folding stays in memory, while inactive project/Worktree folding retains its existing saved setting;
 activity rings remain visible when folded.
+
+#### Missing Worktree removal checks
+
+A backend test with a temporary Git repository on Linux verifies that removing the registration for
+a moved Worktree preserves its local branch and the files at the moved location. Native menu
+acceptance for this flow is pending.
 
 #### Project-action checks on Windows
 

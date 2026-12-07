@@ -4805,7 +4805,7 @@ export function App() {
               </button>
               <button
                 role="menuitem"
-                disabled={menuWorktree?.missing || menuWorktreeHasSessions}
+                disabled={menuWorktreeHasSessions}
                 title={
                   menuWorktreeHasSessions
                     ? tx("请先关闭此 Worktree 中的所有会话")

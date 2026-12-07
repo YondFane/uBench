@@ -274,12 +274,17 @@ fn delete_worktree_at(directory: &str, path: &str) -> Result<Vec<Worktree>, Stri
     if !target.is_absolute() {
         return Err("Worktree 路径必须是绝对路径。".into());
     }
-    let target = target
-        .canonicalize()
-        .map_err(|error| format!("无法读取要删除的 Worktree：{error}"))?;
+    let canonical = match target.canonicalize() {
+        Ok(path) => Some(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
+    };
     let worktree = discover(directory)?
         .into_iter()
-        .find(|worktree| Path::new(&worktree.path).canonicalize().ok().as_ref() == Some(&target))
+        .find(|worktree| match &canonical {
+            Some(path) => Path::new(&worktree.path).canonicalize().ok().as_ref() == Some(path),
+            None => worktree.missing && worktree.path == path,
+        })
         .ok_or_else(|| "该路径不是此项目已登记的 Worktree。".to_string())?;
     git(directory, &["worktree", "remove", "--", &worktree.path])?;
     if Path::new(&worktree.path).exists() {
@@ -491,6 +496,22 @@ mod tests {
         std::fs::write(second.join("draft.txt"), "uncommitted").expect("dirty file");
         assert!(delete_worktree_at(directory, second.to_str().expect("path")).is_err());
         assert!(second.is_dir());
+        let moved = root.join("moved");
+        std::fs::rename(&second, &moved).expect("simulate missing checkout");
+        let registered = &items[0].path;
+        assert!(delete_worktree_at(directory, registered)
+            .unwrap()
+            .is_empty());
+        assert!(moved.join("draft.txt").exists());
+        git(
+            directory,
+            &[
+                "rev-parse",
+                "--verify",
+                "refs/heads/feature/sidebar-worktree-2",
+            ],
+        )
+        .unwrap();
         std::fs::remove_dir_all(&root).expect("remove fixture");
     }
 }
