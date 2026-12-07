@@ -348,12 +348,18 @@ test("Java panel recovers detection, protects pending drafts and ignores stale t
       document.querySelector(".java-main-class-field").textContent,
       /No main class detected/,
     );
+    state = { ...state, revision: "other-project-saved" };
     await select("JDK version", String.raw`home:C:\Java\Manual 17 中文`);
     await act(async () => {
       assert.equal(await prepare(), true);
     });
     assert.equal(writes.at(-1).project.java_home, String.raw`C:\Java\Manual 17 中文`);
     assert.equal(writes.at(-1).project.java_version, 17);
+    assert.equal(writes.at(-1).revision, "other-project-saved");
+    const savedWrites = writes.length;
+    state = { ...state, revision: "another-project-saved" };
+    await act(async () => assert.equal(await prepare(), true));
+    assert.equal(writes.length, savedWrites);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

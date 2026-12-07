@@ -75,6 +75,7 @@ export function JavaBuildPanel({
   const [savedConfiguration, setSavedConfiguration] = useState<JavaConfiguration | null>(null),
     [projectDraft, setProjectDraft] = useState<JavaProjectConfig | null>(null),
     [modules, setModules] = useState<JavaModule[]>([]);
+  const loadedDraft = useRef<JavaProjectConfig | null>(null);
   const [tasks, setTasks] = useState<JavaTask[]>([]),
     [selectedTaskId, setSelectedTaskId] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -183,7 +184,8 @@ export function JavaBuildPanel({
   ) {
     const draft = projectDraftFrom(configuration, detectedModules);
     setManualMainClass(false);
-    setSavedConfiguration({ ...configuration, project: draft });
+    loadedDraft.current = draft;
+    setSavedConfiguration(configuration);
     setProjectDraft(draft);
     setModules(detectedModules);
     setJvmArgumentsText(formatJavaArguments(draft.vm_arguments));
@@ -305,17 +307,41 @@ export function JavaBuildPanel({
       ...next,
       jdks: next.jdks.length ? next.jdks : (previous?.jdks ?? []),
     }));
+    loadedDraft.current = next.project;
     setProjectDraft(next.project);
   }
-  async function persistProjectDraft() {
+  async function persistProjectDraft(onlyIfChanged = false) {
     if (!savedConfiguration) throw new Error("JAVA_CONFIG_INVALID");
     const value = readProjectDraft();
-    const next = await invoke<JavaConfiguration>("java_save_configuration", {
-      directory,
-      revision: savedConfiguration.revision,
-      global: null,
-      project: value,
-    });
+    const baseline = loadedDraft.current;
+    if (
+      onlyIfChanged &&
+      baseline &&
+      JSON.stringify(value) ===
+        JSON.stringify({ ...baseline, main_class: baseline.main_class?.trim() ?? "" })
+    )
+      return value;
+    const save = (revision: string) =>
+      invoke<JavaConfiguration>("java_save_configuration", {
+        directory,
+        revision,
+        global: null,
+        project: value,
+      });
+    let next: JavaConfiguration;
+    try {
+      next = await save(savedConfiguration.revision);
+    } catch (reason) {
+      if (!String(reason).includes("JAVA_CONFIG_CONFLICT")) throw reason;
+      const latest = await invoke<JavaConfiguration>("java_configuration", { directory });
+      if (
+        latest.configured !== savedConfiguration.configured ||
+        JSON.stringify(latest.project) !== JSON.stringify(savedConfiguration.project) ||
+        JSON.stringify(latest.global) !== JSON.stringify(savedConfiguration.global)
+      )
+        throw reason;
+      next = await save(latest.revision);
+    }
     applySavedConfiguration(next);
     return value;
   }
@@ -419,7 +445,7 @@ export function JavaBuildPanel({
     setError("");
     setOperationBusy(true);
     try {
-      if (projectDraft) await persistProjectDraft();
+      if (projectDraft) await persistProjectDraft(true);
       return mounted.current;
     } catch (reason) {
       if (mounted.current) setError(javaError(reason));
