@@ -849,7 +849,8 @@ export function GitPanel({
         aria-haspopup={contextMenu?.["aria-haspopup"]}
         disabled={mutating || branchBusy || committing}
         onMouseDown={(event) => {
-          if ((tab === "changes" || tab === "history") && event.button === 1) event.preventDefault();
+          if ((tab === "changes" || tab === "history") && event.button === 1)
+            event.preventDefault();
         }}
         onAuxClick={(event) => {
           if ((tab !== "changes" && tab !== "history") || event.button !== 1) return;
