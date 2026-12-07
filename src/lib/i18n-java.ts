@@ -17,6 +17,7 @@ export const javaMessages: Record<string, string> = {
   "正在读取运行状态…": "Reading run status…",
   "运行中：{count} 个项目": "Running projects: {count}",
   暂无运行项目: "No running projects",
+  停止当前列表中的所有服务: "Stop all services in this list",
   运行类型: "Run type",
   没有可用的运行类型: "No available run types",
   运行列表: "Running tasks",

@@ -1,4 +1,5 @@
 import { panelCollapseWidth } from "./sidebar-layout.ts";
+export const defaultInspectorRatio = 0.175;
 const minimumContentWidth = 320;
 
 export function inspectorDragLayout(available: number, requestedWidth: number, git = false) {

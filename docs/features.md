@@ -2901,7 +2901,7 @@ Windows and macOS interactive checks remain pending.
 
 ## Run panel and frontend scripts
 
-Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the Java, Python or Frontend icon at the top of the left pane to switch types. The project or Worktree remembers its last selected type during the session. The run panel opens below the project list, editor and inspector at 40% of the window height.
+Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the Java, Python or Frontend icon at the top of the left pane to switch types. The selected icon uses its language colors and the others stay bright white. The stop button on the right stops every running service in the current list across workspaces. The project or Worktree remembers its last selected type during the session. Switching projects or Worktrees in the sidebar keeps the run panel open and shows the destination directory. The run panel opens below the project list, editor and inspector at 40% of the window height.
 Click the highlighted launcher again or use the close button to hide it. Drag its top edge to
 resize, double-click the edge for the default height or use the expand and restore buttons. With the
 divider focused, use the Up and Down arrows to resize, Home for the minimum and End for the maximum.
@@ -4786,7 +4786,7 @@ focus, including in both themes. Drag either divider to resize its panel.
 
 The project sidebar highlights at 72 px or less, and the inspector highlights at 30 px or less. Both
 collapse on pointer release. Drag the inspector divider to the right to narrow it. Use Left and
-Right to adjust its width and Enter or double-click to reset it.
+Right to adjust its width and Enter or double-click to reset it. The inspector defaults to 17.5% of the available workspace width, subject to its layout limits.
 
 - Dragging back above the threshold while holding cancels the snap. The inspector checks this
   threshold before applying its minimum width, remembers the current panel and reopens through its

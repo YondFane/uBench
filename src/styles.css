@@ -6932,6 +6932,27 @@ button:hover:not(:disabled) > .close-icon > circle {
   border-top: 1px solid var(--ui-border);
   background: var(--ui-canvas);
 }
+.run-dock-list-header .toolbar-icon-button {
+  background: #282828;
+}
+.run-dock-list-header .toolbar-icon-button .toolbar-icon {
+  color: #fff;
+}
+.run-dock-list-header button[aria-pressed="true"] .toolbar-icon-java {
+  color: #6db33f;
+}
+.run-dock-list-header button[aria-pressed="true"] .toolbar-icon-frontend {
+  color: #68a063;
+}
+.run-dock-list-header button[aria-pressed="true"] .python-blue {
+  stroke: #549ed3;
+}
+.run-dock-list-header button[aria-pressed="true"] .python-yellow {
+  stroke: #ffd343;
+}
+.run-dock-list-header .run-stop-all {
+  margin-inline-start: auto;
+}
 .run-dock-list-header button[aria-pressed="true"] {
   background: var(--ui-selected);
   color: var(--ui-active-icon);

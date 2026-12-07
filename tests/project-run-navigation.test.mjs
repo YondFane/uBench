@@ -144,8 +144,13 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
   };
   let listPending;
   let listValues = tasks;
+  const stopped = [];
   let unsupportedProject;
   mockIPC((command, args) => {
+    if (command === "python_stop") {
+      stopped.push(args.id);
+      return;
+    }
     if (command === "project_run_capabilities") {
       const supported = args.directory !== unsupportedProject;
       return { java: supported, python: supported, frontend: supported, truncated: false };
@@ -300,6 +305,18 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
       await settlePanel();
       const activePanel = panel();
       assert.equal(activePanel.dataset.runPanel, language);
+      const stopAll = dock().querySelector(".run-stop-all");
+      assert.equal(stopAll.disabled, language === "frontend");
+      stopped.length = 0;
+      await click(stopAll);
+      assert.deepEqual(
+        stopped.sort(),
+        language === "java"
+          ? ["Java one", "Java third"]
+          : language === "python"
+            ? ["Python tree"]
+            : [],
+      );
       assert.equal(button().getAttribute("aria-pressed"), "true");
       if (language === "frontend") assert.equal(button().hasAttribute("data-running"), true);
       assert.ok(dock().contains(activePanel));
@@ -379,14 +396,12 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     const originalPanel = panel();
     assert.equal(document.querySelector('[id^="run-tab-"]'), null);
     await clickProject("Two");
-    assert.equal(panel(), null);
+    assert.equal(panel().dataset.directory, "/two");
     assert.ok(originalPanel.isConnected, "switching projects retains the draft panel");
-    await chooseLanguage("java");
     assert.equal(panel().dataset.directory, "/two");
     assert.equal(document.querySelectorAll('[data-run-panel="java"]').length, 3);
     await clickProject("One");
-    assert.equal(panel(), null);
-    await chooseLanguage("java");
+    assert.equal(panel(), originalPanel);
     assert.equal(stored().selectedProject, "one");
     assert.equal(panel(), originalPanel);
     prepare = async () => false;
@@ -400,7 +415,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await settlePanel();
     assert.equal(panel().dataset.runPanel, "python");
     await clickProject("Two");
-    assert.equal(panel(), null);
+    assert.equal(panel().dataset.directory, "/two");
     assert.equal(document.querySelector('[data-run-panel="python"]').dataset.directory, "/one");
     assert.ok(
       document.querySelectorAll(".sidebar .session-row").length >= 2,
@@ -493,7 +508,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await click(document.querySelector('.file-row[title="notes.txt"]'));
     assert.equal(button().disabled, false);
     assert.ok(button().hasAttribute("data-running"));
-    await click(button());
+    assert.equal(dock().hidden, false);
     for (const language of ["frontend", "java", "python"]) {
       await chooseLanguage(language);
       assert.equal(panel().dataset.runPanel, language);

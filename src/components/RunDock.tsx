@@ -163,12 +163,14 @@ export function RunDockTaskList({
   activeTask?: string;
   onOpen: (task: JavaTask) => void;
   onRestart: (task: JavaTask) => void;
-  onStop: (task: JavaTask) => void;
+  onStop: (task: JavaTask) => Promise<void>;
 }) {
+  const [stopping, setStopping] = useState(false);
   const groups = useMemo(() => {
     const byRoot = new Map<string, { path: string; label: string; tasks: JavaTask[] }>();
     for (const task of tasks) {
-      if (!task.running || !isProjectLaunch(task) || taskLanguage(task) !== language) continue;
+      if (!task.running || !isProjectLaunch(task)) continue;
+      if (taskLanguage(task) !== language) continue;
       const root = task.task.root;
       const key = projectRunRootKey(root);
       const group = byRoot.get(key);
@@ -203,6 +205,23 @@ export function RunDockTaskList({
             <ToolbarIcon name={type} />
           </button>
         ))}
+        <button
+          type="button"
+          className="toolbar-icon-button run-stop-all"
+          aria-label={tx("停止当前列表中的所有服务")}
+          title={tx("停止当前列表中的所有服务")}
+          disabled={stopping || groups.length === 0}
+          onClick={async () => {
+            setStopping(true);
+            try {
+              await Promise.all(groups.flatMap((group) => group.tasks.map(onStop)));
+            } finally {
+              setStopping(false);
+            }
+          }}
+        >
+          <ToolbarIcon name="stop" />
+        </button>
       </div>
       <div className="run-dock-task-groups">
         {groups.length === 0 && <p>{tx("暂无运行项目")}</p>}

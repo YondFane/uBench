@@ -55,7 +55,12 @@ import {
 } from "react";
 import { sessionSyncErrorMessage } from "./lib/session-sync";
 import type { CSSProperties } from "react";
-import { hasInspectorContent, inspectorLayout, inspectorDragLayout } from "./lib/inspector-layout";
+import {
+  defaultInspectorRatio,
+  hasInspectorContent,
+  inspectorLayout,
+  inspectorDragLayout,
+} from "./lib/inspector-layout";
 import { CommandPalette } from "./components/CommandPalette";
 import { useUpdates } from "./lib/useUpdates";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -285,7 +290,7 @@ export function App() {
   const shellElement = useRef<HTMLDivElement>(null);
   const toolbarElement = useRef<HTMLElement>(null);
   const [shellWidth, setShellWidth] = useState(window.innerWidth);
-  const [inspectorRatio, setInspectorRatio] = useState(0.35);
+  const [inspectorRatio, setInspectorRatio] = useState(defaultInspectorRatio);
   const [resizingInspector, setResizingInspector] = useState(false);
   const inspectorDrag = useRef<{
     x: number;
@@ -541,7 +546,7 @@ export function App() {
       onLostPointerCapture={cancelInspectorResize}
       onDoubleClick={() => {
         cancelInspectorResize();
-        setInspectorRatio(0.35);
+        setInspectorRatio(defaultInspectorRatio);
       }}
       onPointerCancel={cancelInspectorResize}
       onKeyDown={(event) => {
@@ -557,7 +562,7 @@ export function App() {
             : event.key === "End"
               ? inspectorSize.maximum
               : event.key === "Enter"
-                ? inspectorSize.available * 0.35
+                ? inspectorSize.available * defaultInspectorRatio
                 : currentSize.width + (event.key === "ArrowLeft" ? 16 : -16);
         setInspectorRatio(
           inspectorLayout(inspectorSize.available, width / inspectorSize.available, gitOpen).ratio,
@@ -2009,6 +2014,15 @@ export function App() {
           selectProject(switchWorkspace(previous, project.workspaceId ?? "local"), id, worktree),
         )
       ) {
+        if (activeRunTab && !gitDockVisible && !usageDockVisible) {
+          const directory =
+            project.worktrees?.find((item) => item.id === worktree)?.path ?? project.directory;
+          if (projectRunRootKey(directory) !== workbenchRunRoot) {
+            const language =
+              lastRunLanguage.current.get(projectRunRootKey(directory)) ?? activeRunTab.language;
+            showRun(language, directory);
+          }
+        }
         setGitDiffSource(null);
         clearConnectionSelection();
         if (!projectCategory) setSidebarView("projects");
@@ -2809,7 +2823,7 @@ export function App() {
     showRun(language, directory, task.spec.id, restart, workbenchRunRoot);
   }
   function stopProjectRun(task: JavaTask) {
-    void invoke("python_stop", {
+    return invoke<void>("python_stop", {
       id: task.spec.id,
       generation: task.generation,
       force: true,
