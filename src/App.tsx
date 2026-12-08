@@ -80,7 +80,7 @@ import {
   workspaceNumberBinding,
 } from "./lib/settings";
 import type { CommandId, FontSizeSetting } from "./lib/settings";
-import { clipboardPath, isDirty } from "./lib/file-document";
+import { clipboardPath, isDirty, openFileLocation } from "./lib/file-document";
 import { gitFilePath } from "./lib/git-snapshot";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -1880,6 +1880,12 @@ export function App() {
     ? gitDiffSource === "comparison"
     : gitWorkingDiffAvailable && gitDiffSource === "working";
   const gitWorkingDiffActive = gitDiffActive && !activeGitComparison;
+  const activeFileLocation =
+    !documentMode && !gitDiffActive && editor.document ? openFileLocation(editor.document) : null;
+  const activeFileTreePath =
+    activeFileLocation && fileTarget(activeFileLocation.directory).kind === "local"
+      ? gitFilePath(fileDirectory, activeFileLocation.directory, activeFileLocation.path)
+      : null;
   useEffect(() => {
     setGitComparison((current) => (current?.directory === fileDirectory ? current : null));
   }, [fileDirectory]);
@@ -4478,6 +4484,7 @@ export function App() {
           key={`${fileDirectory}:${repositoryRevision}`}
           directory={fileDirectory}
           mode={fileMode}
+          activeFilePath={activeFileTreePath ?? undefined}
           request={fileRequest}
           importRevision={fileImportRevision}
           dropEnabled={!!importDirectory && fileMode === "tree"}

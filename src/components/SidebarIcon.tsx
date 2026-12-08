@@ -166,6 +166,9 @@ const toolbarPaths = {
   wrap: "M4 5h16M4 10h13a3.5 3.5 0 0 1 0 7H9m0 0 3-3m-3 3 3 3M4 17h2",
   previous: "m14 6-6 6 6 6",
   next: "m10 6 6 6-6 6",
+  locateFile:
+    "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 2v4m0 12v4M2 12h4m12 0h4m-8 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+  expandSelected: "m8 8 4-4 4 4m-8 8 4 4 4-4",
   expandAll: "M4 5v14h5M4 8h5M13 12h8M17 8v8",
   collapseAll: "M4 5v14h5M4 8h5M13 12h8",
   info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10v.01",

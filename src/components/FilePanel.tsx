@@ -50,6 +50,21 @@ interface Matches {
   skipped: number;
 }
 export type FileMode = "tree" | "quick";
+
+interface FileReveal {
+  directory: string;
+  target: string;
+  folder: string;
+  remaining: string[];
+}
+
+interface TreeNavigation {
+  expanded: ReadonlySet<string>;
+  toggle: (path: string) => void;
+  selectedPath?: string;
+  reveal: FileReveal | null;
+  advance: (entry: Entry | undefined, row: HTMLButtonElement | null) => void;
+}
 function Folder({
   directory,
   path,
@@ -61,6 +76,7 @@ function Folder({
   edit,
   revision,
   gitStates,
+  navigation,
 }: {
   directory: string;
   path: string;
@@ -72,12 +88,28 @@ function Folder({
   edit: { path: string; rename: boolean; node: ReactNode } | null;
   revision: number;
   gitStates: ReadonlyMap<string, GitFileState>;
+  navigation: TreeNavigation;
 }) {
   useUiLanguage();
 
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const { expanded, toggle, selectedPath, advance } = navigation;
+  const reveal = navigation.reveal?.folder === path ? navigation.reveal : null;
+  const revealRow = useRef<HTMLButtonElement>(null);
+  const revealPath = reveal && (path ? `${path}/${reveal.remaining[0]}` : reveal.remaining[0]);
+  const revealEntry = revealPath
+    ? listing?.entries.find(
+        (entry) => gitFileKey(directory, entry.path) === gitFileKey(directory, revealPath),
+      )
+    : undefined;
+  useLayoutEffect(() => {
+    if (!reveal || (!listing && !error)) return;
+    if (error) advance(undefined, null);
+    else if (reveal.remaining.length > 1)
+      advance(depth < 30 && revealEntry?.directory ? revealEntry : undefined, null);
+    else advance(revealRow.current ? revealEntry : undefined, revealRow.current);
+  }, [reveal, listing, error, depth, revealEntry, advance]);
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -102,16 +134,6 @@ function Folder({
       clearTimeout(timer);
     };
   }, [directory, path, hidden, revision]);
-  useEffect(() => {
-    if (!edit || edit.rename) return;
-    setExpanded(
-      (previous) =>
-        new Set([
-          ...previous,
-          ...edit.path.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/")),
-        ]),
-    );
-  }, [edit?.path, edit?.rename]);
   return (
     <ul className="file-tree" aria-label={path || tx("项目文件")}>
       {error && <li role="alert">{localizeMessage(error)}</li>}
@@ -129,7 +151,9 @@ function Folder({
             ) : (
               <button
                 className="file-row"
+                ref={revealEntry === entry && !entry.directory ? revealRow : undefined}
                 data-path={entry.path}
+                data-selected={selectedPath === entry.path ? "true" : undefined}
                 data-git-status={gitState}
                 style={{ paddingLeft: 12 + depth * 15 }}
                 title={description ? `${entry.path}\n${description}` : entry.path}
@@ -143,13 +167,8 @@ function Folder({
                 }}
                 aria-expanded={entry.directory ? expanded.has(entry.path) : undefined}
                 onClick={() => {
-                  if (entry.directory)
-                    setExpanded((previous) => {
-                      const next = new Set(previous);
-                      if (next.has(entry.path)) next.delete(entry.path);
-                      else next.add(entry.path);
-                      return next;
-                    });
+                  select(entry);
+                  if (entry.directory) toggle(entry.path);
                   else open(entry.path);
                 }}
               >
@@ -182,6 +201,7 @@ function Folder({
                   edit={edit}
                   revision={revision}
                   gitStates={gitStates}
+                  navigation={navigation}
                 />
               ) : (
                 <p className="inspector-message">{tx("目录层级过深。")}</p>
@@ -201,6 +221,7 @@ export function FilePanel({
   headerActions,
   transfer,
   directory,
+  activeFilePath,
   mode,
   request,
   setMode,
@@ -217,6 +238,7 @@ export function FilePanel({
   headerActions: ReactNode;
   transfer?: (path: string, direction: "upload" | "download") => void;
   directory: string;
+  activeFilePath?: string;
   mode: FileMode;
   request: number;
   setMode: (mode: FileMode) => void;
@@ -253,8 +275,29 @@ export function FilePanel({
   const menuElement = useRef<HTMLDivElement>(null);
   const fileClipboard = useFileClipboard();
   const [focusedEntry, setFocusedEntry] = useState<Entry | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [reveal, setReveal] = useState<FileReveal | null>(null);
+  const [revealError, setRevealError] = useState("");
+  useEffect(() => {
+    setExpanded(new Set());
+    setFocusedEntry(null);
+  }, [directory, mode]);
+  useLayoutEffect(() => {
+    setReveal(null);
+    setRevealError("");
+  }, [directory, mode, activeFilePath]);
+  useEffect(() => {
+    if (!target?.path || (action !== "file" && action !== "directory")) return;
+    const parts = target.path.split("/");
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      parts.forEach((_, index) => next.add(parts.slice(0, index + 1).join("/")));
+      return next;
+    });
+  }, [target, action]);
   const copying = useRef(false);
   const remote = isRemoteDirectory(directory);
+  const showTreeActions = mode === "tree" && !remote;
   const gitStatus = useGitFileStatus(directory, mode === "tree" && !remote, revision);
   const currentDirectory = useRef(directory);
   currentDirectory.current = directory;
@@ -289,6 +332,48 @@ export function FilePanel({
       (entry) => entry.dataset.path === target?.path,
     );
     (row ?? results.current)?.focus();
+  }
+  function expandFolder(path: string) {
+    setExpanded((previous) => (previous.has(path) ? previous : new Set([...previous, path])));
+  }
+  function toggleFolder(path: string) {
+    setReveal(null);
+    setExpanded((previous) =>
+      previous.has(path)
+        ? new Set([...previous].filter((entry) => entry !== path && !entry.startsWith(`${path}/`)))
+        : new Set([...previous, path]),
+    );
+  }
+  function collapseFolders() {
+    setReveal(null);
+    setRevealError("");
+    setExpanded(new Set());
+    if (focusedEntry?.path.includes("/")) setFocusedEntry(null);
+  }
+  function locateFile() {
+    if (!activeFilePath) return;
+    setRevealError("");
+    setReveal({
+      directory,
+      target: activeFilePath,
+      folder: "",
+      remaining: activeFilePath.split("/"),
+    });
+  }
+  function advanceReveal(entry: Entry | undefined, row: HTMLButtonElement | null) {
+    if (!reveal) return;
+    if (!entry) {
+      setReveal(null);
+      setRevealError(tx("无法在文件树中定位：{p0}", { p0: reveal.target }));
+    } else if (row) {
+      setReveal(null);
+      setFocusedEntry(entry);
+      row.focus({ preventScroll: true });
+      row.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    } else {
+      expandFolder(entry.path);
+      setReveal({ ...reveal, folder: entry.path, remaining: reveal.remaining.slice(1) });
+    }
   }
   const rootEntry: Entry = { path: "", name: tx("项目根目录"), directory: true, symlink: false };
   function resultMenu(path: string, index: number, x: number, y: number) {
@@ -651,7 +736,7 @@ export function FilePanel({
           </button>
         )}
       </div>
-      <div className="file-options">
+      <div className={`file-options${showTreeActions ? " with-tree-actions" : ""}`}>
         {transfer && (
           <button
             disabled={mutating}
@@ -688,6 +773,39 @@ export function FilePanel({
         >
           <ToolbarIcon name="restart" />
         </button>
+        {showTreeActions && (
+          <>
+            <button
+              className="toolbar-icon-button"
+              title={tx("定位当前文件")}
+              aria-label={tx("定位当前文件")}
+              disabled={!activeFilePath || mutating || !!target}
+              onClick={locateFile}
+            >
+              <ToolbarIcon name="locateFile" />
+            </button>
+            <button
+              className="toolbar-icon-button"
+              title={tx("展开所选")}
+              aria-label={tx("展开所选")}
+              disabled={!focusedEntry?.directory || mutating || !!target}
+              onClick={() => {
+                if (focusedEntry?.directory) expandFolder(focusedEntry.path);
+              }}
+            >
+              <ToolbarIcon name="expandSelected" />
+            </button>
+            <button
+              className="toolbar-icon-button"
+              title={tx("全部折叠")}
+              aria-label={tx("全部折叠")}
+              disabled={mutating || !!target}
+              onClick={collapseFolders}
+            >
+              <ToolbarIcon name="collapseAll" />
+            </button>
+          </>
+        )}
       </div>
       {hasMutationDialog &&
         createPortal(
@@ -709,6 +827,11 @@ export function FilePanel({
         )}
       {error && mode === "tree" && !hasMutationDialog && (
         <p role="alert">{localizeMessage(error)}</p>
+      )}
+      {mode === "tree" && revealError && (
+        <p className="inspector-message" role="status">
+          {revealError}
+        </p>
       )}
       {gitStatus.error && (
         <p className="inspector-message" role="alert">
@@ -794,6 +917,16 @@ export function FilePanel({
             hidden={hidden}
             revision={revision}
             gitStates={gitStatus.states}
+            navigation={{
+              expanded,
+              toggle: toggleFolder,
+              selectedPath: remote ? undefined : focusedEntry?.path,
+              reveal:
+                !target && reveal?.directory === directory && reveal.target === activeFilePath
+                  ? reveal
+                  : null,
+              advance: advanceReveal,
+            }}
             edit={
               target && action !== "delete"
                 ? {

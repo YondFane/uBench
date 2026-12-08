@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # uBench feature guide
@@ -2366,6 +2366,26 @@ initially. Cancel or Escape closes the dialog and returns focus to the selected 
   dialog, initial Cancel focus, Escape preserving the file and returning focus, and confirmation
   deleting only the temporary target. The file dialog remains unverified on native macOS and Windows
   and on a credentialed remote server.
+
+### File-tree navigation
+
+The local file tree toolbar places **Locate Active File**, **Expand Selected**, and **Collapse all**
+beside the file creation and refresh buttons.
+
+- **Locate Active File** opens the parent folders and selects the active editor file in the current
+  project or Worktree. The selected row scrolls into view and receives keyboard focus.
+- **Expand Selected** opens the selected folder and shows its immediate children.
+- **Collapse all** closes the expanded folders and keeps the root list visible.
+
+The location button requires a file from the current root. Git diff tabs and files outside the
+current root leave the button disabled.
+
+#### Validation
+
+Linux component checks cover nested paths, one-level expansion, collapse, missing files, keyboard
+focus, and cancellation when the root changes. An isolated Tauri window verified the toolbar and
+file navigation with a temporary project in dark and light themes. All six buttons were visible
+in the default narrow light panel. macOS and Windows native acceptance is pending.
 
 ### Automatic file-tree refresh
 
