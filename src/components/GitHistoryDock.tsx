@@ -19,9 +19,11 @@ import {
 } from "../lib/git-snapshot";
 import {
   changeFileName,
+  changeParents,
   changeStatus,
   changesTree,
   type ChangeDirectory,
+  type GitChangesView,
 } from "../lib/git-changes";
 import type { ReactNode } from "react";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -105,28 +107,52 @@ export function GitCommitLane({
 
 function CommitFileTree({
   node,
+  collapsed,
+  toggle,
   renderFile,
 }: {
   node: ChangeDirectory;
+  collapsed: ReadonlySet<string>;
+  toggle: (path: string) => void;
   renderFile: (change: GitChange) => ReactNode;
 }) {
   return (
     <ul className="git-changes-tree">
-      {node.directories.map((directory) => (
-        <li key={directory.path}>
-          <details open>
-            <summary className="git-change-directory" title={directory.path}>
-              <span className="git-change-chevron" aria-hidden="true">
-                ▸
-              </span>
-              <FileTypeIcon filename={directory.name} directory />
-              <span className="git-directory-name">{directory.name}</span>
-              <span className="git-change-count">{directory.count}</span>
-            </summary>
-            <CommitFileTree node={directory} renderFile={renderFile} />
-          </details>
-        </li>
-      ))}
+      {node.directories.map((directory) => {
+        let leaf = directory;
+        const names = [leaf.name];
+        while (leaf.files.length === 0 && leaf.directories.length === 1) {
+          leaf = leaf.directories[0];
+          names.push(leaf.name);
+        }
+        return (
+          <li key={directory.path}>
+            <details open={!collapsed.has(leaf.path)}>
+              <summary
+                className="git-change-directory"
+                title={leaf.path}
+                onClick={(event) => {
+                  event.preventDefault();
+                  toggle(leaf.path);
+                }}
+              >
+                <span className="git-change-chevron" aria-hidden="true">
+                  ▸
+                </span>
+                <FileTypeIcon filename={leaf.name} directory />
+                <span className="git-directory-name">{names.join("/")}</span>
+                <span className="git-change-count">{leaf.count}</span>
+              </summary>
+              <CommitFileTree
+                node={leaf}
+                collapsed={collapsed}
+                toggle={toggle}
+                renderFile={renderFile}
+              />
+            </details>
+          </li>
+        );
+      })}
       {node.files.map((change) => (
         <li key={change.path}>{renderFile(change)}</li>
       ))}
@@ -138,6 +164,7 @@ function CommitFiles({
   directory,
   commits,
   requests,
+  filesView,
   disabled,
   checkoutRoot,
   onOpenFile,
@@ -147,6 +174,7 @@ function CommitFiles({
   directory: string;
   commits: GitCommit[];
   requests: RefObject<Promise<void>[]>;
+  filesView: GitChangesView;
   disabled: boolean;
   checkoutRoot?: string;
   onOpenFile?: (path: string) => void;
@@ -166,9 +194,27 @@ function CommitFiles({
   const selectedPath =
     activeCommitFile?.reference === reference ? activeCommitFile.path : undefined;
   const tree = useMemo(
-    () => (result?.selectionFiles ? changesTree(result.selectionFiles) : null),
-    [result],
+    () => (filesView === "tree" && result ? changesTree(result.files) : null),
+    [filesView, result],
   );
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!selectedPath || filesView !== "tree") return;
+    const parents = new Set(changeParents(selectedPath));
+    setCollapsed((previous) => {
+      const next = [...previous].filter((path) => !parents.has(path));
+      return next.length === previous.size ? previous : new Set(next);
+    });
+  }, [filesView, selectedPath]);
+  useEffect(() => setMenu(undefined), [filesView]);
+
+  function toggleDirectory(path: string) {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -238,7 +284,7 @@ function CommitFiles({
         <GitChangeLabel
           change={change}
           status={changeStatus(change, "commit")}
-          showDirectory={!combined}
+          showDirectory={filesView === "list"}
         />
       </button>
     );
@@ -263,7 +309,12 @@ function CommitFiles({
         <>
           <h3>{tx("变动文件（{p0}）", { p0: result.files.length })}</h3>
           {tree ? (
-            <CommitFileTree node={tree} renderFile={renderFile} />
+            <CommitFileTree
+              node={tree}
+              collapsed={collapsed}
+              toggle={toggleDirectory}
+              renderFile={renderFile}
+            />
           ) : (
             result.files.map(renderFile)
           )}
@@ -314,6 +365,8 @@ export function GitHistoryDock({
   onCheckoutRoot,
   onComparison,
   activeCommitFile,
+  filesView,
+  onFilesViewChange,
 }: {
   directory: string;
   name: string;
@@ -333,6 +386,8 @@ export function GitHistoryDock({
   onCheckoutRoot?: (root: string | undefined) => void;
   onComparison: (comparison: GitComparison) => void;
   activeCommitFile?: ActiveCommitFile;
+  filesView: GitChangesView;
+  onFilesViewChange: (view: GitChangesView) => void;
 }) {
   const language = useUiLanguage();
   const [reference, setReference] = useState<
@@ -666,6 +721,17 @@ export function GitHistoryDock({
               {selectedCommits.length > 1 && (
                 <span role="status">{tx("已选 {p0} 个提交", { p0: selectedCommits.length })}</span>
               )}
+              {selectedCommits.length > 0 && (
+                <button
+                  type="button"
+                  className="toolbar-icon-button git-dock-file-view"
+                  title={filesView === "tree" ? tx("切换到列表视图") : tx("切换到目录树视图")}
+                  aria-label={filesView === "tree" ? tx("切换到列表视图") : tx("切换到目录树视图")}
+                  onClick={() => onFilesViewChange(filesView === "tree" ? "list" : "tree")}
+                >
+                  <ToolbarIcon name={filesView === "tree" ? "files" : "tree"} />
+                </button>
+              )}
             </header>
             {selectedCommits.length ? (
               <>
@@ -674,6 +740,7 @@ export function GitHistoryDock({
                   directory={directory}
                   commits={selectedCommits}
                   requests={fileRequests}
+                  filesView={filesView}
                   disabled={disabled}
                   checkoutRoot={checkoutRoot}
                   onOpenFile={onOpenFile}

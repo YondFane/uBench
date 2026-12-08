@@ -82,6 +82,7 @@ import {
 import type { CommandId, FontSizeSetting } from "./lib/settings";
 import { clipboardPath, isDirty, openFileLocation } from "./lib/file-document";
 import { gitFilePath } from "./lib/git-snapshot";
+import type { GitChangesView } from "./lib/git-changes";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { agentNames, SidebarIcon, ToolbarIcon } from "./components/SidebarIcon";
@@ -271,6 +272,7 @@ export function App() {
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const [gitDockOpen, setGitDockOpen] = useState(false);
+  const [commitFilesView, setCommitFilesView] = useState<GitChangesView>("tree");
   const [gitComparison, setGitComparison] = useState<{
     directory: string;
     request: GitComparison;
@@ -4292,6 +4294,7 @@ export function App() {
                   activeGitComparison.reference,
                 ])}
                 comparison={activeGitComparison}
+                commitFilesView={commitFilesView}
                 onDiffPathChange={
                   activeGitComparison.mode === "commit" ? setGitComparisonFile : undefined
                 }
@@ -4383,6 +4386,8 @@ export function App() {
               )
             }
             name={selectedWorktree?.name ?? selected?.name ?? displayLocalPath(fileDirectory)}
+            filesView={commitFilesView}
+            onFilesViewChange={setCommitFilesView}
             revision={repositoryRevision}
             disabled={editor.transitioning || editor.pending || gitBusy}
             dock={{

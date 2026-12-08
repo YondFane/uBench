@@ -1,6 +1,5 @@
 use super::{
-    format_diff, git_command, revision, root, run, run_command_with_input, text, Change, Diff,
-    LIMIT,
+    git_command, load_diff, revision, root, run, run_command_with_input, text, Change, Diff, LIMIT,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -162,17 +161,24 @@ fn selected_files(directory: &str, commits: &[String]) -> Result<Vec<SelectionCh
         .collect())
 }
 
-fn selection_diff(
+fn selection_patch(
     directory: &str,
     before: Option<&str>,
     after: Option<&str>,
     path: &str,
     original: Option<&str>,
-) -> Result<Diff, String> {
+    context: &str,
+) -> Result<Vec<u8>, String> {
     let root = root(directory)?;
     let before = before.map(|id| revision(&root, id)).transpose()?;
     let after = after.map(|id| revision(&root, id)).transpose()?;
-    let diff_args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
+    let diff_args = [
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        context,
+    ];
     let mut args = diff_args.to_vec();
     if let (Some(before), Some(after), Some(original)) = (&before, &after, original) {
         let old = format!("{before}:{original}");
@@ -180,17 +186,17 @@ fn selection_diff(
         args.extend([&old, &new, "--"]);
         if let Ok(bytes) = run(&root, &args) {
             if !bytes.is_empty() {
-                return Ok(format_diff(&bytes));
+                return Ok(bytes);
             }
             let name = |path: &str| serde_json::to_string(path).unwrap_or_default();
             let patch = format!("rename from {}\nrename to {}", name(original), name(path));
-            return Ok(format_diff(patch.as_bytes()));
+            return Ok(patch.into_bytes());
         }
         // Gitlinks may name commits absent from this repository's object store.
         // 子模块引用的提交可能不在当前仓库的对象库中。
         args = diff_args.to_vec();
         args.extend(["--find-renames", before, after, "--", original, path]);
-        return Ok(format_diff(&run(&root, &args)?));
+        return run(&root, &args);
     }
     let empty_tree = if before.is_none() || after.is_none() {
         text(run_command_with_input(
@@ -206,7 +212,7 @@ fn selection_diff(
         "--",
         path,
     ]);
-    Ok(format_diff(&run(&root, &args)?))
+    run(&root, &args)
 }
 
 #[tauri::command]
@@ -226,15 +232,19 @@ pub(crate) async fn git_selection_diff(
     after: Option<String>,
     path: String,
     original: Option<String>,
+    full_file: Option<bool>,
 ) -> Result<Diff, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        selection_diff(
-            &directory,
-            before.as_deref(),
-            after.as_deref(),
-            &path,
-            original.as_deref(),
-        )
+        load_diff(full_file.unwrap_or_default(), |context| {
+            selection_patch(
+                &directory,
+                before.as_deref(),
+                after.as_deref(),
+                &path,
+                original.as_deref(),
+                context,
+            )
+        })
     })
     .await
     .map_err(|error| error.to_string())?
@@ -243,6 +253,18 @@ pub(crate) async fn git_selection_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn selection_diff(
+        directory: &str,
+        before: Option<&str>,
+        after: Option<&str>,
+        path: &str,
+        original: Option<&str>,
+    ) -> Result<Diff, String> {
+        load_diff(true, |context| {
+            selection_patch(directory, before, after, path, original, context)
+        })
+    }
 
     #[test]
     fn combines_selected_file_versions_without_unselected_paths() {

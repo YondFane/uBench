@@ -1963,15 +1963,19 @@ Drag either divider to resize the two neighboring columns. With a divider focuse
 Right arrows to resize or Home and End to reach the limits. Double-click a divider to restore the
 default widths.
 
-Select a commit to see its changed files, full message, hash, author and time on the right. Hold
-Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on Windows
-and Linux and click to add or remove individual commits. The right pane shows a single file tree for
-the selected commits, with the commit details below. Click a file to compare its state before the
+Select a commit to see its changed files, full message, hash, author and time on the right. Changed
+files default to a collapsible directory tree for single and multiple commits. Folder rows show
+file counts and combine single-child directory chains. The view button in **Commit details**
+switches between tree and list for the current app session. File navigation in the diff follows
+the selected view's order.
+
+Hold Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on
+Windows and Linux and click to add or remove individual commits. The right pane combines the selected
+commits' files and keeps each commit's details below. Click a file to compare its state before the
 earliest selected change with its state after the latest selected change.
 
-The tree combines repeated edits and consecutive renames. A file disappears from the list when the
-selected changes restore its original state. The tree includes only files touched by the selected
-commits.
+The combined view merges repeated edits and consecutive renames. A file disappears when the selected
+changes restore its original state. The view includes only files touched by the selected commits.
 
 To open the commit comparison, right-click the commit or press Shift+F10 and choose **View commit
 diff**. For a branch, use **Compare with current branch** or **Compare with working directory** in
@@ -2005,6 +2009,11 @@ effect before the 2,000-entry limit. Native macOS and Windows checks of this lay
 The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
 Git history requests retain the original path. File menu tests in **Commit details** use a simulated
 Windows checkout to verify renamed paths, file names and the selected project boundary.
+
+On an isolated Linux desktop, a temporary Git repository verifies the single-commit tree, folder
+counts, compact paths, collapsing folders, switching to list view and opening a file diff. A
+component test verifies matching file navigation in both views and reopening a folder for the next
+selected file. Native macOS and Windows review of these controls is pending.
 
 The component test covers range selection, individual toggles, the combined tree and opening a
 combined diff. A real Git fixture covers the before and after versions, skipped commits, chains of
@@ -2062,6 +2071,12 @@ branch tree and history.
 The diff toolbar provides Copy Diff, unified or side-by-side comparison and Close diff. Working-tree
 changes can also move between the center and the right inspector.
 
+Text comparisons show the full file by default, with unchanged lines before, between and after
+changes. In the diff toolbar, turn off **Full file** to show changes with nearby lines. The
+setting applies while browsing files in the same comparison. If the full patch exceeds 2 MB or
+10,000 lines, the view shows the compact patch and indicates the fallback. Binary and metadata-only
+changes display their Git details.
+
 Single-file text diffs fold the repeated Git file header by default. Use **Git file header** in the
 compact toolbar to show the original path and index lines. Rename and mode information, binary
 messages and multi-file boundaries remain visible.
@@ -2097,6 +2112,12 @@ remains resizable in central display mode.
 
 #### Validation and limits
 
+- A real Git fixture verifies the first and last unchanged lines across working, staged, branch
+  and commit diffs. It also verifies that compact fallback retains a change near the end of a large
+  file. An isolated Linux desktop verifies scrolling from the beginning to the end of a linked
+  commit diff, jumping between changes and switching to compact context. Native macOS and Windows
+  checks of full-file context are pending.
+
 - Component tests cover the four shortcuts, focus isolation and navigation in all three views. An
   isolated Linux Tauri window with a real Git repository verifies scrolling to change blocks in each
   view, including synchronized linked panes, and switching files from code or list focus. A Linux
@@ -2112,8 +2133,7 @@ remains resizable in central display mode.
 
 - An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
   using a temporary Git repository. Checks covered context-based scrolling from both columns, change
-  navigation, wrapping and font-size changes, and dark and light layouts. Linked diff uses the
-  context included in the patch and is available for text changes. Native macOS and Windows
+  navigation, wrapping and font-size changes, and dark and light layouts. Native macOS and Windows
   validation is pending.
 
 - A Linux desktop check verified centered line numbers and divider dragging in both two-column

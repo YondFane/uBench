@@ -42,7 +42,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   }));
   const files = [
     { path: "new.txt", index: "A", working: " " },
-    { path: "src/中文 file.ts", original: "old.js", index: "R", working: " " },
+    { path: "src/main/中文 file.ts", original: "old.js", index: "R", working: " " },
   ];
   const combinedFile = {
     ...files[1],
@@ -112,7 +112,10 @@ test("Git history shows full messages, metadata and files without stale commit r
       return { text: "@@ -1 +1 @@\n-before\n+combined file diff", truncated: false };
     if (command === "git_diff")
       return {
-        text: "@@ -1,3 +1,3 @@\n-before\n+after\n context\n-previous\n+next",
+        text: args.fullFile
+          ? "@@ -1,5 +1,5 @@\n first unchanged line\n-before\n+after\n context\n-previous\n+next\n last unchanged line"
+          : "@@ -2,3 +2,3 @@\n-before\n+after\n context\n-previous\n+next",
+        full_file: args.fullFile,
         truncated: false,
       };
     throw Error(command);
@@ -196,7 +199,7 @@ test("Git history shows full messages, metadata and files without stale commit r
     );
     assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
     const renamed = document.querySelector(".git-file.selected");
-    assert.equal(renamed.title, "old.js → src/中文 file.ts");
+    assert.equal(renamed.title, "old.js → src/main/中文 file.ts");
     assert.ok(renamed.querySelector('[data-file-icon="typescript"]'));
     assert.equal(
       calls.filter((call) => call.command === "git_diff").at(-1).args.original,
@@ -248,6 +251,7 @@ test("Git history shows full messages, metadata and files without stale commit r
         function DockHarness({ directory }) {
           const [comparison, setComparison] = React.useState();
           const [activePath, setActivePath] = React.useState(null);
+          const [filesView, setFilesView] = React.useState("tree");
           const [root, setRoot] = React.useState();
           return React.createElement(
             React.Fragment,
@@ -258,6 +262,8 @@ test("Git history shows full messages, metadata and files without stale commit r
               checkoutRoot: root,
               onCheckoutRoot: setRoot,
               name: "repo",
+              filesView,
+              onFilesViewChange: setFilesView,
               revision: 0,
               disabled: false,
               dock: { expanded: false, toggleExpanded: noop, close: noop },
@@ -278,6 +284,7 @@ test("Git history shows full messages, metadata and files without stale commit r
                 directory,
                 checkoutRoot: root,
                 comparison,
+                commitFilesView: filesView,
                 onDiffPathChange: setActivePath,
                 onCloseComparison: () => setComparison(undefined),
                 expanded: false,
@@ -343,10 +350,20 @@ test("Git history shows full messages, metadata and files without stale commit r
         await click(first);
         assert.equal(right().querySelector("pre").textContent, message);
         assert.equal(document.querySelectorAll(".git-dock-commits .git-commit").length, 3);
-        await click(".git-dock-details .git-file:nth-of-type(2)");
+        const renamedSelector = `.git-dock-details .git-file[data-path="${files[1].path}"]`;
+        const summarySelector = '.git-dock-details summary[title="src/main"]';
+        const folderDetails = () => document.querySelector(summarySelector).closest("details");
+        assert.equal(right().querySelector(".git-directory-name").textContent, "src/main");
+        assert.equal(right().querySelector(".git-change-count").textContent, "1");
+        assert.equal(folderDetails().open, true);
+        await click(summarySelector);
+        assert.equal(folderDetails().open, false);
+        await click(summarySelector);
+        assert.equal(folderDetails().open, true);
+        await click(renamedSelector);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').title,
-          "old.js → src/中文 file.ts",
+          "old.js → src/main/中文 file.ts",
         );
         const args = calls.filter((call) => call.command === "git_diff").at(-1).args;
         assert.deepEqual(args, {
@@ -355,6 +372,7 @@ test("Git history shows full messages, metadata and files without stale commit r
           original: "old.js",
           mode: "commit",
           reference: commits[0].id,
+          fullFile: true,
         });
         assert.equal(
           document.querySelector(".git-comparison-view .git-diff-path").textContent,
@@ -366,17 +384,43 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(central().querySelector(".git-changes-view"), null);
         assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.ok(central().querySelector('[aria-label="Next change"]'));
-        await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
+        assert.equal(central().querySelector(".diff-hunk"), null);
+        assert.match(central().textContent, /first unchanged line/);
+        assert.match(central().textContent, /last unchanged line/);
+        await click('.git-comparison-view [aria-label="Full file"]');
+        assert.equal(
+          calls.filter((call) => call.command === "git_diff").at(-1).args.fullFile,
+          false,
+        );
+        assert.ok(central().querySelector(".diff-hunk"));
+        assert.doesNotMatch(central().textContent, /last unchanged line/);
+        await click('.git-comparison-view [aria-label="Full file"]');
+        assert.match(central().textContent, /last unchanged line/);
+        await altArrow(central().querySelector(".git-diff"), "ArrowRight");
         assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
         assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
+        await click(summarySelector);
+        assert.equal(folderDetails().open, false);
+        await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
+        assert.equal(folderDetails().open, true);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').dataset.path,
-          files[0].path,
+          files[1].path,
+        );
+
+        const fetchCount = calls.filter(({ command }) => command === "git_files").length;
+        await click('.git-dock-details [aria-label="Switch to list view"]');
+        assert.equal(right().querySelector(".git-changes-tree"), null);
+        assert.equal(calls.filter(({ command }) => command === "git_files").length, fetchCount);
+        assert.equal(
+          right().querySelector('.git-file[aria-pressed="true"]').dataset.path,
+          files[1].path,
         );
         await click('.git-comparison-view [aria-label="Switch to unified diff"]');
-        await altArrow(central().querySelector(".git-diff"), "ArrowRight");
-        assert.equal(central().querySelector(".git-diff-path").textContent, files[1].path);
+        await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
+        assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
         assert.ok(central().querySelector(".git-unified-diff"));
+        await click('.git-dock-details [aria-label="Switch to tree view"]');
         await click('.git-comparison-view [aria-label="Close diff"]');
         assert.equal(central(), null);
 
@@ -386,7 +430,7 @@ test("Git history shows full messages, metadata and files without stale commit r
           root.render(React.createElement(DockHarness, { key: directory, directory })),
         );
         await click(first);
-        await click(".git-dock-details .git-file:nth-of-type(2)");
+        await click(renamedSelector);
         const showMenu = async (row, keyboard) =>
           act(async () =>
             row.dispatchEvent(
@@ -408,10 +452,10 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(document.activeElement, renamedFile);
         await showMenu(renamedFile);
         await act(async () => menuButtons()[2].click());
-        assert.equal(copied.at(-1), String.raw`D:\workspace\repo\src\中文 file.ts`);
+        assert.equal(copied.at(-1), String.raw`D:\workspace\repo\src\main\中文 file.ts`);
         await showMenu(renamedFile);
         await act(async () => menuButtons()[0].click());
-        assert.deepEqual(opened, ["中文 file.ts"]);
+        assert.deepEqual(opened, ["main/中文 file.ts"]);
 
         const outside = right().querySelector('.git-file[title="new.txt"]');
         const middleClick = (row) =>
@@ -420,7 +464,7 @@ test("Git history shows full messages, metadata and files without stale commit r
           );
         await middleClick(renamedFile);
         await middleClick(outside);
-        assert.deepEqual(opened, ["中文 file.ts", "中文 file.ts"]);
+        assert.deepEqual(opened, ["main/中文 file.ts", "main/中文 file.ts"]);
         assert.equal(menuButtons().length, 0);
         await showMenu(outside);
         assert.equal(menuButtons()[0].disabled, true);
@@ -440,11 +484,11 @@ test("Git history shows full messages, metadata and files without stale commit r
         await click(historyRow(0));
         await showMenu(document.querySelector(historyRow(0)));
         await click('[role="menuitem"]');
-        assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
+        assert.equal(central().querySelector(".git-diff-path").textContent, files[1].path);
         assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').dataset.path,
-          files[0].path,
+          files[1].path,
         );
         await click(historyRow(2), { metaKey: true });
         assert.deepEqual(selectedSubjects(), [commits[0].subject, commits[2].subject]);
@@ -455,14 +499,14 @@ test("Git history shows full messages, metadata and files without stale commit r
         );
         assert.equal(right().querySelectorAll(".git-dock-commit-details article").length, 2);
         const folder = right().querySelector(".git-changes-tree summary");
-        assert.equal(folder.title, "src");
+        assert.equal(folder.title, "src/main");
         assert.equal(right().querySelectorAll(".git-file").length, 1);
         await click(".git-dock-details .git-file");
         assert.equal(central().querySelector(".git-file"), null);
         assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         assert.equal(
           right().querySelector('.git-file[aria-pressed="true"]').title,
-          "old.js → src/中文 file.ts",
+          "old.js → src/main/中文 file.ts",
         );
         assert.deepEqual(
           calls.filter((call) => call.command === "git_selection_diff").at(-1).args,
@@ -472,6 +516,7 @@ test("Git history shows full messages, metadata and files without stale commit r
             original: combinedFile.original,
             before: combinedFile.before,
             after: combinedFile.after,
+            fullFile: true,
           },
         );
         assert.match(

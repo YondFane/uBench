@@ -1329,6 +1329,9 @@ export const messages: Record<string, string> = {
   "{p0} 的差异": "Diff for {p0}",
   "复制 Diff": "Copy diff",
   "Git 文件头": "Git file header",
+  完整文件: "Full file",
+  "完整文件超出显示上限，已显示改动附近的代码。":
+    "The full file exceeds the display limit. Showing the lines around changes.",
   "切换统一 Diff": "Switch to unified diff",
   切换左右对比: "Switch to side-by-side diff",
   连线对比: "Linked diff",

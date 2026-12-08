@@ -255,14 +255,16 @@ fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String>
 pub struct Diff {
     text: String,
     truncated: bool,
+    full_file: bool,
 }
-fn diff(
+fn diff_patch(
     directory: &str,
     path: &str,
     mode: &str,
     reference: Option<&str>,
     original: Option<&str>,
-) -> Result<Diff, String> {
+    context: &str,
+) -> Result<Vec<u8>, String> {
     let root = root(directory)?;
     let bytes = match mode {
         "working" | "staged" => {
@@ -325,7 +327,13 @@ fn diff(
                     }
                 }
             } else {
-                let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
+                let mut args = vec![
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-color",
+                    context,
+                ];
                 if mode == "staged" {
                     args.push("--cached");
                 }
@@ -345,6 +353,7 @@ fn diff(
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-color",
+                    context,
                     "--no-renames",
                     &reference,
                     "--",
@@ -361,6 +370,7 @@ fn diff(
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-color",
+                    context,
                     &format!("{reference}...HEAD"),
                     "--",
                     path,
@@ -376,6 +386,7 @@ fn diff(
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-color",
+                context,
                 "--find-renames",
                 &reference,
                 "--",
@@ -388,15 +399,55 @@ fn diff(
         }
         _ => return Err("未知的 Diff 类型。".into()),
     };
-    Ok(format_diff(&bytes))
+    Ok(bytes)
+}
+
+fn diff(
+    directory: &str,
+    path: &str,
+    mode: &str,
+    reference: Option<&str>,
+    original: Option<&str>,
+    full_file: bool,
+) -> Result<Diff, String> {
+    load_diff(full_file, |context| {
+        diff_patch(directory, path, mode, reference, original, context)
+    })
+}
+
+const DIFF_LINE_LIMIT: usize = 10_000;
+
+fn load_diff(
+    full_file: bool,
+    patch: impl Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<Diff, String> {
+    if full_file {
+        // A context as large as the line limit covers any file that fits in the view.
+        // 上下文行数达到显示上限，即可覆盖能在视图中完整显示的文件。
+        let mut diff = format_diff(&patch(&format!("--unified={DIFF_LINE_LIMIT}"))?);
+        if !diff.truncated {
+            diff.full_file = true;
+            return Ok(diff);
+        }
+    }
+    let context = if full_file { "--unified=3" } else { "--patch" };
+    Ok(format_diff(&patch(context)?))
 }
 
 fn format_diff(bytes: &[u8]) -> Diff {
     let content = String::from_utf8_lossy(&bytes[..bytes.len().min(LIMIT)]);
     let mut lines = content.lines();
-    let text = lines.by_ref().take(10000).collect::<Vec<_>>().join("\n");
+    let text = lines
+        .by_ref()
+        .take(DIFF_LINE_LIMIT)
+        .collect::<Vec<_>>()
+        .join("\n");
     let truncated = bytes.len() > LIMIT || lines.next().is_some();
-    Diff { text, truncated }
+    Diff {
+        text,
+        truncated,
+        full_file: false,
+    }
 }
 #[derive(Serialize)]
 pub struct Commit {
@@ -1018,6 +1069,7 @@ pub async fn git_diff(
     mode: String,
     reference: Option<String>,
     original: Option<String>,
+    full_file: Option<bool>,
 ) -> Result<Diff, String> {
     tauri::async_runtime::spawn_blocking(move || {
         diff(
@@ -1026,6 +1078,7 @@ pub async fn git_diff(
             &mode,
             reference.as_deref(),
             original.as_deref(),
+            full_file.unwrap_or_default(),
         )
     })
     .await
@@ -2234,6 +2287,7 @@ mod tests {
             "reference-working",
             Some("refs/tags/comparison/base"),
             None,
+            false,
         )
         .unwrap()
         .text;
@@ -2246,16 +2300,75 @@ mod tests {
             "reference-working",
             Some("refs/tags/comparison/base"),
             None,
+            false,
         )
         .unwrap()
         .text
         .contains("Binary files"));
-        assert!(diff(directory, "untracked 中文.txt", "working", None, None)
-            .unwrap()
-            .text
-            .contains("+new text"));
+        assert!(diff(
+            directory,
+            "untracked 中文.txt",
+            "working",
+            None,
+            None,
+            false
+        )
+        .unwrap()
+        .text
+        .contains("+new text"));
         assert_eq!(run(directory, &["diff", "--cached"]).unwrap(), before);
     }
+    #[test]
+    fn full_file_diff_includes_first_and_last_lines_and_falls_back_for_large_files() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let path = temp.path().join("file.txt");
+        run(directory, &["config", "diff.context", "3"]).unwrap();
+        let numbered = |count| {
+            (1..=count)
+                .map(|line| format!("Line {line}\n"))
+                .collect::<String>()
+        };
+        let small = numbered(80);
+        let large = numbered(DIFF_LINE_LIMIT + 30);
+        std::fs::write(&path, &small).unwrap();
+        std::fs::write(temp.path().join("large.txt"), &large).unwrap();
+        run(directory, &["add", "--", "file.txt", "large.txt"]).unwrap();
+        fixture_commit(directory);
+        run(directory, &["tag", "base/full-file"]).unwrap();
+        std::fs::write(&path, small.replace("Line 40\n", "New line 40\n")).unwrap();
+
+        let result = diff(directory, "file.txt", "working", None, None, true).unwrap();
+        assert!(result.full_file && !result.truncated);
+        assert!(result.text.contains("@@ -1,80 +1,80 @@"));
+        assert!(result.text.contains("\n Line 1\n") && result.text.ends_with("\n Line 80"));
+        let compact = diff(directory, "file.txt", "working", None, None, false).unwrap();
+        assert!(!compact.full_file && !compact.text.contains("\n Line 1\n"));
+        run(directory, &["add", "--", "file.txt"]).unwrap();
+        for (mode, reference) in [
+            ("staged", None),
+            ("reference-working", Some("base/full-file")),
+        ] {
+            let result = diff(directory, "file.txt", mode, reference, None, true).unwrap();
+            assert!(result.full_file && result.text.ends_with("\n Line 80"));
+        }
+        fixture_commit(directory);
+        for (mode, reference) in [("commit", "HEAD"), ("compare", "base/full-file")] {
+            let result = diff(directory, "file.txt", mode, Some(reference), None, true).unwrap();
+            assert!(result.full_file && result.text.ends_with("\n Line 80"));
+        }
+
+        let final_line = format!("Line {}\n", DIFF_LINE_LIMIT + 30);
+        std::fs::write(
+            temp.path().join("large.txt"),
+            large.replace(&final_line, "New end\n"),
+        )
+        .unwrap();
+        let result = diff(directory, "large.txt", "working", None, None, true).unwrap();
+        assert!(!result.full_file && !result.truncated);
+        assert!(result.text.ends_with("\n+New end"));
+    }
+
     #[test]
     fn commit_files_preserve_rename_paths_and_open_a_single_rename_diff() {
         let temp = branch_fixture();
@@ -2288,15 +2401,18 @@ mod tests {
             "commit",
             Some("HEAD"),
             renamed.original.as_deref(),
+            false,
         )
         .unwrap()
         .text;
         assert!(patch.contains("rename from before.js\nrename to 新文档.md"));
         assert_eq!(patch.matches("diff --git ").count(), 1);
-        assert!(diff(directory, "file.txt", "commit", Some("HEAD"), None)
-            .unwrap()
-            .text
-            .contains("deleted file mode"));
+        assert!(
+            diff(directory, "file.txt", "commit", Some("HEAD"), None, false)
+                .unwrap()
+                .text
+                .contains("deleted file mode")
+        );
     }
     #[test]
     fn history_retains_multiline_messages_metadata_and_page_offsets() {
@@ -3090,11 +3206,11 @@ mod tests {
         run(directory, &["add", "."]).expect("stage");
         std::fs::write(root.join("file name"), "working\n").expect("file");
         let before = run(directory, &["ls-files", "--stage"]).expect("index");
-        assert!(diff(directory, "file name", "staged", None, None)
+        assert!(diff(directory, "file name", "staged", None, None, false)
             .expect("staged")
             .text
             .contains("+staged"));
-        assert!(diff(directory, "file name", "working", None, None)
+        assert!(diff(directory, "file name", "working", None, None, false)
             .expect("working")
             .text
             .contains("+working"));
@@ -3102,10 +3218,11 @@ mod tests {
             before,
             run(directory, &["ls-files", "--stage"]).expect("index")
         );
-        assert!(diff(directory, "../outside", "working", None, None).is_err());
+        assert!(diff(directory, "../outside", "working", None, None, false).is_err());
         assert!(revision(directory, "--output=/tmp/no").is_err());
         std::fs::write(root.join("new file"), "first\nlast").expect("untracked file");
-        let added = diff(directory, "new file", "working", None, None).expect("untracked diff");
+        let added =
+            diff(directory, "new file", "working", None, None, false).expect("untracked diff");
         assert!(added
             .text
             .contains("@@ -0,0 +1,2 @@\n+first\n+last\n\\ No newline at end of file"));

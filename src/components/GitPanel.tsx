@@ -89,6 +89,7 @@ export function GitPanel({
   onWorktreeCreated,
   changesOnly = false,
   comparison,
+  commitFilesView,
   checkoutRoot,
   commitDrafts,
   dirtyFiles,
@@ -112,6 +113,7 @@ export function GitPanel({
   onWorktreeCreated?: (root: string) => Promise<void>;
   changesOnly?: boolean;
   comparison?: GitComparison;
+  commitFilesView?: GitChangesView;
   checkoutRoot?: string;
   commitDrafts?: Map<string, GitCommitDraft>;
   dirtyFiles?: readonly { directory: string; path: string }[];
@@ -174,9 +176,16 @@ export function GitPanel({
   const showFileView = tab === "changes" || showCommitFiles;
   const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
+  const commitTreeView = commitComparison
+    ? (commitFilesView ?? (selectionFiles ? "tree" : "list")) === "tree"
+    : showCommitFiles && treeView;
   const commitTree = useMemo(
-    () => ((showCommitFiles && treeView) || selectionFiles ? changesTree(files) : null),
-    [files, showCommitFiles, treeView, selectionFiles],
+    () => (commitTreeView ? changesTree(files) : null),
+    [files, commitTreeView],
+  );
+  const orderedCommitFiles = useMemo(
+    () => (commitTree ? treeChanges(commitTree) : files),
+    [commitTree, files],
   );
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -240,7 +249,12 @@ export function GitPanel({
   const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
-  const [diff, setDiff] = useState<{ text: string; truncated: boolean } | null>(null);
+  const [diff, setDiff] = useState<{
+    text: string;
+    truncated: boolean;
+    full_file: boolean;
+  } | null>(null);
+  const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
   const compactLines = useMemo(() => compactDiffFileHeader(diffLines), [diffLines]);
@@ -257,7 +271,19 @@ export function GitPanel({
   const [activeBlock, setActiveBlock] = useState(0);
   const diffContentRef = useRef<GitDiffContentHandle>(null);
   const diffRegion = useRef<HTMLElement>(null);
-  const visibleDiffLines = showDiffFileHeader ? diffLines : compactLines;
+  const hideHunkHeader = diff?.full_file && !showDiffFileHeader && (sideBySide || showLinkedDiff);
+  const visibleDiffLines = useMemo(() => {
+    if (showDiffFileHeader) return diffLines;
+    if (hideHunkHeader) {
+      const header = compactLines.findIndex((line) => line.kind === "hunk");
+      if (
+        header >= 0 &&
+        !compactLines.some((line, index) => index > header && line.kind === "hunk")
+      )
+        return compactLines.filter((_, index) => index !== header);
+    }
+    return compactLines;
+  }, [showDiffFileHeader, diffLines, compactLines, hideHunkHeader]);
   const layout = useMemo(() => linkedDiffLayout(visibleDiffLines), [visibleDiffLines]);
   const blockCount = layout.blocks.length;
   const canLink = blockCount > 0;
@@ -267,7 +293,7 @@ export function GitPanel({
   const currentBlock = Math.min(activeBlock, blockCount - 1);
   useEffect(
     () => setActiveBlock(0),
-    [selection?.path, selection?.mode, sideBySide, showLinkedDiff],
+    [selection?.path, selection?.mode, sideBySide, showLinkedDiff, showFullFile],
   );
   const [diffFocused, setDiffFocused] = useState(false);
   const closeDiff = useCallback(() => {
@@ -587,11 +613,11 @@ export function GitPanel({
     setError("");
   }, [tab, base, commit, preview.full_name, workingReference, requestedFile]);
   useEffect(() => {
-    if (commitComparison && !requestedFile && files[0]) {
-      const first = files[0].path;
+    if (commitComparison && !requestedFile && orderedCommitFiles[0]) {
+      const first = orderedCommitFiles[0].path;
       setSelection((current) => current ?? { path: first, mode: "commit" });
     }
-  }, [commitComparison, files, requestedFile]);
+  }, [commitComparison, orderedCommitFiles, requestedFile]);
   useEffect(() => {
     if (commitComparison && selection) diffRegion.current?.focus({ preventScroll: true });
   }, [commitComparison, selection]);
@@ -697,16 +723,18 @@ export function GitPanel({
     }
     const scopedFile = selectionFiles?.find((file) => file.path === selection.path);
     (scopedFile
-      ? invoke<{ text: string; truncated: boolean }>("git_selection_diff", {
+      ? invoke<NonNullable<typeof diff>>("git_selection_diff", {
           directory,
           path: scopedFile.path,
           original: scopedFile.original,
           before: scopedFile.before,
           after: scopedFile.after,
+          fullFile: showFullFile,
         })
-      : invoke<{ text: string; truncated: boolean }>("git_diff", {
+      : invoke<NonNullable<typeof diff>>("git_diff", {
           directory,
           ...selection,
+          fullFile: showFullFile,
           ...(commitOriginal ? { original: commitOriginal } : {}),
           reference:
             tab === "compare"
@@ -749,6 +777,7 @@ export function GitPanel({
     diffRefresh,
     workingComparisonReference,
     selectionFiles,
+    showFullFile,
   ]);
   const navigableFiles =
     tab === "changes"
@@ -765,7 +794,7 @@ export function GitPanel({
             mode: "working",
           })),
         ]
-      : (commitTree ? treeChanges(commitTree) : files).map((change) => ({
+      : orderedCommitFiles.map((change) => ({
           path: change.path,
           mode:
             tab === "compare"
@@ -1121,6 +1150,22 @@ export function GitPanel({
               <ToolbarIcon name="info" />
             </button>
           )}
+          {(canLink || !diff) && (
+            <button
+              type="button"
+              className="git-diff-compact-action"
+              title={tx("完整文件")}
+              aria-label={tx("完整文件")}
+              aria-pressed={showFullFile}
+              onClick={() => {
+                setDiff(null);
+                setShowFullFile((value) => !value);
+              }}
+            >
+              <ToolbarIcon name="quick" />
+              <span>{tx("完整文件")}</span>
+            </button>
+          )}
           {canLink && (
             <button
               type="button"
@@ -1246,6 +1291,11 @@ export function GitPanel({
       </header>
       {diff ? (
         <>
+          {showFullFile && diff.full_file === false && (
+            <p className="inspector-message">
+              {tx("完整文件超出显示上限，已显示改动附近的代码。")}
+            </p>
+          )}
           {diff.truncated && (
             <p className="inspector-message">{tx("Diff 较大，仅显示前 2 MB 或 10,000 行。")}</p>
           )}

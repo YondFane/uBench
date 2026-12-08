@@ -7811,6 +7811,13 @@ button:hover:not(:disabled) > .close-icon > circle {
   white-space: nowrap;
   color: var(--ui-muted);
 }
+.git-dock-history-header .git-dock-file-view {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 20px;
+  margin-inline-start: auto;
+  padding: 2px 4px;
+}
 .git-dock-history-header input {
   flex: 0 1 min(210px, 48%);
   min-width: 42px;
