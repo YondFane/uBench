@@ -1340,6 +1340,7 @@ export const messages: Record<string, string> = {
   "改动 {p0} / {p1}": "Change {p0} of {p1}",
   "新增 {p0} 行": "Lines added: {p0}",
   "删除 {p0} 行": "Lines removed: {p0}",
+  跳到源文件: "Jump to Source",
   上一个文件: "Previous file",
   下一个文件: "Next file",
   全展示: "Expand diff",

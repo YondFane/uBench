@@ -2755,10 +2755,10 @@ export function App() {
     setGitComparison({ directory: fileDirectory, request });
     setGitDiffSource("comparison");
   }
-  function openGitFile(path: string) {
+  function openGitFile(path: string, line?: number) {
     if (gitDockVisible) setRunDockExpanded(false);
     setGitDiffSource(null);
-    void editor.open(fileDirectory, path);
+    void editor.open(fileDirectory, path, line);
   }
   function closeGitComparison() {
     setGitComparison(null);
@@ -4309,6 +4309,7 @@ export function App() {
                 expanded={false}
                 disabled={editor.transitioning || editor.pending || gitBusy}
                 onOpenFile={openGitFile}
+                mac={runtime?.platform === "macos"}
                 onExpandedChange={() => {}}
               />
             )}
@@ -4620,6 +4621,7 @@ export function App() {
           onExpandedChange={changeGitExpanded}
           onDiffPathChange={setGitDiffPath}
           onOpenFile={openGitFile}
+          mac={runtime?.platform === "macos"}
           headerActions={<strong>{tx("变更")}</strong>}
           changesOnly
           commitDrafts={gitCommitDrafts.current}

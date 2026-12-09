@@ -23,7 +23,10 @@ import {
 } from "../lib/git-diff";
 import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
-export type GitDiffContentHandle = { jump: (index: number) => void };
+export type GitDiffContentHandle = {
+  jump: (index: number) => void;
+  sourceLine: () => number | undefined;
+};
 const diffStyles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
 const minimumSplit = 20;
 const maximumSplit = 80;
@@ -134,13 +137,19 @@ function CodeCell({
   line,
   side,
   tokens,
+  sourceLine,
 }: {
   line?: DiffCodeLine;
   side?: "before" | "after";
   tokens?: DiffToken[];
+  sourceLine?: number;
 }) {
   return (
-    <td className={line ? `diff-${line.kind}` : "diff-empty"} data-side={side}>
+    <td
+      className={line ? `diff-${line.kind}` : "diff-empty"}
+      data-side={side}
+      data-source-line={sourceLine}
+    >
       <div className="git-diff-line">
         {side !== "after" && <span className="git-diff-number">{line?.oldLine}</span>}
         {side !== "before" && <span className="git-diff-number">{line?.newLine}</span>}
@@ -178,6 +187,7 @@ export const GitDiffContent = memo(function GitDiffContent({
   layout,
   linked,
   onActiveBlock,
+  sourceLines,
   split,
   wrap,
   light,
@@ -190,6 +200,7 @@ export const GitDiffContent = memo(function GitDiffContent({
   layout: LinkedDiffLayout;
   linked: boolean;
   onActiveBlock?: (index: number) => void;
+  sourceLines: ReadonlyMap<DiffCodeLine, number>;
   split: RefObject<number>;
   wrap: boolean;
   light: boolean;
@@ -249,6 +260,10 @@ export const GitDiffContent = memo(function GitDiffContent({
   }, [lines]);
 
   const viewport = useRef<HTMLDivElement>(null);
+  const pickedSource = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    pickedSource.current = undefined;
+  }, [sourceLines]);
   const linkedRef = useRef<GitLinkedDiffHandle>(null);
   const pendingJump = useRef<number | undefined>(undefined);
   const scrollbar = useRef<HTMLInputElement>(null);
@@ -262,10 +277,24 @@ export const GitDiffContent = memo(function GitDiffContent({
     );
   }
 
+  function visibleSourceLine(view: HTMLElement, top: number) {
+    const rows = view.querySelectorAll<HTMLElement>("[data-source-line]");
+    if (!rows.length) return undefined;
+    let lo = 0;
+    let hi = rows.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (rows[mid].getBoundingClientRect().bottom > top) hi = mid;
+      else lo = mid + 1;
+    }
+    return Number(rows[lo].dataset.sourceLine);
+  }
+
   useImperativeHandle(
     ref,
     () => ({
       jump(index) {
+        pickedSource.current = undefined;
         if (linked) {
           linkedRef.current?.jump(index);
           return;
@@ -280,6 +309,19 @@ export const GitDiffContent = memo(function GitDiffContent({
         );
         if (view.scrollTop !== previous) pendingJump.current = view.scrollTop;
         onActiveBlock?.(index);
+      },
+      sourceLine() {
+        if (pickedSource.current !== undefined) return pickedSource.current;
+        const view = viewport.current;
+        if (!view) return undefined;
+        if (!linked) return visibleSourceLine(view, navigationTop(view));
+        for (const side of ["after", "before"]) {
+          const pane = view.querySelector<HTMLElement>(`.git-linked-pane[data-side="${side}"]`);
+          if (!pane) continue;
+          const line = visibleSourceLine(pane, pane.getBoundingClientRect().top + navigationInset);
+          if (line !== undefined) return line;
+        }
+        return undefined;
       },
     }),
     [linked, onActiveBlock],
@@ -404,6 +446,14 @@ export const GitDiffContent = memo(function GitDiffContent({
             "--git-diff-split": split.current,
           } as CSSProperties
         }
+        onClick={(event) => {
+          if (!(event.target instanceof HTMLElement)) return;
+          const cell = event.target.closest<HTMLElement>("[data-source-line]");
+          if (cell) pickedSource.current = Number(cell.dataset.sourceLine);
+        }}
+        onScrollCapture={() => {
+          pickedSource.current = undefined;
+        }}
         onScroll={
           linked
             ? undefined
@@ -440,7 +490,12 @@ export const GitDiffContent = memo(function GitDiffContent({
               renderLine={(line, side, index) =>
                 isDiffCodeLine(line) ? (
                   <tr key={index}>
-                    <CodeCell line={line} side={side} tokens={highlights?.[side].get(line)} />
+                    <CodeCell
+                      line={line}
+                      side={side}
+                      tokens={highlights?.[side].get(line)}
+                      sourceLine={sourceLines.get(line)}
+                    />
                   </tr>
                 ) : (
                   headerRow(line.kind, line.text, index, 1)
@@ -477,11 +532,13 @@ export const GitDiffContent = memo(function GitDiffContent({
                         line={row.left}
                         side="before"
                         tokens={row.left && highlights?.before.get(row.left)}
+                        sourceLine={row.left && sourceLines.get(row.left)}
                       />
                       <CodeCell
                         line={row.right}
                         side="after"
                         tokens={row.right && highlights?.after.get(row.right)}
+                        sourceLine={row.right && sourceLines.get(row.right)}
                       />
                     </tr>
                   ) : (
@@ -500,6 +557,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                   <tr key={index} data-change-block={changeStarts.get(line)}>
                     <CodeCell
                       line={line}
+                      sourceLine={sourceLines.get(line)}
                       tokens={(line.kind === "removed"
                         ? highlights?.before
                         : highlights?.after

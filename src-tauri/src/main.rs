@@ -569,6 +569,7 @@ fn main() {
             git::git_rollback_file,
             git::git_rollback_files,
             git::git_diff,
+            git::source::git_source_line,
             git::git_history,
             git::blame::git_line_blame,
             git::git_files,

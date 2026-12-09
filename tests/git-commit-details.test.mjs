@@ -52,6 +52,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   const calls = [];
   const copied = [];
   const opened = [];
+  const sourceOpened = [];
   let checkoutRoot;
   let pending;
   let comparisonHead;
@@ -108,6 +109,7 @@ test("Git history shows full messages, metadata and files without stale commit r
     }
     if (command === "git_selection_files")
       return args.commits.includes(commits[0].id) ? [combinedFile] : [];
+    if (command === "git_source_line") return args.line + 4;
     if (command === "git_selection_diff")
       return { text: "@@ -1 +1 @@\n-before\n+combined file diff", truncated: false };
     if (command === "git_diff")
@@ -289,7 +291,7 @@ test("Git history shows full messages, metadata and files without stale commit r
                 onCloseComparison: () => setComparison(undefined),
                 expanded: false,
                 onExpandedChange: noop,
-                onOpenFile: (path) => opened.push(path),
+                onOpenFile: (path, line) => sourceOpened.push({ path, line }),
               }),
           );
         }
@@ -387,6 +389,25 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(central().querySelector(".diff-hunk"), null);
         assert.match(central().textContent, /first unchanged line/);
         assert.match(central().textContent, /last unchanged line/);
+        await click('.git-linked-pane[data-side="after"] [data-source-line="3"]');
+        await click('.git-comparison-view [aria-label="Jump to Source"]');
+        assert.deepEqual(calls.filter(({ command }) => command === "git_source_line").at(-1).args, {
+          directory: "/repo",
+          path: files[1].path,
+          line: 3,
+          reference: commits[0].id,
+          fromIndex: false,
+        });
+        assert.deepEqual(sourceOpened.at(-1), { path: files[1].path, line: 7 });
+        const shortcut = new window.KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        await act(async () => central().querySelector(".git-linked-pane").dispatchEvent(shortcut));
+        assert.equal(shortcut.defaultPrevented, true);
+        assert.deepEqual(sourceOpened.at(-1), { path: files[1].path, line: 7 });
         await click('.git-comparison-view [aria-label="Full file"]');
         assert.equal(
           calls.filter((call) => call.command === "git_diff").at(-1).args.fullFile,

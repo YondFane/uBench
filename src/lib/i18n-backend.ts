@@ -175,6 +175,8 @@ export const backendMessages: Record<string, string> = {
   "项目目录包含无法显示的字符。": "The project directory contains unrepresentable characters.",
   "文件在磁盘上已变化，请重新读取。": "The file changed on disk. Reload it to continue.",
   "搜索内容过长。": "Search text is too long.",
+  "无法打开工作区中的源文件。": "The source file cannot be opened in the working tree.",
+  "源文件差异过大，无法定位行号。": "The working tree diff is too large to locate the line.",
   "文件不在仓库中。": "The file is not in the repository.",
   "文件不是 UTF-8 文本，无法在此编辑。": "This file is not UTF-8 text and cannot be edited here.",
   "文件列表过大，请在终端中查看。": "The file list is too large. View it in a terminal.",

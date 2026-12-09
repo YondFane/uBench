@@ -71,6 +71,40 @@ export function parseGitDiff(text: string): DiffLine[] {
   return rows;
 }
 
+export function diffSourceLines(lines: readonly DiffLine[]): Map<DiffCodeLine, number> {
+  const locations = new Map<DiffCodeLine, number>();
+  let next = 1;
+  const removed: DiffCodeLine[] = [];
+  const added: number[] = [];
+  function settle() {
+    for (const [index, line] of removed.entries())
+      locations.set(line, added[Math.min(index, added.length - 1)] ?? next);
+    removed.length = 0;
+    added.length = 0;
+  }
+  for (const line of lines) {
+    if (line.kind === "removed") {
+      removed.push(line);
+    } else if (line.kind === "added") {
+      const position = line.newLine ?? next;
+      locations.set(line, position);
+      added.push(position);
+    } else if (line.kind !== "no-newline") {
+      settle();
+      if (line.kind === "context") {
+        const position = line.newLine ?? next;
+        locations.set(line, position);
+        next = position + 1;
+      } else if (line.kind === "hunk") {
+        const range = / \+(\d+)(?:,(\d+))? @@/.exec(line.text);
+        if (range) next = Math.max(1, Number(range[1]) + Number(range[2] === "0"));
+      }
+    }
+  }
+  settle();
+  return locations;
+}
+
 export function compactDiffFileHeader(lines: readonly DiffLine[]): readonly DiffLine[] {
   const firstHunk = lines.findIndex((line) => line.kind === "hunk");
   if (

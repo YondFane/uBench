@@ -18,6 +18,7 @@ import {
 import { openFilePath } from "../lib/file-document";
 import {
   compactDiffFileHeader,
+  diffSourceLines,
   hasCurrentWorkingDiff,
   isStaleWorkingDiffError,
   linkedDiffLayout,
@@ -79,6 +80,7 @@ export function GitPanel({
   onDiffPathChange,
   onCloseComparison,
   onOpenFile,
+  mac = false,
   onExpandedChange,
   disabled = false,
   beforeMutation = (action) => void action(),
@@ -102,7 +104,8 @@ export function GitPanel({
   diffTarget?: HTMLElement | null;
   onDiffPathChange?: (path: string | null) => void;
   onCloseComparison?: () => void;
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
+  mac?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   disabled?: boolean;
   beforeMutation?: GitMutationGuard;
@@ -257,6 +260,7 @@ export function GitPanel({
   const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
+  const sourceLines = useMemo(() => diffSourceLines(diffLines), [diffLines]);
   const compactLines = useMemo(() => compactDiffFileHeader(diffLines), [diffLines]);
   const [showDiffFileHeader, setShowDiffFileHeader] = useState(false);
   const [preferredSideBySide, setPreferredSideBySide] = useState(false);
@@ -308,6 +312,8 @@ export function GitPanel({
   }, [commitComparison, onCloseComparison, onExpandedChange]);
   useImperativeHandle(ref, () => ({ closeDiff }), [closeDiff]);
   const [error, setError] = useState("");
+  const [sourceError, setSourceError] = useState("");
+  const sourceRequest = useRef(0);
   const [actionError, setActionError] = useState("");
   const [viewError, setViewError] = useState("");
   const [mutating, setMutating] = useState(false);
@@ -711,6 +717,7 @@ export function GitPanel({
       : null;
   useEffect(() => {
     const current = ++request.current;
+    setSourceError("");
     if (!selection) setDiff(null);
     if (!selection) return;
     if (
@@ -819,21 +826,82 @@ export function GitPanel({
     const next = currentBlock + offset;
     if (currentBlock >= 0 && next >= 0 && next < blockCount) diffContentRef.current?.jump(next);
   }
+  const sourcePath =
+    selection && menuRoot ? gitFilePath(directory, menuRoot, selection.path) : null;
+  const sourceChange = (tab === "changes" ? scopedChanges : files).find(
+    (change) => change.path === selection?.path,
+  );
+  const sourceDeleted =
+    selection?.mode === "working" ? sourceChange?.working === "D" : sourceChange?.index === "D";
+  const canOpenSource = !!(
+    onOpenFile &&
+    sourcePath !== null &&
+    sourceLines.size &&
+    !sourceDeleted &&
+    !disabled &&
+    !mutating &&
+    !branchBusy &&
+    !confirmation
+  );
+  const jumpKey = mac ? "Meta+ArrowDown" : "Control+ArrowDown";
+  async function jumpToSource() {
+    if (!canOpenSource || !selection || sourcePath === null || !onOpenFile) return;
+    const line = diffContentRef.current?.sourceLine();
+    if (line === undefined) return;
+    const requestId = ++sourceRequest.current;
+    const diffRequest = request.current;
+    const scopedFile = selectionFiles?.find((file) => file.path === selection.path);
+    const reference =
+      selection.mode === "commit"
+        ? scopedFile
+          ? scopedFile.after
+          : commitReference
+        : selection.mode === "compare"
+          ? "HEAD"
+          : null;
+    setSourceError("");
+    try {
+      const mapped = await invoke<number>("git_source_line", {
+        directory,
+        path: selection.path,
+        line,
+        reference: reference ?? null,
+        fromIndex: selection.mode === "staged",
+      });
+      if (request.current === diffRequest && sourceRequest.current === requestId) {
+        onOpenFile(sourcePath, mapped);
+      }
+    } catch (reason) {
+      if (request.current === diffRequest && sourceRequest.current === requestId)
+        setSourceError(String(reason));
+    }
+  }
+
   function diffShortcut(event: KeyboardEvent<HTMLElement>) {
     if (
       !selection ||
       menu ||
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
-      !event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
       event.shiftKey ||
       !(event.target instanceof HTMLElement) ||
       !event.target.closest(".git-diff, .git-file")
     )
       return;
     const key = event.key;
+    if (
+      key === "ArrowDown" &&
+      !event.altKey &&
+      (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+      event.target.closest(".git-diff") &&
+      canOpenSource
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      void jumpToSource();
+      return;
+    }
+    if (!event.altKey || event.ctrlKey || event.metaKey) return;
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1230,6 +1298,17 @@ export function GitPanel({
             </div>
           )}
           <button
+            type="button"
+            className="icon-button"
+            title={`${tx("跳到源文件")} (${mac ? "⌘↓" : "Ctrl+↓"})`}
+            aria-label={tx("跳到源文件")}
+            aria-keyshortcuts={jumpKey}
+            disabled={!canOpenSource}
+            onClick={() => void jumpToSource()}
+          >
+            <ToolbarIcon name="edit" />
+          </button>
+          <button
             className="icon-button"
             title={`${tx("上一个文件")} (Alt+←)`}
             aria-label={tx("上一个文件")}
@@ -1289,6 +1368,11 @@ export function GitPanel({
           </button>
         </div>
       </header>
+      {sourceError && (
+        <p className="inspector-message" role="alert">
+          {localizeMessage(sourceError)}
+        </p>
+      )}
       {diff ? (
         <>
           {showFullFile && diff.full_file === false && (
@@ -1305,6 +1389,7 @@ export function GitPanel({
               key={JSON.stringify([selection.path, selection.mode, !!linked, sideBySide])}
               path={selection.path}
               lines={visibleDiffLines}
+              sourceLines={sourceLines}
               patchLength={patch.length}
               sideBySide={sideBySide}
               split={diffSplit}

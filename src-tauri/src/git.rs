@@ -10,6 +10,7 @@ pub(crate) mod blame;
 pub(crate) mod commit;
 pub(crate) mod rewrite;
 pub(crate) mod selection;
+pub(crate) mod source;
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     run_command(git_command(directory, arguments))

@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # uBench feature guide
@@ -2091,6 +2091,12 @@ current file in all three views. Alt+← and Alt+→ switch to the previous or n
 list. On macOS, use Option in place of Alt. Hover over the toolbar navigation buttons to see their
 shortcuts.
 
+Click a line in a text diff and choose **Jump to Source** from the toolbar to open the working
+copy at the corresponding line. With no line clicked, the command uses the current scroll
+position. Use Command+↓ on macOS or Ctrl+↓ on Windows and Linux while the diff has focus. For
+staged and historical versions, the editor adjusts the line to account for changes in the
+working tree. Jump to Source is unavailable for binary diffs and files deleted by the change.
+
 Side-by-side and linked diffs place the before and after line numbers between the code columns. Drag
 the middle divider to resize the columns, or double-click it to restore equal widths. The split
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
@@ -2111,6 +2117,11 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- An isolated Linux desktop with a real Git repository verified that the button and Ctrl+↓
+  open the editor at the matching working-tree line after an insertion shifts a historical
+  line. Automated tests also cover staged line mapping and navigation from deleted lines.
+  Native macOS and Windows checks are pending.
 
 - A real Git fixture verifies the first and last unchanged lines across working, staged, branch
   and commit diffs. It also verifies that compact fallback retains a change near the end of a large

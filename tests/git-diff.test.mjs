@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   compactDiffFileHeader,
+  diffSourceLines,
   hasCurrentWorkingDiff,
   highlightDiffLines,
   isStaleWorkingDiffError,
@@ -47,6 +48,17 @@ test("aligns unequal replacements and preserves context line numbers", () => {
   assert.equal(rows[3].right.newLine, 10);
   assert.equal(rows[4].left.oldLine, 7);
   assert.equal(rows[4].right.newLine, 11);
+});
+
+test("source locations pair replaced lines and anchor pure deletions", () => {
+  const lines = parseGitDiff(
+    "@@ -10,4 +14,3 @@\n head\n-before one\n-before two\n+after\n tail\n@@ -20,2 +22,0 @@\n-gone\n-also gone",
+  );
+  const result = diffSourceLines(lines);
+  assert.deepEqual(
+    [...lines.map((line) => result.get(line))],
+    [undefined, 14, 15, 15, 15, 16, undefined, 23, 23],
+  );
 });
 
 test("linked layout keeps unequal replacements, insertions and deletions in their own panes", () => {
