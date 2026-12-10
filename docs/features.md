@@ -59,8 +59,11 @@ links.
 `README.zh-CN.md` in feature coverage, downloads and workflow screenshots. The READMEs link to
 detailed guides for projects, search and files, Git, build and run, remote access and data.
 
-The desktop icon, tray, README, website favicon and sharing card use the same red U on a black
-tile. The tray adds a status badge when tasks are working, complete or need attention.
+The desktop icon, README, website favicon and sharing card use a folded red U on a dark tile. The
+tray uses the same shape on a transparent background. A dot marks running tasks, a check marks
+completion and a diamond marks tasks that need attention. The macOS menu bar tints the glyph and
+status marker to match its background. The Windows tray uses the system taskbar theme for the glyph
+and shows blue, green and amber status markers.
 
 The workspace and workflow screenshots show the Linux desktop app with the Harbor API sample
 project. The screenshots, video and editable sharing card live in `site/media/`. GitHub's repository
@@ -99,8 +102,9 @@ establish hosted Pages deployment or desktop runtime acceptance.
   widths. Website tests cover language switching, the illustrated tabs and palettes, installation
   tabs and release links. The screenshots and tour document the application using sample data.
 
-- Chromium visual checks cover the icon from 16 to 64 pixels on light and dark backgrounds. The
-  Windows ICO and macOS ICNS sizes were decoded, and Linux backend tests verified the tray badges.
+- The isolated Linux app loaded the new window icon. The Windows ICO and macOS ICNS sizes were
+  decoded, and backend tests on Linux verified all four tray silhouettes and both color palettes.
+  Native Windows and macOS tray checks are pending.
 
 ## Installation
 

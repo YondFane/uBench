@@ -8,11 +8,13 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
+#[cfg(windows)]
+mod windows_appearance;
+
 const TRAY_ID: &str = "uterm-tasks";
 const OPEN_ID: &str = "taskbar-open";
 const QUIT_ID: &str = "taskbar-quit";
 const AUTOSTART_ID: &str = "taskbar-autostart";
-const BRAND_ICON: Image<'static> = tauri::include_image!("icons/32x32.png");
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -292,44 +294,44 @@ fn menu(
     Ok((menu, sessions))
 }
 
-fn icon(status: AggregateStatus) -> Image<'static> {
-    let side = BRAND_ICON.width() as usize;
-    let mut pixels = BRAND_ICON.rgba().to_vec();
-    let paint = |pixels: &mut [u8], x: usize, y: usize, color: [u8; 4]| {
-        let offset = (y * side + x) * 4;
-        pixels[offset..offset + 4].copy_from_slice(&color);
-    };
-    if status == AggregateStatus::Done {
-        let frame = [106, 224, 145, 255];
-        for edge in 1..3 {
-            for coordinate in edge..(side - edge) {
-                paint(&mut pixels, coordinate, edge, frame);
-                paint(&mut pixels, coordinate, side - edge - 1, frame);
-                paint(&mut pixels, edge, coordinate, frame);
-                paint(&mut pixels, side - edge - 1, coordinate, frame);
-            }
+fn icon(status: AggregateStatus, light: bool) -> Image<'static> {
+    let image = match (status, light) {
+        (AggregateStatus::Idle, true) => tauri::include_image!("icons/tray/light-idle.png"),
+        (AggregateStatus::Idle, false) => tauri::include_image!("icons/tray/dark-idle.png"),
+        (AggregateStatus::Working, true) => tauri::include_image!("icons/tray/light-working.png"),
+        (AggregateStatus::Working, false) => tauri::include_image!("icons/tray/dark-working.png"),
+        (AggregateStatus::Done, true) => tauri::include_image!("icons/tray/light-done.png"),
+        (AggregateStatus::Done, false) => tauri::include_image!("icons/tray/dark-done.png"),
+        (AggregateStatus::Attention, true) => {
+            tauri::include_image!("icons/tray/light-attention.png")
         }
-    }
-    let badge = match status {
-        AggregateStatus::Idle => None,
-        AggregateStatus::Working => Some([134, 184, 231, 255]),
-        AggregateStatus::Done => Some([106, 199, 137, 255]),
-        AggregateStatus::Attention => Some([232, 180, 107, 255]),
-    };
-    if let Some(color) = badge {
-        for y in 0..13 {
-            for x in 19..32 {
-                let distance = (x as isize - 25).pow(2) + (y as isize - 6).pow(2);
-                if distance <= 42 {
-                    paint(&mut pixels, x, y, [0, 0, 0, 0]);
-                }
-                if distance <= 25 {
-                    paint(&mut pixels, x, y, color);
-                }
-            }
+        (AggregateStatus::Attention, false) => {
+            tauri::include_image!("icons/tray/dark-attention.png")
         }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        // AppKit tints the black template to match the menu bar's actual background.
+        // AppKit 会为黑色模板着色，以匹配菜单栏的实际背景。
+        let mut pixels = image.rgba().to_vec();
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel[..3].fill(0);
+        }
+        Image::new_owned(pixels, image.width(), image.height())
     }
-    Image::new_owned(pixels, BRAND_ICON.width(), BRAND_ICON.height())
+    #[cfg(not(target_os = "macos"))]
+    image
+}
+
+fn light_theme() -> bool {
+    #[cfg(windows)]
+    {
+        windows_appearance::light_theme()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 fn tooltip(snapshot: &Snapshot) -> String {
@@ -460,10 +462,12 @@ fn handle_menu(app: &tauri::AppHandle, item_id: &str) {
 pub fn install(app: &mut tauri::App) -> tauri::Result<()> {
     let snapshot = default_snapshot();
     let (menu, _) = menu(app.handle(), &snapshot)?;
+    let light = light_theme();
     TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .icon(icon(snapshot.status))
+        .icon(icon(snapshot.status, light))
+        .icon_as_template(cfg!(target_os = "macos"))
         .tooltip(tooltip(&snapshot))
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| {
@@ -477,6 +481,8 @@ pub fn install(app: &mut tauri::App) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    #[cfg(windows)]
+    windows_appearance::watch(app.handle().clone(), light);
     request_autostart(app.handle(), AutostartRequest::Read);
     Ok(())
 }
@@ -501,8 +507,11 @@ pub fn taskbar_sync(
     let (menu, sessions) = menu(&app, &snapshot).map_err(|error| error.to_string())?;
     tray.set_menu(Some(menu))
         .map_err(|error| error.to_string())?;
-    tray.set_icon(Some(icon(snapshot.status)))
-        .map_err(|error| error.to_string())?;
+    tray.set_icon_with_as_template(
+        Some(icon(snapshot.status, light_theme())),
+        cfg!(target_os = "macos"),
+    )
+    .map_err(|error| error.to_string())?;
     tray.set_tooltip(Some(tooltip(&snapshot)))
         .map_err(|error| error.to_string())?;
     *state.sessions.lock().map_err(|error| error.to_string())? = sessions;
@@ -627,23 +636,71 @@ mod tests {
     }
 
     #[test]
-    fn tray_icons_keep_the_brand_and_task_status_badges() {
-        let idle = icon(AggregateStatus::Idle);
-        assert_eq!((idle.width(), idle.height()), (32, 32));
-        assert_eq!(idle.rgba(), BRAND_ICON.rgba());
-        let brand_pixel = (14 * 32 + 8) * 4;
-        let badge_pixel = (6 * 32 + 25) * 4;
-        for (status, badge) in [
-            (AggregateStatus::Working, [134, 184, 231, 255]),
-            (AggregateStatus::Done, [106, 199, 137, 255]),
-            (AggregateStatus::Attention, [232, 180, 107, 255]),
+    fn tray_icons_are_transparent_and_distinguish_each_status_by_shape() {
+        let statuses = [
+            AggregateStatus::Idle,
+            AggregateStatus::Working,
+            AggregateStatus::Done,
+            AggregateStatus::Attention,
+        ];
+        let masks = |light| {
+            statuses.map(|status| {
+                let image = icon(status, light);
+                assert_eq!((image.width(), image.height()), (32, 32));
+                assert_eq!(image.rgba()[3], 0);
+                assert!(image.rgba().chunks_exact(4).any(|pixel| pixel[3] == 255));
+                #[cfg(target_os = "macos")]
+                assert!(image
+                    .rgba()
+                    .chunks_exact(4)
+                    .all(|pixel| pixel[..3] == [0; 3]));
+                image
+                    .rgba()
+                    .chunks_exact(4)
+                    .map(|pixel| pixel[3] >= 128)
+                    .collect::<Vec<_>>()
+            })
+        };
+        let light = masks(true);
+        assert_eq!(light, masks(false));
+        assert_eq!(light.iter().collect::<HashSet<_>>().len(), statuses.len());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn tray_icons_use_contrasting_ink_and_colored_badges_for_both_themes() {
+        for (light, ink, working, done, attention) in [
+            (
+                true,
+                [27, 33, 41],
+                [40, 91, 194],
+                [18, 114, 68],
+                [157, 86, 9],
+            ),
+            (
+                false,
+                [245, 245, 248],
+                [151, 185, 255],
+                [124, 228, 169],
+                [255, 194, 125],
+            ),
         ] {
-            let image = icon(status);
-            assert_eq!(
-                image.rgba()[brand_pixel..brand_pixel + 4],
-                idle.rgba()[brand_pixel..brand_pixel + 4],
-            );
-            assert_eq!(image.rgba()[badge_pixel..badge_pixel + 4], badge);
+            for (status, color) in [
+                (AggregateStatus::Idle, ink),
+                (AggregateStatus::Working, working),
+                (AggregateStatus::Done, done),
+                (AggregateStatus::Attention, attention),
+            ] {
+                let image = icon(status, light);
+                let has_opaque_color = |rgb| {
+                    image
+                        .rgba()
+                        .chunks_exact(4)
+                        .any(|pixel| pixel[3] == 255 && pixel[..3] == rgb)
+                };
+                assert!(has_opaque_color(ink));
+                assert!(has_opaque_color(color));
+            }
         }
     }
 }

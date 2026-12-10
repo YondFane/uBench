@@ -1,6 +1,6 @@
 [package]
 name = "uterm"
-version = "1.0.53"
+version = "1.0.54"
 edition = "2021"
 publish = false
 description = "uBench cross-platform desktop client"
@@ -59,4 +59,4 @@ tauri-plugin-autostart = "=2.5.1"
 security-framework = "3.7"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading"] }
