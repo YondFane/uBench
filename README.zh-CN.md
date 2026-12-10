@@ -81,7 +81,7 @@ Worktree 可以保留自己的会话。终端支持分屏，重新打开应用�
 ### 项目搜索与文件
 
 点击顶栏的「项目搜索」，或按 `Cmd+Shift+F`（macOS）或
-`Ctrl+Alt+F`（Windows、Linux），在当前项目或 Worktree 中查找内容与文件名。支持按文件模式筛选，匹配结果和只读预览均有语法高亮。按回车可打开选中的代码行。
+`Ctrl+Alt+F`（Windows、Linux），在当前项目或 Worktree 中查找内容与文件名。支持按文件模式筛选，匹配结果和只读预览均有语法高亮。按回车可打开选中的代码行。拖动标题栏可移动窗口，拖动右下角可调整大小，拖动分隔线可调整结果和预览的高度。
 [项目搜索指南](docs/features.zh-CN.md#项目搜索)
 
 ![搜索 load_workspace 时，高亮的 Python 匹配结果与对应行的代码预览](site/media/project-search.png)

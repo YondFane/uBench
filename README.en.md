@@ -103,7 +103,8 @@ Claude Code and Codex skills and rules.
 Open **Project search** from the top bar. On macOS use `Cmd+Shift+F`, and on Windows or Linux use
 `Ctrl+Alt+F`. Search file contents or names in the current project or Worktree, filter by file
 pattern and see syntax highlighting in the matches and the read-only preview. Press Enter to open
-the selected line. [Project search guide](docs/features.md#project-search)
+the selected line. Drag the title bar to move the dialog, the corner to resize it, or the divider
+to adjust the result and preview panes. [Project search guide](docs/features.md#project-search)
 
 ![Project search for load_workspace, with highlighted Python matches and a line preview](site/media/project-search.png)
 

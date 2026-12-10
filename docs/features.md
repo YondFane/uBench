@@ -2000,16 +2000,19 @@ branches. Combine author name or email, an inclusive date range in the interface
 repository-relative file or directory paths. Enter one path per line. A commit can match any of
 the paths. The **Filter commits** menu groups these controls when the history pane is narrow.
 
-The history search includes commits beyond the first page. Use **Continue searching older commits**
-when more history remains. Refresh rereads the local Git history and branches with the applied
-filters. Clear the search and the author, date and path filters to return to the commit graph.
+Scroll near the end of the commit list to automatically load or search older commits. If the current
+results do not fill the list, the search continues automatically. Refresh rereads the local Git
+history and branches with the applied filters. Clear the search and the author, date and path
+filters to return to the commit graph.
 
 #### Git dock validation
 
 A real Git fixture verifies searching beyond 500 candidates, combining author, date and literal
 paths, matching short hashes, and deduplicating branch tips. Component tests check stale searches,
-pagination, filter errors, branch selection and refresh. An isolated Linux window verifies the wide
-toolbar, narrow filter panel and keyboard search. Native macOS and Windows checks are pending.
+automatic pagination across empty pages, duplicate-request prevention, filter errors, branch
+selection and refresh. An isolated Linux window verifies the wide toolbar, narrow filter panel,
+keyboard search and automatic pagination in a repository with 531 commits. Native macOS and Windows
+checks are pending.
 
 An isolated Linux desktop with a temporary repository and bare remote verifies the merge status for
 local and remote branch previews, the dark and light highlights, opening a marked commit's file
@@ -2508,6 +2511,11 @@ panel. The command palette also offers Search project. The default shortcut is C
 and Ctrl+Alt+F on Windows and Linux. The dialog shows the selected root, including when the project
 is a subdirectory of a Git repository.
 
+Drag the title bar to move the dialog and the bottom-right corner to resize it. Drag the divider
+between Results and Preview to change how much space each pane uses. With the title bar or corner
+handle focused, use the arrow keys to move or resize the window. Use Up or Down on the focused
+divider to adjust the panes.
+
 - **Contents** searches saved text. Use Match case, Whole word, Regular expression or a file filter
   such as `*.py,*.md`. Each result shows a syntax-colored excerpt on the left and its file name and
   line number on the right. Matches keep a distinct background. Unrecognized file types use plain
@@ -2535,6 +2543,9 @@ dialog identifies partial results and unreadable or oversized files.
 
 #### Validation and limits
 
+- An isolated Linux Tauri window verified title-bar dragging, corner resizing and pointer and
+  keyboard adjustments to the divider while keeping the search result and preview visible. The
+  dialog stayed within the app window after shrinking it to 645 px wide.
 - An isolated Linux Tauri/WebKitGTK app verified colored Java and Python result rows and plain text
   fallback in dark and light themes. Checks covered Unicode match offsets, matches spanning multiple
   syntax tokens and consistent colors in the read-only preview. Result coloring uses each returned

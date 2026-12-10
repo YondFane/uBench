@@ -158,6 +158,57 @@ test("project search streams results, discards superseded queries and opens the 
     assert.notEqual(keyword().className, darkClass);
     assert.equal(javaCode.querySelector("mark").textContent, "needle");
     assert.equal(started.at(-1), request);
+    const dialog = document.querySelector(".project-search-dialog");
+    const header = dialog.querySelector("header");
+    const resize = dialog.querySelector(".project-search-resize");
+    const divider = dialog.querySelector(".project-search-divider");
+    const panes = dialog.querySelector(".project-search-panes");
+    dialog.getBoundingClientRect = () => {
+      const { left, top, width, height } = dialog.style;
+      return new window.DOMRect(
+        parseFloat(left) || 100,
+        parseFloat(top) || 70,
+        parseFloat(width) || 700,
+        parseFloat(height) || 540,
+      );
+    };
+    panes.firstElementChild.getBoundingClientRect = () => new window.DOMRect(0, 0, 700, 100);
+    Object.defineProperty(panes, "clientHeight", { value: 408 });
+    Object.defineProperty(divider, "offsetHeight", { value: 8 });
+    function drag(handle, x, y) {
+      handle.setPointerCapture = () => {};
+      return act(async () => {
+        for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+          const point = type === "pointerdown" ? [0, 0] : [x, y];
+          handle.dispatchEvent(
+            new window.PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              button: 0,
+              pointerId: 1,
+              clientX: point[0],
+              clientY: point[1],
+            }),
+          );
+        }
+      });
+    }
+    await drag(header, 64, 38);
+    assert.equal(document.activeElement, input());
+    assert.equal(dialog.style.left, "164px");
+    assert.equal(dialog.style.top, "108px");
+    await drag(resize, 80, 44);
+    assert.equal(dialog.style.width, "780px");
+    assert.equal(dialog.style.height, "584px");
+    await drag(resize, 1000, 1000);
+    assert.equal(parseFloat(dialog.style.width) + 164, window.innerWidth - 12);
+    assert.equal(parseFloat(dialog.style.height) + 108, window.innerHeight - 12);
+    await drag(divider, 0, 88);
+    assert.equal(divider.getAttribute("aria-valuenow"), "47");
+    assert.match(panes.style.gridTemplateRows, /0\.47fr/);
+    assert.equal(started.at(-1), request);
+    assert.equal(resultRows().length, 2);
+    input().focus();
     await key("ArrowDown");
     assert.equal(resultRows()[1].getAttribute("aria-selected"), "true");
     previewChanged = true;

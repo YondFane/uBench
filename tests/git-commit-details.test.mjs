@@ -57,6 +57,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   let pending;
   let comparisonHead;
   let delayedHistory;
+  let olderHistory;
   const topic = "refs/heads/topic";
   const branch = (name, oid, current) => ({
     kind: "local",
@@ -99,9 +100,9 @@ test("Git history shows full messages, metadata and files without stale commit r
     if (command === "git_history_query") {
       if (args.filter.text === "delayed") return delayedHistory.promise;
       if (args.filter.text === "older") {
-        return args.cursor
-          ? { items: [commits[1]], next: null }
-          : { items: [], next: { heads: [commits[0].id], offset: 500 } };
+        const offset = args.cursor?.offset ?? 0;
+        if (offset === 1000) return olderHistory.promise;
+        return { items: [], next: { heads: [commits[0].id], offset: offset + 500 } };
       }
       if (args.filter.text === "[") throw Error("GIT_HISTORY_REGEX_INVALID");
     }
@@ -601,6 +602,20 @@ test("Git history shows full messages, metadata and files without stale commit r
           );
         }
         const searchBox = toolbar.querySelector('input[type="search"]');
+        let observedEnd;
+        window.IntersectionObserver = class {
+          constructor(callback, options) {
+            this.callback = callback;
+            assert.equal(options.root, document.querySelector(".git-dock-commits"));
+          }
+          observe(target) {
+            assert.equal(target, document.querySelector(".git-history-end"));
+            observedEnd = this;
+          }
+          disconnect() {
+            if (observedEnd === this) observedEnd = undefined;
+          }
+        };
         delayedHistory = Promise.withResolvers();
         await act(async () => input(searchBox, "delayed"));
         await submit(searchBox.closest("form"));
@@ -609,12 +624,31 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.equal(latestQuery().filter.text, "older");
         await act(async () => delayedHistory.resolve({ items: [commits[0]], next: null }));
         assert.equal(document.querySelectorAll(".git-dock-commits .git-commit").length, 0);
-        assert.match(
-          document.querySelector(".git-history-more").textContent,
-          /Continue searching older commits/,
-        );
-        await click(".git-history-more");
+        assert.equal(document.querySelector(".git-dock-commits button"), null);
+        await act(async () => observedEnd.callback([{ isIntersecting: false }]));
+        assert.equal(latestQuery().cursor, null);
+        await act(async () => observedEnd.callback([{ isIntersecting: true }]));
         assert.equal(latestQuery().cursor.offset, 500);
+        assert.equal(document.querySelectorAll(".git-dock-commits .git-commit").length, 0);
+
+        olderHistory = Promise.withResolvers();
+        const nextPage = observedEnd.callback;
+        await act(async () => {
+          nextPage([{ isIntersecting: true }]);
+          nextPage([{ isIntersecting: true }]);
+        });
+        const lastPageCalls = () =>
+          calls.filter(
+            ({ command, args }) => command === "git_history_query" && args.cursor?.offset === 1000,
+          );
+        assert.equal(lastPageCalls().length, 1);
+        assert.match(
+          document.querySelector(".git-dock-commits [role=status]").textContent,
+          /Loading/,
+        );
+        await act(async () => olderHistory.resolve({ items: [commits[1]], next: null }));
+        assert.equal(observedEnd, undefined);
+        assert.equal(document.querySelector(".git-history-end"), null);
         assert.equal(
           document.querySelector(".git-dock-commits .git-dock-commit-subject").textContent,
           commits[1].subject,

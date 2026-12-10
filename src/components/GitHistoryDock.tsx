@@ -430,6 +430,7 @@ export function GitHistoryDock({
     return () => window.clearTimeout(timer);
   }, [searchText]);
   const commitList = useRef<HTMLDivElement>(null);
+  const historyEnd = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(emptySelection);
   const fileRequests = useRef(Array.from({ length: 4 }, () => Promise.resolve()));
   const [menu, setMenu] = useState<{ commit: GitCommit; x: number; y: number } | null>(null);
@@ -488,6 +489,8 @@ export function GitHistoryDock({
       ? currentBranch?.name || tx("当前检出")
       : (branchChoices.find((branch) => branch.full_name === scope)?.name ?? reference.name);
   const comparisonBranch = scope === "HEAD" || scope === null ? undefined : currentBranch;
+  const needsFetch = scopeOid === null && scope !== "HEAD";
+  const canLoadEarlier = history.more && !history.loading && !history.error && !needsFetch;
 
   function requestPage(cursor: HistoryCursor | null) {
     return invoke<HistoryPage<GitCommit, HistoryCursor>>("git_history_query", {
@@ -500,7 +503,7 @@ export function GitHistoryDock({
 
   useEffect(() => {
     const historyPager = pager.current;
-    if (scopeOid === null && scope !== "HEAD") {
+    if (needsFetch) {
       historyPager.invalidate();
       setHistory({ items: [], loading: false, more: false, error: "" });
       return;
@@ -535,6 +538,27 @@ export function GitHistoryDock({
     comparisonBranch?.oid,
     filterKey,
   ]);
+
+  useEffect(() => {
+    const list = commitList.current;
+    const end = historyEnd.current;
+    if (!list || !end || !canLoadEarlier || pager.current.state !== history) return;
+
+    let active = true;
+    const observer = new window.IntersectionObserver(
+      ([entry]) => {
+        if (active && entry.isIntersecting && pager.current.state === history) {
+          void pager.current.loadPage(requestPage, setHistory);
+        }
+      },
+      { root: list, rootMargin: "0px 0px 96px" },
+    );
+    observer.observe(end);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [canLoadEarlier, directory, filterKey, history, scope]);
 
   useLayoutEffect(() => {
     if (!menu || !menuElement.current) return;
@@ -665,7 +689,6 @@ export function GitHistoryDock({
     });
   }
   const error = gitReadError(history.error);
-  const needsFetch = scopeOid === null && scope !== "HEAD";
   const searchError = /^(?:Error: )?GIT_HISTORY_REGEX_INVALID$/.test(history.error);
   const historyErrorId = useId();
   const projectPath = displayLocalPath(directory);
@@ -814,7 +837,11 @@ export function GitHistoryDock({
                   {localizeMessage(error)}
                 </p>
               )}
-              {history.loading && <p className="inspector-message">{tx("正在读取…")}</p>}
+              {history.loading && (
+                <p className="inspector-message" role="status">
+                  {tx("正在读取…")}
+                </p>
+              )}
               {!history.loading &&
                 !needsFetch &&
                 !error &&
@@ -824,18 +851,16 @@ export function GitHistoryDock({
                     {tx(filtered ? "没有匹配的提交。" : "还没有提交。")}
                   </p>
                 )}
-              {history.more &&
-                !needsFetch &&
-                !searchError &&
-                !history.loading &&
-                (!history.error || error) && (
-                  <button
-                    className="git-history-more"
-                    onClick={() => void pager.current.loadPage(requestPage, setHistory)}
-                  >
-                    {tx(error ? "重试" : filtered ? "继续搜索更早提交" : "加载更早的提交")}
-                  </button>
-                )}
+              {canLoadEarlier && <div ref={historyEnd} className="git-history-end" aria-hidden />}
+              {history.more && !needsFetch && !searchError && !history.loading && error && (
+                <button
+                  type="button"
+                  className="git-history-retry"
+                  onClick={() => void pager.current.loadPage(requestPage, setHistory)}
+                >
+                  {tx("重试")}
+                </button>
+              )}
             </div>
           </div>
         }

@@ -10,6 +10,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
+  type PointerEvent,
 } from "react";
 import { fileCodeHighlightStyle, fileLanguage } from "../lib/file-code";
 import { displayLocalPath } from "../lib/file-target";
@@ -22,6 +24,31 @@ import { FileTypeIcon } from "./FileTypeIcon";
 import { ToolbarIcon } from "./SidebarIcon";
 
 type Mode = "content" | "name";
+type DragKind = "move" | "resize" | "split";
+type DialogBounds = Pick<DOMRect, "left" | "top" | "width" | "height">;
+const dialogMargin = 12;
+const arrowDelta: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-24, 0],
+  ArrowRight: [24, 0],
+  ArrowUp: [0, -24],
+  ArrowDown: [0, 24],
+};
+
+function fitDialog(bounds: DialogBounds, resizing = false): DialogBounds {
+  const right = Math.max(dialogMargin, window.innerWidth - dialogMargin);
+  const bottom = Math.max(dialogMargin, window.innerHeight - dialogMargin);
+  const left = resizing ? Math.min(right, Math.max(dialogMargin, bounds.left)) : dialogMargin;
+  const top = resizing ? Math.min(bottom, Math.max(dialogMargin, bounds.top)) : dialogMargin;
+  const width = Math.min(right - left, resizing ? Math.max(480, bounds.width) : bounds.width);
+  const height = Math.min(bottom - top, resizing ? Math.max(360, bounds.height) : bounds.height);
+  return {
+    width,
+    height,
+    left: Math.max(dialogMargin, Math.min(bounds.left, right - width)),
+    top: Math.max(dialogMargin, Math.min(bounds.top, bottom - height)),
+  };
+}
+
 type Snippet = { text: string; range: [number, number] | null };
 type Hit = Snippet & { path: string; line: number };
 type PreviewLine = Snippet & { line: number };
@@ -207,7 +234,21 @@ export function ProjectSearchDialog({
   const [scopeError, setScopeError] = useState("");
   const title = useId();
   const resultId = useId();
+  const resultsPaneId = useId();
+  const previewPaneId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const panes = useRef<HTMLDivElement>(null);
+  const resultsPane = useRef<HTMLElement>(null);
+  const divider = useRef<HTMLDivElement>(null);
+  const [split, setSplit] = useState<number>();
+  const drag = useRef<{
+    kind: DragKind;
+    pointer: number;
+    x: number;
+    y: number;
+    bounds: DialogBounds;
+    resultsHeight: number;
+  } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const maskInput = useRef<HTMLInputElement>(null);
   const selectedRow = useRef<HTMLButtonElement>(null);
@@ -315,6 +356,107 @@ export function ProjectSearchDialog({
     [directory, options],
   );
   const fileCount = useMemo(() => new Set(hits.map((hit) => hit.path)).size, [hits]);
+
+  function positionDialog(bounds: DialogBounds, resizing = false) {
+    const node = dialog.current;
+    if (!node) return;
+    const { width, height, left, top } = fitDialog(bounds, resizing);
+    node.dataset.positioned = "";
+    Object.assign(node.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+    });
+  }
+
+  function adjustLayout(
+    kind: DragKind,
+    bounds: DialogBounds,
+    resultsHeight: number,
+    x: number,
+    y: number,
+  ) {
+    const { left, top, width, height } = bounds;
+    if (kind === "split") {
+      const available = (panes.current?.clientHeight ?? 0) - (divider.current?.offsetHeight ?? 0);
+      if (available <= 0) return;
+      const minimum = Math.min(32, available / 2);
+      const size = Math.max(minimum, Math.min(available - minimum, resultsHeight + y));
+      setSplit(size / available);
+    } else if (kind === "move") {
+      positionDialog({ width, height, left: left + x, top: top + y });
+    } else {
+      positionDialog({ left, top, width: width + x, height: height + y }, true);
+    }
+  }
+
+  function dragHandle(kind: DragKind) {
+    function move(event: PointerEvent<HTMLElement>) {
+      const start = drag.current;
+      if (start?.kind === kind && start.pointer === event.pointerId) {
+        adjustLayout(
+          kind,
+          start.bounds,
+          start.resultsHeight,
+          event.clientX - start.x,
+          event.clientY - start.y,
+        );
+      }
+    }
+    function finish(event: PointerEvent<HTMLElement>) {
+      if (drag.current?.kind === kind && drag.current.pointer === event.pointerId)
+        drag.current = null;
+    }
+    return {
+      onPointerDown(event: PointerEvent<HTMLElement>) {
+        const bounds = dialog.current?.getBoundingClientRect();
+        if (event.button !== 0 || drag.current || !bounds) return;
+        if (kind === "move" && (event.target as Element).closest("label, button")) return;
+        event.preventDefault();
+        if (kind !== "move") event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = {
+          kind,
+          pointer: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          bounds,
+          resultsHeight: resultsPane.current?.getBoundingClientRect().height ?? 0,
+        };
+      },
+      onPointerMove: move,
+      onPointerUp(event: PointerEvent<HTMLElement>) {
+        const start = drag.current;
+        if (start && (start.x !== event.clientX || start.y !== event.clientY)) move(event);
+        finish(event);
+      },
+      onPointerCancel: finish,
+      onLostPointerCapture: finish,
+      onKeyDown(event: KeyboardEvent<HTMLElement>) {
+        if (event.target !== event.currentTarget || drag.current) return;
+        const delta = arrowDelta[event.key];
+        const bounds = dialog.current?.getBoundingClientRect();
+        if (!delta || !bounds || (kind === "split" && delta[1] === 0)) return;
+        event.preventDefault();
+        adjustLayout(
+          kind,
+          bounds,
+          resultsPane.current?.getBoundingClientRect().height ?? 0,
+          ...delta,
+        );
+      },
+    };
+  }
+
+  useEffect(() => {
+    function fitWindow() {
+      const node = dialog.current;
+      if (node?.hasAttribute("data-positioned")) positionDialog(node.getBoundingClientRect());
+    }
+    window.addEventListener("resize", fitWindow);
+    return () => window.removeEventListener("resize", fitWindow);
+  }, []);
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -492,7 +634,13 @@ export function ProjectSearchDialog({
       }}
     >
       {parsers.size > 0 && <style>{style.module?.getRules()}</style>}
-      <header className="project-search-header">
+      <header
+        className="project-search-header"
+        tabIndex={0}
+        aria-label={tx("移动项目搜索窗口")}
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+        {...dragHandle("move")}
+      >
         <h2 id={title}>{tx("项目搜索")}</h2>
         <span title={displayLocalPath(directory)}>{label}</span>
         <label className="project-search-scope">
@@ -637,8 +785,16 @@ export function ProjectSearchDialog({
           {tx("文件名")}
         </button>
       </div>
-      <div className="project-search-panes">
-        <section aria-label={tx("结果")}>
+      <div
+        ref={panes}
+        className="project-search-panes"
+        style={
+          split === undefined
+            ? undefined
+            : { gridTemplateRows: `minmax(32px, ${split}fr) 8px minmax(32px, ${1 - split}fr)` }
+        }
+      >
+        <section ref={resultsPane} id={resultsPaneId} aria-label={tx("结果")}>
           <div className="project-search-pane-title">
             <strong>{tx("结果")}</strong>
             <span role="status">
@@ -687,7 +843,19 @@ export function ProjectSearchDialog({
             </p>
           )}
         </section>
-        <section aria-label={tx("预览")} className="project-search-preview">
+        <div
+          ref={divider}
+          className="project-search-divider"
+          role="separator"
+          tabIndex={0}
+          aria-label={tx("调整结果和预览区域大小")}
+          title={tx("调整结果和预览区域大小")}
+          aria-orientation="horizontal"
+          aria-controls={`${resultsPaneId} ${previewPaneId}`}
+          aria-valuenow={split === undefined ? undefined : Math.round(split * 100)}
+          {...dragHandle("split")}
+        />
+        <section id={previewPaneId} aria-label={tx("预览")} className="project-search-preview">
           <div className="project-search-pane-title">
             <div className="project-search-preview-title">
               <strong>{selected ? basename(selected.path) : tx("预览")}</strong>
@@ -752,6 +920,14 @@ export function ProjectSearchDialog({
           {tx("在编辑器中打开")}
         </button>
       </footer>
+      <button
+        type="button"
+        className="project-search-resize"
+        aria-label={tx("调整项目搜索窗口大小")}
+        title={tx("调整项目搜索窗口大小")}
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+        {...dragHandle("resize")}
+      />
     </dialog>
   );
 }

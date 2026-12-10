@@ -7999,7 +7999,10 @@ button:hover:not(:disabled) > .close-icon > circle {
   text-align: right;
   white-space: nowrap;
 }
-.git-history-more {
+.git-history-end {
+  height: 1px;
+}
+.git-history-retry {
   margin: 6px;
   padding: 3px 7px;
   font-size: 11px;
@@ -8105,6 +8108,12 @@ button:hover:not(:disabled) > .close-icon > circle {
   height: min(740px, calc(94vh - 18px));
   max-height: none;
   padding: 0;
+  container-type: inline-size;
+}
+.project-search-dialog[data-positioned] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
 }
 .project-search-dialog[open] {
   display: grid;
@@ -8126,6 +8135,14 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .project-search-header h2 {
   white-space: nowrap;
+}
+.project-search-header {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.project-search-header :is(label, select, button) {
+  cursor: default;
 }
 .project-search-header > span,
 .project-search-pane-title > span {
@@ -8204,6 +8221,7 @@ dialog.project-search-dialog .dialog-close {
   display: flex;
   gap: 5px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .project-search-options button,
 .project-search-footer button {
@@ -8222,7 +8240,7 @@ dialog.project-search-dialog .dialog-close {
 }
 .project-search-panes {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: fit-content(45%) 8px minmax(0, 1fr);
   min-height: 0;
 }
 .project-search-panes > section {
@@ -8230,14 +8248,35 @@ dialog.project-search-dialog .dialog-close {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  overflow: hidden;
+}
+.project-search-divider {
+  display: grid;
+  place-items: center;
+  border-block: 1px solid var(--ui-border);
+  cursor: row-resize;
+  touch-action: none;
+}
+.project-search-divider::after {
+  content: "";
+  width: 32px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ui-muted);
+}
+:is(.project-search-divider, .project-search-resize):is(:hover, :focus-visible) {
+  background: var(--ui-hover);
+}
+:is(.project-search-header, .project-search-divider, .project-search-resize):focus-visible {
+  outline-offset: -2px;
 }
 .project-search-preview {
-  border-top: 1px solid var(--ui-border);
   background: var(--ui-canvas);
 }
 .project-search-pane-title {
   justify-content: space-between;
   min-height: 32px;
+  flex-shrink: 0;
   background: var(--ui-sidebar);
   font-size: 12px;
 }
@@ -8250,7 +8289,6 @@ dialog.project-search-dialog .dialog-close {
   overflow: auto;
 }
 .project-search-results {
-  max-height: min(29vh, 234px);
   padding: 7px 6px;
 }
 .project-search-results:empty {
@@ -8397,6 +8435,28 @@ dialog.project-search-dialog .dialog-close {
 .project-search-footer button {
   margin-left: auto;
 }
+.project-search-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.project-search-resize::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
 @media (max-width: 760px) {
   .toolbar-global-actions .project-search-trigger span {
     display: none;
@@ -8406,6 +8466,8 @@ dialog.project-search-dialog .dialog-close {
     height: calc(100vh - 36px);
     margin-top: 18px;
   }
+}
+@container (max-width: 736px) {
   .project-search-match {
     grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
   }
@@ -8584,6 +8646,7 @@ dialog.run-configuration-dialog > .run-configuration-footer {
 dialog.project-search-dialog > footer {
   justify-content: flex-start;
   padding: var(--dialog-footer-padding) var(--dialog-inset);
+  padding-inline-end: 38px;
   border-top: 1px solid var(--ui-border);
   background: var(--ui-sidebar);
 }
