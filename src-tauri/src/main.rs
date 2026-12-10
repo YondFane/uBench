@@ -571,6 +571,7 @@ fn main() {
             git::git_diff,
             git::source::git_source_line,
             git::git_history,
+            git::history_query::git_history_query,
             git::blame::git_line_blame,
             git::git_files,
             git::selection::git_selection_files,

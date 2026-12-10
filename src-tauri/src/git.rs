@@ -8,6 +8,7 @@ const LIMIT: usize = 2 * 1024 * 1024;
 
 pub(crate) mod blame;
 pub(crate) mod commit;
+pub(crate) mod history_query;
 pub(crate) mod rewrite;
 pub(crate) mod selection;
 pub(crate) mod source;
@@ -1118,29 +1119,51 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
             "--topo-order",
             "--no-show-signature",
             "--no-notes",
-            "--format=%H%x00%s%x00%an%x00%aI%x00%P%x00%B%x00",
+            HISTORY_FORMAT,
             &oid,
             "--",
         ],
     )?;
+    let mut commits = parse_history_page(&output)?
+        .into_iter()
+        .map(|(commit, _)| commit)
+        .collect::<Vec<_>>();
+    mark_preview_commits(directory, reference, &mut commits)?;
+    Ok(commits)
+}
+
+const HISTORY_FORMAT: &str = "--format=%H%x00%s%x00%an%x00%aI%x00%P%x00%B%x00%ae%x00";
+
+fn parse_history_page(output: &[u8]) -> Result<Vec<(Commit, String)>, String> {
     if output.len() > LIMIT {
         return Err("提交信息过大，请在终端中查看 git log。".into());
     }
-    let raw = String::from_utf8_lossy(&output);
+    let raw = String::from_utf8_lossy(output);
     let fields: Vec<_> = raw.split('\0').collect();
-    let mut commits: Vec<_> = fields
-        .chunks(6)
-        .filter(|parts| parts.len() == 6)
-        .map(|parts| Commit {
-            id: parts[0].trim().into(),
-            subject: parts[1].into(),
-            message: parts[5].trim_end_matches('\n').into(),
-            author: parts[2].into(),
-            timestamp: parts[3].into(),
-            parents: parts[4].split_whitespace().map(String::from).collect(),
-            in_current_branch: None,
+    Ok(fields
+        .chunks_exact(7)
+        .map(|parts| {
+            (
+                Commit {
+                    id: parts[0].trim().into(),
+                    subject: parts[1].into(),
+                    message: parts[5].trim_end_matches('\n').into(),
+                    author: parts[2].into(),
+                    timestamp: parts[3].into(),
+                    parents: parts[4].split_whitespace().map(String::from).collect(),
+                    in_current_branch: None,
+                },
+                parts[6].into(),
+            )
         })
-        .collect();
+        .collect())
+}
+
+fn mark_preview_commits(
+    directory: &str,
+    reference: &str,
+    commits: &mut [Commit],
+) -> Result<(), String> {
     if !commits.is_empty()
         && (reference.starts_with("refs/heads/") || reference.starts_with("refs/remotes/"))
     {
@@ -1148,12 +1171,12 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
             let current = text(current);
             if current != reference {
                 if let Ok(head) = revision(directory, &current) {
-                    mark_commits_in_current_branch(directory, &head, &mut commits)?;
+                    mark_commits_in_current_branch(directory, &head, commits)?;
                 }
             }
         }
     }
-    Ok(commits)
+    Ok(())
 }
 fn mark_commits_in_current_branch(
     directory: &str,

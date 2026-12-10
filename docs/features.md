@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # uBench feature guide
@@ -1989,7 +1989,27 @@ selected project support both copy commands.
 Switching projects or Worktrees keeps the Git panel open and loads the destination history. An
 oversized history page displays an error and can be read in the terminal with `git log`.
 
+#### History search and filters
+
+Use the toolbar above the commit list to search commit messages or hashes. Search ignores case by
+default. Use the adjacent buttons for regular expressions or case-sensitive matching. Enter runs
+the search immediately.
+
+Choose a branch to preview it, or clear the branch filter to search across local and remote-tracking
+branches. Combine author name or email, an inclusive date range in the interface time zone, and
+repository-relative file or directory paths. Enter one path per line. A commit can match any of
+the paths. The **Filter commits** menu groups these controls when the history pane is narrow.
+
+The history search includes commits beyond the first page. Use **Continue searching older commits**
+when more history remains. Refresh rereads the local Git history and branches with the applied
+filters. Clear the search and the author, date and path filters to return to the commit graph.
+
 #### Git dock validation
+
+A real Git fixture verifies searching beyond 500 candidates, combining author, date and literal
+paths, matching short hashes, and deduplicating branch tips. Component tests check stale searches,
+pagination, filter errors, branch selection and refresh. An isolated Linux window verifies the wide
+toolbar, narrow filter panel and keyboard search. Native macOS and Windows checks are pending.
 
 An isolated Linux desktop with a temporary repository and bare remote verifies the merge status for
 local and remote branch previews, the dark and light highlights, opening a marked commit's file

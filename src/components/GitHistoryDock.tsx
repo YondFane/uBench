@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { displayLocalPath } from "../lib/file-target";
@@ -9,6 +17,7 @@ import {
   commitGraph,
   formatCommitTimestamp,
   type GraphRow,
+  type HistoryPage,
 } from "../lib/git-history";
 import { referenceView, type GitMutationGuard, type GitReference } from "../lib/git-references";
 import {
@@ -27,7 +36,8 @@ import {
 } from "../lib/git-changes";
 import type { ReactNode } from "react";
 import { FileTypeIcon } from "./FileTypeIcon";
-import { GitBranchTree } from "./GitBranchTree";
+import { GitBranchTree, type GitBranchTreeHandle } from "./GitBranchTree";
+import { GitHistoryToolbar, emptyHistoryFields } from "./GitHistoryToolbar";
 import { GitChangeLabel } from "./GitChangeLabel";
 import {
   GitFileMenu,
@@ -345,6 +355,14 @@ interface CommitSelection {
 }
 
 const emptySelection: CommitSelection = { ids: new Set(), anchor: null };
+type HistoryCursor = { heads: string[]; offset: number };
+
+function historyDateBoundary(day: string, after: boolean) {
+  if (!day) return null;
+  const date = new Date(`${day}T00:00:00`);
+  if (after) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
 
 export function GitHistoryDock({
   directory,
@@ -396,9 +414,21 @@ export function GitHistoryDock({
     const selected = referenceView(directory).selected;
     return { full_name: selected, name: selected, oid: undefined };
   });
-  const pager = useRef(new HistoryPager<GitCommit>());
+  const pager = useRef(new HistoryPager<GitCommit, HistoryCursor>());
   const [history, setHistory] = useState(pager.current.state);
+  const [searchText, setSearchText] = useState("");
   const [query, setQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [regex, setRegex] = useState(false);
+  const [historyFields, setHistoryFields] = useState(emptyHistoryFields);
+  const [allBranches, setAllBranches] = useState(false);
+  const [branchChoices, setBranchChoices] = useState<GitReference[]>([]);
+  const branchTree = useRef<GitBranchTreeHandle>(null);
+  const lastFilter = useRef("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(searchText.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
   const commitList = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState(emptySelection);
   const fileRequests = useRef(Array.from({ length: 4 }, () => Promise.resolve()));
@@ -422,41 +452,88 @@ export function GitHistoryDock({
       alive.current = false;
     };
   }, []);
-  const filter = query.trim().toLowerCase();
-  const commits = filter
-    ? history.items.filter(
-        (item) =>
-          item.subject.toLowerCase().includes(filter) || item.id.toLowerCase().includes(filter),
-      )
-    : history.items;
+  const filter = {
+    text: query,
+    regex: !!query && regex,
+    match_case: !!query && matchCase,
+    author: historyFields.author,
+    from: historyDateBoundary(historyFields.start, false),
+    until: historyDateBoundary(historyFields.end, true),
+    paths: historyFields.paths
+      .split("\n")
+      .map((path) => path.trim())
+      .filter(Boolean),
+  };
+  const filterKey = JSON.stringify(filter);
+  const filtered = !!(
+    query ||
+    filter.author ||
+    filter.from !== null ||
+    filter.until !== null ||
+    filter.paths.length
+  );
+  const commits = history.items;
   const selectedCommits = useMemo(
-    () => history.items.filter((commit) => selection.ids.has(commit.id)),
-    [history.items, selection.ids],
+    () => commits.filter((commit) => selection.ids.has(commit.id)),
+    [commits, selection.ids],
   );
   const selectionKey = JSON.stringify([directory, ...selectedCommits.map(({ id }) => id)]);
-  const graph = useMemo(() => commitGraph(history.items), [history.items]);
+  const graph = useMemo(() => (filtered ? [] : commitGraph(commits)), [commits, filtered]);
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
-  const comparisonBranch = reference.full_name === "HEAD" ? undefined : currentBranch;
+  const scope = allBranches ? null : reference.full_name;
+  const scopeOid = allBranches ? undefined : reference.oid;
+  const scopeName = allBranches
+    ? tx("全部分支")
+    : scope === "HEAD"
+      ? currentBranch?.name || tx("当前检出")
+      : (branchChoices.find((branch) => branch.full_name === scope)?.name ?? reference.name);
+  const comparisonBranch = scope === "HEAD" || scope === null ? undefined : currentBranch;
 
-  function requestPage(skip: number) {
-    return invoke<GitCommit[]>("git_history", { directory, skip, reference: reference.full_name });
+  function requestPage(cursor: HistoryCursor | null) {
+    return invoke<HistoryPage<GitCommit, HistoryCursor>>("git_history_query", {
+      directory,
+      reference: scope,
+      filter,
+      cursor,
+    });
   }
+
   useEffect(() => {
     const historyPager = pager.current;
-    if (reference.oid === null) {
+    if (scopeOid === null && scope !== "HEAD") {
       historyPager.invalidate();
       setHistory({ items: [], loading: false, more: false, error: "" });
       return;
     }
-    void historyPager.load(requestPage, setHistory, true);
+    const changed = filterKey !== lastFilter.current;
+    if (changed && commitList.current) commitList.current.scrollTop = 0;
+    void historyPager.loadPage(
+      requestPage,
+      (state) => {
+        setHistory(state);
+        if (changed && !state.loading) {
+          lastFilter.current = filterKey;
+          const visible = new Set(state.items.map(({ id }) => id));
+          setSelection((previous) => {
+            const ids = new Set([...previous.ids].filter((id) => visible.has(id)));
+            const anchor = previous.anchor && ids.has(previous.anchor) ? previous.anchor : null;
+            return ids.size === previous.ids.size && anchor === previous.anchor
+              ? previous
+              : { ids, anchor };
+          });
+        }
+      },
+      true,
+    );
     return () => historyPager.invalidate();
   }, [
     directory,
     revision,
-    reference.full_name,
-    reference.oid,
+    scope,
+    scopeOid,
     comparisonBranch?.full_name,
     comparisonBranch?.oid,
+    filterKey,
   ]);
 
   useLayoutEffect(() => {
@@ -484,12 +561,30 @@ export function GitHistoryDock({
   }, [menu]);
 
   function preview(next: GitReference, navigate = true) {
-    if (navigate && commitList.current) commitList.current.scrollTop = 0;
-    if (next.full_name !== reference.full_name || next.oid !== reference.oid) {
+    if (navigate) {
+      setAllBranches(false);
+      if (commitList.current) commitList.current.scrollTop = 0;
+    }
+    if (
+      (navigate && allBranches) ||
+      next.full_name !== reference.full_name ||
+      next.oid !== reference.oid
+    ) {
       setSelection(emptySelection);
       setMenu(null);
     }
     setReference(next);
+  }
+  function selectScope(next: string) {
+    if (!next) {
+      setAllBranches(true);
+      setSelection(emptySelection);
+      setMenu(null);
+      if (commitList.current) commitList.current.scrollTop = 0;
+      return;
+    }
+    const branch = branchChoices.find((item) => item.full_name === next);
+    if (branch) branchTree.current?.preview(branch);
   }
   function selectCommit(index: number, extend: boolean, toggle: boolean) {
     const id = commits[index].id;
@@ -554,7 +649,9 @@ export function GitHistoryDock({
           }),
           push,
         });
+        setSearchText("");
         setQuery("");
+        setHistoryFields(emptyHistoryFields);
         setSelection({ ids: new Set([target.commit]), anchor: target.commit });
         if (mode === "hard") await onHardReset?.(preview.root, preview.changed_paths);
       } catch (reason) {
@@ -568,7 +665,9 @@ export function GitHistoryDock({
     });
   }
   const error = gitReadError(history.error);
-  const needsFetch = reference.oid === null && reference.full_name !== "HEAD";
+  const needsFetch = scopeOid === null && scope !== "HEAD";
+  const searchError = /^(?:Error: )?GIT_HISTORY_REGEX_INVALID$/.test(history.error);
+  const historyErrorId = useId();
   const projectPath = displayLocalPath(directory);
   return (
     <section className="git-history-dock" aria-label={tx("Git 历史")}>
@@ -600,6 +699,9 @@ export function GitHistoryDock({
       <GitHistoryLayout
         branches={
           <GitBranchTree
+            ref={branchTree}
+            onPreviewChoices={setBranchChoices}
+            highlightedReference={scope === "HEAD" ? currentBranch?.full_name : scope}
             directory={directory}
             onCheckoutRoot={onCheckoutRoot}
             onCurrentReference={setCurrentBranch}
@@ -626,19 +728,35 @@ export function GitHistoryDock({
         }
         history={
           <div className="git-dock-history">
-            <header className="git-dock-history-header">
-              <strong>{tx("提交历史")}</strong>
-              {reference.full_name !== "HEAD" && (
-                <span title={reference.name}>{reference.name}</span>
-              )}
-              <input
-                type="search"
-                aria-label={tx("搜索已加载的提交")}
-                placeholder={tx("提交标题或哈希")}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </header>
+            <GitHistoryToolbar
+              text={searchText}
+              setText={setSearchText}
+              search={() => setQuery(searchText.trim())}
+              regex={regex}
+              matchCase={matchCase}
+              toggleRegex={() => {
+                setRegex((value) => !value);
+                setQuery(searchText.trim());
+              }}
+              toggleCase={() => {
+                setMatchCase((value) => !value);
+                setQuery(searchText.trim());
+              }}
+              scope={scope ?? ""}
+              scopeName={scopeName}
+              branches={branchChoices}
+              setScope={selectScope}
+              fields={historyFields}
+              setFields={setHistoryFields}
+              searchError={searchError ? historyErrorId : undefined}
+              refresh={onChanged}
+              loading={history.loading || disabled}
+            />
+            {searchError && (
+              <p id={historyErrorId} className="inspector-message" role="alert">
+                {tx("正则表达式无效或过于复杂。")}
+              </p>
+            )}
             <div ref={commitList} className="git-dock-commits">
               {commits.map((item, index) => (
                 <button
@@ -674,7 +792,7 @@ export function GitHistoryDock({
                     showCommitMenu(item, event.currentTarget, rect.left, rect.bottom);
                   }}
                 >
-                  {!filter && (
+                  {!filtered && (
                     <GitCommitLane
                       row={graph[index]}
                       width={graphWidth}
@@ -691,26 +809,33 @@ export function GitHistoryDock({
                 </button>
               ))}
               {needsFetch && <p className="inspector-message">{tx("获取后预览")}</p>}
-              {error && (
+              {error && !searchError && (
                 <p className="inspector-message" role="alert">
                   {localizeMessage(error)}
                 </p>
               )}
               {history.loading && <p className="inspector-message">{tx("正在读取…")}</p>}
-              {!history.loading && !needsFetch && !error && !commits.length && (
-                <p className="inspector-message">
-                  {tx(filter ? "没有匹配的提交。" : "还没有提交。")}
-                </p>
-              )}
-              {history.more && (history.items.length > 0 || error) && (
-                <button
-                  className="git-history-more"
-                  disabled={history.loading}
-                  onClick={() => void pager.current.load(requestPage, setHistory)}
-                >
-                  {tx(history.items.length ? "加载更早的提交" : "重试")}
-                </button>
-              )}
+              {!history.loading &&
+                !needsFetch &&
+                !error &&
+                !commits.length &&
+                (!history.more || !!history.error) && (
+                  <p className="inspector-message">
+                    {tx(filtered ? "没有匹配的提交。" : "还没有提交。")}
+                  </p>
+                )}
+              {history.more &&
+                !needsFetch &&
+                !searchError &&
+                !history.loading &&
+                (!history.error || error) && (
+                  <button
+                    className="git-history-more"
+                    onClick={() => void pager.current.loadPage(requestPage, setHistory)}
+                  >
+                    {tx(error ? "重试" : filtered ? "继续搜索更早提交" : "加载更早的提交")}
+                  </button>
+                )}
             </div>
           </div>
         }

@@ -14,41 +14,63 @@ export function formatCommitTimestamp(timestamp: string, locale?: string): strin
   }).format(new Date(timestamp));
 }
 
-export class HistoryPager<T extends { id: string }> {
+export interface HistoryPage<T, Cursor> {
+  items: T[];
+  next: Cursor | null;
+}
+
+export class HistoryPager<T extends { id: string }, Cursor = number> {
   state: HistoryState<T> = { items: [], loading: false, more: true, error: "" };
   private generation = 0;
-  private offset = 0;
+  private cursor: Cursor | null = null;
 
   invalidate() {
     this.generation++;
     this.state = { ...this.state, loading: false };
   }
 
-  async load(
+  load(
+    this: HistoryPager<T, number>,
     fetchPage: (skip: number) => Promise<T[]>,
+    publish: (state: HistoryState<T>) => void,
+    reset = false,
+  ): Promise<void> {
+    return this.loadPage(
+      async (cursor) => {
+        const offset = cursor ?? 0;
+        const items = await fetchPage(offset);
+        return { items, next: items.length === 100 ? offset + items.length : null };
+      },
+      publish,
+      reset,
+    );
+  }
+
+  async loadPage(
+    fetchPage: (cursor: Cursor | null) => Promise<HistoryPage<T, Cursor>>,
     publish: (state: HistoryState<T>) => void,
     reset = false,
   ): Promise<void> {
     if (!reset && (this.state.loading || !this.state.more)) return;
     const generation = ++this.generation;
     if (reset) {
-      this.offset = 0;
+      this.cursor = null;
       this.state = { items: [], loading: false, more: true, error: "" };
     }
     this.state = { ...this.state, loading: true, error: "" };
     publish(this.state);
     try {
-      const next = await fetchPage(this.offset);
+      const page = await fetchPage(this.cursor);
       if (generation !== this.generation) return;
       // New commits can shift page boundaries between requests; keep each commit once.
       const seen = new Set(this.state.items.map((item) => item.id));
       const items = [...this.state.items];
-      for (const item of next) {
+      for (const item of page.items) {
         if (!seen.has(item.id)) items.push(item);
         seen.add(item.id);
       }
-      this.offset += next.length;
-      this.state = { items, more: next.length === 100, loading: false, error: "" };
+      this.cursor = page.next;
+      this.state = { items, more: page.next !== null, loading: false, error: "" };
     } catch (reason) {
       if (generation !== this.generation) return;
       this.state = { ...this.state, error: String(reason) };

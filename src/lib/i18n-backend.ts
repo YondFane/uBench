@@ -59,6 +59,8 @@ export const backendMessages: Record<string, string> = {
   "当前分支没有上游，请先在终端中设置上游分支。":
     "This branch has no upstream. Set its upstream in the terminal first.",
   "上游分支配置无效。": "Invalid upstream branch configuration.",
+  "分支列表过大，请缩小查询范围。": "Too many branches. Narrow the search scope.",
+  "请输入相对仓库根目录的路径。": "Enter paths relative to the repository root.",
   "分支列表过大，请在终端中切换。": "Too many branches. Switch branches in the terminal.",
   "分支名包含无法显示的字符。": "A branch name contains characters that cannot be displayed.",
   "当前分支已改变，请刷新后重试。": "The current branch has changed. Refresh and try again.",

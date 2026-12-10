@@ -66,6 +66,7 @@ test("Git and GitHub clear old repository data, hide plain-directory diagnostics
       };
     if (command === "git_remote_branches") return { branches: [], errors: [] };
     if (command === "git_history") return [];
+    if (command === "git_history_query") return { items: [], next: null };
     if (command === "github_repositories") return ["owner/old-repo"];
     if (command === "github_read") return [];
     throw new Error(command);

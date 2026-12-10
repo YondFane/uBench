@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../lib/i18n";
@@ -28,7 +36,12 @@ type ActionFields = {
 };
 const actionErrorDuration = 12_000;
 
+export type GitBranchTreeHandle = { preview: (reference: GitReference) => void };
+
 export function GitBranchTree({
+  ref,
+  onPreviewChoices,
+  highlightedReference,
   directory,
   disabled,
   refreshRevision,
@@ -44,6 +57,9 @@ export function GitBranchTree({
   onCheckoutRoot,
   onCurrentReference,
 }: {
+  ref?: Ref<GitBranchTreeHandle>;
+  onPreviewChoices?: (references: GitReference[]) => void;
+  highlightedReference?: string | null;
   directory: string;
   disabled: boolean;
   refreshRevision: number;
@@ -215,6 +231,9 @@ export function GitBranchTree({
     };
   }, [directory, revision, refreshRevision]);
   const repository = catalog?.repository;
+  useEffect(() => {
+    onPreviewChoices?.(catalog?.references ?? []);
+  }, [catalog, onPreviewChoices]);
   const currentReference = catalog?.references.find(
     (item) => item.kind === "local" && item.current,
   );
@@ -268,6 +287,7 @@ export function GitBranchTree({
     setView((previous) => ({ ...previous, selected: reference.full_name }));
     callbacks.current.onPreview(reference);
   }
+  useImperativeHandle(ref, () => ({ preview }), [preview]);
   function toggle(node: ReferenceNode) {
     setView((previous) => ({
       ...previous,
@@ -700,7 +720,13 @@ export function GitBranchTree({
                   role="treeitem"
                   aria-level={node.level}
                   aria-expanded={!item ? !!view.search || !collapsed.has(node.id) : undefined}
-                  aria-selected={item ? view.selected === node.id : undefined}
+                  aria-selected={
+                    item
+                      ? (highlightedReference === undefined
+                          ? view.selected
+                          : highlightedReference) === node.id
+                      : undefined
+                  }
                   aria-current={item?.current || undefined}
                   aria-haspopup="menu"
                   tabIndex={

@@ -56,6 +56,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   let checkoutRoot;
   let pending;
   let comparisonHead;
+  let delayedHistory;
   const topic = "refs/heads/topic";
   const branch = (name, oid, current) => ({
     kind: "local",
@@ -95,13 +96,25 @@ test("Git history shows full messages, metadata and files without stale commit r
         changes: [],
         truncated: false,
       };
-    if (command === "git_history")
-      return args.reference === topic
-        ? [
-            { ...commits[1], in_current_branch: comparisonHead === commits[1].id },
-            { ...commits[0], in_current_branch: true },
-          ]
-        : commits;
+    if (command === "git_history_query") {
+      if (args.filter.text === "delayed") return delayedHistory.promise;
+      if (args.filter.text === "older") {
+        return args.cursor
+          ? { items: [commits[1]], next: null }
+          : { items: [], next: { heads: [commits[0].id], offset: 500 } };
+      }
+      if (args.filter.text === "[") throw Error("GIT_HISTORY_REGEX_INVALID");
+    }
+    if (command === "git_history" || command === "git_history_query") {
+      const items =
+        args.reference === topic
+          ? [
+              { ...commits[1], in_current_branch: comparisonHead === commits[1].id },
+              { ...commits[0], in_current_branch: true },
+            ]
+          : commits;
+      return command === "git_history_query" ? { items, next: null } : items;
+    }
     if (command === "git_files") {
       if (args.reference === commits[0].id) return pending?.promise ?? files;
       if (args.reference === commits[2].id) throw Error("Commit file read failed");
@@ -254,6 +267,7 @@ test("Git history shows full messages, metadata and files without stale commit r
           const [comparison, setComparison] = React.useState();
           const [activePath, setActivePath] = React.useState(null);
           const [filesView, setFilesView] = React.useState("tree");
+          const [revision, setRevision] = React.useState(0);
           const [root, setRoot] = React.useState();
           return React.createElement(
             React.Fragment,
@@ -266,12 +280,12 @@ test("Git history shows full messages, metadata and files without stale commit r
               name: "repo",
               filesView,
               onFilesViewChange: setFilesView,
-              revision: 0,
+              revision,
               disabled: false,
               dock: { expanded: false, toggleExpanded: noop, close: noop },
               beforeMutation: noop,
               onBusyChange: noop,
-              onChanged: noop,
+              onChanged: () => setRevision((value) => value + 1),
               onWorktreeCreated: noop,
               onComparison: setComparison,
               activeCommitFile:
@@ -309,7 +323,7 @@ test("Git history shows full messages, metadata and files without stale commit r
           assert.equal(path.textContent, displayed);
           assert.equal(path.title, displayed);
           assert.equal(
-            calls.filter((call) => call.command === "git_history").at(-1)?.args.directory,
+            calls.filter((call) => call.command === "git_history_query").at(-1)?.args.directory,
             directory,
           );
         }
@@ -570,6 +584,85 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.match(right().textContent, /The selected commits have no net file changes/);
         await click(historyRow(1));
         assert.deepEqual(selectedSubjects(), [commits[1].subject]);
+
+        const toolbar = document.querySelector(".git-history-toolbar");
+        const latestQuery = () =>
+          calls.filter(({ command }) => command === "git_history_query").at(-1).args;
+        function input(element, value) {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(
+            element,
+            value,
+          );
+          element.dispatchEvent(new window.Event("input", { bubbles: true }));
+        }
+        async function submit(form) {
+          await act(async () =>
+            form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })),
+          );
+        }
+        const searchBox = toolbar.querySelector('input[type="search"]');
+        delayedHistory = Promise.withResolvers();
+        await act(async () => input(searchBox, "delayed"));
+        await submit(searchBox.closest("form"));
+        await act(async () => input(searchBox, "older"));
+        await submit(searchBox.closest("form"));
+        assert.equal(latestQuery().filter.text, "older");
+        await act(async () => delayedHistory.resolve({ items: [commits[0]], next: null }));
+        assert.equal(document.querySelectorAll(".git-dock-commits .git-commit").length, 0);
+        assert.match(
+          document.querySelector(".git-history-more").textContent,
+          /Continue searching older commits/,
+        );
+        await click(".git-history-more");
+        assert.equal(latestQuery().cursor.offset, 500);
+        assert.equal(
+          document.querySelector(".git-dock-commits .git-dock-commit-subject").textContent,
+          commits[1].subject,
+        );
+        assert.equal(document.querySelector(".git-dock-commits .commit-graph"), null);
+
+        await act(async () => input(searchBox, "["));
+        await click('.git-history-search [aria-label="Regular expression"]');
+        assert.equal(searchBox.getAttribute("aria-invalid"), "true");
+        assert.match(
+          document.getElementById(searchBox.getAttribute("aria-describedby")).textContent,
+          /regular expression is invalid/,
+        );
+        await act(async () => input(searchBox, ""));
+        await submit(searchBox.closest("form"));
+        assert.ok(document.querySelector(".git-dock-commits .commit-graph"));
+
+        comparisonHead = commits[0].id;
+        await act(async () => window.dispatchEvent(new window.Event("focus")));
+        await click(".git-history-filter-buttons button:first-child");
+        const select = toolbar.querySelector("select");
+        await act(async () => {
+          select.value = topic;
+          select.dispatchEvent(new window.Event("change", { bubbles: true }));
+        });
+        await submit(toolbar.querySelector(".git-history-filter-panel"));
+        assert.equal(latestQuery().reference, topic);
+        assert.equal(
+          document.querySelector(`[data-node="${topic}"]`).getAttribute("aria-selected"),
+          "true",
+        );
+        await click(".git-history-filter-buttons button:first-child");
+        await click('.git-history-filter-actions button[type="button"]');
+        assert.equal(latestQuery().reference, null);
+        assert.equal(document.querySelector('[data-node][aria-selected="true"]'), null);
+
+        await click(".git-history-filter-buttons button:nth-child(2)");
+        await act(async () =>
+          input(toolbar.querySelector(".git-history-filter-panel input"), "Test Author"),
+        );
+        await submit(toolbar.querySelector(".git-history-filter-panel"));
+        const beforeRefresh = calls.filter(({ command }) => command === "git_history_query").length;
+        assert.equal(latestQuery().filter.author, "Test Author");
+        await click('.git-history-toolbar [aria-label="Refresh commit history"]');
+        assert.ok(
+          calls.filter(({ command }) => command === "git_history_query").length > beforeRefresh,
+        );
+        assert.equal(latestQuery().filter.author, "Test Author");
       },
     );
   } finally {
