@@ -164,6 +164,10 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 #### Stable-release checks
 
+Shared formatting, documentation and JavaScript tests run on Linux alongside the three platform
+builds. Each platform runs native Rust and installer checks. All jobs use the validated tag commit,
+and publishing waits for their results.
+
 - Linux desktop validation checked the uBench window, workspace and Software update labels and
   loaded an existing workspace from the original storage key. Automated checks cover both
   macOS bundle names and the existing signed update feed. Windows and macOS still need
@@ -2098,11 +2102,14 @@ branch tree and history.
 The diff toolbar provides Copy Diff, unified or side-by-side comparison and Close diff. Working-tree
 changes can also move between the center and the right inspector.
 
-Text comparisons show the full file by default, with unchanged lines before, between and after
-changes. In the diff toolbar, turn off **Full file** to show changes with nearby lines. The
-setting applies while browsing files in the same comparison. If the full patch exceeds 2 MB or
-10,000 lines, the view shows the compact patch and indicates the fallback. Binary and metadata-only
-changes display their Git details.
+Text comparisons show the full file by default. When you open or switch to a changed file, its first
+change appears in the middle of the view when there is enough surrounding code. Scroll up or down to
+read more. A refresh keeps your current scroll position.
+
+In the diff toolbar, turn off **Full file** to show changes with nearby lines. The setting applies
+while browsing files in the same comparison. If the full patch exceeds 2 MB or 10,000 lines, the
+view shows the compact patch and indicates the fallback. Binary and metadata-only changes display
+their Git details.
 
 Single-file text diffs fold the repeated Git file header by default. Use **Git file header** in the
 compact toolbar to show the original path and index lines. Rename and mode information, binary
@@ -2169,6 +2176,11 @@ remains resizable in central display mode.
   check also verifies the default linked layout and retention of a manually selected layout when
   switching files. Component tests cover the linked default for multiple selected commits. Native
   macOS and Windows checks remain pending.
+
+- An isolated Linux desktop verified that opening and switching files with changes past line 100
+  centers the first change in working-tree and commit diffs. The check covered side-by-side, linked
+  and unified views. Component tests also cover deferring positioning until the diff is visible and
+  preserving the scroll position on refresh. Native macOS and Windows checks are pending.
 
 - A Linux desktop check with long Markdown lines verifies default horizontal scrolling in commit
   history and working-tree diffs. It also verifies that manually enabled wrapping stays selected

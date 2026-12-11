@@ -136,11 +136,12 @@ test("Git history shows full messages, metadata and files without stale commit r
       };
     throw Error(command);
   });
-  const render = (directory = "/repo") =>
+  const render = (directory = "/repo", diffVisible = true) =>
     root.render(
       React.createElement(GitPanel, {
         directory,
         expanded: false,
+        diffVisible,
         onExpandedChange() {},
         headerActions: null,
         resizeHandle: null,
@@ -157,7 +158,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   };
   try {
     setUiLanguage("en");
-    await act(async () => render());
+    await act(async () => render("/repo", false));
     await click('[role="tab"]:last-child');
     assert.equal(document.querySelector(".git-history-target"), null);
     assert.equal(document.querySelector(".git-changes-view"), null);
@@ -176,6 +177,22 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(document.querySelector(".git-commit-details script"), null);
     assert.equal(document.querySelectorAll(".git-file").length, 2);
     assert.match(document.body.textContent, /Changed files \(2\)/);
+    const measure = window.HTMLElement.prototype.getBoundingClientRect;
+    const clientHeight = Object.getOwnPropertyDescriptor(
+      window.Element.prototype,
+      "clientHeight",
+    ).get;
+    context.mock.getter(window.Element.prototype, "clientHeight", function () {
+      return this.matches(".git-diff-scroll") ? 400 : clientHeight.call(this);
+    });
+    context.mock.method(window.HTMLElement.prototype, "getBoundingClientRect", function () {
+      if (this.matches(".git-diff-scroll")) return new window.DOMRect(0, 50, 600, 400);
+      if (this.dataset.changeBlock === "0") {
+        const viewport = this.closest(".git-diff-scroll");
+        return new window.DOMRect(0, 950 - viewport.scrollTop, 600, 20);
+      }
+      return measure.call(this);
+    });
     await click(".git-file");
     const diff = calls.filter((call) => call.command === "git_diff").at(-1);
     assert.equal(diff.args.reference, commits[0].id);
@@ -195,11 +212,14 @@ test("Git history shows full messages, metadata and files without stale commit r
       assert.equal(event.defaultPrevented, true);
     };
     const viewport = diffElement.querySelector(".git-diff-scroll");
+    assert.equal(viewport.scrollTop, 0);
+    await act(async () => render());
+    assert.equal(viewport.scrollTop, 700);
     viewport.querySelector('[data-change-block="1"]').getBoundingClientRect = () => ({
       top: 180,
     });
     await altArrow(viewport, "ArrowDown");
-    assert.ok(viewport.scrollTop > 0);
+    assert.equal(viewport.scrollTop, 822);
     await click(".git-changes-view");
     assert.equal(localStorage.getItem(gitChangesViewKey), "tree");
     assert.equal(document.querySelector(".git-diff"), diffElement);
@@ -214,6 +234,8 @@ test("Git history shows full messages, metadata and files without stale commit r
       "true",
     );
     assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
+    const nextViewport = diffElement.querySelector(".git-diff-scroll");
+    assert.equal(nextViewport.scrollTop, 700);
     const renamed = document.querySelector(".git-file.selected");
     assert.equal(renamed.title, "old.js → src/main/中文 file.ts");
     assert.ok(renamed.querySelector('[data-file-icon="typescript"]'));
@@ -228,7 +250,9 @@ test("Git history shows full messages, metadata and files without stale commit r
     await click(".git-changes-view");
     assert.equal(localStorage.getItem(gitChangesViewKey), "list");
     assert.equal(document.querySelector(".git-file.selected").dataset.path, files[1].path);
+    nextViewport.scrollTop = 900;
     await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(nextViewport.scrollTop, 900);
     assert.equal(document.querySelector(".git-commit-message").textContent, message);
     await click(".history-back");
     assert.equal(document.querySelector(".git-commit-details"), null);

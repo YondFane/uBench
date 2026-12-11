@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 
 # uBench 开发指南
@@ -54,8 +54,8 @@ pnpm uterm:dev
 应用仓库格式化工具，再运行 `pnpm format:check`
 验证。检查覆盖前端源码、测试、脚本、官网、根目录 JSON／TypeScript／HTML、桌面 JSON 配置及两个 Cargo 清单对应的源码。修改的 Markdown 按[文档编写规范](writing-rules.md)单独格式化。
 
-PR／分支工作流及稳定版构建均在各自的 macOS、Windows 任务中，锁定依赖安装后运行
-`pnpm format:check`。格式错误会在测试及桌面编译前使任务失败。
+PR／分支工作流在 macOS 和 Windows 任务中运行
+`pnpm format:check`。稳定版工作流在 Linux 公共检查任务中运行该命令。两种工作流都先按锁文件安装依赖，格式检查失败会阻止对应流程。
 
 ### CI 依赖缓存
 
@@ -201,6 +201,8 @@ macOS 上如果 Rust 构建报告过程宏动态库的 `mis-aligned LINKEDIT str
 
 发布工作流构建 Windows x64 和 macOS ARM64/x64。在 `release` 分支上从已审查提交创建
 `uBench-vMAJOR.MINOR.PATCH` 标签，先推送分支，再推送标签。
+
+Linux 公共检查和各平台打包任务使用经核验的同一个标签提交。Linux 集中运行一次格式、文档及 JavaScript 全量测试。各平台在打包前运行原生 Rust 测试以及安装器和发布脚本测试。公共检查及各平台打包全部通过后才发布。
 
 首次发布 `uBench-v*` 前，在 GitHub 将仓库改名为 `YondFane/uBench`，然后执行
 `git remote set-url origin https://github.com/YondFane/uBench.git` 更新本地远端，并验证

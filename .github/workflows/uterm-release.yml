@@ -53,6 +53,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
         run: node scripts/publish-release.mjs prepare "$RELEASE_TAG"
+
+  shared-checks:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate-source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.22.0
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-11-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ runner.arch }}-11-
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm docs:check && pnpm test
+
   build:
     needs: validate-source
     permissions:
@@ -84,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ needs.validate-source.outputs.commit }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -102,7 +133,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust }}
-          components: rustfmt
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
@@ -112,9 +142,8 @@ jobs:
             crates/utermd-local -> target
           cache-bin: false
       - run: pnpm install --frozen-lockfile
-      - name: Check formatting
-        run: pnpm format:check
-      - run: pnpm docs:check && pnpm test
+      - name: Test platform installer and release helpers
+        run: node --experimental-strip-types --test tests/install.test.mjs tests/install-downloads.test.mjs tests/release.test.mjs
       - run: cargo test --manifest-path crates/utermd-local/Cargo.toml --locked
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - name: Import Windows signing certificate
@@ -151,7 +180,7 @@ jobs:
         run: node scripts/publish-release.mjs stage "$RELEASE_TAG" '${{ matrix.platform }}' "$RUNNER_TEMP/release"
 
   publish:
-    needs: [validate-source, build]
+    needs: [validate-source, shared-checks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -159,7 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ needs.validate-source.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

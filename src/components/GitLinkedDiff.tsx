@@ -9,7 +9,7 @@ import {
 } from "../lib/git-diff";
 import { tx } from "../lib/i18n";
 
-export type GitLinkedDiffHandle = { jump: (index: number) => void };
+export type GitLinkedDiffHandle = { jump: (index: number, alignment?: "center") => void };
 
 const sides = ["before", "after"] as const;
 const navigationInset = 8;
@@ -31,10 +31,14 @@ export function GitLinkedDiff({
   const beforeRef = useRef<HTMLDivElement>(null);
   const afterRef = useRef<HTMLDivElement>(null);
   const bandsRef = useRef<SVGSVGElement>(null);
-  const jump = useRef<(index: number) => void>(null);
+  const jump = useRef<GitLinkedDiffHandle["jump"]>(null);
   const remeasure = useRef<() => void>(null);
   const activeBlock = useRef(0);
-  useImperativeHandle(ref, () => ({ jump: (index) => jump.current?.(index) }), []);
+  useImperativeHandle(
+    ref,
+    () => ({ jump: (index, alignment) => jump.current?.(index, alignment) }),
+    [],
+  );
 
   useLayoutEffect(() => {
     const before = beforeRef.current;
@@ -176,9 +180,18 @@ export function GitLinkedDiff({
       scheduleUpdate();
     }
 
-    jump.current = (index) => {
+    jump.current = (index, alignment) => {
+      if (alignment === "center") {
+        // A just-revealed comparison may still have measurements from its hidden layout.
+        // 刚显示的对比视图可能仍保留隐藏时的测量结果。
+        measure();
+        needsMeasurement = false;
+      }
       if (!bounds[index]) return;
-      for (const side of sides) setScroll(side, bounds[index][side][0] - navigationInset);
+      for (const side of sides) {
+        const offset = alignment === "center" ? panes[side].clientHeight / 2 : navigationInset;
+        setScroll(side, bounds[index][side][0] - offset);
+      }
       sourceTop = panes[source].scrollTop;
       setActive(index);
       scheduleUpdate();

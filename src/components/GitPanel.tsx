@@ -4,7 +4,15 @@ import { tx, getUiLanguage } from "../lib/i18n";
 import type { ReactNode, KeyboardEvent, Ref } from "react";
 import { HistoryPager, commitGraph, formatCommitTimestamp } from "../lib/git-history";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -77,6 +85,7 @@ export function GitPanel({
   directory,
   expanded,
   diffTarget,
+  diffVisible = true,
   onDiffPathChange,
   onCloseComparison,
   onOpenFile,
@@ -102,6 +111,7 @@ export function GitPanel({
   directory: string;
   expanded: boolean;
   diffTarget?: HTMLElement | null;
+  diffVisible?: boolean;
   onDiffPathChange?: (path: string | null) => void;
   onCloseComparison?: () => void;
   onOpenFile?: (path: string, line?: number) => void;
@@ -252,11 +262,11 @@ export function GitPanel({
   const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
   const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
-  const [diff, setDiff] = useState<{
-    text: string;
-    truncated: boolean;
-    full_file: boolean;
+  const [loadedDiff, setDiff] = useState<{
+    selection: NonNullable<typeof selection>;
+    result: { text: string; truncated: boolean; full_file: boolean };
   } | null>(null);
+  const diff = loadedDiff && loadedDiff.selection === selection ? loadedDiff.result : null;
   const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
@@ -274,6 +284,7 @@ export function GitPanel({
   const [linkedWrap, setLinkedWrap] = useState(false);
   const [activeBlock, setActiveBlock] = useState(0);
   const diffContentRef = useRef<GitDiffContentHandle>(null);
+  const positionedSelection = useRef<typeof selection>(null);
   const diffRegion = useRef<HTMLElement>(null);
   const hideHunkHeader = diff?.full_file && !showDiffFileHeader && (sideBySide || showLinkedDiff);
   const visibleDiffLines = useMemo(() => {
@@ -295,6 +306,16 @@ export function GitPanel({
   const wrap = linked ? linkedWrap : diffWrap;
   const compareLabel = linked || sideBySide ? tx("切换统一 Diff") : tx("切换左右对比");
   const currentBlock = Math.min(activeBlock, blockCount - 1);
+  useLayoutEffect(() => {
+    const content = diffContentRef.current;
+    if (!diffVisible || !diff || !canLink || !content || positionedSelection.current === selection)
+      return;
+
+    // Position each opened file once so refreshing the patch preserves manual scrolling.
+    // 每次打开文件只定位一次，避免刷新差异时覆盖手动滚动位置。
+    positionedSelection.current = selection;
+    content.jump(0, "center");
+  }, [diff, canLink, selection, diffVisible, expanded, diffTarget]);
   useEffect(
     () => setActiveBlock(0),
     [selection?.path, selection?.mode, sideBySide, showLinkedDiff, showFullFile],
@@ -755,7 +776,7 @@ export function GitPanel({
     )
       .then((result) => {
         if (current === request.current) {
-          setDiff(result);
+          setDiff({ selection, result });
           setError("");
         }
       })

@@ -24,8 +24,7 @@ import {
 import { diffDisplayTokens, inlineDiffRanges, type DiffInlineRange } from "../lib/git-diff-inline";
 import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
-export type GitDiffContentHandle = {
-  jump: (index: number) => void;
+export type GitDiffContentHandle = GitLinkedDiffHandle & {
   sourceLine: () => number | undefined;
 };
 const diffStyles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighlightStyle(false) };
@@ -299,20 +298,22 @@ export const GitDiffContent = memo(function GitDiffContent({
   useImperativeHandle(
     ref,
     () => ({
-      jump(index) {
+      jump(index, alignment) {
         pickedSource.current = undefined;
         if (linked) {
-          linkedRef.current?.jump(index);
+          linkedRef.current?.jump(index, alignment);
           return;
         }
         const view = viewport.current;
         const row = view?.querySelector(`[data-change-block="${index}"]`);
         if (!view || !row) return;
         const previous = view.scrollTop;
-        view.scrollTop = Math.max(
-          0,
-          previous + row.getBoundingClientRect().top - navigationTop(view),
-        );
+        const top =
+          alignment === "center"
+            ? view.getBoundingClientRect().top +
+              (view.clientHeight + (view.querySelector("thead")?.offsetHeight ?? 0)) / 2
+            : navigationTop(view);
+        view.scrollTop = Math.max(0, previous + row.getBoundingClientRect().top - top);
         if (view.scrollTop !== previous) pendingJump.current = view.scrollTop;
         onActiveBlock?.(index);
       },

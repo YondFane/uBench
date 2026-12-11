@@ -4307,6 +4307,7 @@ export function App() {
                 light={isLightInterfaceTheme(settings.interfaceTheme, light)}
                 refreshRevision={repositoryRevision}
                 expanded={false}
+                diffVisible={gitDiffActive}
                 disabled={editor.transitioning || editor.pending || gitBusy}
                 onOpenFile={openGitFile}
                 mac={runtime?.platform === "macos"}
@@ -4618,6 +4619,7 @@ export function App() {
           light={isLightInterfaceTheme(settings.interfaceTheme, light)}
           diffTarget={gitDiffTarget}
           expanded={gitExpanded}
+          diffVisible={!gitExpanded || gitWorkingDiffActive}
           onExpandedChange={changeGitExpanded}
           onDiffPathChange={setGitDiffPath}
           onOpenFile={openGitFile}

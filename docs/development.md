@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 
 # uBench development guide
@@ -60,9 +60,9 @@ verify them. The check covers frontend source, tests, scripts, website files, ro
 JSON/TypeScript/HTML, desktop JSON configuration and Rust sources under both Cargo manifests. Format
 changed Markdown separately as described in the [documentation writing rules](writing-rules.md).
 
-Both the PR/branch workflow and stable-release builds run `pnpm format:check` after frozen
-dependency installation on their macOS and Windows jobs. Formatting errors fail the job before tests
-and desktop compilation.
+The PR/branch workflow runs `pnpm format:check` on its macOS and Windows jobs. The stable-release
+workflow runs it in the shared Linux checks job. Both install dependencies with the frozen lockfile
+first. A formatting failure blocks the corresponding workflow.
 
 ### CI dependency caches
 
@@ -241,6 +241,11 @@ only to that build and does not change project configuration.
 
 The release workflow builds Windows x64 and macOS ARM64/x64. Create reviewed
 `uBench-vMAJOR.MINOR.PATCH` tags from `release`, push the branch first, then the tag.
+
+The verified tag commit feeds both the Linux checks job and the installer build matrix. Linux runs
+the shared formatting, documentation and full JavaScript tests once. Each platform runs its native
+Rust suites and installer and release-helper tests before packaging. Publishing waits for both the
+shared checks and every platform build to pass.
 
 Rename the repository to `YondFane/uBench` in GitHub before the first `uBench-v*` release. Update
 the local remote with `git remote set-url origin https://github.com/YondFane/uBench.git` and
