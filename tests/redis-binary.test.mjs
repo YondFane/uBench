@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { redisBinaryInfo } from "../src/lib/redis-binary.ts";
+import { redisBinaryInfo, redisJavaCell } from "../src/lib/redis-binary.ts";
 
 // Generated once by Java ObjectOutputStream; running these tests needs no JVM. 使用 Java ObjectOutputStream 一次性生成；运行测试不需要 JVM。
 const serialized = Buffer.from(
@@ -85,4 +85,50 @@ test("Java descriptor fields remain bounded for excessive declared counts", () =
   const info = redisBinaryInfo(blob(bytes));
   assert.equal(info.java.fields.length, 256);
   assert.equal(info.java.partial, true);
+});
+
+test("Java previews decode ObjectOutputStream strings and boxed primitives without losing precision", () => {
+  const cases = [
+    ["rO0ABXQAFWV4cGlyZXM6bG9jYWwtZml4dHVyZQ==", "expires:local-fixture"],
+    ["rO0ABXQADuS9oOWlvcCA7aCB7bCA", '"你好\\u0000𐐀"'],
+    ["rO0ABXQAAA==", '""'],
+    [
+      "rO0ABXNyAA5qYXZhLmxhbmcuTG9uZzuL5JDMjyPfAgABSgAFdmFsdWV4cgAQamF2YS5sYW5nLk51bWJlcoaslR0LlOCLAgAAeHCAAAAAAAAAAA==",
+      "-9223372036854775808",
+    ],
+    [
+      "rO0ABXNyABFqYXZhLmxhbmcuSW50ZWdlchLioKT3gYc4AgABSQAFdmFsdWV4cgAQamF2YS5sYW5nLk51bWJlcoaslR0LlOCLAgAAeHAAAAcI",
+      "1800",
+    ],
+    ["rO0ABXNyABFqYXZhLmxhbmcuQm9vbGVhbs0gcoDVnPruAgABWgAFdmFsdWV4cAE=", "true"],
+    ["rO0ABXNyABNqYXZhLmxhbmcuQ2hhcmFjdGVyNItH2WsaJngCAAFDAAV2YWx1ZXhwW1c=", "字"],
+    [
+      "rO0ABXNyABBqYXZhLmxhbmcuRG91YmxlgLPCSilr+wQCAAFEAAV2YWx1ZXhyABBqYXZhLmxhbmcuTnVtYmVyhqyVHQuU4IsCAAB4cIAAAAAAAAAA",
+      "-0",
+    ],
+  ];
+  for (const [sample, expected] of cases) {
+    const bytes = Buffer.from(sample, "base64");
+    const value = blob(bytes);
+    assert.equal(redisBinaryInfo(value).decoded, expected);
+    assert.equal(redisJavaCell(value).decoded, expected);
+    assert.equal(redisBinaryInfo(value, 1).decoded, null);
+    assert.equal(redisBinaryInfo(blob(bytes, true)).decoded, null);
+    assert.equal(redisBinaryInfo(blob(bytes.subarray(0, -1))).decoded, null);
+    assert.equal(redisBinaryInfo(blob(Buffer.concat([bytes, Buffer.from([0])]))).decoded, null);
+  }
+  assert.equal(redisJavaCell(blob(serialized)).java.className, "com.core.AuthInfo");
+  assert.equal(redisJavaCell(blob(serialized)).decoded, null);
+  assert.equal(redisJavaCell(blob(Buffer.from([0, 255]))), null);
+});
+
+test("Java string previews stop at cell and page bounds", () => {
+  const bytes = Buffer.alloc(5000, 97);
+  Buffer.from([0xac, 0xed, 0, 5, 0x74, 0x13, 0x81]).copy(bytes);
+  const value = blob(bytes);
+  assert.equal(redisJavaCell(value).java.className, "java.lang.String");
+  assert.equal(redisJavaCell(value).decoded, null);
+  assert.equal(redisBinaryInfo(value).decoded, "a".repeat(4993));
+  bytes[5] = 0xff;
+  assert.equal(redisBinaryInfo(blob(bytes)).decoded, null);
 });

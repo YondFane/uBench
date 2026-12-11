@@ -371,6 +371,80 @@ async function waitEditor() {
   assert.ok(globalThis.redisEditorProps);
 }
 
+test("Java-serialized Hash values and collection members show readable previews using their original bytes", async () => {
+  const view = await setup();
+  const binary = (data) => ({
+    data,
+    text: null,
+    size: Buffer.from(data, "base64").length,
+    truncated: false,
+  });
+  const interval = binary(
+    "rO0ABXNyABFqYXZhLmxhbmcuSW50ZWdlchLioKT3gYc4AgABSQAFdmFsdWV4cgAQamF2YS5sYW5nLk51bWJlcoaslR0LlOCLAgAAeHAAAAcI",
+  );
+  const auth = binary(
+    readFileSync(new URL("./fixtures/redis-auth-info.base64", import.meta.url), "utf8").trim(),
+  );
+  const expiration = binary("rO0ABXQAFWV4cGlyZXM6bG9jYWwtZml4dHVyZQ==");
+  const field = blob("maxInactiveInterval");
+  const items = {
+    hash: [field, interval, blob("sessionAttr"), auth],
+    set: [expiration],
+    list: [expiration],
+    zset: [expiration, blob("42")],
+  };
+  const keys = Object.keys(items).map((kind) => ({ key: blob(kind), kind, ttl: -1 }));
+  const calls = [];
+  const table = () => document.querySelector(".redis-members tbody");
+  const selectKey = (kind) =>
+    act(async () => document.querySelector(`.redis-key[title="${kind}"]`).click());
+  try {
+    await mountConnected(view, (request) => {
+      calls.push(request);
+      if (request.op === "scan") return { cursor: "0", entries: keys };
+      assert.equal(request.op, "read");
+      const kind = Buffer.from(request.key, "base64").toString();
+      if (request.field) {
+        assert.equal(request.field, field.data);
+        return { kind, ttl: -1, db: 0, value: interval, version: "v1" };
+      }
+      return {
+        kind,
+        ttl: -1,
+        db: 0,
+        size: kind === "hash" ? 2 : 1,
+        items: items[kind],
+        cursor: "0",
+      };
+    });
+    await selectKey("hash");
+    assert.deepEqual(
+      [...table().querySelectorAll("td:nth-child(2)")].map((cell) => cell.textContent),
+      ["1800", "Java · AuthInfo"],
+    );
+    await act(async () => button("maxInactiveInterval").click());
+    assert.match(document.querySelector(".redis-binary-preview").textContent, /Decoded value1800/);
+    await act(async () => document.querySelector('[aria-label="Allow editing"]').click());
+    assert.equal(document.querySelector(".redis-editor"), null);
+
+    for (const kind of ["set", "list", "zset"]) {
+      await selectKey(kind);
+      const summary = table().querySelector("summary");
+      assert.equal(summary.textContent, "expires:local-fixture");
+      const details = summary.parentElement;
+      assert.equal(details.open, false);
+      await act(async () => summary.click());
+      assert.equal(details.open, true);
+      assert.match(details.querySelector("pre").textContent, /^ac ed 00 05/);
+      assert.equal(button("Edit member", table()).disabled, true);
+    }
+    assert.equal(table().querySelector("td:nth-child(2)").textContent, "42");
+    assert.deepEqual([...new Set(calls.map((request) => request.op))], ["scan", "read"]);
+  } finally {
+    await view.cleanup();
+  }
+});
+
 test("key refresh retains dirty values and grouping while empty scan batches remain resumable", async () => {
   const view = await setup();
   const key = blob("user:中文");

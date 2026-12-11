@@ -1,12 +1,41 @@
 import { useMemo } from "react";
 import { tx } from "../lib/i18n";
-import { redisBinaryInfo } from "../lib/redis-binary";
+import { redisBinaryInfo, redisJavaCell } from "../lib/redis-binary";
 import { redisDisplay, type RedisBlob } from "../lib/redis";
+
+export function RedisCollectionValue({
+  value,
+  expandRaw = false,
+}: {
+  value: RedisBlob;
+  expandRaw?: boolean;
+}) {
+  const info = useMemo(() => redisJavaCell(value), [value]);
+  if (!info) return <pre>{redisDisplay(value)}</pre>;
+  const className = info.java.className;
+  const label =
+    info.decoded ??
+    (className ? `Java · ${className.split(".").at(-1)}` : "Java Object Serialization");
+  return expandRaw ? (
+    <details className="redis-serialized-member">
+      <summary title={className ?? undefined}>{label}</summary>
+      <pre aria-label={tx("十六进制（前 256 字节）")}>{redisDisplay(value)}</pre>
+    </details>
+  ) : (
+    <pre title={className ?? undefined}>{label}</pre>
+  );
+}
 
 export function RedisBinaryPreview({ value, offset }: { value: RedisBlob; offset: number }) {
   const info = useMemo(() => redisBinaryInfo(value, offset), [value, offset]);
   return (
     <div className="redis-binary-preview">
+      {info.decoded !== null && (
+        <>
+          <h3>{tx("解码值")}</h3>
+          <pre className="redis-preview redis-readable-preview">{info.decoded}</pre>
+        </>
+      )}
       <h3>{tx("十六进制（前 256 字节）")}</h3>
       <pre className="redis-preview">{redisDisplay(value)}</pre>
       <section aria-label={tx("序列化信息")}>
@@ -57,7 +86,7 @@ export function RedisBinaryPreview({ value, offset }: { value: RedisBlob; offset
           </details>
         )}
         {info.java?.partial && (
-          <p className="muted">{tx("类描述未完整读取或暂不支持，仅显示已识别的信息。")}</p>
+          <p className="muted">{tx("Java 数据不完整或含有暂不支持的格式，仅显示已识别的信息。")}</p>
         )}
         <h3>{tx("可读文本（UTF-8）")}</h3>
         <p className="muted">

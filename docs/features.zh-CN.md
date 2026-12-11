@@ -741,13 +741,19 @@ Key 使用游标式 SCAN，COUNT 提示值为 200，支持 glob 匹配、去重�
 
 ### 二进制与 Java 序列化预览
 
-二进制 String 值和单个二进制 Hash 字段在前 256 字节的十六进制预览下方显示序列化信息。Java Object
-Serialization 预览识别流版本，以及可读取的首个普通类描述、serialVersionUID 和字段名/类型；展开“字段信息”可查看字段。
+Redis 预览会把完整的 Java 序列化字符串和基本类型包装值显示为可读值，适用于 String、Hash 值以及 List、Set 或 ZSet 成员。Java
+`Long`
+保留完整的十进制数字。集合表格能识别复杂 Java 对象时会显示类名。点击 Hash 字段可查看详情，展开 List、Set 或 ZSet 的 Java 成员可查看原始十六进制预览。
+
+String 与 Hash 字段详情保留前 256 字节的十六进制预览。序列化区域显示流版本，以及可读取的首个类描述和 serialVersionUID。展开**字段信息**可查看字段名和类型。
 
 - 可读 UTF-8 文本保留可见字符串，控制字符显示为 ·，无效字节显示为 �，最多处理当前页前 64
   KB。元数据最多检查 256 个字段，每个名称/类型字符串最多 4096 字节。
 
-- 截断或暂不支持的描述保留已识别信息并提示部分显示；后续 String 分页不推断流头。该视图保持只读，不还原完整对象、继承/嵌套类描述或自定义编码，无需 JVM 或额外运行时依赖。
+- Java 解析在集合单元格最多读取 4 KB，在详情中最多读取 64
+  KB。截断或暂不支持的值显示已识别的元数据和原始字节。只有 String 的第一页识别流头。预览为只读，保留存储中的原始字节。
+
+- 无需 JVM 或额外运行时依赖。
 
 ### 编辑与写入保护
 
@@ -811,11 +817,12 @@ Redis 值及编辑草稿不写入本地存储。切换所编辑的值、DB，或
 
 #### 二进制预览检查
 
-- 二进制预览验证：回归测试使用真实 ObjectOutputStream 样本，覆盖共享类型引用、修订版 UTF-8 元数据、有符号 serialVersionUID、所有截断前缀、错误引用/长度、字段/文本上限、后续分页识别，以及将标记显示为文字且不发起写入。
+- 二进制预览验证：回归测试使用真实 ObjectOutputStream 样本，覆盖共享类型引用、修订版 UTF-8 元数据、有符号 serialVersionUID、所有截断前缀、错误引用/长度、字段/文本上限、后续分页识别、Java 标量精确显示，以及将标记显示为文字且不发起写入。
 
-- 隔离 macOS 应用（`sh.uterm.desktop.qa.redisbinary`）连接回环 Redis，验证 Java
-  String 和 Hash 字段预览、普通二进制文本及 64
-  KB 截断提示。该预览的 Windows/Linux 运行验收仍待完成。
+- 隔离 macOS 应用（`sh.uterm.desktop.qa.redisbinary`）连接回环 Redis，验证二进制 String 和 Hash 字段预览、普通二进制文本及 64
+  KB 截断提示。
+
+- 隔离 Linux 桌面连接回环 Redis，验证会话 Hash 中 Java 包装数值与类名的显示，以及 Set 中 Java 序列化字符串的显示。工作台自动化测试还覆盖 List 和 ZSet 成员。Windows 原生检查和 macOS 原生解码值检查待完成。
 
 #### 安装包测量与范围
 

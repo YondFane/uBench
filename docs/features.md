@@ -1198,18 +1198,23 @@ continue until cursor zero.
 
 ### Binary and Java serialization previews
 
-Binary String values and individual binary Hash fields show serialization information below the
-first 256 hexadecimal bytes. Java Object Serialization previews identify the stream version and,
-when readable, the first ordinary class descriptor, serialVersionUID and field names/types; expand
-Fields to inspect them.
+Redis previews show complete Java-serialized strings and boxed primitive values as readable values.
+This works for String keys, Hash values and List, Set, or ZSet members. Java `Long` values display
+their exact decimal digits. In collection tables, complex Java objects show their class name when it
+can be read. Select a Hash field to inspect the details, or expand a Java List, Set, or ZSet member
+to see its original hexadecimal preview.
+
+String and Hash field details keep the first 256 bytes as hexadecimal. The serialization section
+shows the stream version and, when readable, the first class description and serialVersionUID.
+Expand **Fields** to see field names and types.
 
 - Readable UTF-8 text preserves visible strings, replaces control characters with · and invalid
   bytes with �, and is limited to the current page’s first 64 KB. Metadata inspection is limited to
   256 fields and 4096 bytes per name/type string.
 
-- Truncated or unsupported descriptors retain recognized information with a partial-information
-  message; later String pages do not infer a stream header. The view remains read-only and does not
-  reconstruct full objects, inherited/nested descriptors or custom codecs.
+- Java inspection reads up to 4 KB per collection cell and 64 KB in the detail pane. Truncated or
+  unsupported values fall back to the recognized metadata and original bytes. Only the first String
+  page can identify the stream header. The preview is read-only and leaves the stored bytes intact.
 
 - No JVM or additional runtime dependency is required.
 
@@ -1327,12 +1332,15 @@ Connected, busy or dirty profiles cannot be edited or removed.
 
 - Binary preview validation: regression tests use a real ObjectOutputStream fixture and cover shared
   type references, modified UTF-8 metadata, signed serialVersionUID, every truncated prefix,
-  malformed references/lengths, field/text limits, later-page detection and literal markup display
-  without writes. An isolated macOS app (`sh.uterm.desktop.qa.redisbinary`) with loopback Redis
-  verifies Java String and Hash-field previews, ordinary binary text and the 64 KB truncation
-  message.
+  malformed references/lengths, field/text limits, later-page detection, exact Java scalar values
+  and literal markup display without writes. An isolated macOS app
+  (`sh.uterm.desktop.qa.redisbinary`) with loopback Redis verifies binary String and Hash-field
+  previews, ordinary binary text and the 64 KB truncation message.
 
-- Windows/Linux runtime acceptance of this preview remains pending.
+- An isolated Linux desktop with loopback Redis verifies session Hashes with boxed Java numbers and
+  class names, plus a Set member serialized as a Java string. Automated workspace tests also cover
+  List and ZSet members. Native Windows checks and native macOS checks of decoded values are
+  pending.
 
 #### Package measurements and scope
 

@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { RedisBinaryPreview } from "./RedisBinaryPreview";
+import { RedisBinaryPreview, RedisCollectionValue } from "./RedisBinaryPreview";
 import { ToolbarIcon } from "./SidebarIcon";
 import {
   redisArguments,
@@ -1281,16 +1281,21 @@ export function RedisWorkspace({
                                     ) : data.kind === "list" ? (
                                       offset + index
                                     ) : (
-                                      redisDisplay(item)
+                                      <RedisCollectionValue value={item} expandRaw />
                                     )}
                                   </td>
                                   {data.kind !== "set" && (
                                     <td>
-                                      <pre>
-                                        {redisDisplay(
-                                          data.kind === "list" ? item : data.items![index * 2 + 1],
-                                        )}
-                                      </pre>
+                                      {data.kind === "zset" ? (
+                                        <pre>{redisDisplay(data.items![index * 2 + 1])}</pre>
+                                      ) : (
+                                        <RedisCollectionValue
+                                          value={
+                                            data.kind === "list" ? item : data.items![index * 2 + 1]
+                                          }
+                                          expandRaw={data.kind === "list"}
+                                        />
+                                      )}
                                     </td>
                                   )}
                                   {data.kind !== "hash" && (

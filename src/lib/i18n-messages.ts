@@ -751,6 +751,7 @@ export const messages: Record<string, string> = {
   "格式化 JSON": "Format JSON",
   删除字段: "Delete field",
   "二进制内容，仅供预览。": "Binary content; preview only.",
+  解码值: "Decoded value",
   "十六进制（前 256 字节）": "Hexadecimal (first 256 bytes)",
   序列化信息: "Serialization information",
   格式: "Format",
@@ -761,8 +762,8 @@ export const messages: Record<string, string> = {
   字段名: "Field name",
   字段类型: "Field type",
   "字段信息（{count}）": "Fields ({count})",
-  "类描述未完整读取或暂不支持，仅显示已识别的信息。":
-    "The class descriptor is incomplete or unsupported; only recognized information is shown.",
+  "Java 数据不完整或含有暂不支持的格式，仅显示已识别的信息。":
+    "The Java data is incomplete or uses an unsupported format. Showing the recognized information.",
   "可读文本（UTF-8）": "Readable text (UTF-8)",
   "控制字符显示为 ·，无效 UTF-8 字节显示为 �。此视图不还原完整对象。":
     "Control characters appear as · and invalid UTF-8 bytes as �. This view does not reconstruct full objects.",

@@ -5531,10 +5531,12 @@ textarea:focus-visible {
   padding: 0 5px;
   color: var(--ui-muted);
 }
-.redis-key-list details > summary::before {
+.redis-key-list details > summary::before,
+.redis-serialized-member > summary::before {
   content: "▸";
 }
-.redis-key-list details[open] > summary::before {
+.redis-key-list details[open] > summary::before,
+.redis-serialized-member[open] > summary::before {
   content: "▾";
 }
 .redis-key-list summary span {
@@ -5770,6 +5772,24 @@ textarea:focus-visible {
   max-height: 80px;
   overflow: auto;
   font-size: 12px;
+}
+.redis-serialized-member summary {
+  cursor: pointer;
+  list-style: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+}
+.redis-serialized-member summary::-webkit-details-marker {
+  display: none;
+}
+.redis-serialized-member summary::before {
+  margin-right: 4px;
+  color: var(--ui-muted);
+}
+.redis-serialized-member pre {
+  margin-top: 4px;
+  color: var(--ui-muted);
 }
 .redis-members td button {
   max-width: 100%;
