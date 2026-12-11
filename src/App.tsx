@@ -3913,9 +3913,10 @@ export function App() {
             detectedAgents={detectedAgents}
             disabled={editor.transitioning || editor.pending}
             selectSession={revealTaskbarSession}
-            selectFile={(file) =>
-              void editor.open(file.directory, file.path, undefined, file.external)
-            }
+            selectFile={(file) => {
+              if (file.id === editor.document?.id) setGitDiffSource(null);
+              else void editor.open(file.directory, file.path, undefined, file.external);
+            }}
             diff={
               activeGitComparison
                 ? {

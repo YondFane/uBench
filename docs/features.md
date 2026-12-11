@@ -2135,6 +2135,9 @@ position. Use Command+↓ on macOS or Ctrl+↓ on Windows and Linux while the di
 staged and historical versions, the editor adjusts the line to account for changes in the
 working tree. Jump to Source is unavailable for binary diffs and files deleted by the change.
 
+Use the workspace tabs to switch between the Git comparison and the opened source file. The editor
+keeps its position and unsaved edits during the switch.
+
 Side-by-side and linked diffs place the before and after line numbers between the code columns. Drag
 the middle divider to resize the columns, or double-click it to restore equal widths. The split
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
@@ -2161,10 +2164,11 @@ remains resizable in central display mode.
 
 #### Validation and limits
 
-- An isolated Linux desktop with a real Git repository verified that the button and Ctrl+↓
-  open the editor at the matching working-tree line after an insertion shifts a historical
-  line. Automated tests also cover staged line mapping and navigation from deleted lines.
-  Native macOS and Windows checks are pending.
+- An isolated Linux desktop with a real Git repository verified that the button and Ctrl+↓ open the
+  editor at the matching working-tree line after an insertion shifts a historical line. A Markdown
+  commit diff in the Linux app also verified that switching back to the source tab preserves the
+  cursor and scroll position. Automated tests cover draft retention during the switch, staged line
+  mapping and navigation from deleted lines. Native macOS and Windows checks are pending.
 
 - A real Git fixture verifies the first and last unchanged lines across working, staged, branch
   and commit diffs. It also verifies that compact fallback retains a change near the end of a large

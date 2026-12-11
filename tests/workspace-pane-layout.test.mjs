@@ -86,6 +86,15 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     appType: "custom",
   });
   const calls = [];
+  const change = { path: "src/a.txt", original: null, index: " ", working: "M" };
+  const commit = {
+    id: "b".repeat(40),
+    subject: "Edit source file",
+    message: "Edit source file",
+    parents: [],
+    author: "Test Author",
+    timestamp: "2026-12-11T12:00:00Z",
+  };
   mockIPC((command, args) => {
     if (command === "project_run_summary") return { java: 0, python: 0 };
     calls.push(command);
@@ -126,9 +135,14 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         root: "/test",
         branch: "main",
         references: ["main"],
-        changes: [{ path: "src/a.txt", original: null, index: " ", working: "M" }],
+        changes: [change],
         truncated: false,
       };
+    if (command === "git_references")
+      return { root: "/test", repository: "/test", current: "main", remotes: [], references: [] };
+    if (command === "git_history_query") return { items: [commit], next: null };
+    if (command === "git_files") return [{ ...change, index: "M", working: " " }];
+    if (command === "git_source_line") return args.line + 3;
     if (command === "git_diff")
       return {
         text: "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-original\n+changed",
@@ -382,6 +396,31 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(diffTab(), null);
     assert.equal(document.querySelector(".git-diff"), null);
     assert.equal(hasTerminalBackground(), true);
+
+    await click(document.querySelector(".git-history-launcher"));
+    await click(document.querySelector(".git-dock-commits .git-commit"));
+    await click(document.querySelector('.git-dock-details .git-file[data-path="src/a.txt"]'));
+    await click(document.querySelector('.git-comparison-view [aria-label="Jump to Source"]'));
+    const sourceDocument = globalThis.paneEditor.document;
+    const sourceTab = () => document.querySelector(`#workspace-file-${sourceDocument.id}`);
+    const sourceEditor = document.querySelector(".editor-test");
+    assert.equal(sourceDocument.line, 4);
+    assert.equal(sourceEditor.value, "unsaved draft");
+    assert.equal(sourceTab().getAttribute("aria-selected"), "true");
+
+    await click(diffTab());
+    assert.equal(diffTab().getAttribute("aria-selected"), "true");
+    assert.equal(sourceTab().getAttribute("aria-selected"), "false");
+    const callsBeforeSelectingFile = calls.length;
+    await click(sourceTab());
+    assert.equal(sourceTab().getAttribute("aria-selected"), "true");
+    assert.equal(diffTab().getAttribute("aria-selected"), "false");
+    assert.equal(document.querySelector(".git-main-diff").hidden, true);
+    assert.equal(sourceEditor.parentElement.hidden, false);
+    assert.strictEqual(globalThis.paneEditor.document, sourceDocument);
+    assert.equal(sourceEditor.value, "unsaved draft");
+    assert.equal(calls.slice(callsBeforeSelectingFile).includes("file_read"), false);
+
     await act(async () => prefs.save({ ...prefs.settings, language: "zh-Hans" }, true));
     assert.equal(
       document.querySelector(".app-shell > .toolbar .toolbar-global-actions button:last-child")
