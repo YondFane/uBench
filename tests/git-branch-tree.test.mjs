@@ -71,6 +71,7 @@ test("branch tree previews without switching, isolates late history and applies 
   const calls = [];
   const registeredWorktrees = [];
   let worktreeRefreshFails = false;
+  let remoteErrors = [];
   let delayed,
     delayedPage,
     pendingRemoteUpdate,
@@ -94,7 +95,7 @@ test("branch tree previews without switching, isolates late history and applies 
           { remote: "origin", branch: "unfetched" },
           { remote: "upstream", branch: "main" },
         ],
-        errors: [],
+        errors: remoteErrors,
       };
     if (command === "git_snapshot")
       return {
@@ -459,8 +460,32 @@ test("branch tree previews without switching, isolates late history and applies 
     await menu("refs/heads/created/中文");
     await click(action("Switch to this branch"));
     assert.match(treeError().textContent, /Git operation failed/);
-    await click(document.querySelector('.git-tree-tools [aria-label="Refresh branches"]'));
+    const refreshBranches = document.querySelector(
+      '.git-tree-tools [aria-label="Refresh branches"]',
+    );
+    await click(refreshBranches);
     assert.equal(treeError(), null);
+
+    remoteErrors = ["upstream: SSL connection failed"];
+    await click(refreshBranches);
+    assert.match(treeError().textContent, /upstream: SSL connection failed/);
+    assert.ok(row("refs/heads/main"));
+    assert.ok(row("refs/remotes/origin/unfetched"));
+    await act(async () => t.mock.timers.tick(12_000));
+    assert.equal(treeError(), null);
+    const remoteReads = calls.filter(({ command }) => command === "git_remote_branches").length;
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(treeError(), null);
+    assert.equal(
+      calls.filter(({ command }) => command === "git_remote_branches").length,
+      remoteReads,
+    );
+    await click(refreshBranches);
+    assert.match(treeError().textContent, /upstream: SSL connection failed/);
+    await click(treeError().querySelector('button[aria-label="Close"]'));
+    assert.equal(treeError(), null);
+    assert.equal(document.activeElement, refreshBranches);
+    remoteErrors = [];
     t.mock.timers.reset();
     assert.ok(changed >= 4);
     failAction = false;

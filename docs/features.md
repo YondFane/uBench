@@ -1697,13 +1697,17 @@ A merge that encounters conflicts remains in progress. Resolve the conflicts and
 then run `git merge --continue` in the terminal. Use `git merge --abort` to cancel the merge. Use
 **Push branch** when ready to publish the merged branch.
 
-Branch action errors clear after about 12 seconds. Hover over or focus the notice to keep reading
-it, or choose **Close** or **Refresh branches** to clear it sooner. Repository and remote read
-errors remain visible while the read is failing.
+Branch action and remote branch read errors clear after about 12 seconds. Hover over or focus the
+notice to keep reading, or choose **Close** to dismiss it. **Refresh branches** retries the remote
+read. Local repository read errors remain visible while the read is failing.
 
 Branch deletion, rebase and tag creation/deletion are not available in the tree.
 
 #### Branch update and merge checks
+
+An isolated Linux desktop with an unavailable Git remote verifies that the notice expires, appears
+again after a manual refresh, and can be closed while local branches remain available. Component
+tests also cover focus refreshes and successful results from other remotes.
 
 An isolated Linux desktop with a bare Git remote verifies updating a cached branch and fetching a
 newly discovered branch. Both open at the latest commit with the local branches, index and working

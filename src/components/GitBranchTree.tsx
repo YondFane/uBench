@@ -34,7 +34,7 @@ type ActionFields = {
   path?: string;
   head?: string;
 };
-const actionErrorDuration = 12_000;
+const errorNoticeDuration = 12_000;
 
 export type GitBranchTreeHandle = { preview: (reference: GitReference) => void };
 
@@ -81,8 +81,10 @@ export function GitBranchTree({
   const [advertised, setAdvertised] = useState<{ remote: string; branch: string }[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [readError, setReadError] = useState("");
-  const [remoteError, setRemoteError] = useState("");
-  const [actionError, setActionError] = useState<{ message: string } | null>(null);
+  const [notice, setNotice] = useState<{ message: string; source: "action" | "remote" } | null>(
+    null,
+  );
+  const visibleNotice = notice?.source === "remote" && readError ? null : notice;
   const [busy, setBusy] = useState(false);
   const [readingRemote, setReadingRemote] = useState(false);
   const [result, setResult] = useState("");
@@ -143,19 +145,24 @@ export function GitBranchTree({
   }, []);
   useEffect(() => rememberReferenceView(directory, view), [directory, view]);
   useEffect(() => {
-    if (!actionError) return;
+    if (!notice) return;
     const dismiss = () => {
       if (errorNotice.current?.matches(":hover, :focus-within")) {
-        timer = window.setTimeout(dismiss, actionErrorDuration);
+        timer = window.setTimeout(dismiss, errorNoticeDuration);
       } else {
-        setActionError((current) => (current === actionError ? null : current));
+        setNotice((current) => (current === notice ? null : current));
       }
     };
-    let timer = window.setTimeout(dismiss, actionErrorDuration);
+    let timer = window.setTimeout(dismiss, errorNoticeDuration);
     return () => window.clearTimeout(timer);
-  }, [actionError]);
+  }, [notice]);
   function reportActionError(reason: unknown) {
-    setActionError({ message: String(reason) });
+    setNotice({ message: String(reason), source: "action" });
+  }
+  function updateRemoteNotice(message: string) {
+    setNotice((current) =>
+      current?.source === "action" ? current : message ? { message, source: "remote" } : null,
+    );
   }
   async function readLocal() {
     const request = ++generation.current;
@@ -177,7 +184,7 @@ export function GitBranchTree({
           onCheckoutRoot?.(undefined);
           setCatalog(null);
           setAdvertised([]);
-          setRemoteError("");
+          updateRemoteNotice("");
           remoteGeneration.current++;
           setReadingRemote(false);
         }
@@ -194,17 +201,17 @@ export function GitBranchTree({
       }>("git_remote_branches", { directory });
       if (alive.current && request === remoteGeneration.current) {
         setAdvertised(next.branches);
-        setRemoteError(next.errors.join("\n"));
+        updateRemoteNotice(next.errors.join("\n"));
       }
     } catch (reason) {
       if (alive.current && request === remoteGeneration.current)
-        setRemoteError(gitReadError(reason));
+        updateRemoteNotice(gitReadError(reason));
     } finally {
       if (alive.current && request === remoteGeneration.current) setReadingRemote(false);
     }
   }
   function refreshBranches() {
-    setActionError(null);
+    setNotice(null);
     setRevision((value) => value + 1);
     void readRemote();
   }
@@ -385,7 +392,7 @@ export function GitBranchTree({
       setReadingRemote(false);
       setBusy(true);
       callbacks.current.onBusyChange?.(true);
-      setActionError(null);
+      setNotice(null);
       setResult("");
       try {
         if (action === "worktree") {
@@ -832,20 +839,24 @@ export function GitBranchTree({
           )}
         </>
       )}
-      {(readError || remoteError || actionError) && (
-        <div ref={errorNotice} className="git-tree-error">
-          <p role="alert" className="inspector-message" tabIndex={actionError ? 0 : undefined}>
-            {localizeMessage(actionError?.message || readError || remoteError)}
+      {(readError || visibleNotice) && (
+        <div ref={visibleNotice ? errorNotice : undefined} className="git-tree-error">
+          <p role="alert" className="inspector-message" tabIndex={visibleNotice ? 0 : undefined}>
+            {localizeMessage(visibleNotice?.message || readError)}
           </p>
-          {actionError && (
+          {visibleNotice && (
             <button
               type="button"
               className="toolbar-icon-button"
               aria-label={tx("关闭")}
               title={tx("关闭")}
               onClick={() => {
-                setActionError(null);
-                (trigger.current?.isConnected ? trigger.current : refreshButton.current)?.focus();
+                setNotice(null);
+                const actionTrigger = visibleNotice.source === "action" && trigger.current;
+                (actionTrigger && actionTrigger.isConnected
+                  ? actionTrigger
+                  : refreshButton.current
+                )?.focus();
               }}
             >
               <ToolbarIcon name="close" plain />
