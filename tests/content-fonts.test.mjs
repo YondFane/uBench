@@ -58,7 +58,7 @@ test("content font changes retain editor state and all Git diff modes, including
   const commands = [];
   const change = { path: "font.txt", index: "M", working: "M" };
   const patch =
-    "diff --git a/font.txt b/font.txt\r\n--- a/font.txt\r\n+++ b/font.txt\r\n@@ -1 +1 @@\r\n-before\r\n+after\r\n@@ -8 +8,2 @@\r\n context\r\n+more\r\n";
+    "diff --git a/font.txt b/font.txt\r\n--- a/font.txt\r\n+++ b/font.txt\r\n@@ -1 +1 @@\r\n-count = 12\r\n+count = 18\r\n@@ -8 +8,2 @@\r\n context\r\n+more\r\n";
   const clipboard = [];
   Object.defineProperty(dom.window.navigator, "clipboard", {
     value: { writeText: async (value) => clipboard.push(value) },
@@ -212,6 +212,9 @@ test("content font changes retain editor state and all Git diff modes, including
     await click("M font.txt");
     const sideDiff = target.querySelector(".git-side-diff");
     assert.ok(sideDiff);
+    const inlineText = (view) =>
+      [...view.querySelectorAll(".git-diff-inline")].map((node) => node.textContent);
+    assert.deepEqual(inlineText(sideDiff), ["2", "8"]);
     const progress = () => target.querySelector(".git-linked-navigation output").textContent;
     const altArrow = async (element, key) => {
       const event = new dom.window.KeyboardEvent("keydown", {
@@ -271,7 +274,8 @@ test("content font changes retain editor state and all Git diff modes, including
       [...added.querySelectorAll(".git-diff-number")].map((el) => el.textContent),
       ["", "1"],
     );
-    assert.equal(added.querySelector(".git-diff-text").textContent, "after");
+    assert.equal(added.querySelector(".git-diff-text").textContent, "count = 18");
+    assert.deepEqual(inlineText(unifiedDiff), ["2", "8"]);
     await click("Copy diff");
     assert.deepEqual(clipboard, [patch]);
     assert.equal(host.querySelector(".git-diff"), null);
@@ -290,7 +294,9 @@ test("content font changes retain editor state and all Git diff modes, including
     assert.equal(linked.querySelectorAll(".diff-empty").length, 0);
     const before = linked.querySelector('.git-linked-pane[data-side="before"]');
     const after = linked.querySelector('.git-linked-pane[data-side="after"]');
-    assert.equal(before.querySelector(".diff-removed .git-diff-text").textContent, "before");
+    assert.equal(before.querySelector(".diff-removed .git-diff-text").textContent, "count = 12");
+    assert.deepEqual(inlineText(before), ["2"]);
+    assert.deepEqual(inlineText(after), ["8"]);
     assert.equal(after.querySelectorAll(".diff-added").length, 2);
     assert.equal(linked.querySelectorAll('.git-linked-bands [data-kind="added"]').length, 1);
     assert.equal(progress(), "1 / 2");

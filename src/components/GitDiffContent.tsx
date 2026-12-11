@@ -21,6 +21,7 @@ import {
   type DiffToken,
   type LinkedDiffLayout,
 } from "../lib/git-diff";
+import { diffDisplayTokens, inlineDiffRanges, type DiffInlineRange } from "../lib/git-diff-inline";
 import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
 export type GitDiffContentHandle = {
@@ -137,13 +138,17 @@ function CodeCell({
   line,
   side,
   tokens,
+  changes,
   sourceLine,
 }: {
   line?: DiffCodeLine;
   side?: "before" | "after";
   tokens?: DiffToken[];
+  changes?: readonly DiffInlineRange[];
   sourceLine?: number;
 }) {
+  const display =
+    line && (tokens || changes) ? diffDisplayTokens(line.text, tokens, changes) : null;
   return (
     <td
       className={line ? `diff-${line.kind}` : "diff-empty"}
@@ -159,10 +164,13 @@ function CodeCell({
         <div className="git-diff-code">
           {line && (
             <code className="git-diff-text">
-              {tokens
-                ? tokens.map(({ classes, text }, index) =>
-                    classes ? (
-                      <span className={classes} key={index}>
+              {display
+                ? display.map(({ classes, text, changed }, index) =>
+                    classes || changed ? (
+                      <span
+                        className={changed ? `${classes} git-diff-inline` : classes}
+                        key={index}
+                      >
                         {text}
                       </span>
                     ) : (
@@ -206,10 +214,8 @@ export const GitDiffContent = memo(function GitDiffContent({
   light: boolean;
 }) {
   useUiLanguage();
-  const pairs = useMemo(
-    () => (sideBySide && !linked ? sideBySideDiff(lines) : []),
-    [lines, linked, sideBySide],
-  );
+  const pairs = useMemo(() => sideBySideDiff(lines), [lines]);
+  const inlineChanges = useMemo(() => inlineDiffRanges(pairs), [pairs]);
   const changeStarts = useMemo(() => {
     const starts = new Map<DiffLine, number>();
     if (!linked)
@@ -494,6 +500,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                       line={line}
                       side={side}
                       tokens={highlights?.[side].get(line)}
+                      changes={inlineChanges.get(line)}
                       sourceLine={sourceLines.get(line)}
                     />
                   </tr>
@@ -532,12 +539,14 @@ export const GitDiffContent = memo(function GitDiffContent({
                         line={row.left}
                         side="before"
                         tokens={row.left && highlights?.before.get(row.left)}
+                        changes={row.left && inlineChanges.get(row.left)}
                         sourceLine={row.left && sourceLines.get(row.left)}
                       />
                       <CodeCell
                         line={row.right}
                         side="after"
                         tokens={row.right && highlights?.after.get(row.right)}
+                        changes={row.right && inlineChanges.get(row.right)}
                         sourceLine={row.right && sourceLines.get(row.right)}
                       />
                     </tr>
@@ -558,6 +567,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                     <CodeCell
                       line={line}
                       sourceLine={sourceLines.get(line)}
+                      changes={inlineChanges.get(line)}
                       tokens={(line.kind === "removed"
                         ? highlights?.before
                         : highlights?.after

@@ -11,6 +11,7 @@ import {
   parseGitDiff,
   sideBySideDiff,
 } from "../src/lib/git-diff.ts";
+import { diffDisplayTokens, inlineDiffRanges } from "../src/lib/git-diff-inline.ts";
 import { fileCodeHighlightStyle, fileLanguage } from "../src/lib/file-code.ts";
 
 test("working diff selection expires without asking the user to refresh", () => {
@@ -159,6 +160,65 @@ test("end-of-file notices keep a replacement paired and the unified patch in ord
   assert.equal(rows[1].left, lines[1]);
   assert.equal(rows[1].right, lines[3]);
   assert.deepEqual(rows.slice(2), [lines[2], lines[4]]);
+});
+
+test("highlights separate edits in Markdown and keeps Unicode graphemes intact", () => {
+  const before = "|5|null|null|未匹配到名单学生。教师手动选人。|";
+  const after = "|5|null、缺失或 0|null|未匹配到名单学生。教师手动选人；正整数表示有效学生编号。|";
+  const lines = parseGitDiff(
+    `@@ -1,3 +1,3 @@\n-${before}\n+${after}\n context\n-角色 👩🏽‍💻 就绪，数量 12，重试 3。\n+角色 🧑🏻‍🚀 就绪，数量 18，重试 5。`,
+  );
+  const changes = inlineDiffRanges(sideBySideDiff(lines));
+  const changedText = (line) => changes.get(line)?.map(({ from, to }) => line.text.slice(from, to));
+
+  assert.equal(changes.has(lines[1]), false);
+  assert.deepEqual(changedText(lines[2]), ["、缺失或 0", "；正整数表示有效学生编号"]);
+  assert.equal(changes.has(lines[3]), false);
+  assert.deepEqual(changedText(lines[4]), ["👩🏽‍💻", "2", "3"]);
+  assert.deepEqual(changedText(lines[5]), ["🧑🏻‍🚀", "8", "5"]);
+});
+
+test("whole-line edits and over-budget replacements use only line highlighting", () => {
+  const patch = [
+    "@@ -1,2 +1,2 @@\n-   foo\n+   SELECT\n same",
+    "@@ -10 +10,0 @@\n-deleted only",
+    "@@ -20,0 +20 @@\n+added only",
+    `@@ -30 +30 @@\n-value=${"a".repeat(200)};\n+value=${"b".repeat(200)};`,
+    `@@ -40 +40 @@\n-${"a".repeat(4096)}1\n+${"a".repeat(4096)}2`,
+    "@@ -50 +50 @@\n-const timeout = 10;\n+const timeout = 20;",
+  ].join("\n");
+  const lines = parseGitDiff(patch);
+  const changes = inlineDiffRanges(sideBySideDiff(lines));
+  assert.deepEqual(
+    [...changes].map(([line, ranges]) => [line.oldLine ?? line.newLine, ranges]),
+    [
+      [50, [{ from: 16, to: 17 }]],
+      [50, [{ from: 16, to: 17 }]],
+    ],
+  );
+});
+
+test("inline marks coexist with syntax tokens and preserve the exact display text", () => {
+  const line = "x + 42";
+  const syntax = [
+    { text: "x", classes: "identifier" },
+    { text: " + ", classes: "" },
+    { text: "42", classes: "number" },
+  ];
+  const ranges = [{ from: 2, to: 5 }];
+  const tokens = diffDisplayTokens(line, syntax, ranges);
+  assert.equal(tokens.map(({ text }) => text).join(""), line);
+  assert.deepEqual(
+    tokens.filter(({ changed }) => changed),
+    [
+      { text: "+ ", classes: "", changed: true },
+      { text: "4", classes: "number", changed: true },
+    ],
+  );
+  assert.deepEqual(
+    diffDisplayTokens(line, undefined, ranges).map(({ text }) => text),
+    ["x ", "+ 4", "2"],
+  );
 });
 
 test("Python syntax uses each side of a hunk and keeps the original code text", async () => {

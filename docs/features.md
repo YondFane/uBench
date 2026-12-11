@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # uBench feature guide
@@ -2135,9 +2135,14 @@ change markers stay in place, and unified diff shows both old and new line numbe
 diff keeps paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel
 is open.
 
-Code coloring follows the selected file type and interface theme. Each change block is highlighted
+Added and removed lines use green and red backgrounds and bold `+` and `−` markers in all three diff
+views. When two lines have similar content, a stronger highlight and underline mark the specific
+text added or removed. Whole-line changes and comparisons beyond the inline calculation limit use
+the row background.
+
+Syntax coloring follows the selected file type and interface theme. Each change block is highlighted
 from its before and after text. Unknown types, binary messages and diffs above the file editor's
-highlighting limit display as plain text. **Copy diff** copies the original patch.
+highlighting limit display without syntax coloring. **Copy diff** copies the original patch.
 
 Inspector-only display returns the diff to the inspector; closing the diff restores the previous
 central terminal/editor without terminating sessions or discarding file buffers. The inspector
@@ -2168,6 +2173,12 @@ remains resizable in central display mode.
 - A Linux desktop check with long Markdown lines verifies default horizontal scrolling in commit
   history and working-tree diffs. It also verifies that manually enabled wrapping stays selected
   when switching between files in the same commit.
+
+- An isolated Linux desktop with a real Git fixture verified inline highlights in all three layouts,
+  including dark and light themes, long-line scrolling and wrapping, change navigation, and the
+  original patch on the clipboard. Automated tests cover Chinese Markdown, separate edits on one
+  line, compound emoji, syntax spans and the fallback to row highlights. Native macOS and Windows
+  checks are pending.
 
 - An isolated Linux Tauri/WebKitGTK build verified linked replacement, insertion and deletion bands
   using a temporary Git repository. Checks covered context-based scrolling from both columns, change

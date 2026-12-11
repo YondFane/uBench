@@ -3668,8 +3668,10 @@ select:focus-visible {
 .git-diff-scroll {
   --git-diff-added: #8ed7a0;
   --git-diff-removed: #ef9ba5;
-  --git-diff-added-bg: #27593544;
-  --git-diff-removed-bg: #672e3444;
+  --git-diff-added-bg: #192e22;
+  --git-diff-removed-bg: #341e23;
+  --git-diff-added-inline: #28533a;
+  --git-diff-removed-inline: #61323c;
   --git-diff-hunk-bg: #253f5144;
   --git-diff-gutter: calc(var(--git-diff-digits, 2ch) + 12px);
   flex: 1;
@@ -3686,8 +3688,10 @@ select:focus-visible {
 :root[data-appearance="light"] .git-diff-scroll {
   --git-diff-added: #146839;
   --git-diff-removed: #a32c3d;
-  --git-diff-added-bg: #30864718;
-  --git-diff-removed-bg: #b439461a;
+  --git-diff-added-bg: #e5f2e8;
+  --git-diff-removed-bg: #f7e6e8;
+  --git-diff-added-inline: #b5dfbb;
+  --git-diff-removed-inline: #f1b9c1;
   --git-diff-hunk-bg: #3d6a9820;
 }
 .git-diff-table {
@@ -3803,9 +3807,21 @@ select:focus-visible {
 }
 .git-diff-table .diff-added {
   background: var(--git-diff-added-bg);
+  --git-diff-inline-bg: var(--git-diff-added-inline);
+  --git-diff-inline-edge: var(--git-diff-added);
 }
 .git-diff-table .diff-removed {
   background: var(--git-diff-removed-bg);
+  --git-diff-inline-bg: var(--git-diff-removed-inline);
+  --git-diff-inline-edge: var(--git-diff-removed);
+}
+.git-diff-text .git-diff-inline {
+  background: var(--git-diff-inline-bg);
+  box-shadow: inset 0 -1px var(--git-diff-inline-edge);
+  color: var(--ui-text);
+}
+:is(.diff-added, .diff-removed) .git-diff-sign {
+  font-weight: 700;
 }
 .diff-added .git-diff-sign {
   color: var(--git-diff-added);
@@ -3920,9 +3936,6 @@ select:focus-visible {
 }
 .git-linked-pane .diff-hunk {
   font-size: 0.84em;
-}
-.git-linked-pane :is(.diff-added, .diff-removed) .git-diff-sign {
-  font-weight: 600;
 }
 .git-linked-bands {
   grid-area: 2 / 2;
