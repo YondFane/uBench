@@ -1550,8 +1550,8 @@ export function Sidebar({
           {navigationButton(
             "all",
             tx("全部"),
-            runtime?.platform === "windows" ? (
-              <img className="windows-titlebar-logo" src={uBenchIcon} alt="" draggable={false} />
+            runtime?.platform === "macos" || runtime?.platform === "windows" ? (
+              <img className="sidebar-rail-logo" src={uBenchIcon} alt="" draggable={false} />
             ) : (
               <SidebarIcon name="home" />
             ),

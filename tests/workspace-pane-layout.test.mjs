@@ -238,6 +238,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       return click(inspectorRail().querySelector(`[title="${lastInspector}"]`));
     };
     const click = (node) => act(async () => node.click());
+    const railButton = (name) =>
+      document.querySelector(`.sidebar-rail-button[aria-label="${name}"]`);
     const shortcut = () =>
       act(async () =>
         window.dispatchEvent(
@@ -253,6 +255,11 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       );
     await render();
     assert.equal(document.querySelector(".windows-window-controls"), null);
+    assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
+    assert.equal(railButton("Projects and sessions").getAttribute("aria-pressed"), "true");
+    await click(railButton("All"));
+    assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
+    await click(railButton("Projects and sessions"));
     assert.equal(hasTerminalBackground(), true);
     assert.equal(swap(), null);
     assert.equal(shell().dataset.inspectorPosition, undefined);
@@ -655,9 +662,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     const windowButton = (name) => controls.querySelector(`button[aria-label="${name}"]`);
     assert.equal(controls.previousElementSibling.className, "toolbar-global-actions");
     assert.ok(titlebar.querySelector(".windows-titlebar-drag-space[data-tauri-drag-region]"));
-    assert.ok(
-      document.querySelector('.sidebar-rail-button[aria-label="All"] .windows-titlebar-logo'),
-    );
+    assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
+    assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
     assert.equal(controls.querySelectorAll("[data-tauri-drag-region]").length, 0);
 
     await click(windowButton("Minimize"));

@@ -218,7 +218,12 @@ export function App() {
         : { documentId, offset },
     );
   }, []);
-  const [sidebarView, setSidebarView] = useState<SidebarView>("all");
+  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
+  const [selectedSidebarView, setSidebarView] = useState<SidebarView>();
+  const macos = runtime
+    ? runtime.platform === "macos"
+    : isDesktop() && navigator.userAgent.includes("Macintosh");
+  const sidebarView = selectedSidebarView ?? (macos ? "projects" : "all");
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [runSelection, setActiveRun] = useState<{
@@ -667,7 +672,6 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFromWorkspace, setSettingsFromWorkspace] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const projectRuns = useProjectRunSummary(!!runtime);
   const runTasks = useRunTasks(!!runtime);
   const latestRunTasks = useMemo(() => {

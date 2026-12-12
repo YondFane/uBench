@@ -5106,8 +5106,8 @@ settings and restored defaults use the same navigation layout.
   sessions, connections and tasks continue in the background. When leaving an edited remote file,
   the editor resolves unsaved changes before switching views.
 
-- The app starts at **All** after restart, or at **SSH connections** when restoring a selected SSH
-  session.
+- On macOS, the uBench icon opens **All**. The sidebar starts at **Projects and sessions** on macOS
+  and **All** on other platforms. Restoring a selected SSH session opens **SSH connections**.
 - Use the sidebar shortcut or drag the divider left to hide the content list. The workspace controls
   and the 42 px rail stay visible. Click a category or press the shortcut to restore the previous
   width, or drag the rail's right edge below the toolbar to expand it.
@@ -5117,6 +5117,10 @@ settings and restored defaults use the same navigation layout.
   highlight color.
 
 #### Sidebar checks and limits
+
+- The running app in Chromium with simulated macOS IPC verifies the uBench icon, the default project
+  view on launch and reload, and switching between **All** and **Projects and sessions**. Native
+  macOS verification of these changes is pending.
 
 - An isolated Linux desktop verifies the rail separator in dark and light themes, including when the
   content list is collapsed.

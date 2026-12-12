@@ -4193,6 +4193,11 @@ select:focus-visible {
   width: 18px;
   height: 18px;
 }
+.sidebar-rail-logo {
+  width: 23px;
+  height: 23px;
+  pointer-events: none;
+}
 .sidebar .sidebar-rail-button[aria-pressed="true"]:not(:disabled) {
   background: var(--ui-selected);
   color: var(--ui-active-icon);
@@ -4829,11 +4834,6 @@ textarea:focus-visible {
   flex: 1 1 24px;
   min-width: 20px;
   app-region: drag;
-}
-.windows-titlebar-logo {
-  width: 23px;
-  height: 23px;
-  pointer-events: none;
 }
 .windows-window-controls {
   display: flex;
