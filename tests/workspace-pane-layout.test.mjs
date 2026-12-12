@@ -4,6 +4,17 @@ import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+import config from "../src-tauri/tauri.conf.json" with { type: "json" };
+import titlebar from "../src-tauri/capabilities/windows-titlebar.json" with { type: "json" };
+
+test("Tauri enables the Windows toolbar buttons for the main window", () => {
+  assert.ok(config.app.security.capabilities.includes(titlebar.identifier));
+  assert.deepEqual(titlebar.platforms, ["windows"]);
+  assert.deepEqual(titlebar.windows, ["main"]);
+  for (const action of ["minimize", "toggle-maximize", "close"]) {
+    assert.ok(titlebar.permissions.includes(`core:window:allow-${action}`), action);
+  }
+});
 
 test("App keeps the inspector on the right and preserves editors, diff tabs and resize interaction", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', {

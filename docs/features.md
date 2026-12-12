@@ -4705,21 +4705,27 @@ Enter activates it, and Escape dismisses the dialog when closing is allowed.
 
 ### Windows workspace title bar
 
-The Windows workspace places **Minimize**, **Maximize** or **Restore Window**, and **Close Window**
-at the right end of the same toolbar as the project path, branch, search, Agent and settings. The
-blank part of the toolbar moves the window when dragged and toggles maximization when
-double-clicked.
+At the right end of the Windows workspace toolbar, use **Minimize** to send the window to the
+taskbar. The middle button switches between **Maximize** and **Restore Window**. **Close Window**
+checks for unsaved drafts before hiding the workspace. Running sessions stay open.
 
-Use Alt+Space to open the Windows system menu. Drag to a screen edge to snap, or use Win+Z on
-Windows 11 to open Snap Layouts. Close Window follows the existing draft checks and hides the
-workspace while keeping its sessions.
+Drag a blank area of the toolbar to move the window or double-click it to maximize or restore the
+window. Press Alt+Space to open the Windows system menu. Drag to a screen edge to snap, or use Win+Z
+on Windows 11 to open Snap Layouts.
 
 #### Windows title-bar checks
 
-- An application test with simulated Windows IPC verifies control placement, minimize, maximize and
-  restore, close and the system-menu request. Browser checks at 640 and 1,440 px verify that the
-  buttons and drag area fit in the toolbar. The isolated Linux app still shows its existing toolbar.
-  The Windows x64 cross-target check passes. Native Windows interaction checks are pending.
+- A configuration test verifies that Tauri enables the three button commands only for the main
+  window on Windows. An application test with simulated Windows IPC verifies control placement,
+  minimize, maximize and restore, close and the system-menu request.
+
+- Browser checks at 640 and 1,440 px verify that the buttons and drag area fit in the toolbar. The
+  isolated Linux app still shows its existing toolbar. The Windows x64 cross-target check passes.
+
+- The Windows desktop build passes. In an isolated Windows workspace, the buttons minimized,
+  maximized, restored and hid the window. Reopening the app brought back the same window.
+  Double-clicking the blank toolbar area maximized it. Native checks for the system menu, dragging
+  and snapping remain pending.
 
 ### macOS window controls
 
