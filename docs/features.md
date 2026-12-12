@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # uBench feature guide
@@ -294,8 +294,16 @@ manages the `ubench-install` command. Existing scripts can still use `@yondfane/
 
 ### Project and Worktree rows
 
-If a linked checkout directory is missing, close its sessions and choose **Delete Worktree** from
-its sidebar menu to remove the Git registration. The local branch is preserved.
+Close the Worktree's sessions, right-click its sidebar entry and choose **Delete Worktree**. uBench
+checks the project's current Git worktree list and keeps the local branch.
+
+- For a registered Worktree, Git removes the checkout and its registration. If the directory is
+  missing, Git removes the registration alone. Locks, uncommitted changes and untracked files block
+  normal removal.
+- If Git has already removed the registration, uBench clears the stale entry and leaves any files at
+  that path untouched. Removing the selected entry returns you to its project.
+- On Windows, a refresh preserves the name, pins and sessions when Git reports the same path with
+  different casing, separators or an extended path prefix. Exact matches take priority.
 
 Project and Worktree rows keep their folder icons when hovered or focused, with no separate dropdown
 button. Their inline actions show New terminal and enabled Agents, without a More actions (ellipsis)
@@ -315,9 +323,11 @@ activity rings remain visible when folded.
 
 #### Missing Worktree removal checks
 
-A backend test with a temporary Git repository on Linux verifies that removing the registration for
-a moved Worktree preserves its local branch and the files at the moved location. Native menu
-acceptance for this flow is pending.
+Linux tests with temporary Git repositories cover missing directories, external removal, reused
+paths, symlinks, locked and dirty checkouts, and preservation of local branches and other Worktrees.
+Component tests cover sidebar removal, returning to the project and retaining other sessions.
+Windows drive and UNC path fixtures and the Windows target compile check passed. Native Windows menu
+verification is pending.
 
 #### Project-action checks on Windows
 

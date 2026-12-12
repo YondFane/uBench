@@ -112,6 +112,7 @@ export const backendMessages: Record<string, string> = {
     "Hook configuration is not an object. The original file was preserved.",
   "Worktree 路径包含无法显示的字符。": "The worktree path contains unrepresentable characters.",
   "Worktree 路径必须是绝对路径。": "The worktree path must be absolute.",
+  "Worktree 目录已变更，请重新检查路径。": "The worktree directory changed. Check its path again.",
   "origin 不是 GitHub 仓库。": "origin is not a GitHub repository.",
   "{error}; 恢复备份失败：{restore}": "{error}; could not restore backup: {restore}",
   "{p0}。新会话生效；原配置已备份。":
@@ -236,7 +237,6 @@ export const backendMessages: Record<string, string> = {
   "缺少输入文本。": "Input text is missing.",
   "聊天目录名称无法转换为文本。": "The chat directory name cannot be represented as text.",
   "设置目录无法转换为文本。": "The settings directory cannot be represented as text.",
-  "该路径不是此项目已登记的 Worktree。": "This path is not a registered worktree of the project.",
   "请先下载更新。": "Download the update first.",
   "请先检查更新。": "Check for updates first.",
   "请在终端中查看更早的提交。": "View earlier commits in a terminal.",

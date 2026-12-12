@@ -1529,8 +1529,8 @@ export const messages: Record<string, string> = {
     "{p0}; refresh the list to check whether it was created before retrying.",
   本地工作区: "Local workspace",
   "找不到此会话；它可能已被关闭。": "Session not found. It may have been closed.",
-  "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。":
-    "Delete worktree “{p0}” and its directory? Uncommitted or untracked files prevent deletion.",
+  "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。若 Git 已移除登记，只清理侧栏条目。":
+    "Delete worktree “{p0}” and its directory? Uncommitted or untracked files prevent deletion. If Git no longer lists this worktree, only the sidebar entry will be removed.",
   "工作区尚未加载。": "The workspace has not loaded yet.",
   "请先完成应用中的对话框或文件操作。": "Finish the current dialog or file operation first.",
   "编辑器有未保存的修改，请先保存或关闭文件。":

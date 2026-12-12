@@ -1310,9 +1310,12 @@ export function App() {
   async function deleteWorktree(project: Project, worktree: Worktree) {
     if (
       !window.confirm(
-        tx("删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。", {
-          p0: worktree.name,
-        }),
+        tx(
+          "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。若 Git 已移除登记，只清理侧栏条目。",
+          {
+            p0: worktree.name,
+          },
+        ),
       )
     )
       return;

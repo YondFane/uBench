@@ -128,6 +128,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       };
     if (command === "local_session_list" || command === "ssh_session_list")
       return { sessions: [], closed: [] };
+    if (command === "delete_worktree") return [existing];
     if (command === "project_worktrees")
       return args.directory === "/repo"
         ? [
@@ -194,6 +195,40 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     newWorktreeBranch = "feature/new";
     assert.equal(localStorage.getItem(workspaceKey), stored);
     dom.window.Storage.prototype.setItem = setItem;
+    await t.test(
+      "deleting a stale sidebar Worktree restores the project and keeps other sessions",
+      async () => {
+        const row = (name) =>
+          document.querySelector('.folder-row .row-label[title^="' + name + ' —"]');
+        const deleteAction = async (name) => {
+          await act(async () =>
+            row(name).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+          );
+          return [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+            (item) => item.textContent === "Delete worktree",
+          );
+        };
+        assert.equal((await deleteAction(existing.name)).disabled, true);
+        await act(async () => row(newWorktreeBranch).click());
+        assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo/new-tree");
+        created = false;
+        const action = await deleteAction(newWorktreeBranch);
+        window.confirm = () => true;
+        await act(async () => action.click());
+        assert.deepEqual(calls.findLast((call) => call.command === "delete_worktree").args, {
+          directory: "/repo",
+          path: "/repo/new-tree",
+        });
+        assert.equal(row(newWorktreeBranch), null);
+        const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
+        assert.equal(refreshed.selectedWorktree, null);
+        assert.equal(refreshed.selectedProject, "project");
+        assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo");
+        assert.deepEqual(refreshed.projects[0].sessions, [session]);
+        assert.equal(refreshed.projects[0].worktrees[0].id, existing.id);
+        await act(async () => row(existing.name).click());
+      },
+    );
     await t.test("Windows shell selection in Add applies only to new sessions", async () => {
       const click = (node) => act(async () => node.click());
       const key = (name) =>

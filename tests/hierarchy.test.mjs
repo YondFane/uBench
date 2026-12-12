@@ -135,13 +135,48 @@ test("Worktree discovery preserves names, pins, ordering and missing-session acc
     "/tmp/中文 tree",
   );
 });
+test("Windows Worktree path variants refresh the same row and preserve its sessions", () => {
+  for (const [saved, path] of [
+    ["\\\\?\\D:\\worktrees\\win-icon\\uTerm", "d:/worktrees/win-icon/uTerm"],
+    ["\\\\?\\UNC\\host\\share\\uTerm", "//HOST/share/uTerm"],
+    ["//?/D:/worktrees/uTerm/", "D:/worktrees/uTerm"],
+  ]) {
+    const state = selectProject(fixture(), "p", "tree");
+    Object.assign(state.projects[0].worktrees[0], { path: saved, name: "Custom", pinned: true });
+    const found = [{ path, branch: "feature", missing: false }];
+    const next = reconcileWorktrees(state, "p", found);
+    assert.equal(next.projects[0].worktrees.length, 1);
+    assert.deepEqual(next.projects[0].worktrees[0], { ...state.projects[0].worktrees[0], path });
+    assert.equal(next.selectedWorktree, "tree");
+    assert.equal(next.selectedSession, "branch1");
+    assert.equal(
+      sessionEntries(next).find((item) => item.session.id === "branch1").directory,
+      path,
+    );
+    assert.equal(reconcileWorktrees(next, "p", found), next);
+  }
+});
+test("Worktree refresh keeps distinct checkouts when path case is ambiguous", () => {
+  const state = fixture();
+  state.projects[0].worktrees[0].path = "D:/Tree";
+  const found = ["D:/tree", "D:/Tree"].map((path) => ({ path, branch: "feature", missing: false }));
+  const next = reconcileWorktrees(state, "p", found);
+  assert.equal(next.projects[0].worktrees.length, 2);
+  assert.equal(next.projects[0].worktrees[0].id, "tree");
+  assert.equal(next.projects[0].worktrees[0].path, "D:/Tree");
+  assert.equal(next.projects[0].worktrees[1].path, "D:/tree");
+  assert.equal(reconcileWorktrees(next, "p", found), next);
+});
 test("deleted Worktrees without sessions are removed from the workspace", () => {
   const state = fixture();
   state.projects[0].sessions = state.projects[0].sessions.filter(
     (session) => session.worktreeId === undefined,
   );
-  const removed = reconcileWorktrees(state, "p", []);
+  const removed = reconcileWorktrees(selectProject(state, "p", "tree"), "p", []);
   assert.deepEqual(removed.projects[0].worktrees, []);
+  assert.equal(removed.selectedProject, "p");
+  assert.equal(removed.selectedWorktree, null);
+  assert.equal(removed.selectedSession, "root");
 });
 test("moving a project preserves its Worktrees without moving loose sessions", () => {
   const state = fixture();

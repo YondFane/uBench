@@ -263,9 +263,9 @@ export function localPathKey(path: string): string {
   if (!/^[a-z]:(?:[\\/]|$)/i.test(path) && !path.startsWith("\\\\") && !path.startsWith("//"))
     return path.replace(/\/+$/, "");
   const normalized = path
-    .replace(/^\\\\\?\\UNC\\/i, "//")
-    .replace(/^\\\\\?\\/, "")
     .replace(/\\/g, "/")
+    .replace(/^\/\/\?\/UNC\//i, "//")
+    .replace(/^\/\/\?\//, "")
     .replace(/\/+$/, "");
   return normalized.toLowerCase();
 }
@@ -1414,13 +1414,27 @@ export function reconcileWorktrees(
   if (!project) return workspace;
   const previousWorktrees = project.worktrees ?? [];
   const worktrees: Worktree[] = [];
+  const remaining = new Map(discovered.map((item) => [item.path, item]));
+  // Preserve exact matches on case-sensitive volumes, even when Windows paths differ only by case.
+  // 即使 Windows 路径仅大小写不同，也要在区分大小写的卷上保留精确匹配。
+  const aliases = new Map<string, string | null>();
+  for (const { path } of discovered) {
+    const key = localPathKey(path);
+    aliases.set(key, aliases.has(key) ? null : path);
+  }
+  for (const { path } of previousWorktrees) {
+    if (remaining.has(path)) aliases.delete(localPathKey(path));
+  }
   for (const previous of previousWorktrees) {
-    const found = discovered.find((item) => item.path === previous.path);
+    const found = remaining.get(aliases.get(localPathKey(previous.path)) ?? previous.path);
     if (found) {
+      remaining.delete(found.path);
       const name =
         previous.name === previous.branch ? found.branch || previous.name : previous.name;
       worktrees.push(
-        previous.branch === found.branch && !!previous.missing === found.missing
+        previous.path === found.path &&
+          previous.branch === found.branch &&
+          !!previous.missing === found.missing
           ? previous
           : { ...previous, ...found, name },
       );
@@ -1428,13 +1442,12 @@ export function reconcileWorktrees(
       worktrees.push(previous.missing ? previous : { ...previous, missing: true });
     }
   }
-  for (const item of discovered) {
-    if (!worktrees.some((previous) => previous.path === item.path))
-      worktrees.push({
-        ...item,
-        id: crypto.randomUUID(),
-        name: item.branch || item.path.split(/[\\/]/).at(-1) || "Worktree",
-      });
+  for (const item of remaining.values()) {
+    worktrees.push({
+      ...item,
+      id: crypto.randomUUID(),
+      name: item.branch || item.path.split(/[\\/]/).at(-1) || "Worktree",
+    });
   }
   if (
     worktrees.length === previousWorktrees.length &&
