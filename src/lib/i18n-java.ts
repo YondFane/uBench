@@ -146,8 +146,8 @@ export const javaMessages: Record<string, string> = {
     "Build task parameters are invalid. Check arguments and environment variables.",
   "参数中的引号未闭合，或包含无效字符。":
     "An argument has an unclosed quote or an invalid character.",
-  "环境变量须逐行填写 KEY=value，名称不可重复或以 UTERM_ 开头。":
-    "Enter one KEY=value per line. Names must be unique and must not start with UTERM_.",
+  "环境变量须逐行填写 KEY=value，请使用不重复的名称，并避开应用保留的前缀。":
+    "Enter one KEY=value per line. Use unique names and avoid reserved application prefixes.",
   "找不到所选开发组件。": "The selected development component was not found.",
   "开发组件缺少所需程序，请重新安装。":
     "The development component is missing required programs. Reinstall it.",

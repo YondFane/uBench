@@ -562,7 +562,8 @@ fn build_launch(
     probe(Path::new(&config.interpreter), packages)?;
     let mut names = HashSet::new();
     for name in environment.keys() {
-        if !names.insert(name.to_uppercase()) || name.to_uppercase().starts_with("UTERM_") {
+        if !names.insert(name.to_uppercase()) || utermd_local::tasks::reserved_environment_key(name)
+        {
             bail!("PYTHON_ENVIRONMENT_INVALID");
         }
     }

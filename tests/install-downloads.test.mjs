@@ -110,7 +110,7 @@ test(
       result = await run();
       assert.equal(result.code, 0, result.output);
       assert.equal(requests.length, 3);
-      const cached = join(root, "uTerm/installer-cache-v1", `windows-x86_64-${hash}.part`);
+      const cached = join(root, "uBench/installer-cache-v1", `windows-x86_64-${hash}.part`);
       writeFileSync(cached, Buffer.alloc(bytes.length));
       mode = "corrupt";
       result = await run();

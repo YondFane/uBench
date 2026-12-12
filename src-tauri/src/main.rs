@@ -197,6 +197,10 @@ fn window_appearance(app: tauri::AppHandle, blur: bool) -> Result<(), String> {
 
 const AUTOSTART_ARGUMENT: &str = "--autostart";
 
+fn is_session_url(value: &str) -> bool {
+    value.starts_with("ubench://") || value.starts_with("uterm://")
+}
+
 fn starts_in_background(arguments: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> bool {
     let arguments: Vec<_> = arguments
         .into_iter()
@@ -207,7 +211,7 @@ fn starts_in_background(arguments: impl IntoIterator<Item = impl AsRef<std::ffi:
         .any(|argument| argument == AUTOSTART_ARGUMENT)
         && !arguments
             .iter()
-            .any(|argument| argument.to_string_lossy().starts_with("uterm://"))
+            .any(|argument| is_session_url(&argument.to_string_lossy()))
 }
 
 fn main() {
@@ -316,10 +320,7 @@ fn main() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             if let Some(state) = app.try_state::<std::sync::Arc<control::Control>>() {
-                for value in arguments
-                    .iter()
-                    .filter(|value| value.starts_with("uterm://"))
-                {
+                for value in arguments.iter().filter(|value| is_session_url(value)) {
                     if let Err(error) = state.open_link(value) {
                         eprintln!("Session link: {error}");
                     }
@@ -363,7 +364,9 @@ fn main() {
             let state = control::Control::start(app.handle()).map_err(std::io::Error::other)?;
             app.manage(state.clone());
             #[cfg(any(windows, target_os = "linux"))]
-            app.deep_link().register_all()?;
+            if !cfg!(debug_assertions) && app.config().identifier == "sh.uterm.desktop" {
+                app.deep_link().register_all()?;
+            }
             if let Some(urls) = app.deep_link().get_current()? {
                 for url in urls {
                     if let Err(error) = state.open_link(url.as_str()) {
@@ -408,9 +411,9 @@ fn main() {
         .plugin({
             let builder = tauri_plugin_autostart::Builder::new()
                 .app_name(if cfg!(debug_assertions) {
-                    "uTerm-dev"
+                    "uBench-dev"
                 } else {
-                    "uTerm"
+                    "uBench"
                 })
                 .args([AUTOSTART_ARGUMENT]);
             #[cfg(target_os = "macos")]
@@ -734,6 +737,10 @@ mod startup_tests {
     #[test]
     fn login_stays_hidden_but_manual_and_session_links_open() {
         assert!(starts_in_background(["--autostart"]));
+        assert!(!starts_in_background([
+            "--autostart",
+            "ubench://session/test"
+        ]));
         assert!(!starts_in_background(Vec::<String>::new()));
         assert!(!starts_in_background(["--other"]));
         assert!(!starts_in_background(["--autostart-extra"]));

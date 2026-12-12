@@ -1001,10 +1001,15 @@ impl Host {
         let capture = Mutex::new(capture);
         lock(&output.0).activity_error = activity_error;
         if spec.ssh.is_none() {
-            command.env("UTERM_DESKTOP_HOST", &self.directory);
-            command.env("UTERM_DESKTOP_REPORTER", std::env::current_exe()?);
-            command.env("UTERM_DESKTOP_SESSION", &spec.id);
-            command.env("UTERM_DESKTOP_GENERATION", &generation);
+            // Installed reporters can outlive the desktop version that created them.
+            // 已安装的上报程序可能会跨桌面版本使用。
+            let reporter = std::env::current_exe()?;
+            for prefix in ["UBENCH", "UTERM"] {
+                command.env(format!("{prefix}_DESKTOP_HOST"), &self.directory);
+                command.env(format!("{prefix}_DESKTOP_REPORTER"), &reporter);
+                command.env(format!("{prefix}_DESKTOP_SESSION"), &spec.id);
+                command.env(format!("{prefix}_DESKTOP_GENERATION"), &generation);
+            }
         }
         let session =
             Session::spawn_background(command, &spec.directory, rows, cols, move |event| {
@@ -1213,10 +1218,9 @@ impl Host {
                         "java-tasks-v1".into(),
                         "task-pipe-output-v1".into(),
                     ];
-                    if std::env::current_exe()?
-                        .file_stem()
-                        .is_some_and(|name| name == "uterm-session-host")
-                    {
+                    if std::env::current_exe()?.file_stem().is_some_and(|name| {
+                        name == "ubench-session-host" || name == "uterm-session-host"
+                    }) {
                         values.push("detached-executable-v1".into());
                     }
                     values
@@ -1489,11 +1493,13 @@ pub fn report_from_environment(state: String) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink())?;
     }
-    let Some(directory) = std::env::var_os("UTERM_DESKTOP_HOST") else {
+    let Some((prefix, directory)) = ["UBENCH", "UTERM"].into_iter().find_map(|prefix| {
+        std::env::var_os(format!("{prefix}_DESKTOP_HOST")).map(|directory| (prefix, directory))
+    }) else {
         return Ok(());
     };
-    let id = std::env::var("UTERM_DESKTOP_SESSION")?;
-    let generation = std::env::var("UTERM_DESKTOP_GENERATION")?;
+    let id = std::env::var(format!("{prefix}_DESKTOP_SESSION"))?;
+    let generation = std::env::var(format!("{prefix}_DESKTOP_GENERATION"))?;
     Client::connect(Path::new(&directory))?.request(Operation::Report {
         id,
         generation,

@@ -531,7 +531,7 @@ pub(crate) async fn download_file(
     if received < artifact.size {
         let client = reqwest::Client::builder()
             // The mirror requires a User-Agent for HTTP/1.1 downloads. 镜像的 HTTP/1.1 下载需要 User-Agent。
-            .user_agent(concat!("uTerm/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("uBench/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(300))
             .build()?;

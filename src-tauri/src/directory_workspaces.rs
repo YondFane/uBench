@@ -338,7 +338,7 @@ fn copy_project(
 
     check_cancel(control)?;
     let staging = tempfile::Builder::new()
-        .prefix(".uterm-project-copy-")
+        .prefix(".ubench-project-copy-")
         .tempdir_in(&root)
         .map_err(|error| error.to_string())?;
     let staged = staging.path().join("content");
@@ -636,7 +636,7 @@ mod tests {
     fn scan_includes_plain_immediate_directories_and_excludes_staging() {
         let (_temp, source, root) = fixture();
         fs::create_dir_all(root.join("你好/nested")).unwrap();
-        fs::create_dir(root.join(".uterm-project-copy-ab12")).unwrap();
+        fs::create_dir(root.join(".ubench-project-copy-ab12")).unwrap();
         fs::write(root.join("README.md"), "file").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(source, root.join("linked")).unwrap();

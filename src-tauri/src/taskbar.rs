@@ -348,6 +348,47 @@ fn opens_window_on_tray_click(button: MouseButton) -> bool {
     button == MouseButton::Left
 }
 
+// LaunchAgents store absolute executable paths. Only migrate the entry for this bundle.
+// LaunchAgent 保存绝对路径，仅迁移属于当前应用包的启动项。
+#[cfg(any(target_os = "macos", test))]
+fn migrate_login_agent(
+    folder: &std::path::Path,
+    executable: &std::path::Path,
+) -> std::io::Result<()> {
+    use std::{fs, io::Write};
+    let old = folder.join("uTerm.plist");
+    let current = folder.join("uBench.plist");
+    if !old.try_exists()? || current.try_exists()? || !old.symlink_metadata()?.is_file() {
+        return Ok(());
+    }
+    let previous = fs::read_to_string(&old)?;
+    let program = format!(
+        "<string>{}</string>",
+        executable.with_file_name("uterm").display()
+    );
+    let label = "<string>uTerm</string>";
+    if !previous.contains(label)
+        || !previous.contains(&program)
+        || !previous.contains("<string>--autostart</string>")
+    {
+        return Ok(());
+    }
+    let updated = previous
+        .replacen(label, "<string>uBench</string>", 1)
+        .replacen(
+            &program,
+            &format!("<string>{}</string>", executable.display()),
+            1,
+        );
+    let mut tmp = tempfile::NamedTempFile::new_in(folder)?;
+    tmp.write_all(updated.as_bytes())?;
+    if fs::read_to_string(&old)? != previous {
+        return Err(std::io::Error::other("Login item changed"));
+    }
+    tmp.persist_noclobber(&current)?;
+    fs::remove_file(old)
+}
+
 pub async fn configure_autostart(
     app: tauri::AppHandle,
     request: AutostartRequest,
@@ -360,6 +401,18 @@ pub async fn configure_autostart(
             .map_err(|error| error.to_string())?;
         let manager = app.autolaunch();
         let result = (|| {
+            #[cfg(target_os = "macos")]
+            if !cfg!(debug_assertions) && app.config().identifier == "sh.uterm.desktop" {
+                let folder = app
+                    .path()
+                    .home_dir()
+                    .map_err(|e| e.to_string())?
+                    .join("Library/LaunchAgents");
+                let exe = std::env::current_exe()
+                    .and_then(std::fs::canonicalize)
+                    .map_err(|e| e.to_string())?;
+                migrate_login_agent(&folder, &exe).map_err(|e| e.to_string())?;
+            }
             let enabled = match request {
                 AutostartRequest::Read => None,
                 AutostartRequest::Set(enabled) => Some(enabled),
@@ -522,6 +575,30 @@ pub fn taskbar_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_agent_migration_requires_matching_bundle_and_preserves_existing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("uTerm.plist");
+        let new = dir.path().join("uBench.plist");
+        let exe = std::path::Path::new("/Applications/uTerm.app/Contents/MacOS/ubench");
+        let xml = format!(
+            "<string>uTerm</string><array><string>{}</string><string>--autostart</string></array>",
+            exe.with_file_name("uterm").display()
+        );
+        std::fs::write(&old, &xml).unwrap();
+        migrate_login_agent(dir.path(), std::path::Path::new("/unrelated/ubench")).unwrap();
+        assert!(!new.exists());
+        std::fs::write(&new, "custom").unwrap();
+        migrate_login_agent(dir.path(), exe).unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "custom");
+        std::fs::remove_file(&new).unwrap();
+        migrate_login_agent(dir.path(), exe).unwrap();
+        assert!(!old.exists());
+        let current = std::fs::read_to_string(new).unwrap();
+        assert!(current.contains("<string>uBench</string>"));
+        assert!(current.contains(&exe.display().to_string()));
+    }
 
     fn labels() -> Labels {
         default_snapshot().labels

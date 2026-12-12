@@ -35,6 +35,7 @@ test("Java environment values remain literal and reject duplicate or host-contro
   for (const value of [
     "TOKEN=a\ntoken=b",
     "UTERM_DESKTOP_HOST=elsewhere",
+    "ubench_desktop_host=elsewhere",
     "NO_EQUALS",
     "1INVALID=value",
   ])

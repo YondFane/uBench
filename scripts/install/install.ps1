@@ -121,7 +121,7 @@
             $hash = [string]$artifact.sha256
             $size = [long]$artifact.size
             if ($hash -cnotmatch '\A[a-f0-9]{64}\z' -or $size -le 0 -or $size -gt 536870912) { throw 'Invalid installer information / 安装包信息无效' }
-            $cache = Join-Path $env:LOCALAPPDATA 'uTerm/installer-cache-v1'
+            $cache = Join-Path $env:LOCALAPPDATA 'uBench/installer-cache-v1'
             New-Item -ItemType Directory -Path $cache -Force | Out-Null
             $cacheLock = [IO.File]::Open((Join-Path $cache 'installer.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
             $installer = Join-Path $cache "windows-x86_64-$hash.part"

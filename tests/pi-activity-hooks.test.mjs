@@ -54,6 +54,12 @@ test("Pi activity waits for final settlement, closes reporter input and preserve
     assert.equal(calls.at(-1).options.windowsHide, true);
   }
   assert.equal(events.has("agent_end"), false);
+  for (const key of Object.keys(env)) {
+    env[key.replace("UTERM_", "UBENCH_")] = env[key];
+    delete env[key];
+  }
+  await events.get("agent_start")();
+  assert.deepEqual(calls.at(-1).args, ["--agent-report", "working"]);
   fail = true;
   await assert.rejects(events.get("agent_start")(), /report failed/);
 });

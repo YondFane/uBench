@@ -159,7 +159,7 @@ fn interrupted_download_resumes_from_saved_bytes_and_verifies_complete_content()
     assert!(!requests[0].contains("range:"));
     assert!(requests[1].contains("range: bytes=80000-"));
     assert!(requests[1].contains("accept-encoding: identity"));
-    assert!(requests[1].contains("user-agent: uterm/"));
+    assert!(requests[1].contains("user-agent: ubench/"));
     assert!(!partial_path(directory.path(), &artifact).exists());
 }
 #[test]

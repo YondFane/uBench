@@ -137,7 +137,9 @@ test("release channels reject native tags, prereleases, and invalid Windows vers
     assert.throws(() => releaseBase(repository));
   assert.equal(releaseConfig("uBench-v1.2.3", key, "darwin").bundle.macOS.signingIdentity, "-");
   const unsigned = releaseConfig("uBench-v1.2.3", key, "win32");
-  assert.equal(unsigned.bundle.windows, undefined);
+  assert.deepEqual(unsigned.plugins["deep-link"].desktop.schemes, ["ubench", "uterm"]);
+  assert.equal(unsigned.bundle.windows.nsis.installerHooks, "windows/release-hooks.nsh");
+  assert.equal(unsigned.bundle.windows.certificateThumbprint, undefined);
   assert.equal(unsigned.bundle.createUpdaterArtifacts, true);
   assert.equal(unsigned.plugins.updater.pubkey, key);
   assert.deepEqual(unsigned.plugins.updater.endpoints, [

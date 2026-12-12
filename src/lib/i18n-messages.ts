@@ -1003,8 +1003,8 @@ export const messages: Record<string, string> = {
   配置目录: "Configuration directory",
   "创建 CLI 启动器": "Create CLI launcher",
   "启动器已创建。可将其所在目录加入 PATH。": "Launcher created. You can add its directory to PATH.",
-  "会话菜单可复制 uterm:// 链接。链接只选择已有会话，不执行命令。":
-    "Copy uterm:// links from session menus. Links select existing sessions without executing commands.",
+  "会话菜单可复制 ubench:// 链接。链接只选择已有会话，不执行命令。":
+    "Copy ubench:// links from session menus. Links select existing sessions without executing commands.",
   "此构建未启用在线更新。请使用正式渠道安装包。":
     "Online updates are unavailable in this build. Use an installer from the official release channel.",
   "启动后自动检查更新。下载和安装由你决定。":

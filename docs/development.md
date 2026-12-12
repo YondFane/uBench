@@ -168,10 +168,10 @@ For development validation, run `node scripts/install/cli.mjs --help`.
 Installer payloads support bounded retries. Feeds with installer size and SHA-256 also enable resume
 and verified complete-cache reuse; older feeds still install using fresh downloads.
 
-Caches are stored in `%LOCALAPPDATA%/uTerm/installer-cache-v1` on Windows or
-`~/Library/Caches/sh.uterm.desktop/installer-cache-v1` on macOS, keeping up to four files and
-pruning inactive files older than seven days on subsequent use. After forcibly terminating the macOS
-script, confirm no installer is running before removing its cached `installer.lock` directory.
+Caches are stored in `%LOCALAPPDATA%/uBench/installer-cache-v1` on Windows or
+`~/Library/Caches/uBench/installer-cache-v1` on macOS, keeping up to four files and pruning inactive
+files older than seven days on subsequent use. After forcibly terminating the macOS script, confirm
+no installer is running before removing its cached `installer.lock` directory.
 
 Scripts live in `scripts/install/`; the remote commands read scripts from the `release` branch. You
 can also download installers manually from [Releases](https://github.com/YondFane/uBench/releases).

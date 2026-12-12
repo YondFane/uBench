@@ -53,8 +53,9 @@ pub fn editor_exit(app: tauri::AppHandle) {
 #[cfg(target_os = "windows")]
 pub fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     // Tauri's default Windows menu is rendered as a separate, light Win32 menu bar.
-    // uTerm exposes its commands in the application UI, so keep that chrome out
+    // uBench exposes its commands in the application UI, so keep that chrome out
     // of the dark workspace instead of showing empty File/Edit/Window/Help menus.
+    // uBench 在应用内提供命令，避免在暗色工作区显示空的文件、编辑、窗口和帮助菜单。
     tauri::menu::Menu::new(app)
 }
 
@@ -265,7 +266,7 @@ fn copy_between_roots(
     // Stage the complete tree before creating the destination; reject links before copying bytes.
     // 先暂存完整目录树，再创建目标；复制内容之前拒绝链接。
     let staging = tempfile::Builder::new()
-        .prefix(".uterm-editor-copy-")
+        .prefix(".ubench-editor-copy-")
         .tempdir_in(&parent)
         .map_err(|e| e.to_string())?;
     let staged = staging.path().join("content");
@@ -306,7 +307,7 @@ fn import_dropped_file(directory: &str, source: &Path) -> Result<(), String> {
     }
     let mut input = std::fs::File::open(source).map_err(|error| error.to_string())?;
     let mut staged = tempfile::Builder::new()
-        .prefix(".uterm-file-import-")
+        .prefix(".ubench-file-import-")
         .tempfile_in(root)
         .map_err(|error| error.to_string())?;
     std::io::copy(&mut input, &mut staged).map_err(|error| error.to_string())?;
@@ -416,12 +417,11 @@ fn walk_builder(path: &Path, hidden: bool, depth: Option<usize>) -> WalkBuilder 
         .follow_links(false)
         .max_depth(depth)
         .filter_entry(|entry| {
+            let name = entry.file_name().to_string_lossy();
             entry.depth() == 0
-                || (entry.file_name() != ".git"
-                    && !entry
-                        .file_name()
-                        .to_string_lossy()
-                        .starts_with(".uterm-editor-"))
+                || (name != ".git"
+                    && !name.starts_with(".ubench-editor-")
+                    && !name.starts_with(".uterm-editor-"))
         });
     builder
 }
@@ -701,7 +701,7 @@ fn save(
         return Err("文件是只读的，未保存。".into());
     }
     let mut temporary = tempfile::Builder::new()
-        .prefix(".uterm-editor-")
+        .prefix(".ubench-editor-")
         .tempfile_in(path.parent().ok_or("文件路径无效。")?)
         .map_err(|error| error.to_string())?;
     temporary
@@ -1154,7 +1154,12 @@ mod tests {
             ".env\n.settings/\nbuild.log\n",
         )
         .unwrap();
-        for folder in [".settings/nested", ".git", ".uterm-editor-staging"] {
+        for folder in [
+            ".settings/nested",
+            ".git",
+            ".uterm-editor-staging",
+            ".ubench-editor-staging",
+        ] {
             std::fs::create_dir_all(dir.path().join(folder)).unwrap();
         }
         for file in [

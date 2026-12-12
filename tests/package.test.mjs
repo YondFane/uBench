@@ -2,7 +2,33 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { packagingPlan } from "../scripts/package.mjs";
+import desktop from "../src-tauri/tauri.conf.json" with { type: "json" };
 import windows from "../src-tauri/tauri.windows.conf.json" with { type: "json" };
+
+test("desktop bundles use uBench and local builds do not claim release protocols", () => {
+  const bundle = { ...desktop, ...windows };
+  assert.equal(bundle.productName, "uBench");
+  assert.equal(bundle.mainBinaryName, "ubench");
+  assert.equal(desktop.mainBinaryName, "ubench");
+  assert.deepEqual(desktop.plugins["deep-link"].desktop.schemes, []);
+  assert.deepEqual(Object.values(desktop.bundle.resources), [
+    "licenses/uBench-LICENSE.txt",
+    "licenses/uBench-NOTICE.txt",
+  ]);
+  const releaseHooks = readFileSync(
+    new URL("../src-tauri/windows/release-hooks.nsh", import.meta.url),
+    "utf8",
+  );
+  assert.match(releaseHooks, /InstallDirRegKey HKCU/);
+  assert.match(releaseHooks, /IsShortcutTarget/);
+  assert.match(releaseHooks, /UBenchMoveShortcut "\$SMPROGRAMS"/);
+  assert.match(releaseHooks, /UBenchMoveShortcut "\$DESKTOP"/);
+  assert.match(
+    releaseHooks,
+    /ReadRegStr \$0 HKCU "\$\{UNINSTKEY\}" "UninstallString"[\s\S]*?DeleteRegKey HKCU/,
+  );
+  assert.doesNotMatch(releaseHooks, /DeleteRegKey.*(sh\.uterm\.desktop|BUNDLEID)/);
+});
 
 test("Windows upgrades request an icon refresh for the executable and the existing taskbar pin", () => {
   const hooks = new URL(

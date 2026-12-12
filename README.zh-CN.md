@@ -154,6 +154,11 @@ macOS 脚本安装至
 `~/Applications/uBench.app`，无需 sudo，也不会自动启动应用。已有安装请使用应用内更新。下载支持有限重试；稳定版源提供大小和 SHA-256 时可校验并复用缓存。
 [安装器说明](docs/features.zh-CN.md#一行命令安装)。
 
+## 本地控制
+
+在 **设置 → 本地控制** 中允许本地 CLI 控制并创建启动器。将启动器目录加入 `PATH`，保持应用运行，执行
+`ubench sessions list` 查看会话。在会话菜单中选择复制链接可获得 `ubench://session/…` 链接。
+
 ## 开发
 
 基于 **Tauri · React · TypeScript · Rust ·

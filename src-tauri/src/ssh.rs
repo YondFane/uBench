@@ -563,7 +563,7 @@ impl RemoteFs {
             bail!("CONFLICT:文件已被其他程序修改。请重新读取，或确认覆盖磁盘版本。");
         }
         let parent = destination.rsplit_once('/').context("SSH_INVALID_ROOT")?.0;
-        let temporary = join(parent, &format!(".uterm-{}", uuid::Uuid::new_v4()));
+        let temporary = join(parent, &format!(".ubench-{}", uuid::Uuid::new_v4()));
         let handle = self
             .sftp
             .open(
@@ -1112,7 +1112,7 @@ impl RemoteFs {
             bail!("SSH_REGULAR_FILE_REQUIRED");
         }
         let mut file = tokio::fs::File::open(local).await?;
-        let temporary = join(&folder, &format!(".uterm-upload-{}", uuid::Uuid::new_v4()));
+        let temporary = join(&folder, &format!(".ubench-upload-{}", uuid::Uuid::new_v4()));
         let handle = self
             .sftp
             .open(
@@ -1223,7 +1223,7 @@ impl RemoteFs {
         let name = local.file_name().context("SSH_INVALID_NAME")?;
         let destination = parent.join(name);
         let temporary = tempfile::Builder::new()
-            .prefix(".uterm-download-")
+            .prefix(".ubench-download-")
             .tempfile_in(&parent)?;
         let mut file = tokio::fs::File::from_std(temporary.reopen()?);
         let handle = self
@@ -1582,7 +1582,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".uterm-")));
+                .starts_with(".ubench-")));
     }
     #[cfg(unix)]
     #[tokio::test]
@@ -1657,7 +1657,7 @@ mod tests {
                 .unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".uterm-")));
+                .starts_with(".ubench-")));
     }
     #[cfg(unix)]
     #[tokio::test]

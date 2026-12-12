@@ -58,7 +58,13 @@ test("Python argument and environment parsers preserve literal values and reject
     { VALUE: "中文 & %PATH%", EMPTY: "", EQUAL: "a=b" },
   );
   assert.throws(() => parsePythonArguments('"unclosed'), /PYTHON_ARGUMENTS_INVALID/);
-  for (const value of ["UTERM_TOKEN=x", "KEY=x\nkey=y", "BAD-NAME=x", "no-equals"])
+  for (const value of [
+    "UTERM_TOKEN=x",
+    "ubench_token=x",
+    "KEY=x\nkey=y",
+    "BAD-NAME=x",
+    "no-equals",
+  ])
     assert.throws(() => parsePythonEnvironment(value), /PYTHON_ENVIRONMENT_INVALID/);
 });
 test("service links use the running task metadata and handle bind-all and IPv6", () => {

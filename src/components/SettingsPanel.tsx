@@ -1034,7 +1034,7 @@ export function SettingsPanel({
                 </>
               )}
               <p className="muted">
-                {tx("会话菜单可复制 uterm:// 链接。链接只选择已有会话，不执行命令。")}
+                {tx("会话菜单可复制 ubench:// 链接。链接只选择已有会话，不执行命令。")}
               </p>
             </>
           )}

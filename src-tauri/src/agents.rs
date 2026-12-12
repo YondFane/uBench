@@ -65,7 +65,7 @@ fn directory(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(path.parent().ok_or("配置路径无效。")?)
         .map_err(|error| error.to_string())?;
-    let temporary = path.with_extension("uterm-tmp");
+    let temporary = path.with_extension("ubench-tmp");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -159,7 +159,7 @@ fn decoded_windows_hook(text: &str) -> Option<String> {
 
 // Release, development and QA builds share Agent settings but use different reporter paths.
 // 正式版、开发版和 QA 构建共用 Agent 设置，但上报程序路径不同。
-fn is_uterm_report_hook(text: &str, command: &str) -> bool {
+fn is_report_hook(text: &str, command: &str) -> bool {
     let decoded = decoded_windows_hook(text);
     let text = decoded.as_deref().unwrap_or(text);
     let powershell = text.starts_with("& ");
@@ -200,12 +200,13 @@ fn is_uterm_report_hook(text: &str, command: &str) -> bool {
         program
     };
     let mut components = path.rsplit(['/', '\\']);
-    components
+    components.next().is_some_and(|name| {
+        name.eq_ignore_ascii_case("ubench-report.exe")
+            || name.eq_ignore_ascii_case("uterm-report.exe")
+            || matches!(name, "ubench-report" | "uterm-report")
+    }) && components
         .next()
-        .is_some_and(|name| name.eq_ignore_ascii_case("uterm-report.exe") || name == "uterm-report")
-        && components
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("integration"))
+        .is_some_and(|name| name.eq_ignore_ascii_case("integration"))
 }
 fn merge_hooks(
     mut value: Value,
@@ -235,7 +236,7 @@ fn merge_hooks(
                     !entry
                         .get("command")
                         .and_then(Value::as_str)
-                        .is_some_and(|text| is_uterm_report_hook(text, command))
+                        .is_some_and(|text| is_report_hook(text, command))
                 });
                 return entries.len() == previous || !entries.is_empty();
             }
@@ -325,7 +326,7 @@ fn merge_copilot_hooks(mut value: Value, reporter: &Path, enabled: bool) -> Resu
             let Some(state) = arguments[1].as_str() else {
                 return true;
             };
-            !is_uterm_report_hook(
+            !is_report_hook(
                 &format!(
                     "'{}' --agent-report {state}",
                     program.replace('\'', "'\\''")
@@ -392,10 +393,10 @@ fn configure_pi_hook(path: &Path, reporter: &Path, enabled: bool) -> Result<(), 
     if !enabled && previous.is_none() {
         return Ok(());
     }
-    if previous
-        .as_ref()
-        .is_some_and(|bytes| !bytes.starts_with(b"// uTerm activity hooks v1 /"))
-    {
+    if previous.as_ref().is_some_and(|bytes| {
+        !bytes.starts_with(b"// uTerm activity hooks v1 /")
+            && !bytes.starts_with(b"// uBench activity hooks v1 /")
+    }) {
         return Err("配置已被其他程序修改，请重试。".into());
     }
     let source = if enabled {
@@ -418,9 +419,29 @@ fn configure_pi_hook(path: &Path, reporter: &Path, enabled: bool) -> Result<(), 
     replace(path, source.as_bytes())
 }
 
+// Reuse installed hooks in place so an upgrade cannot register two reporters.
+// 沿用已有 Hook 文件，避免升级时重复注册上报程序。
+fn activity_path(root: &Path, folder: &str, suffix: &str) -> Result<PathBuf, String> {
+    let base = root.join(folder);
+    let current = base.join(format!("ubench-activity{suffix}"));
+    let legacy = base.join(format!("uterm-activity{suffix}"));
+    if current.try_exists().map_err(|e| e.to_string())?
+        || !legacy.try_exists().map_err(|e| e.to_string())?
+    {
+        Ok(current)
+    } else {
+        Ok(legacy)
+    }
+}
+
 fn configure_minimax_hooks(root: &Path, command: &str, enabled: bool) -> Result<(), String> {
-    let plugin = root.join("plugins/uterm-activity");
-    let manifest = json!({"name":"uterm-activity","version":"1.0.0","description":"uBench","hooks":"hooks/hooks.json"});
+    let plugin = activity_path(root, "plugins", "")?;
+    let name = plugin
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("配置路径无效。")?;
+    let manifest =
+        json!({"name":name,"version":"1.0.0","description":"uBench","hooks":"hooks/hooks.json"});
     let path = plugin.join(".claude-plugin/plugin.json");
     if enabled {
         update_hook_json(&path, |value| {
@@ -453,9 +474,9 @@ pub async fn agent_hooks(
         let support = directory(&app)?.join("integration");
         std::fs::create_dir_all(&support).map_err(|error| error.to_string())?;
         let reporter = support.join(if cfg!(windows) {
-            "uterm-report.exe"
+            "ubench-report.exe"
         } else {
-            "uterm-report"
+            "ubench-report"
         });
         if enabled {
             std::fs::copy(
@@ -474,11 +495,11 @@ pub async fn agent_hooks(
         let root = agent_home(&agent)?;
         match agent.as_str() {
             "pi" => configure_pi_hook(
-                &root.join("extensions/uterm-activity.js"),
+                &activity_path(&root, "extensions", ".js")?,
                 &reporter,
                 enabled,
             )?,
-            "copilot" => update_hook_json(&root.join("hooks/uterm-activity.json"), |value| {
+            "copilot" => update_hook_json(&activity_path(&root, "hooks", ".json")?, |value| {
                 merge_copilot_hooks(value, &reporter, enabled)
             })?,
             "minimax" => configure_minimax_hooks(&root, &command, enabled)?,
@@ -994,6 +1015,47 @@ pub async fn agent_usage(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn existing_activity_integrations_keep_one_reporter() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        for (folder, suffix) in [("extensions", ".js"), ("hooks", ".json"), ("plugins", "")] {
+            assert_eq!(
+                activity_path(root, folder, suffix).unwrap(),
+                root.join(folder).join(format!("ubench-activity{suffix}"))
+            );
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            let old = root.join(folder).join(format!("uterm-activity{suffix}"));
+            if suffix.is_empty() {
+                std::fs::create_dir(&old).unwrap();
+            } else {
+                std::fs::write(&old, b"").unwrap();
+            }
+            assert_eq!(activity_path(root, folder, suffix).unwrap(), old);
+        }
+        let old = root.join("extensions/uterm-activity.js");
+        std::fs::write(&old, b"// uTerm activity hooks v1 / old").unwrap();
+        configure_pi_hook(&old, Path::new("/tmp/integration/ubench-report"), true).unwrap();
+        assert!(std::fs::read_to_string(old)
+            .unwrap()
+            .contains("ubench-report"));
+        let old_command = "'/tmp/integration/uterm-report' --agent-report";
+        let new_command = "'/tmp/integration/ubench-report' --agent-report";
+        for command in [old_command, new_command] {
+            configure_minimax_hooks(root, command, true).unwrap();
+        }
+        let text =
+            std::fs::read_to_string(root.join("plugins/uterm-activity/hooks/hooks.json")).unwrap();
+        let config: Value = serde_json::from_str(&text).unwrap();
+        let stop = config["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        assert!(is_report_hook(
+            stop[0]["hooks"][0]["command"].as_str().unwrap(),
+            new_command
+        ));
+        assert!(!root.join("plugins/ubench-activity").exists());
+    }
+
+    #[test]
     fn hook_updates_skip_unchanged_files_and_missing_removals() {
         let directory = tempfile::tempdir().unwrap();
         let command = "'/tmp/app/integration/uterm-report' --agent-report";
@@ -1044,7 +1106,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(pi.parent().unwrap()).unwrap().count(), 1);
         for relative in [".claude-plugin", "hooks"] {
             assert_eq!(
-                std::fs::read_dir(minimax.join("plugins/uterm-activity").join(relative))
+                std::fs::read_dir(minimax.join("plugins/ubench-activity").join(relative))
                     .unwrap()
                     .count(),
                 1
@@ -1125,7 +1187,7 @@ mod tests {
         configure_minimax_hooks(directory.path(), command, true).unwrap();
         let hooks = directory
             .path()
-            .join("plugins/uterm-activity/hooks/hooks.json");
+            .join("plugins/ubench-activity/hooks/hooks.json");
         let value: Value = serde_json::from_slice(&std::fs::read(&hooks).unwrap()).unwrap();
         assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 1);
         configure_minimax_hooks(directory.path(), command, false).unwrap();
@@ -1137,7 +1199,7 @@ mod tests {
             .all(|entries| entries.as_array().unwrap().is_empty()));
         let manifest = directory
             .path()
-            .join("plugins/uterm-activity/.claude-plugin/plugin.json");
+            .join("plugins/ubench-activity/.claude-plugin/plugin.json");
         std::fs::write(&manifest, r#"{"name":"user-plugin"}"#).unwrap();
         assert!(configure_minimax_hooks(directory.path(), command, true).is_err());
         assert_eq!(
@@ -1362,11 +1424,8 @@ mod tests {
             decoded_windows_hook(&encoded).as_deref(),
             Some(format!("{old} done").as_str())
         );
-        assert!(is_uterm_report_hook(&encoded, current));
-        assert!(!is_uterm_report_hook(
-            &format!("{encoded} unexpected"),
-            current
-        ));
+        assert!(is_report_hook(&encoded, current));
+        assert!(!is_report_hook(&format!("{encoded} unexpected"), current));
         let unrelated = report_hook_command("Write-Output", "done", true);
         let value = json!({"hooks":{"Stop":[{"hooks":[
             {"type":"command","command":encoded},

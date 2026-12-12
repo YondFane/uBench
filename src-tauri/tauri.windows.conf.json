@@ -1,6 +1,6 @@
 {
-  "productName": "uTerm",
   "bundle": {
+    "publisher": "YondFane",
     "windows": {
       "nsis": {
         "installerHooks": "windows/installer-hooks.nsh"

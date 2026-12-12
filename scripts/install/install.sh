@@ -58,7 +58,7 @@ installer="$work/uBench.dmg"
 verified=false
 if [[ -n "$hash$size" ]]; then
   [[ "$hash" =~ ^[a-f0-9]{64}$ && "$size" =~ ^[1-9][0-9]{0,8}$ && "$size" -le 536870912 ]] || fail 'Invalid installer information / 安装包信息无效'
-  cache="$HOME/Library/Caches/sh.uterm.desktop/installer-cache-v1"
+  cache="$HOME/Library/Caches/uBench/installer-cache-v1"
   mkdir -p "$cache" || fail 'Cache is not writable / 缓存不可写'
   mkdir "$cache/installer.lock" 2>/dev/null || fail 'Another installer is running; remove a stale lock only after it exits / 另一个安装器正在运行；确认已退出后才可移除残留锁目录'
   locked=true

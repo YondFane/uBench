@@ -75,8 +75,8 @@ impl Store {
         let id = record.id;
         Ok(Transaction {
             directory: self.history.join(id.to_string()),
-            stage: parent.join(format!(".uterm-res-{id}.stage")),
-            old: parent.join(format!(".uterm-res-{id}.old")),
+            stage: parent.join(format!(".ubench-res-{id}.stage")),
+            old: parent.join(format!(".ubench-res-{id}.old")),
         })
     }
 

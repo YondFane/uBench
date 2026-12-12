@@ -277,11 +277,12 @@ pub(crate) fn sanitize_environment(command: &mut CommandBuilder) {
     }
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
-    command.env("TERM_PROGRAM", "uTermDesktop");
+    command.env("TERM_PROGRAM", "uBenchDesktop");
 }
 
 fn inherited_agent_identity(name: &str) -> bool {
-    name.starts_with("UTERM")
+    name.starts_with("UBENCH")
+        || name.starts_with("UTERM")
         || name.starts_with("CLAUDE_CODE_")
         || name.starts_with("VSCODE_")
         || name.starts_with("GHOSTTY_")
@@ -300,7 +301,7 @@ fn sanitize_background(command: &mut std::process::Command) {
     command
         .env("TERM", "xterm-256color")
         .env("COLORTERM", "truecolor")
-        .env("TERM_PROGRAM", "uTermDesktop");
+        .env("TERM_PROGRAM", "uBenchDesktop");
 }
 
 #[cfg(unix)]

@@ -64,7 +64,8 @@ test("templates preserve selected content, place the cursor and undo as one edit
 
 test("links keep the selection in place and enforce schemes and serialized size", () => {
   const id = "00000000-0000-4000-8000-000000000001";
-  const internal = "uterm-note:" + id;
+  const internal = "ubench-note:" + id;
+  assert.equal(linkedNoteId("uterm-note:" + id), id);
   assert.equal(linkedNoteId(internal), id);
   assert.equal(linkedNoteId(internal + "/extra"), null);
   assert.equal(

@@ -156,7 +156,7 @@ pub async fn fetch(
         return Ok(path);
     }
     let client = reqwest::Client::builder()
-        .user_agent(concat!("uTerm/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("uBench/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
         .build()

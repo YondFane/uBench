@@ -77,7 +77,7 @@ fn write_message(stream: &mut TcpStream, value: &Value) -> Result<(), String> {
 }
 pub fn valid_link(value: &str) -> Result<String, String> {
     let url = tauri::Url::parse(value).map_err(|_| "会话链接无效。")?;
-    if !["uterm", "uterm"].contains(&url.scheme())
+    if !["ubench", "uterm"].contains(&url.scheme())
         || url.host_str() != Some("session")
         || url.query().is_some()
         || url.fragment().is_some()
@@ -95,11 +95,17 @@ pub fn valid_link(value: &str) -> Result<String, String> {
 }
 impl Control {
     pub fn start(app: &tauri::AppHandle) -> Result<Arc<Self>, String> {
-        let root = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| e.to_string())?
-            .join("control-v1");
+        let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        if !cfg!(debug_assertions) && app.config().identifier == "sh.uterm.desktop" {
+            if let Err(error) = install_launcher(
+                &data,
+                &std::env::current_exe().map_err(|e| e.to_string())?,
+                true,
+            ) {
+                eprintln!("CLI launcher: {error}");
+            }
+        }
+        let root = data.join("control-v1");
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
@@ -348,9 +354,10 @@ pub fn control_focus(app: tauri::AppHandle) -> Result<(), String> {
 pub fn control_install(app: tauri::AppHandle) -> Result<String, String> {
     let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bin = directory.join("bin");
-    std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
-    let path = bin.join(if cfg!(windows) { "uterm.cmd" } else { "uterm" });
+    install_launcher(&directory, &executable, false).map(|path| path.to_string_lossy().into_owned())
+}
+
+fn launcher_script(directory: &Path, executable: &Path) -> Result<String, String> {
     let exe = executable.to_str().ok_or("程序路径无法转换为文本。")?;
     let root = directory.to_str().ok_or("设置目录无法转换为文本。")?;
     let script = if cfg!(windows) {
@@ -363,22 +370,73 @@ pub fn control_install(app: tauri::AppHandle) -> Result<String, String> {
             quote(root)
         )
     };
-    std::fs::write(&path, script).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(path.to_string_lossy().into())
+    Ok(script)
 }
+
+fn install_launcher(directory: &Path, executable: &Path, upgrade: bool) -> Result<PathBuf, String> {
+    let bin = directory.join("bin");
+    let path = bin.join(if cfg!(windows) {
+        "ubench.cmd"
+    } else {
+        "ubench"
+    });
+    let legacy = bin.join(if cfg!(windows) { "uterm.cmd" } else { "uterm" });
+    let old_exe = executable.with_file_name(if cfg!(windows) { "uterm.exe" } else { "uterm" });
+    let previous = launcher_script(directory, &old_exe)?;
+    let script = launcher_script(directory, executable)?;
+    let managed = |file: &Path| -> Result<bool, String> {
+        let metadata = match file.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.to_string()),
+            Ok(meta) => meta,
+        };
+        if !metadata.is_file() || metadata.len() > previous.len().max(script.len()) as u64 {
+            return Ok(false);
+        }
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        Ok(bytes == previous.as_bytes() || bytes == script.as_bytes())
+    };
+    let old = managed(&legacy)?;
+    if upgrade && !old {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+    let write = |file: &Path| -> Result<(), String> {
+        let mut temp = tempfile::NamedTempFile::new_in(&bin).map_err(|e| e.to_string())?;
+        temp.write_all(script.as_bytes())
+            .map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| e.to_string())?;
+        }
+        if managed(file)? {
+            if std::fs::read(file).map_err(|e| e.to_string())? != script.as_bytes() {
+                temp.persist(file).map_err(|e| e.to_string())?;
+            }
+        } else {
+            temp.persist_noclobber(file).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    };
+    if old && old_exe != executable {
+        write(&legacy)?;
+    }
+    if !upgrade || !path.try_exists().map_err(|e| e.to_string())? {
+        write(&path)?;
+    }
+    Ok(path)
+}
+
 pub fn cli(mut args: Vec<String>) -> Result<Value, String> {
     if args.is_empty()
         || args == ["--help"]
         || (args.len() == 3 && args[0] == "--data-dir" && args[2] == "--help")
     {
         return Ok(
-            json!({"usage":"uterm [--data-dir PATH] status | projects list | sessions list | sessions new DIRECTORY [AGENT] | sessions focus ID | sessions send ID TEXT [--enter] | sessions close ID | open URL","note":"Enable local control in Settings. The desktop app must be running. Send writes exactly the supplied text; --enter adds a carriage return."}),
+            json!({"usage":"ubench [--data-dir PATH] status | projects list | sessions list | sessions new DIRECTORY [AGENT] | sessions focus ID | sessions send ID TEXT [--enter] | sessions close ID | open URL","note":"Enable local control in Settings. The desktop app must be running. Send writes exactly the supplied text; --enter adds a carriage return."}),
         );
     }
     let directory = if args.first().is_some_and(|a| a == "--data-dir") {
@@ -388,7 +446,9 @@ pub fn cli(mut args: Vec<String>) -> Result<Value, String> {
         let path = PathBuf::from(args.remove(1));
         args.remove(0);
         path
-    } else if let Some(path) = std::env::var_os("UTERM_DESKTOP_DATA") {
+    } else if let Some(path) =
+        std::env::var_os("UBENCH_DESKTOP_DATA").or_else(|| std::env::var_os("UTERM_DESKTOP_DATA"))
+    {
         path.into()
     } else {
         #[cfg(target_os = "macos")]
@@ -402,7 +462,11 @@ pub fn cli(mut args: Vec<String>) -> Result<Value, String> {
             .unwrap_or_else(|| {
                 PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
             });
-        base.join("sh.uterm.desktop.dev")
+        base.join(if cfg!(debug_assertions) {
+            "sh.uterm.desktop.dev"
+        } else {
+            "sh.uterm.desktop"
+        })
     };
     let (method, params) = parse_arguments(&args)?;
     let endpoint: Endpoint = serde_json::from_slice(
@@ -588,7 +652,46 @@ mod tests {
         assert!(worker.join().unwrap().unwrap_err().contains("oversized"));
     }
     #[test]
+    fn launcher_upgrades_only_generated_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let exe = root.join(if cfg!(windows) {
+            "ubench.exe"
+        } else {
+            "ubench"
+        });
+        let original = root.join(if cfg!(windows) { "uterm.exe" } else { "uterm" });
+        let path = install_launcher(root, &exe, true).unwrap();
+        assert!(!path.exists());
+        let alias = path.with_file_name(if cfg!(windows) { "uterm.cmd" } else { "uterm" });
+        std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+        std::fs::write(&alias, launcher_script(root, &original).unwrap()).unwrap();
+        install_launcher(root, &exe, true).unwrap();
+        for file in [&alias, &path] {
+            assert_eq!(
+                std::fs::read_to_string(file).unwrap(),
+                launcher_script(root, &exe).unwrap()
+            );
+            std::fs::write(file, "custom").unwrap();
+        }
+        assert!(install_launcher(root, &exe, false).is_err());
+        assert_eq!(std::fs::read_to_string(alias).unwrap(), "custom");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "custom");
+        assert!(cli(vec!["--help".into()]).unwrap()["usage"]
+            .as_str()
+            .unwrap()
+            .starts_with("ubench "));
+    }
+
+    #[test]
     fn links_only_select_sessions() {
+        assert!(valid_link("ubench://session/12345678-1234-1234-1234-123456789abc").is_ok());
+        for suffix in ["?command=hello", "#focus", "/extra"] {
+            assert!(valid_link(&format!(
+                "ubench://session/12345678-1234-1234-1234-123456789abc{suffix}"
+            ))
+            .is_err());
+        }
         assert!(valid_link("uterm://session/12345678-1234-1234-1234-123456789abc").is_ok());
         for value in [
             "uterm://session/123?command=rm",

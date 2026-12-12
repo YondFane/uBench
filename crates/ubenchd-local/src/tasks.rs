@@ -68,6 +68,11 @@ pub struct Launch {
     pub steps: Vec<Step>,
 }
 
+pub fn reserved_environment_key(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.starts_with("UBENCH_") || upper.starts_with("UTERM_")
+}
+
 impl Launch {
     pub fn validate(&self) -> Result<()> {
         if !self.root.is_absolute() || self.root.canonicalize()? != self.root {
@@ -100,7 +105,7 @@ impl Step {
             || self.environment.iter().any(|(key, value)| {
                 key.is_empty()
                     || key.len() > MAX_ENVIRONMENT_KEY_BYTES
-                    || key.to_ascii_uppercase().starts_with("UTERM_")
+                    || reserved_environment_key(key)
                     || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                     || !valid_value(value)
             })

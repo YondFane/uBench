@@ -902,7 +902,7 @@ fn task_environment(
 ) -> Result<HashMap<String, String>> {
     if environment
         .keys()
-        .any(|key| key.to_ascii_uppercase().starts_with("UTERM_"))
+        .any(|key| utermd_local::tasks::reserved_environment_key(key))
     {
         bail!("JAVA_TASK_INVALID");
     }

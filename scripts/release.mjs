@@ -82,17 +82,23 @@ export function releaseConfig(tag, publicKey, platform, thumbprint) {
     bundle: {
       createUpdaterArtifacts: true,
       ...(platform === "darwin" ? { macOS: { signingIdentity: "-" } } : {}),
-      ...(platform === "win32" && thumbprint
+      ...(platform === "win32"
         ? {
             windows: {
-              certificateThumbprint: thumbprint,
-              digestAlgorithm: "sha256",
-              timestampUrl: "http://timestamp.digicert.com",
+              nsis: { installerHooks: "windows/release-hooks.nsh" },
+              ...(thumbprint
+                ? {
+                    certificateThumbprint: thumbprint,
+                    digestAlgorithm: "sha256",
+                    timestampUrl: "http://timestamp.digicert.com",
+                  }
+                : {}),
             },
           }
         : {}),
     },
     plugins: {
+      "deep-link": { desktop: { schemes: ["ubench", "uterm"] } },
       updater: {
         pubkey: publicKey.trim(),
         endpoints: [channelTag, legacyChannelTag].map(

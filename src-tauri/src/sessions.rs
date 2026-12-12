@@ -673,9 +673,9 @@ fn stage_host(
     let directory = root.join("executables").join(digest);
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let destination = directory.join(if cfg!(windows) {
-        "uterm-session-host.exe"
+        "ubench-session-host.exe"
     } else {
-        "uterm-session-host"
+        "ubench-session-host"
     });
     if destination.exists() {
         let mut existing = std::fs::File::open(&destination).map_err(|e| e.to_string())?;

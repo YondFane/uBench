@@ -232,7 +232,10 @@ test("rebindings reject collisions and reserved editing keys", () => {
 });
 test("session links cannot carry terminal commands or paths", () => {
   const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(sessionLink(id), "ubench://session/" + id);
   assert.equal(sessionFromLink(sessionLink(id)), id);
+  for (const suffix of ["?cmd=whoami", "#test", "/extra"])
+    assert.throws(() => sessionFromLink(sessionLink(id) + suffix));
   assert.equal(sessionFromLink(`uterm://session/${id}`), id);
   for (const value of [
     `uterm://session/${id}?cmd=whoami`,

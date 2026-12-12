@@ -14,7 +14,7 @@ export type NoteBlock =
 
 const lineMarker =
   /^(#{1,6}(?:[ \t]+|$)|(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\](?:[ \t]+|$))?|>[ \t]?)/;
-const noteLink = /^uterm-note:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
+const noteLink = /^(?:ubench|uterm)-note:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
 
 export function linkedNoteId(href: string) {
   return noteLink.exec(href)?.[1].toLowerCase() ?? null;

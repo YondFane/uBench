@@ -378,14 +378,14 @@ export default function NotesEditor({
       blockEdit(target, {
         kind: "link",
         label: request.title,
-        href: "uterm-note:00000000-0000-4000-8000-000000000000",
+        href: "ubench-note:00000000-0000-4000-8000-000000000000",
       });
       const page = await notes.createLinkedPage(note.generation, request.title);
       if (!page) return tx("无法创建关联笔记。");
       try {
         if (hasMenuTarget(target)) {
           target.view.dispatch(
-            blockEdit(target, { kind: "link", label: page.title, href: "uterm-note:" + page.id }),
+            blockEdit(target, { kind: "link", label: page.title, href: "ubench-note:" + page.id }),
           );
           return null;
         }

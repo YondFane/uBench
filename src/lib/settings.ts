@@ -455,12 +455,12 @@ export function validateShortcuts(settings: Settings, mac: boolean): void {
   }
 }
 export function sessionLink(id: string): string {
-  return `uterm://session/${encodeURIComponent(id)}`;
+  return `ubench://session/${encodeURIComponent(id)}`;
 }
 export function sessionFromLink(value: string): string {
   const url = new URL(value);
   if (
-    url.protocol !== "uterm:" ||
+    !["ubench:", "uterm:"].includes(url.protocol) ||
     url.hostname !== "session" ||
     url.search ||
     url.hash ||

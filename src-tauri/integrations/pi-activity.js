@@ -1,14 +1,11 @@
-// uTerm activity hooks v1 / uTerm 活动 Hooks v1
+// uBench activity hooks v1 / uBench 活动 Hooks v1
 import { execFile } from "node:child_process";
 
 const reporter = __UTERM_REPORTER__;
 
 function report(state) {
-  if (
-    !process.env.UTERM_DESKTOP_HOST ||
-    !process.env.UTERM_DESKTOP_SESSION ||
-    !process.env.UTERM_DESKTOP_GENERATION
-  )
+  const prefix = process.env.UBENCH_DESKTOP_HOST ? "UBENCH" : "UTERM";
+  if (["HOST", "SESSION", "GENERATION"].some((key) => !process.env[prefix + "_DESKTOP_" + key]))
     return;
   return new Promise((resolve, reject) => {
     const child = execFile(

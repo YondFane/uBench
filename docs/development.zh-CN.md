@@ -140,8 +140,8 @@ npm 安装器包名为 `@yondfane/ubench-install`。维护者可在 `scripts/ins
 
 安装包下载支持有限重试；更新清单提供大小和 SHA-256 时，还支持断点续传及校验后复用完整缓存。旧清单仍可安装，但重新下载。
 
-缓存位于 Windows 的 `%LOCALAPPDATA%/uTerm/installer-cache-v1` 或 macOS 的
-`~/Library/Caches/sh.uterm.desktop/installer-cache-v1`，最多保留四个文件，后续使用时清理超过七天的非当前文件。macOS 强制终止脚本后，确认没有安装器运行再移除缓存中的
+缓存位于 Windows 的 `%LOCALAPPDATA%/uBench/installer-cache-v1` 或 macOS 的
+`~/Library/Caches/uBench/installer-cache-v1`，最多保留四个文件，后续使用时清理超过七天的非当前文件。macOS 强制终止脚本后，确认没有安装器运行再移除缓存中的
 `installer.lock` 目录。
 
 脚本位于 `scripts/install/`，远程命令读取 `release` 分支中的脚本。也可从

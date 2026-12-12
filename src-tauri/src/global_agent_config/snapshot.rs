@@ -66,6 +66,7 @@ pub(super) fn valid_name(name: &str) -> bool {
         && name.encode_utf16().count() <= 120
         && !name.ends_with('.')
         && !name.starts_with(".uterm-res-")
+        && !name.starts_with(".ubench-res-")
         && !device
         && !name
             .chars()

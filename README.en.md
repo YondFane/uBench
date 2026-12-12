@@ -192,6 +192,12 @@ installations are preserved; use in-app updates. Downloads support bounded retri
 cache reuse when the stable feed supplies size and SHA-256.
 [Installer details](docs/features.md#one-line-installation).
 
+## Local control
+
+In **Settings → Local control**, allow local CLI control and create a launcher. Add its directory to
+`PATH`, keep the app running and run `ubench sessions list` to list sessions. Copy a
+`ubench://session/…` link from the session menu to select an existing session.
+
 ## Development
 
 Built with **Tauri · React · TypeScript · Rust · xterm.js**, with WebGL terminal rendering. The

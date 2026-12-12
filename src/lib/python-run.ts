@@ -110,7 +110,9 @@ export function pythonError(reason: unknown): string {
     PYTHON_DEPENDENCY_MISSING: tx("所选 Python 环境缺少框架依赖，请在该环境中安装后重试。"),
     PYTHON_TARGET_INVALID: tx("启动入口无效，请选择 Python 脚本或填写有效的模块与应用入口。"),
     PYTHON_ARGUMENTS_INVALID: tx("参数中的引号未闭合，或包含无效字符。"),
-    PYTHON_ENVIRONMENT_INVALID: tx("环境变量须逐行填写 KEY=value，名称不可重复或以 UTERM_ 开头。"),
+    PYTHON_ENVIRONMENT_INVALID: tx(
+      "环境变量须逐行填写 KEY=value，请使用不重复的名称，并避开应用保留的前缀。",
+    ),
     PYTHON_OPERATION_FAILED: tx("Python 运行操作失败，请重试。"),
     JAVA_HOST_UPGRADE_REQUIRED: tx(
       "后台服务需要升级。请先关闭现有会话，再重新打开应用；已有进程未被终止。",

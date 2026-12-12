@@ -117,7 +117,7 @@ pub async fn delete_worktree(directory: String, path: String) -> Result<Vec<Work
 }
 
 fn worktree_root() -> std::path::PathBuf {
-    std::env::temp_dir().join("uterm-worktrees")
+    std::env::temp_dir().join("ubench-worktrees")
 }
 #[derive(Serialize)]
 pub struct WorktreeSuggestion {

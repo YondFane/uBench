@@ -121,7 +121,7 @@ export function parseJavaEnvironment(text: string): Record<string, string> {
     const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
     if (!match) throw new Error("JAVA_ENVIRONMENT_INVALID");
     const normalizedName = match[1].toUpperCase();
-    if (normalizedName.startsWith("UTERM_") || names.has(normalizedName))
+    if (/^(?:UBENCH|UTERM)_/.test(normalizedName) || names.has(normalizedName))
       throw new Error("JAVA_ENVIRONMENT_INVALID");
     names.add(normalizedName);
     result[match[1]] = match[2];
@@ -159,7 +159,9 @@ export function javaError(reason: unknown): string {
     JAVA_TASK_BUSY: tx("已有安装或任务正在准备，请稍后重试。"),
     JAVA_TASK_INVALID: tx("构建任务参数无效，请检查参数和环境变量。"),
     JAVA_ARGUMENTS_INVALID: tx("参数中的引号未闭合，或包含无效字符。"),
-    JAVA_ENVIRONMENT_INVALID: tx("环境变量须逐行填写 KEY=value，名称不可重复或以 UTERM_ 开头。"),
+    JAVA_ENVIRONMENT_INVALID: tx(
+      "环境变量须逐行填写 KEY=value，请使用不重复的名称，并避开应用保留的前缀。",
+    ),
     JAVA_COMPONENT_MISSING: tx("找不到所选开发组件。"),
     JAVA_COMPONENT_INVALID: tx("开发组件缺少所需程序，请重新安装。"),
     JAVA_PLATFORM_UNSUPPORTED: tx("当前平台没有对应的开发组件，请选择本机环境。"),
