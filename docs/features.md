@@ -5648,7 +5648,7 @@ publication; native platform acceptance remains as recorded below.
   rustfmt installation; Prettier configuration resolution verifies LF source files and CRLF batch
   files.
 
-- Windows checks passed in a clean copy of the project with 419 frontend and build-helper tests and
+- Windows checks passed in a clean copy of the project with 420 frontend and build-helper tests and
   12 optional or platform-specific skips. The backend passed 200 tests with 10 ignored. The session
   service passed 59 tests with three optional checks ignored. Frozen dependency installation,
   formatting, localization, documentation, TypeScript and the production build passed.
