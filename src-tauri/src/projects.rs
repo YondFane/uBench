@@ -279,6 +279,17 @@ fn windows_worktree_key(path: &str) -> String {
     }
 }
 
+fn checkout_without_links(path: &Path) -> Option<std::path::PathBuf> {
+    let canonical = path.canonicalize().ok()?;
+    for ancestor in path.ancestors() {
+        let metadata = ancestor.symlink_metadata().ok()?;
+        if crate::files::unsafe_copy_entry(&metadata) {
+            return None;
+        }
+    }
+    Some(canonical)
+}
+
 fn registered_worktree<'a>(
     worktrees: &'a [Worktree],
     path: &str,
@@ -290,12 +301,19 @@ fn registered_worktree<'a>(
     if !windows {
         return None;
     }
-    // A missing checkout cannot be canonicalized. Only accept an unambiguous full path.
-    // 目录缺失时无法解析规范路径，只接受唯一匹配的完整路径。
     let key = windows_worktree_key(path);
     let mut matches = worktrees
         .iter()
         .filter(|tree| windows_worktree_key(&tree.path) == key);
+    if let Some(first) = matches.next() {
+        return matches.next().is_none().then_some(first);
+    }
+    // Git can expand Windows short names in the temp directory. Never follow a stale link or junction to another checkout.
+    // Git 可能展开 Windows 临时目录中的短文件名。不能经由失效的符号链接或目录联接删除其他工作树。
+    let canonical = checkout_without_links(Path::new(path))?;
+    let mut matches = worktrees.iter().filter(|tree| {
+        !tree.missing && checkout_without_links(Path::new(&tree.path)).as_ref() == Some(&canonical)
+    });
     let first = matches.next()?;
     matches.next().is_none().then_some(first)
 }
@@ -306,8 +324,6 @@ fn delete_worktree_at(directory: &str, path: &str) -> Result<Vec<Worktree>, Stri
         return Err("Worktree 路径必须是绝对路径。".into());
     }
     let registered = discover(directory)?;
-    // Match the registered name before resolving links. A stale path may now lead to another checkout.
-    // 解析链接前先匹配登记路径，避免失效路径指向另一个工作树。
     let Some(worktree) = registered_worktree(&registered, path, cfg!(windows)) else {
         return Ok(registered);
     };
@@ -518,6 +534,26 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn worktree_aliases_require_a_unique_existing_checkout_without_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let checkout = root.join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        let tree = || Worktree {
+            path: checkout.to_str().unwrap().to_owned(),
+            branch: "feature".into(),
+            missing: false,
+        };
+        let alias = format!("{}/./checkout", root.display());
+        assert!(registered_worktree(&[tree()], &alias, true).is_some());
+        assert!(registered_worktree(&[tree(), tree()], &alias, true).is_none());
+        let link = root.join("alias");
+        std::os::unix::fs::symlink(&checkout, &link).unwrap();
+        assert!(registered_worktree(&[tree()], link.to_str().unwrap(), true).is_none());
+    }
+
     #[test]
     fn removing_an_externally_deleted_worktree_refreshes_only_the_sidebar() {
         let root = worktree_repository();
@@ -627,7 +663,7 @@ mod tests {
         let second = worktree_root.join("feature-sidebar-worktree-2");
         let items =
             delete_worktree_at(directory, first.to_str().expect("path")).expect("delete Worktree");
-        assert!(!first.exists());
+        assert!(!first.exists(), "requested {first:?}, remaining {items:?}");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].branch, "feature/sidebar-worktree-2");
         std::fs::write(second.join("draft.txt"), "uncommitted").expect("dirty file");

@@ -303,7 +303,9 @@ checks the project's current Git worktree list and keeps the local branch.
 - If Git has already removed the registration, uBench clears the stale entry and leaves any files at
   that path untouched. Removing the selected entry returns you to its project.
 - On Windows, a refresh preserves the name, pins and sessions when Git reports the same path with
-  different casing, separators or an extended path prefix. Exact matches take priority.
+  different casing, separators or an extended path prefix. When deleting an existing checkout,
+  uBench can also match a short Windows directory name to its full name. This fallback requires a
+  single registered directory and excludes symbolic links and junctions.
 
 Project and Worktree rows keep their folder icons when hovered or focused, with no separate dropdown
 button. Their inline actions show New terminal and enabled Agents, without a More actions (ellipsis)
@@ -326,8 +328,9 @@ activity rings remain visible when folded.
 Linux tests with temporary Git repositories cover missing directories, external removal, reused
 paths, symlinks, locked and dirty checkouts, and preservation of local branches and other Worktrees.
 Component tests cover sidebar removal, returning to the project and retaining other sessions.
-Windows drive and UNC path fixtures and the Windows target compile check passed. Native Windows menu
-verification is pending.
+Windows drive and UNC path fixtures and the Windows target compile check passed. Linux tests also
+cover unique and ambiguous directory aliases and reject links. Native Windows menu verification is
+pending.
 
 #### Project-action checks on Windows
 
