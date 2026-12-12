@@ -1673,9 +1673,10 @@ Use a reference's context menu for these operations:
   history without switching the checkout. **Rename branch** changes only its local name and retains
   its upstream; another Worktree's occupied branch cannot be renamed.
 - **Delete branch…** asks for confirmation before removing the selected local branch. Git checks
-  that its tip has been merged into its upstream, or into HEAD if no upstream is configured. The
-  action is disabled for branches checked out in any Worktree. If the history panel was showing the
-  deleted branch, it switches to the current checkout.
+  for commits absent from its upstream when available and uses HEAD otherwise. If Git reports
+  unmerged commits, choose **Cancel** to keep the branch or **Force delete branch** to proceed.
+  Commits reachable only from that branch may be lost. Both actions protect branches checked out in
+  any Worktree. If history was showing the deleted branch, it switches to the current checkout.
 - **Set upstream**, **Change upstream** and **Unset upstream** manage a local branch's tracking
   relationship. Choose the remote and target branch name to set or replace it.
 - **Update branch** fetches from the selected local branch's upstream and fast-forwards it. On a
@@ -1739,10 +1740,11 @@ has changed. Native macOS and Windows merge verification is pending.
 
 #### Branch deletion checks
 
-An isolated Linux desktop verifies cancellation, confirmed deletion and the history panel returning
-to the current branch. Git tests verify that deletion leaves the checkout, index, working files and
-remote refs intact. They also cover changed branch tips, unmerged commits and branches checked out
-in a Worktree. Native macOS and Windows verification is pending.
+An isolated Linux desktop verifies the second confirmation for an unmerged branch, cancellation with
+Enter on the focused **Cancel** button, and confirmed deletion with history returning to the current
+branch. Git tests cover protection for changed branch tips and branches checked out in a Worktree,
+along with preservation of the checkout, index, working files and remote refs. Native macOS and
+Windows verification is pending.
 
 ### Reset a branch and review a force push
 

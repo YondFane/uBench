@@ -1629,6 +1629,8 @@ fn merge_reference(directory: &str, target: &ReferenceAction, oid: &str) -> Resu
     )?;
     Ok(())
 }
+const BRANCH_DELETE_UNMERGED: &str = "Branch deletion requires confirmation";
+
 fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), String> {
     let directory = root(directory)?;
     if target.action == "fetch" {
@@ -1715,12 +1717,18 @@ fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), Str
         "delete" => run(&directory, &["branch", "--delete", "--", name])
             .map(|_| ())
             .map_err(|error| {
-                if error.contains(" is not fully merged") {
-                    "此分支包含未合并的提交。合并后再删除。".into()
+                if error.lines().any(|line| {
+                    line.starts_with("error: ")
+                        && line.trim_end_matches('.').ends_with(" is not fully merged")
+                }) {
+                    BRANCH_DELETE_UNMERGED.into()
                 } else {
                     error
                 }
             }),
+        "force_delete" => {
+            run(&directory, &["branch", "--delete", "--force", "--", name]).map(|_| ())
+        }
         "upstream" => {
             if let Some(remote) = target.remote.as_deref() {
                 let branch = target.branch.as_deref().ok_or("远程分支名无效。")?;
@@ -1797,14 +1805,25 @@ fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), Str
         _ => Err("未知的 Git 操作。".into()),
     }
 }
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceActionFollowUp {
+    BranchUnmerged,
+}
+
 #[tauri::command]
 pub async fn git_reference_action(
     directory: String,
     target: ReferenceAction,
-) -> Result<(), String> {
+) -> Result<Option<ReferenceActionFollowUp>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = BRANCH_OPERATION.lock().map_err(|error| error.to_string())?;
-        reference_action(&directory, &target)
+        match reference_action(&directory, &target) {
+            Err(error) if target.action == "delete" && error == BRANCH_DELETE_UNMERGED => {
+                Ok(Some(ReferenceActionFollowUp::BranchUnmerged))
+            }
+            result => result.map(|()| None),
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -2142,6 +2161,9 @@ mod tests {
         )
         .is_err());
         assert!(reference_action(directory, &target(directory, "delete", remote_ref)).is_err());
+        assert!(
+            reference_action(directory, &target(directory, "force_delete", remote_ref)).is_err()
+        );
         assert_eq!(revision(directory, remote_ref).unwrap(), remote_oid);
         assert_eq!(
             revision(remote.path().to_str().unwrap(), "refs/heads/main").unwrap(),
@@ -2156,7 +2178,7 @@ mod tests {
     }
 
     #[test]
-    fn branch_deletion_refuses_stale_unmerged_current_and_occupied_targets() {
+    fn branch_deletion_protects_checked_out_and_stale_refs_even_when_forced() {
         let temp = branch_fixture();
         let directory = temp.path().to_str().unwrap();
         let worktree = temp.path().join("linked worktree");
@@ -2172,6 +2194,9 @@ mod tests {
         .unwrap();
         assert!(reference_action(directory, &stale).is_err());
         assert!(reference_action(directory, &target(directory, "delete", current)).is_err());
+        let forced = target(directory, "force_delete", local);
+        assert!(reference_action(directory, &forced).is_err());
+        assert!(reference_action(directory, &target(directory, "force_delete", current)).is_err());
 
         std::fs::write(Path::new(worktree).join("file.txt"), "unmerged change\n").unwrap();
         fixture_commit(worktree);
@@ -2180,12 +2205,21 @@ mod tests {
         assert!(reference_action(directory, &stale)
             .unwrap_err()
             .contains("目标引用已改变"));
-        assert!(
-            reference_action(directory, &target(directory, "delete", local))
-                .unwrap_err()
-                .contains("未合并的提交")
-        );
+        assert!(reference_action(directory, &forced)
+            .unwrap_err()
+            .contains("目标引用已改变"));
+        let follow_up = tauri::async_runtime::block_on(git_reference_action(
+            directory.into(),
+            target(directory, "delete", local),
+        ))
+        .unwrap();
+        assert!(matches!(
+            follow_up,
+            Some(ReferenceActionFollowUp::BranchUnmerged)
+        ));
         assert_eq!(revision(directory, local).unwrap(), unmerged);
+        reference_action(directory, &target(directory, "force_delete", local)).unwrap();
+        assert!(revision(directory, local).is_err());
         assert_eq!(revision(directory, current).unwrap(), unchanged_head);
     }
 

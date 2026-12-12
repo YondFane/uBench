@@ -27,7 +27,15 @@ import {
 } from "../lib/git-references";
 
 type FormKind =
-  "create" | "rename" | "delete" | "upstream" | "push" | "worktree" | "update" | "merge";
+  | "create"
+  | "rename"
+  | "delete"
+  | "force_delete"
+  | "upstream"
+  | "push"
+  | "worktree"
+  | "update"
+  | "merge";
 type ActionFields = {
   name?: string;
   remote?: string;
@@ -405,10 +413,12 @@ export function GitBranchTree({
     const operation = async () => {
       if (!alive.current || changing.current) return;
       const previewRequest = previewGeneration.current;
+      const deleting = action === "delete" || action === "force_delete";
       let deleted = false;
+      let needsConfirmation = false;
       changing.current = true;
       generation.current++;
-      if (action !== "delete") {
+      if (!deleting) {
         remoteGeneration.current++;
         setReadingRemote(false);
       }
@@ -427,7 +437,7 @@ export function GitBranchTree({
           });
           await callbacks.current.onWorktreeCreated?.(catalog?.root ?? directory);
         } else {
-          await invoke("git_reference_action", {
+          const followUp = await invoke<"branch_unmerged" | null>("git_reference_action", {
             directory,
             target: {
               action,
@@ -439,7 +449,12 @@ export function GitBranchTree({
               ...extra,
             },
           });
-          deleted = action === "delete";
+          if (followUp === "branch_unmerged" && target) {
+            needsConfirmation = true;
+            if (alive.current) openForm("force_delete", target);
+            return;
+          }
+          deleted = deleting;
         }
         if (action === "fetch" && target?.kind === "remote") {
           const updated = await readLocal();
@@ -488,13 +503,13 @@ export function GitBranchTree({
       } finally {
         changing.current = false;
         callbacks.current.onBusyChange?.(false);
-        callbacks.current.onChanged?.();
+        if (!needsConfirmation) callbacks.current.onChanged?.();
         if (alive.current) {
           focusAfterDelete.current = deleted && previewRequest === previewGeneration.current;
           setBusy(false);
           setRevision((value) => value + 1);
-          if (action !== "delete") void readRemote();
-          if (!deleted) trigger.current?.focus();
+          if (!deleting) void readRemote();
+          if (!deleted && !needsConfirmation) trigger.current?.focus();
         }
       }
     };
@@ -545,6 +560,7 @@ export function GitBranchTree({
         create: tx("新建分支"),
         rename: tx("重命名分支"),
         delete: tx("删除分支"),
+        force_delete: tx("强制删除分支"),
         upstream: tx("设置上游"),
         push: tx("推送分支"),
         worktree: tx("新建 Worktree"),
@@ -990,7 +1006,7 @@ export function GitBranchTree({
                       ? { name: fields.name, path: fields.path }
                       : form.kind === "merge"
                         ? { head: form.currentHead ?? undefined }
-                        : form.kind === "delete"
+                        : form.kind === "delete" || form.kind === "force_delete"
                           ? {}
                           : { name: fields.name },
                   form.current,
@@ -1007,6 +1023,10 @@ export function GitBranchTree({
                 <p>{tx("将切换到此分支并仅快进更新。若更新失败，将保留已完成的切换。")}</p>
               ) : form.kind === "delete" ? (
                 <p>{tx("Git 会检查合并状态，只删除本地分支。")}</p>
+              ) : form.kind === "force_delete" ? (
+                <p>
+                  {tx("此分支包含未合并的提交。强制删除后，仅由此分支引用的提交可能无法找回。")}
+                </p>
               ) : (
                 <>
                   {(form.kind === "create" ||
@@ -1083,7 +1103,9 @@ export function GitBranchTree({
                 </button>
                 <button
                   type="submit"
-                  className={form.kind === "delete" ? "danger" : undefined}
+                  className={
+                    form.kind === "delete" || form.kind === "force_delete" ? "danger" : undefined
+                  }
                   disabled={disabled || busy}
                 >
                   {form.kind === "merge" ? tx("确认合并") : formTitle}

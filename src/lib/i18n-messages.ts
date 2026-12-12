@@ -65,6 +65,9 @@ export const messages: Record<string, string> = {
   重命名分支: "Rename branch",
   "删除分支…": "Delete branch…",
   删除分支: "Delete branch",
+  强制删除分支: "Force delete branch",
+  "此分支包含未合并的提交。强制删除后，仅由此分支引用的提交可能无法找回。":
+    "This branch has unmerged commits. Commits reachable only from this branch may be lost after force deletion.",
   "Git 会检查合并状态，只删除本地分支。":
     "Git checks the merge status and deletes the local branch.",
   设置上游: "Set upstream",

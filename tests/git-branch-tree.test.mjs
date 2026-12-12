@@ -72,6 +72,7 @@ test("branch tree previews without switching, isolates late history and applies 
   const registeredWorktrees = [];
   let worktreeRefreshFails = false;
   let remoteErrors = [];
+  const unmergedBranch = "refs/heads/feature/中文/deep";
   let delayed,
     delayedPage,
     pendingRemoteUpdate,
@@ -158,7 +159,8 @@ test("branch tree previews without switching, isolates late history and applies 
           ...catalog,
           references: [...catalog.references, ref("local", args.target.name)],
         };
-      if (action === "delete")
+      if (action === "delete" && reference === unmergedBranch) return "branch_unmerged";
+      if (action === "delete" || action === "force_delete")
         catalog = {
           ...catalog,
           references: catalog.references.filter((item) => item.full_name !== reference),
@@ -564,6 +566,34 @@ test("branch tree previews without switching, isolates late history and applies 
         deletedBranch,
       ),
     );
+
+    await click(row(unmergedBranch));
+    const beforeUnmerged = mutationCalls().length;
+    for (const cancel of [true, false]) {
+      await menu(unmergedBranch);
+      await click(action("Delete branch…"));
+      await click(document.querySelector('dialog button[type="submit"]'));
+      assert.equal(mutationCalls().at(-1).args.target.action, "delete");
+      assert.ok(row(unmergedBranch));
+      assert.equal(document.querySelector("dialog h2").textContent, "Force delete branch");
+      assert.equal(
+        document.querySelector("dialog .git-reference-target").textContent,
+        "feature/中文/deep",
+      );
+      assert.match(document.querySelector("dialog").textContent, /has unmerged commits/);
+      assert.equal(document.activeElement.textContent, "Cancel");
+      await click(
+        cancel ? document.activeElement : document.querySelector('dialog button[type="submit"]'),
+      );
+      assert.equal(document.querySelector("dialog"), null);
+      if (cancel) assert.equal(mutationCalls().length, beforeUnmerged + 1);
+    }
+    assert.equal(mutationCalls().length, beforeUnmerged + 3);
+    assert.equal(mutationCalls().at(-1).args.target.action, "force_delete");
+    assert.equal(mutationCalls().at(-1).args.target.reference, unmergedBranch);
+    assert.equal(mutationCalls().at(-1).args.target.oid, oid);
+    assert.equal(row(unmergedBranch), undefined);
+    assert.equal(row("refs/heads/main").getAttribute("aria-selected"), "true");
 
     await act(async () => setUiLanguage("zh-Hans"));
     await menu("refs/heads/main");
