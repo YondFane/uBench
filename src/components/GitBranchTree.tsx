@@ -26,7 +26,8 @@ import {
   type ReferenceNode,
 } from "../lib/git-references";
 
-type FormKind = "create" | "rename" | "upstream" | "push" | "worktree" | "update" | "merge";
+type FormKind =
+  "create" | "rename" | "delete" | "upstream" | "push" | "worktree" | "update" | "merge";
 type ActionFields = {
   name?: string;
   remote?: string;
@@ -110,10 +111,13 @@ export function GitBranchTree({
   const tree = useRef<HTMLDivElement>(null);
   const errorNotice = useRef<HTMLDivElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const focusAfterDelete = useRef(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const alive = useRef(true);
   const changing = useRef(false);
   const previewGeneration = useRef(0);
+  const selection = useRef({ selected: view.selected, navigate: highlightedReference !== null });
+  selection.current = { selected: view.selected, navigate: highlightedReference !== null };
   const generation = useRef(0);
   const remoteGeneration = useRef(0);
   const formGeneration = useRef(0);
@@ -144,6 +148,11 @@ export function GitBranchTree({
     };
   }, []);
   useEffect(() => rememberReferenceView(directory, view), [directory, view]);
+  useLayoutEffect(() => {
+    if (busy || disabled || readingRemote || !focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    refreshButton.current?.focus();
+  }, [busy, disabled, readingRemote]);
   useEffect(() => {
     if (!notice) return;
     const dismiss = () => {
@@ -174,6 +183,16 @@ export function GitBranchTree({
         );
         setReadError("");
         onCheckoutRoot?.(next.root);
+        const { selected, navigate } = selection.current;
+        if (
+          selected.startsWith("refs/heads/") &&
+          !next.references.some((item) => item.full_name === selected)
+        ) {
+          const fallback =
+            next.references.find((item) => item.current) ??
+            next.references.find((item) => item.kind === "head");
+          if (fallback) preview(fallback, navigate);
+        }
         return next;
       }
     } catch (reason) {
@@ -289,10 +308,10 @@ export function GitBranchTree({
       callbacks.current.onPreview(selected, false);
     previousPreview.current = selected ?? null;
   }, [selected]);
-  function preview(reference: GitReference) {
+  function preview(reference: GitReference, navigate = true) {
     previewGeneration.current++;
     setView((previous) => ({ ...previous, selected: reference.full_name }));
-    callbacks.current.onPreview(reference);
+    callbacks.current.onPreview(reference, navigate);
   }
   useImperativeHandle(ref, () => ({ preview }), [preview]);
   function toggle(node: ReferenceNode) {
@@ -386,10 +405,13 @@ export function GitBranchTree({
     const operation = async () => {
       if (!alive.current || changing.current) return;
       const previewRequest = previewGeneration.current;
+      let deleted = false;
       changing.current = true;
       generation.current++;
-      remoteGeneration.current++;
-      setReadingRemote(false);
+      if (action !== "delete") {
+        remoteGeneration.current++;
+        setReadingRemote(false);
+      }
       setBusy(true);
       callbacks.current.onBusyChange?.(true);
       setNotice(null);
@@ -417,6 +439,7 @@ export function GitBranchTree({
               ...extra,
             },
           });
+          deleted = action === "delete";
         }
         if (action === "fetch" && target?.kind === "remote") {
           const updated = await readLocal();
@@ -452,21 +475,11 @@ export function GitBranchTree({
               full_name: `refs/heads/${extra.name}`,
             });
           }
-          if (
-            action === "rename" &&
-            extra.name &&
-            target &&
-            repository &&
-            favorites.has(target.full_name)
-          ) {
+          if (target && (deleted || action === "rename") && favorites.has(target.full_name)) {
             const next = new Set(favorites);
             next.delete(target.full_name);
-            next.add(`refs/heads/${extra.name}`);
-            window.localStorage.setItem(
-              `uterm.git.favorites:${repository}`,
-              JSON.stringify([...next]),
-            );
-            setFavorites(next);
+            if (action === "rename" && extra.name) next.add(`refs/heads/${extra.name}`);
+            saveFavorites(next);
           }
         }
       } catch (reason) {
@@ -477,10 +490,11 @@ export function GitBranchTree({
         callbacks.current.onBusyChange?.(false);
         callbacks.current.onChanged?.();
         if (alive.current) {
+          focusAfterDelete.current = deleted && previewRequest === previewGeneration.current;
           setBusy(false);
           setRevision((value) => value + 1);
-          void readRemote();
-          trigger.current?.focus();
+          if (action !== "delete") void readRemote();
+          if (!deleted) trigger.current?.focus();
         }
       }
     };
@@ -491,14 +505,18 @@ export function GitBranchTree({
       });
     else void operation();
   }
+  function saveFavorites(next: Set<string>) {
+    if (!repository) return;
+    window.localStorage.setItem(`uterm.git.favorites:${repository}`, JSON.stringify([...next]));
+    setFavorites(next);
+  }
   function favorite(target: GitReference) {
     if (!repository) return;
     const next = new Set(favorites);
     if (next.has(target.full_name)) next.delete(target.full_name);
     else next.add(target.full_name);
     try {
-      window.localStorage.setItem(`uterm.git.favorites:${repository}`, JSON.stringify([...next]));
-      setFavorites(next);
+      saveFavorites(next);
       closeMenu(true);
     } catch (reason) {
       reportActionError(reason);
@@ -522,20 +540,18 @@ export function GitBranchTree({
             : node.label)
     );
   }
-  const formTitle =
-    form?.kind === "create"
-      ? tx("新建分支")
-      : form?.kind === "rename"
-        ? tx("重命名分支")
-        : form?.kind === "upstream"
-          ? tx("设置上游")
-          : form?.kind === "push"
-            ? tx("推送分支")
-            : form?.kind === "worktree"
-              ? tx("新建 Worktree")
-              : form?.kind === "merge"
-                ? tx("合入到当前分支")
-                : tx("切换后更新…");
+  const formTitle = form
+    ? {
+        create: tx("新建分支"),
+        rename: tx("重命名分支"),
+        delete: tx("删除分支"),
+        upstream: tx("设置上游"),
+        push: tx("推送分支"),
+        worktree: tx("新建 Worktree"),
+        merge: tx("合入到当前分支"),
+        update: tx("切换后更新…"),
+      }[form.kind]
+    : "";
   const actions: { label: string; disabled?: boolean; warning?: boolean; run: () => void }[] = [];
   if (menu) {
     const target = menu.node.reference;
@@ -646,6 +662,12 @@ export function GitBranchTree({
           label: tx("重命名分支"),
           disabled: !!target.worktree,
           run: () => openForm("rename", target),
+        });
+        actions.push({
+          label: tx("删除分支…"),
+          disabled: target.current || !!target.worktree || !target.oid,
+          warning: true,
+          run: () => openForm("delete", target),
         });
       }
       if (target.kind === "remote")
@@ -968,7 +990,9 @@ export function GitBranchTree({
                       ? { name: fields.name, path: fields.path }
                       : form.kind === "merge"
                         ? { head: form.currentHead ?? undefined }
-                        : { name: fields.name },
+                        : form.kind === "delete"
+                          ? {}
+                          : { name: fields.name },
                   form.current,
                 );
               }}
@@ -981,6 +1005,8 @@ export function GitBranchTree({
                 <p>{tx("将所选分支的已提交改动合入当前分支。当前检出中的已跟踪文件需无改动。")}</p>
               ) : form.kind === "update" ? (
                 <p>{tx("将切换到此分支并仅快进更新。若更新失败，将保留已完成的切换。")}</p>
+              ) : form.kind === "delete" ? (
+                <p>{tx("Git 会检查合并状态，只删除本地分支。")}</p>
               ) : (
                 <>
                   {(form.kind === "create" ||
@@ -1055,7 +1081,11 @@ export function GitBranchTree({
                 >
                   {tx("取消")}
                 </button>
-                <button type="submit" disabled={disabled || busy}>
+                <button
+                  type="submit"
+                  className={form.kind === "delete" ? "danger" : undefined}
+                  disabled={disabled || busy}
+                >
                   {form.kind === "merge" ? tx("确认合并") : formTitle}
                 </button>
               </div>

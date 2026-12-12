@@ -1712,6 +1712,15 @@ fn reference_action(directory: &str, target: &ReferenceAction) -> Result<(), Str
             run(&directory, &["branch", "-m", "--", name, new_name])?;
             Ok(())
         }
+        "delete" => run(&directory, &["branch", "--delete", "--", name])
+            .map(|_| ())
+            .map_err(|error| {
+                if error.contains(" is not fully merged") {
+                    "此分支包含未合并的提交。合并后再删除。".into()
+                } else {
+                    error
+                }
+            }),
         "upstream" => {
             if let Some(remote) = target.remote.as_deref() {
                 let branch = target.branch.as_deref().ok_or("远程分支名无效。")?;
@@ -2105,6 +2114,81 @@ mod tests {
             .unwrap_err()
             .contains("目标引用已改变"));
     }
+    #[test]
+    fn deletes_merged_local_branch_without_changing_checkout_index_or_remote_refs() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let remote = remote_fixture(directory);
+        run(
+            directory,
+            &["branch", "--set-upstream-to=origin/main", "feature/中文"],
+        )
+        .unwrap();
+        std::fs::write(temp.path().join("file.txt"), "staged edit\n").unwrap();
+        run(directory, &["add", "file.txt"]).unwrap();
+        std::fs::write(temp.path().join("file.txt"), "working edit\n").unwrap();
+        let before = run(directory, &["status", "--porcelain=v1", "-z"]).unwrap();
+        let initial_head = revision(directory, "HEAD").unwrap();
+        let local = "refs/heads/feature/中文";
+        let remote_ref = "refs/remotes/origin/main";
+        let remote_oid = revision(directory, remote_ref).unwrap();
+
+        reference_action(directory, &target(directory, "delete", local)).unwrap();
+
+        assert!(revision(directory, local).is_err());
+        assert!(run(
+            directory,
+            &["config", "--get", "branch.feature/中文.remote"]
+        )
+        .is_err());
+        assert!(reference_action(directory, &target(directory, "delete", remote_ref)).is_err());
+        assert_eq!(revision(directory, remote_ref).unwrap(), remote_oid);
+        assert_eq!(
+            revision(remote.path().to_str().unwrap(), "refs/heads/main").unwrap(),
+            remote_oid
+        );
+        assert_eq!(current_branch(directory).unwrap().as_deref(), Some("main"));
+        assert_eq!(revision(directory, "HEAD").unwrap(), initial_head);
+        assert_eq!(
+            run(directory, &["status", "--porcelain=v1", "-z"]).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn branch_deletion_refuses_stale_unmerged_current_and_occupied_targets() {
+        let temp = branch_fixture();
+        let directory = temp.path().to_str().unwrap();
+        let worktree = temp.path().join("linked worktree");
+        let local = "refs/heads/feature/中文";
+        let current = "refs/heads/main";
+        let unchanged_head = revision(directory, current).unwrap();
+        let stale = target(directory, "delete", local);
+        let worktree = worktree.to_str().unwrap();
+        run(
+            directory,
+            &["worktree", "add", "--", worktree, "feature/中文"],
+        )
+        .unwrap();
+        assert!(reference_action(directory, &stale).is_err());
+        assert!(reference_action(directory, &target(directory, "delete", current)).is_err());
+
+        std::fs::write(Path::new(worktree).join("file.txt"), "unmerged change\n").unwrap();
+        fixture_commit(worktree);
+        run(directory, &["worktree", "remove", "--", worktree]).unwrap();
+        let unmerged = revision(directory, local).unwrap();
+        assert!(reference_action(directory, &stale)
+            .unwrap_err()
+            .contains("目标引用已改变"));
+        assert!(
+            reference_action(directory, &target(directory, "delete", local))
+                .unwrap_err()
+                .contains("未合并的提交")
+        );
+        assert_eq!(revision(directory, local).unwrap(), unmerged);
+        assert_eq!(revision(directory, current).unwrap(), unchanged_head);
+    }
+
     #[test]
     fn selected_branch_push_establishes_upstream_without_switching_or_forcing() {
         let temp = branch_fixture();

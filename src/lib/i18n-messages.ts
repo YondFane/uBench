@@ -63,6 +63,10 @@ export const messages: Record<string, string> = {
   "操作已完成：{p0}": "Completed: {p0}",
   新建分支: "New branch",
   重命名分支: "Rename branch",
+  "删除分支…": "Delete branch…",
+  删除分支: "Delete branch",
+  "Git 会检查合并状态，只删除本地分支。":
+    "Git checks the merge status and deletes the local branch.",
   设置上游: "Set upstream",
   更换上游: "Change upstream",
   取消上游: "Unset upstream",

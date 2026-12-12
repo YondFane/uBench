@@ -37,6 +37,8 @@ export const backendMessages: Record<string, string> = {
   "已切换到 {name}，但更新失败：{error}": "Switched to {name}, but the update failed: {error}",
   "其他 Worktree 正在使用此分支，无法重命名。":
     "This branch is in use by another Worktree and cannot be renamed.",
+  "此分支包含未合并的提交。合并后再删除。":
+    "This branch contains unmerged commits. Merge it before deleting it.",
   "请先设置上游分支。": "Set an upstream branch first.",
   "请填写 Worktree 基点、分支和绝对路径。": "Enter the Worktree base, branch and absolute path.",
   "Worktree 路径必须是尚不存在的绝对路径。":

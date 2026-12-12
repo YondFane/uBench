@@ -158,6 +158,11 @@ test("branch tree previews without switching, isolates late history and applies 
           ...catalog,
           references: [...catalog.references, ref("local", args.target.name)],
         };
+      if (action === "delete")
+        catalog = {
+          ...catalog,
+          references: catalog.references.filter((item) => item.full_name !== reference),
+        };
       return null;
     }
     throw new Error(`Unexpected command ${command}`);
@@ -349,9 +354,11 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.equal(document.activeElement, row("refs/heads/main"));
     await menu("refs/heads/occupied");
     assert.equal(action("Rename branch").disabled, true);
+    assert.equal(action("Delete branch…").disabled, true);
     assert.equal(action("Switch to this branch").disabled, true);
     assert.equal(action("Update branch").disabled, true);
     await menu("refs/tags/versions/v1");
+    assert.equal(action("Delete branch…"), undefined);
     await click(action("New branch"));
     await input("Branch name", "created/中文");
     await act(async () =>
@@ -495,6 +502,7 @@ test("branch tree previews without switching, isolates late history and applies 
     const mergeLabel = "Merge into current branch…";
     await menu("refs/heads/main");
     assert.equal(action(mergeLabel).disabled, true);
+    assert.equal(action("Delete branch…").disabled, true);
     await key(document.activeElement, "Escape");
     await menu("refs/remotes/upstream/main");
     assert.equal(action(mergeLabel).disabled, true);
@@ -519,7 +527,44 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.match(document.querySelector(".git-branch-tree").textContent, /git merge --abort/);
     await menu("refs/remotes/origin/main");
     assert.equal(action(mergeLabel).disabled, true);
+    assert.equal(action("Delete branch…"), undefined);
     await key(document.activeElement, "Escape");
+
+    const deletedBranch = "refs/heads/created/中文";
+    await click(row(deletedBranch));
+    await menu(deletedBranch);
+    await click(action("Favorite branch"));
+    await menu(deletedBranch);
+    const beforeDelete = mutationCalls().length;
+    await click(action("Delete branch…"));
+    assert.equal(document.querySelector("dialog h2").textContent, "Delete branch");
+    assert.equal(
+      document.querySelector("dialog .git-reference-target").textContent,
+      "created/中文",
+    );
+    assert.equal(document.activeElement.textContent, "Cancel");
+    await click(document.activeElement);
+    assert.equal(mutationCalls().length, beforeDelete);
+    assert.ok(document.activeElement === row(deletedBranch), "Cancel restores branch focus");
+
+    await menu(deletedBranch);
+    await click(action("Delete branch…"));
+    const beforeDeleteGuard = guarded;
+    await click(document.querySelector('dialog button[type="submit"]'));
+    assert.equal(mutationCalls().length, beforeDelete + 1);
+    assert.equal(mutationCalls().at(-1).args.target.action, "delete");
+    assert.equal(mutationCalls().at(-1).args.target.reference, deletedBranch);
+    assert.equal(mutationCalls().at(-1).args.target.oid, oid);
+    assert.equal(guarded, beforeDeleteGuard);
+    assert.equal(row(deletedBranch), undefined);
+    assert.equal(row("refs/heads/main").getAttribute("aria-selected"), "true");
+    assert.ok(document.activeElement === refreshBranches, "Deletion focuses Refresh branches");
+    assert.ok(
+      !JSON.parse(window.localStorage.getItem("uterm.git.favorites:/repo/.git")).includes(
+        deletedBranch,
+      ),
+    );
+
     await act(async () => setUiLanguage("zh-Hans"));
     await menu("refs/heads/main");
     assert.ok(action("与工作目录比较"));
