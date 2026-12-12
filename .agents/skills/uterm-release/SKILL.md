@@ -1,9 +1,9 @@
 ---
 name: uterm-release
-description: Prepare and publish uBench releases with version headings, concise bilingual feature
-  highlights and usage instructions, then merge the published release into main. Use for uBench release
-  preparation, tagging, publishing, post-release main synchronization or editing release notes; not for
-  unrelated projects or ordinary code changes.
+description:
+  Prepare uBench releases by collecting pending workspace changes, writing concise bilingual release
+  notes, and publishing from release. Use for uBench release preparation, tagging, publishing,
+  post-release main synchronization or editing release notes.
 ---
 
 # uBench 发布
@@ -11,9 +11,27 @@ description: Prepare and publish uBench releases with version headings, concise 
 在当前仓库内执行，遵循根目录
 `AGENTS.md`。仅在用户明确要求时提交、推送、打标签或修改线上 Release；仅调整 Skill 或编写说明不构成这些操作的授权。
 
+## 盘点并合入工作区改动
+
+用户要求「发版」时，默认将当前工作区内已完成且可发布的 uBench 改动一并纳入本次发布。用户指定范围时，以指定范围为准。
+
+1. 获取最新 `origin/release`。用 `git worktree list --porcelain`
+   找到当前工作区中的同仓库工作树。检查各工作树的 `git status --short`、`git diff` 和
+   `git diff --cached`，覆盖已暂存、未暂存和未跟踪的文件。检查相关本地分支相对 `origin/release`
+   的未合入提交，即使工作树干净也要核对。用提交祖先关系及实际差异识别已合入的等价改动。
+
+2. 将已完成的功能、修复及配套测试和文档纳入发布。按 `uterm-commit`
+   技能明确暂存路径、复核差异并提交未提交的改动，复用已提交的改动。排除密钥、本机配置、生成产物和无关草稿。需要区分重叠改动时，先尝试按文件或补丁拆分。只有无法安全确定范围时才询问用户。
+
+3. 使用干净的 `release` 工作树，或从最新 `origin/release`
+   建立独立的发布工作树，合入盘点出的改动。可快进时优先快进。分支混有本次范围之外的提交时，选取应发的提交或补丁。保留各源工作树的其他改动，并对最终合入结果执行相关验证。
+
+4. 推送 `release`
+   和打标签前，复核待发布提交和实际差异，确认盘点出的应发改动都已包含。在发版结果中说明额外纳入的改动，以及发现但未纳入的改动和原因。
+
 ## 发布说明：功能点与使用教程
 
-- 核对远端最新稳定版本、当前分支与工作区。以上一个稳定版本标签到目标发布提交的真实差异为依据，包含计划提交的改动，排除更新通道标签、预发布版本及未纳入的改动。无法确认基准时先说明问题，不猜测功能。
+- 核对远端最新稳定版本。以该版本标签到本次发版目标的实际差异为依据，覆盖盘点后合入的用户可见改动。排除更新通道标签和预发布版本。无法确认基准时先说明问题。
 - 在 `release-notes/uBench-vMAJOR.MINOR.PATCH.md` 编写简短说明，首行使用一级标题
   `# uBench MAJOR.MINOR.PATCH`（例如 `# uBench 1.0.27`），版本号与文件名及发布标签一致。空一行后保留
   `## 中文` 和 `## English`，内容逐项对应。
