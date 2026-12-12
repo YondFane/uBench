@@ -18,7 +18,7 @@ import java.util.TreeMap;
 /** Generates parameterized table operations from live metadata. 根据实时元数据生成参数化表操作。 */
 final class DatabaseTable {
     private static final String SAVEPOINT = "UTERM_GRID_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-    record Column(String name, int type, boolean nullable, boolean generated, boolean defaulted) { }
+    record Column(String name, int type, String nativeType, boolean nullable, boolean generated, boolean defaulted) { }
     record Shape(List<Column> columns, List<String> keys, boolean editable, String target, String signature) { }
     record Command(String kind, String sql, List<Object> values, List<Column> bindings, List<?> original) { }
 
@@ -56,7 +56,8 @@ final class DatabaseTable {
                 if (columns.size() >= 256) fail("DB_REPLY_LIMIT");
                 String name = rows.getString("COLUMN_NAME");
                 boolean generated = "YES".equalsIgnoreCase(rows.getString("IS_AUTOINCREMENT")) || "YES".equalsIgnoreCase(rows.getString("IS_GENERATEDCOLUMN"));
-                columns.add(new Column(name, rows.getInt("DATA_TYPE"), rows.getInt("NULLABLE") != DatabaseMetaData.columnNoNulls,
+                columns.add(new Column(name, rows.getInt("DATA_TYPE"), rows.getString("TYPE_NAME"),
+                    rows.getInt("NULLABLE") != DatabaseMetaData.columnNoNulls,
                     generated, rows.getString("COLUMN_DEF") != null));
             }
         }
@@ -134,12 +135,46 @@ final class DatabaseTable {
     private static String keyWhere(Shape shape, String kind) {
         return String.join(" AND ", shape.keys().stream().map(key -> quote(kind, key) + " = ?").toList());
     }
-    @SuppressWarnings("unchecked")
-    static Map<String, Object> read(Connection connection, String kind, Map<String, Object> request) throws Exception {
-        return read(connection, kind, request, 30);
+    static String afterBoundary(Shape shape, String kind, List<String> boundary, List<Object> values, List<Column> bindings) {
+        List<String> keys = shape.keys().stream().map(key -> quote(kind, key)).toList();
+        if (kind.equals("mysql")) {
+            // MySQL can scan the whole prefix for a tuple comparison. Expose each index range explicitly.
+            // MySQL 的元组比较可能扫描整个前缀，逐列展开以明确索引范围。
+            StringBuilder condition = new StringBuilder();
+            for (int i = 0; i < keys.size(); i++) {
+                Column key = column(shape, shape.keys().get(i));
+                boolean last = i == keys.size() - 1;
+                if (!last) condition.append("(");
+                condition.append(keys.get(i)).append(" > ?");
+                values.add(boundary.get(i));
+                bindings.add(key);
+                if (!last) {
+                    condition.append(" OR ").append(keys.get(i)).append(" = ? AND ");
+                    values.add(boundary.get(i));
+                    bindings.add(key);
+                }
+            }
+            return condition.append(")".repeat(keys.size() - 1)).toString();
+        }
+        // PostgreSQL promotes integer columns to NUMERIC for decimal parameters, losing the index condition.
+        // PostgreSQL 遇到十进制参数时会把整数列提升为 NUMERIC，使索引条件失效。
+        List<String> parameters = new ArrayList<>();
+        for (String name : shape.keys()) {
+            Column key = column(shape, name);
+            bindings.add(key);
+            parameters.add(switch (key.type()) {
+                case Types.BIGINT -> "CAST(? AS BIGINT)";
+                case Types.INTEGER -> "CAST(? AS INTEGER)";
+                case Types.SMALLINT -> "CAST(? AS SMALLINT)";
+                default -> "?";
+            });
+        }
+        values.addAll(boundary);
+        return "(" + String.join(", ", keys) + ") > (" + String.join(", ", parameters) + ")";
     }
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> read(Connection connection, String kind, Map<String, Object> request, int timeout) throws Exception {
+    static Map<String, Object> read(Connection connection, String kind, Map<String, Object> request, int timeout,
+                                    TablePages pages, java.util.function.Consumer<PreparedStatement> running) throws Exception {
         Shape shape = shape(connection, kind, request);
         String sql = "SELECT " + String.join(", ", shape.columns().stream().map(column -> quote(kind, column.name())).toList()) + " FROM " + shape.target();
         List<Object> values = new ArrayList<>();
@@ -168,19 +203,26 @@ final class DatabaseTable {
                 bindings.add(column);
             }
         }
-        if (!conditions.isEmpty()) sql += " WHERE " + String.join(" AND ", conditions);
-        if (!shape.keys().isEmpty()) sql += " ORDER BY " + String.join(", ", shape.keys().stream().map(key -> quote(kind, key)).toList());
         Object rawOffset = request.getOrDefault("offset", 0);
         if (!(rawOffset instanceof Number) || ((Number) rawOffset).doubleValue() != ((Number) rawOffset).intValue()) fail("DB_INPUT_LIMIT");
         int offset = ((Number) rawOffset).intValue();
         if (offset < 0 || offset > 10000) fail("DB_INPUT_LIMIT");
+        boolean seekable = pages != null && (kind.equals("mysql") || kind.equals("postgresql"));
+        List<String> boundary = seekable ? pages.start(shape, filters, offset) : null;
+        if (boundary != null) conditions.add(afterBoundary(shape, kind, boundary, values, bindings));
+        if (!conditions.isEmpty()) sql += " WHERE " + String.join(" AND ", conditions);
+        if (!shape.keys().isEmpty()) sql += " ORDER BY " + String.join(", ", shape.keys().stream().map(key -> quote(kind, key)).toList());
+        int skip = boundary == null ? offset : 0;
+        if (seekable && skip == 0) sql += " LIMIT 201";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             bind(statement, values, bindings);
             statement.setQueryTimeout(timeout);
             statement.setFetchSize(200);
-            statement.setMaxRows(offset + 201);
+            statement.setMaxRows(skip + 201);
+            running.accept(statement);
             try (ResultSet rows = statement.executeQuery()) {
-                Map<String, Object> result = DatabaseBridge.result(rows, 200, offset);
+                Map<String, Object> result = DatabaseBridge.result(rows, 200, skip);
+                if (seekable) pages.record(kind, shape, filters, offset, Boolean.TRUE.equals(result.get("more")), (List<?>) result.get("rows"));
                 result.put("table", descriptor(shape));
                 return result;
             }
@@ -294,7 +336,7 @@ final class DatabaseTable {
                     if (statement.executeUpdate() != 1) fail("DB_CONFLICT");
                 }
             }
-            Map<String, Object> response = read(connection, kind, request, remaining(deadline));
+            Map<String, Object> response = read(connection, kind, request, remaining(deadline), null, ignored -> {});
             // Oracle keeps one reusable savepoint because its JDBC driver cannot release it.
             // Oracle JDBC 不支持释放保存点，因此始终复用同一个名称，避免保存点累积。
             if (!kind.equals("oracle")) connection.releaseSavepoint(point);

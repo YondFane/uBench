@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("automatic updates download and install once, preserve file guards and stop after failure", async (t) => {
@@ -17,12 +17,7 @@ test("automatic updates download and install once, preserve file guards and stop
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   try {

@@ -1,7 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { GitTreeSnapshot } from "./git-file-status";
 import { gitReadError } from "./git-snapshot";
+import { readGitFileStatus } from "./useGitFileStatus";
 import type { Project } from "./workspace";
 
 const refreshDelay = 15000;
@@ -10,6 +9,7 @@ export function useProjectGitChanges(
   projects: readonly Project[],
   enabled: boolean,
   revision: number,
+  activeDirectory?: string,
 ) {
   const key = useMemo(() => {
     if (!enabled) return "[]";
@@ -27,6 +27,8 @@ export function useProjectGitChanges(
     failures: 0,
   });
   const pending = useRef<Promise<void>>(Promise.resolve());
+  const preferred = useRef(activeDirectory);
+  preferred.current = activeDirectory;
 
   useEffect(() => {
     const directories = JSON.parse(key) as string[];
@@ -44,10 +46,15 @@ export function useProjectGitChanges(
       const scan = pending.current.then(async () => {
         const paths = new Set<string>();
         let failures = 0;
-        for (const directory of directories) {
+        const active = preferred.current;
+        const scanOrder =
+          active && directories.includes(active)
+            ? [active, ...directories.filter((directory) => directory !== active)]
+            : directories;
+        for (const directory of scanOrder) {
           if (disposed || document.hidden) return;
           try {
-            const status = await invoke<GitTreeSnapshot | null>("git_file_status", { directory });
+            const status = await readGitFileStatus(directory);
             if (status?.changes.length) paths.add(directory);
           } catch (reason) {
             if (gitReadError(reason)) failures++;

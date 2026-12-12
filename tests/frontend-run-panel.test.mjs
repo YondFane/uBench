@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("frontend panel preserves literal arguments, protects pending launches, extracts URLs and restarts after stop", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   dom.window.HTMLDialogElement.prototype.showModal = function () {
@@ -16,11 +19,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     this.removeAttribute("open");
   };
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "frontend-terminal",
@@ -36,6 +35,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     ],
   });
   const { FrontendRunPanel } = await server.ssrLoadModule("/src/components/FrontendRunPanel.tsx");
+  const { useRunTasks } = await server.ssrLoadModule("/src/lib/useRunTasks.ts");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("en");
   const directory = String.raw`\\?\D:\Projects\Web`;
@@ -57,7 +57,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
       };
     if (cmd === "project_task_list") {
       if (statusTimedOut) throw new Error("connection timed out");
-      return [...tasks];
+      return structuredClone(tasks);
     }
     if (cmd === "frontend_start") {
       if (launchError) throw new Error(launchError);
@@ -93,10 +93,13 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
   const registerClose = (value) => {
     prepare = value;
   };
+  function Harness(props) {
+    return React.createElement(FrontendRunPanel, { ...props, runTasks: useRunTasks(true) });
+  }
   const render = (props) =>
     act(async () =>
       root.render(
-        React.createElement(FrontendRunPanel, {
+        React.createElement(Harness, {
           directory,
           visible: true,
           close: () => {},
@@ -134,7 +137,7 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
       /Timed out reading local background task status. Retrying/,
     );
     statusTimedOut = false;
-    await act(async () => new Promise((r) => setTimeout(r, 1050)));
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
     assert.equal(statusError(), null);
     await input("Extra arguments", '--port 5173 "literal & 中文"');
     await act(async () => button("Start").click());

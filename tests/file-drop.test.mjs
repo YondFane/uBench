@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { emit, TauriEvent } from "@tauri-apps/api/event";
@@ -32,11 +32,7 @@ test("native file drops use the live workspace zone and import only at the proje
     this.open = false;
   };
   Object.defineProperty(window, "devicePixelRatio", { value: 2 });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "file-drop-editor",

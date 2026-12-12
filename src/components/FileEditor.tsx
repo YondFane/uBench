@@ -1,3 +1,4 @@
+import type { DocumentEdit } from "../lib/editor-drafts";
 import { localizeMessage } from "../lib/i18n";
 import { editorPhrases } from "../lib/editor-i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -53,6 +54,7 @@ export function CodeEditor({
   document,
   blocked,
   change,
+  editLarge,
   save,
   close,
   controls,
@@ -75,6 +77,7 @@ export function CodeEditor({
   >;
   blocked: boolean;
   change: (text: string) => void;
+  editLarge?: (edit: DocumentEdit) => void;
   save: () => void;
   close?: () => void;
   controls: React.RefObject<EditorView | null>;
@@ -115,8 +118,8 @@ export function CodeEditor({
   const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
-  const latest = useRef({ change, save, close, navigation, onCaretChange });
-  latest.current = { change, save, close, navigation, onCaretChange };
+  const latest = useRef({ change, editLarge, save, close, navigation, onCaretChange });
+  latest.current = { change, editLarge, save, close, navigation, onCaretChange };
   const editable = useRef(new Compartment());
   const language = useRef(new Compartment());
   const [selection, setSelection] = useState({ documentId: document.id, line: 1, column: 1 });
@@ -206,7 +209,18 @@ export function CodeEditor({
             indentWithTab,
           ]),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged)
+            if (
+              update.docChanged &&
+              latest.current.editLarge &&
+              update.state.doc.length >= 256 * 1024
+            ) {
+              latest.current.editLarge({
+                before: update.startState.doc,
+                doc: update.state.doc,
+                changes: update.changes,
+                separator: document.line_ending,
+              });
+            } else if (update.docChanged)
               latest.current.change(
                 documentText(update.state.doc.toString(), document.line_ending),
               );
@@ -601,7 +615,13 @@ export function FileEditor({
         </span>
         {codeNavigation && <NavigationToolbar navigation={codeNavigation} />}
         {(isMarkdown || isHtml) && (
-          <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
+          <button
+            aria-pressed={preview}
+            onClick={() => {
+              editor.flushEdits?.();
+              setPreview(!preview);
+            }}
+          >
             {preview ? tx("编辑") : tx("预览")}
           </button>
         )}
@@ -724,6 +744,7 @@ export function FileEditor({
               document={document}
               blocked={editor.transitioning || editor.pending}
               change={editor.change}
+              editLarge={editor.editLarge}
               save={() => void editor.save()}
               close={() => void editor.close()}
               controls={view}

@@ -1,3 +1,12 @@
+import { useWorktreeDiscovery } from "./lib/useWorktreeDiscovery";
+import {
+  DatabaseWorkspace,
+  RedisWorkspace,
+  GitPanel,
+  GitHistoryDock,
+  GitHubPanel,
+  SettingsPanel,
+} from "./components/DeferredPanels";
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
 import { RunDock, RunDockTaskList } from "./components/RunDock";
@@ -5,7 +14,6 @@ import { CodeUsageDock } from "./components/CodeUsageDock";
 import { CodeStructure } from "./components/CodeStructure";
 import { useCodeNavigation } from "./lib/code-navigation";
 import {
-  isProjectLaunch,
   runLanguages,
   runTabKey,
   taskLanguage,
@@ -14,7 +22,6 @@ import {
 } from "./lib/run-tabs";
 import { useRunTasks } from "./lib/useRunTasks";
 import { DatabaseConnectionDialog } from "./components/DatabaseConnectionDialog";
-import { DatabaseWorkspace } from "./components/DatabaseWorkspace";
 import { DatabaseComponents } from "./components/DatabaseComponents";
 import {
   databaseError,
@@ -23,7 +30,6 @@ import {
   type DatabaseConfig,
 } from "./lib/database";
 import { RedisConnectionDialog } from "./components/RedisConnectionDialog";
-import { RedisWorkspace } from "./components/RedisWorkspace";
 import {
   redisError,
   redisSnapshot,
@@ -50,7 +56,6 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -64,7 +69,6 @@ import {
 } from "./lib/inspector-layout";
 import { CommandPalette } from "./components/CommandPalette";
 import { useUpdates } from "./lib/useUpdates";
-import { SettingsPanel } from "./components/SettingsPanel";
 import { BreakReminder } from "./components/BreakReminder";
 import { useSettings } from "./lib/SettingsContext";
 import { isLightInterfaceTheme } from "./lib/interface-themes";
@@ -88,11 +92,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { agentNames, SidebarIcon, ToolbarIcon } from "./components/SidebarIcon";
 import { AgentPanel, notificationKey } from "./components/AgentPanel";
-import { GitHubPanel } from "./components/GitHubPanel";
 import { DirectoryPanel } from "./components/DirectoryPanel";
-import { GitPanel, type GitComparison, type GitPanelHandle } from "./components/GitPanel";
+import type { GitComparison, GitPanelHandle } from "./components/GitPanel";
 import type { GitCommitDraft } from "./lib/git-commit";
-import { GitHistoryDock } from "./components/GitHistoryDock";
 import { BranchSelector } from "./components/BranchSelector";
 import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
 import { FilePanel } from "./components/FilePanel";
@@ -120,11 +122,7 @@ import { getRuntimeInfo, isDesktop } from "./lib/desktop";
 import type { RuntimeInfo } from "./lib/desktop";
 import { buildTaskbarSnapshot, taskbarSnapshotSignature } from "./lib/taskbar";
 import { useMacosMenu } from "./lib/useMacosMenu";
-import {
-  findRunProject,
-  projectRunRootKey,
-  useProjectRunSummary,
-} from "./lib/useProjectRunSummary";
+import { findRunProject, projectRunRootKey } from "./lib/useProjectRunSummary";
 import { ProjectRunButton } from "./components/ProjectRunButton";
 import type { JavaTask } from "./lib/java-build";
 import {
@@ -672,18 +670,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFromWorkspace, setSettingsFromWorkspace] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const projectRuns = useProjectRunSummary(!!runtime);
   const runTasks = useRunTasks(!!runtime);
-  const latestRunTasks = useMemo(() => {
-    const latest: Partial<Record<RunLanguage, JavaTask>> = {};
-    for (const task of runTasks.tasks) {
-      if (!task.running || !isProjectLaunch(task)) continue;
-      const language = taskLanguage(task);
-      const previous = latest[language];
-      if (!previous || task.task.created > previous.task.created) latest[language] = task;
-    }
-    return latest;
-  }, [runTasks.tasks]);
+  const latestRunTasks = runTasks.latestRunTasks;
   const enabledAgents = availableAgents(settings, runtime?.agents ?? []);
   const chatAgent = enabledAgents.includes(settings.defaultAgent)
     ? settings.defaultAgent
@@ -855,17 +843,20 @@ export function App() {
     try {
       const serialized = localStorage.getItem(workspaceKey);
       const saved = readWorkspace(serialized);
-      const savedVersion = serialized ? JSON.parse(serialized).version : 7;
-      if (
-        serialized &&
-        [3, 4, 5, 6].includes(savedVersion) &&
-        !localStorage.getItem(`${workspaceKey}.v${savedVersion}-backup`)
-      )
-        localStorage.setItem(`${workspaceKey}.v${savedVersion}-backup`, serialized);
+      const savedVersion = serialized ? JSON.parse(serialized).version : saved.version;
       if (cancelled()) return;
       currentWorkspace.current = saved;
       setWorkspace(saved);
       if (selectedRoster(saved)?.connection) setSidebarView("ssh");
+      if (serialized && savedVersion !== saved.version) {
+        try {
+          const backup = `${workspaceKey}.v${savedVersion}-backup`;
+          if (!localStorage.getItem(backup)) localStorage.setItem(backup, serialized);
+          localStorage.setItem(workspaceKey, JSON.stringify(saved));
+        } catch (reason) {
+          setError(tx("无法保存工作区：{p0}", { p0: String(reason) }));
+        }
+      }
     } catch (reason) {
       if (!cancelled()) setError(tx("无法读取工作区：{p0}", { p0: String(reason) }));
     }
@@ -900,6 +891,7 @@ export function App() {
     if (!previous) return false;
     try {
       const next = change(previous);
+      if (next === previous) return true;
       // Synchronous persistence prevents an older asynchronous save from winning.
       // 同步保存可防止较早的异步写入覆盖当前工作区。
       localStorage.setItem(workspaceKey, JSON.stringify(next));
@@ -1211,51 +1203,11 @@ export function App() {
     };
   }, [runtime, workspace, agentStates, detectedAgents, settings.language, unreadCompletedSessions]);
 
-  const directoryGroupIds = new Set(
-    workspace?.groups?.filter((group) => group.directoryRoot).map((group) => group.id),
-  );
-  const logicalWorktreeProjects =
-    workspace?.projects.filter(
-      (project) => !directoryGroupIds.has(project.workspaceId ?? "local"),
-    ) ?? [];
-  const projectDirectories = JSON.stringify(
-    logicalWorktreeProjects.map(({ id, directory }) => [id, directory]),
-  );
-  const selectedDirectoryProject = workspace?.projects.find(
-    (project) =>
-      project.id === workspace.selectedProject &&
-      !project.directoryMissing &&
-      directoryGroupIds.has(project.workspaceId ?? "local"),
-  );
-  function loadWorktrees(projects: Project[]) {
-    let cancelled = false;
-    for (const project of projects) {
-      invoke<{ path: string; branch: string; missing: boolean }[]>("project_worktrees", {
-        directory: project.directory,
-      })
-        .then((discovered) => {
-          if (!cancelled)
-            update((previous) => reconcileWorktrees(previous, project.id, discovered));
-        })
-        .catch((reason) => {
-          console.warn(`Worktree discovery for ${project.directory}:`, reason);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }
-  useEffect(() => {
-    if (runtime) return loadWorktrees(logicalWorktreeProjects);
-  }, [runtime, projectDirectories, repositoryRevisions]);
-  useEffect(() => {
-    if (runtime && selectedDirectoryProject) return loadWorktrees([selectedDirectoryProject]);
-  }, [
-    runtime,
-    selectedDirectoryProject?.id,
-    selectedDirectoryProject?.directory,
+  const directoryGroupIds = useWorktreeDiscovery(
+    runtime ? workspace : null,
     repositoryRevisions,
-  ]);
+    update,
+  );
 
   function openProjectDialog() {
     if (activeDirectoryRoot) {
@@ -1558,7 +1510,11 @@ export function App() {
     selectedWorktree?.path ?? (selected?.directoryMissing ? null : (selected?.directory ?? null));
   const workbenchRunRoot = selectedRunDirectory ? projectRunRootKey(selectedRunDirectory) : null;
   const lastRunLanguage = useRef(new Map<string, RunLanguage>());
-  const runCapabilities = useRunCapabilities(selectedRunDirectory, !!runtime);
+  const runCapabilities = useRunCapabilities(
+    selectedRunDirectory,
+    !!runtime,
+    repositoryRevisions.get(selectedRunDirectory ?? ""),
+  );
   const activeSession = roster?.sessions.find((session) => session.id === activeSessionId);
   const [chatUsageWindows, setChatUsage] = useState<UsageWindow[] | null>(null);
   const [chatUsageDetailsOpen, setChatUsageDetailsOpen] = useState(false);
@@ -1928,6 +1884,7 @@ export function App() {
       }
     }
     setFileImportRevision((value) => value + 1);
+    runCapabilities.refresh();
     if (failures.length) setError(tx("未能导入部分拖入的文件：{p0}", { p0: failures.join("\n") }));
   }
   const activeRunTab =
@@ -3123,7 +3080,7 @@ export function App() {
         }}
         workspace={workspace}
         runtime={runtime}
-        projectRuns={projectRuns}
+        projectRuns={runTasks.status}
         repositoryRevision={repositoryRevision}
         runTasks={runTasks.tasks}
         activeRunTask={activeRunTab?.taskId}
@@ -3343,6 +3300,7 @@ export function App() {
               )}
               <ProjectRunButton
                 title={tx("运行")}
+                runTasks={runTasks}
                 disabled={!entryLanguage}
                 disabledReason={tx("没有可用的运行类型")}
                 running={runLanguages.some((language) => !!latestRunTasks[language])}
@@ -4448,6 +4406,7 @@ export function App() {
           <RunPanel
             key={tab.key}
             tab={tab}
+            runTasks={runTasks}
             visible={!usageDockVisible && !gitDockVisible && dockVisible && activeRun === tab.key}
             register={registerRunClose}
             onSelectTask={selectRunTask}
@@ -4507,6 +4466,7 @@ export function App() {
           activeFilePath={activeFileTreePath ?? undefined}
           request={fileRequest}
           importRevision={fileImportRevision}
+          onFilesChanged={runCapabilities.refresh}
           dropEnabled={!!importDirectory && fileMode === "tree"}
           dropActive={fileDropTarget === "import"}
           setMode={setFileMode}

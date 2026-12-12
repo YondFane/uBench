@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -19,11 +19,7 @@ test("file-manager actions stay within the window and retain their target and vi
       height: Math.min(naturalHeight, window.innerHeight - 16),
     };
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { FilePanel } = await server.ssrLoadModule("/src/components/FilePanel.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { createRoot } = await import("react-dom/client");

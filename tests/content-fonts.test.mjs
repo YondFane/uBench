@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { EditorView } from "@codemirror/view";
@@ -38,11 +38,7 @@ test("content font changes retain editor state and all Git diff modes, including
     width: 0,
     height: 0,
   });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const load = (path) => server.ssrLoadModule(`/src/${path}`);
   const { SettingsProvider, useSettings } = await load("lib/SettingsContext.tsx");
   const { defaults, settingsKey } = await load("lib/settings.ts");

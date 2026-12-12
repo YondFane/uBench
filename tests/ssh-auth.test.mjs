@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import {
@@ -92,12 +92,7 @@ async function setup() {
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("en");
   const { SshConnectionDialog } = await server.ssrLoadModule(

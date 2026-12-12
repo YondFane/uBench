@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -38,11 +38,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "ssh-test-renderers",
@@ -173,6 +169,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
       const toolButton = document.querySelector(`.inspector-switcher button[title="${tool}"]`);
       if (toolButton.getAttribute("aria-pressed") !== "true")
         await act(async () => toolButton.click());
+      await waitForPanel(act, () => inspector()?.matches(":not(.deferred-panel)"));
       const panelLabel = inspector().getAttribute("aria-label");
       assert.ok(shell().classList.contains("with-inspector"));
       const pollCommand = { Files: "files_list", Git: "git_snapshot" }[tool];
@@ -186,6 +183,9 @@ test("App isolates Database views from inspectors, restores the selected tool an
       }
       const beforeDatabase = calls.length;
       await openDatabase();
+      await waitForPanel(act, () =>
+        document.querySelector('section[aria-label="Database workbench"]'),
+      );
       assert.equal(
         document.querySelector('section[aria-label="Database workbench"]').hidden,
         false,
@@ -261,6 +261,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
         .find((button) => button.textContent.endsWith("Redis App QA"))
         .click(),
     );
+    await waitForPanel(act, () => document.querySelector(".redis-workspace"));
     const redis = document.querySelector(".redis-workspace");
     assert.equal(redis.hidden, false);
     await navigate("Projects and sessions");

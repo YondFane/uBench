@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 
 test("Git line history rejects stale tab responses and refreshes a saved file", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
@@ -26,11 +26,7 @@ test("Git line history rejects stale tab responses and refreshes a saved file", 
       return new Promise((resolve) => requests.push({ args, resolve }));
     },
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { useGitLineBlame, lineLabel } = await server.ssrLoadModule("/src/lib/git-line-blame.ts");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { createRoot } = await import("react-dom/client");

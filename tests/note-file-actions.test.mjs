@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 test("note file actions flush drafts and can retry a move after creating its destination", async () => {
@@ -10,11 +10,7 @@ test("note file actions flush drafts and can retry a move after creating its des
   for (const key of ["window", "document", "navigator", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { useNotes } = await server.ssrLoadModule("/src/lib/useNotes.ts");
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -38,11 +38,7 @@ test("welcome connection actions follow visibility and open the existing dialogs
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "welcome-test-renderers",

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 
 test("reminder ignores blank clicks and Escape; only button or timeout dismisses", async (t) => {
@@ -14,12 +14,7 @@ test("reminder ignores blank clicks and Escape; only button or timeout dismisses
     addEventListener() {},
     removeEventListener() {},
   });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   let root;
   try {
     const { createRoot } = await import("react-dom/client");

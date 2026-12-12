@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useLayoutEffect, useMemo } from "react";
 import type { EditorView } from "@codemirror/view";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { RedisBinaryPreview, RedisCollectionValue } from "./RedisBinaryPreview";
+import { RedisMembers } from "./RedisMembers";
+import { RedisBinaryPreview } from "./RedisBinaryPreview";
 import { ToolbarIcon } from "./SidebarIcon";
 import {
   redisArguments,
@@ -646,7 +647,7 @@ export function RedisWorkspace({
         ? {
             member: item.data,
             ...(kind === "list"
-              ? { index: offset + index, expected: data.version ?? undefined }
+              ? { index: offset + index }
               : {
                   expected:
                     kind === "zset" ? (data.items?.[index * 2 + 1]?.text ?? undefined) : "present",
@@ -658,7 +659,7 @@ export function RedisWorkspace({
         : {}),
       ...(kind === "list" ? { position: "tail" } : {}),
     };
-    before(() => {
+    const show = () => {
       fieldOrigin.current = origin ?? null;
       if (deleting) {
         dialogOrigin.current = origin ?? null;
@@ -678,8 +679,45 @@ export function RedisWorkspace({
           savedScore: change.score,
         });
       }
+    };
+    before(() => {
+      if (kind !== "list" || !item) return show();
+      void run(async () => {
+        const { version } = await request<{ version: string }>({
+          op: "prepare_list",
+          db,
+          key: selection.key.data,
+          offset,
+          size: data.size,
+          expected: data.pageVersion,
+        });
+        if (!mounted.current) return;
+        change.expected = version;
+        show();
+      });
     });
   }
+  function openField(item: RedisBlob, origin: HTMLButtonElement) {
+    if (!selection) return;
+    before(
+      () =>
+        void run(async () => {
+          await read(selection, item);
+          fieldOrigin.current = origin;
+        }),
+    );
+  }
+  const actions = useRef({ openMember, openField });
+  useLayoutEffect(() => {
+    actions.current = { openMember, openField };
+  });
+  const memberActions = useMemo(
+    () => ({
+      openMember: (...args: Parameters<typeof openMember>) => actions.current.openMember(...args),
+      onField: (...args: Parameters<typeof openField>) => actions.current.openField(...args),
+    }),
+    [],
+  );
   async function refreshCollection(target: RedisKey, at: number) {
     try {
       const loaded = await read(target, undefined, at);
@@ -1192,7 +1230,7 @@ export function RedisWorkspace({
                           >
                             {tx("添加成员")}
                           </button>
-                          {data.kind === "list" && data.size !== 0 && !data.version && (
+                          {data.kind === "list" && data.size !== 0 && !data.pageVersion && (
                             <span className="muted">
                               {tx("List 超过 10000 个成员或总值超过 1 MB，只能添加成员和浏览。")}
                             </span>
@@ -1231,113 +1269,15 @@ export function RedisWorkspace({
                           {tx("本批次超过显示上限，请缩小成员匹配范围。")}
                         </p>
                       )}
-                      <div className="redis-members">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>
-                                {data.kind === "hash"
-                                  ? tx("字段名")
-                                  : data.kind === "list"
-                                    ? tx("索引")
-                                    : tx("成员")}
-                              </th>
-                              {data.kind !== "set" && (
-                                <th>{data.kind === "zset" ? tx("分数") : tx("值预览")}</th>
-                              )}
-                              {data.kind !== "hash" && (
-                                <th className="redis-member-actions">{tx("操作")}</th>
-                              )}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(data.items ?? [])
-                              .filter(
-                                (_, index) =>
-                                  data.kind === "list" || data.kind === "set" || index % 2 === 0,
-                              )
-                              .map((item, index) => (
-                                <tr
-                                  key={`${index}:${item.data}`}
-                                  data-selected={fieldData?.field.data === item.data || undefined}
-                                >
-                                  <td>
-                                    {data.kind === "hash" ? (
-                                      <button
-                                        disabled={busy || item.truncated}
-                                        onClick={(event) => {
-                                          const origin = event.currentTarget;
-                                          before(
-                                            () =>
-                                              void run(async () => {
-                                                await read(selection, item);
-                                                fieldOrigin.current = origin;
-                                              }),
-                                          );
-                                        }}
-                                      >
-                                        {keyLabel(item)}
-                                      </button>
-                                    ) : data.kind === "list" ? (
-                                      offset + index
-                                    ) : (
-                                      <RedisCollectionValue value={item} expandRaw />
-                                    )}
-                                  </td>
-                                  {data.kind !== "set" && (
-                                    <td>
-                                      {data.kind === "zset" ? (
-                                        <pre>{redisDisplay(data.items![index * 2 + 1])}</pre>
-                                      ) : (
-                                        <RedisCollectionValue
-                                          value={
-                                            data.kind === "list" ? item : data.items![index * 2 + 1]
-                                          }
-                                          expandRaw={data.kind === "list"}
-                                        />
-                                      )}
-                                    </td>
-                                  )}
-                                  {data.kind !== "hash" && (
-                                    <td className="redis-member-actions">
-                                      <button
-                                        disabled={
-                                          busy ||
-                                          !writable ||
-                                          item.truncated ||
-                                          item.text === null ||
-                                          (data.kind === "list" && !data.version)
-                                        }
-                                        onClick={(event) =>
-                                          openMember(item, index, false, event.currentTarget)
-                                        }
-                                      >
-                                        {tx("编辑成员")}
-                                      </button>
-                                      <button
-                                        className="redis-danger"
-                                        disabled={
-                                          busy ||
-                                          !writable ||
-                                          item.truncated ||
-                                          (data.kind === "list" && !data.version)
-                                        }
-                                        onClick={(event) =>
-                                          openMember(item, index, true, event.currentTarget)
-                                        }
-                                      >
-                                        {tx("删除成员")}
-                                      </button>
-                                    </td>
-                                  )}
-                                </tr>
-                              ))}
-                          </tbody>
-                        </table>
-                        {!data.items?.length && (
-                          <p className="muted redis-list-empty">{tx("本批次无匹配")}</p>
-                        )}
-                      </div>
+                      <RedisMembers
+                        data={data}
+                        selectedField={fieldData?.field.data}
+                        offset={offset}
+                        writable={writable}
+                        busy={busy}
+                        openMember={memberActions.openMember}
+                        onField={memberActions.onField}
+                      />
                       <div className="redis-pagination">
                         {(data.kind === "list" || data.kind === "zset") && (
                           <button

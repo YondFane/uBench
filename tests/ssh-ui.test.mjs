@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -26,12 +26,7 @@ test("remote file panels reject stale roots and editor save guards use only SFTP
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const { RemoteFiles } = await server.ssrLoadModule("/src/components/RemoteFiles.tsx");
@@ -213,12 +208,7 @@ test("remote file panels reject stale roots and editor save guards use only SFTP
 test("transfer progress bursts keep UI updates bounded and retain final bytes on completion or cancellation", async () => {
   const dom = new JSDOM("", { url: "http://localhost/" });
   Object.defineProperty(globalThis, "window", { configurable: true, value: dom.window });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const transfers = await server.ssrLoadModule("/src/lib/remote-transfers.ts");
   let settle, args;
   mockIPC((command, payload) => {

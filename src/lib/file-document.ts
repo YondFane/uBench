@@ -64,7 +64,10 @@ export function savedVersion(current: OpenFile, snapshot: OpenFile, version: str
   return current.id === snapshot.id ? { ...current, saved: snapshot.text, version } : current;
 }
 export const draftKey = "uterm.desktop.editorDraft.v1";
-export function readDraft(serialized: string): OpenFile {
+export function readDraft(
+  serialized: string,
+  restore?: (text: string, anchor: unknown) => string,
+): OpenFile {
   const value = JSON.parse(serialized);
   if (
     value?.kind !== "text" ||
@@ -82,12 +85,14 @@ export function readDraft(serialized: string): OpenFile {
   )
     throw new Error(tx("无法读取编辑器草稿，原数据已保留。"));
   fileTarget(value.directory);
+  const text = restore ? restore(value.text, value.anchor) : value.text;
+  if (text.length > 2 * 1024 * 1024) throw new Error(tx("无法读取编辑器草稿，原数据已保留。"));
   return {
     id: 0,
     directory: value.directory,
     path: value.path,
     kind: "text",
-    text: value.text,
+    text,
     saved: value.saved,
     version: value.version,
     bom: value.bom,

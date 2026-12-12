@@ -203,12 +203,20 @@ pub struct FileStatus {
     changes: Vec<Change>,
     truncated: bool,
 }
+fn has_git_marker(path: &Path) -> bool {
+    path.ancestors().any(|parent| {
+        let marker = parent.join(".git");
+        // A linked worktree uses a file, while an empty .git directory is not a repository.
+        // 关联工作树使用文件标记，空的 .git 目录不代表仓库。
+        marker.is_file() || marker.join("HEAD").is_file()
+    })
+}
 fn file_status(directory: &str) -> Result<Option<FileStatus>, String> {
     let path = Path::new(directory);
     if !path.is_dir() {
         return Err("项目目录不存在。".into());
     }
-    if !path.ancestors().any(|parent| parent.join(".git").exists()) {
+    if !has_git_marker(path) {
         return Ok(None);
     }
     let root = root(directory)?;
@@ -467,7 +475,7 @@ fn current_branch(directory: &str) -> Result<Option<String>, String> {
     if !path.is_dir() {
         return Err("项目目录不存在。".into());
     }
-    if !path.ancestors().any(|parent| parent.join(".git").exists()) {
+    if !has_git_marker(path) {
         return Ok(None);
     }
     match run(directory, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
@@ -1926,7 +1934,9 @@ mod tests {
     fn file_status_handles_non_repositories_and_repositories_without_commits() {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().to_str().unwrap();
+        std::fs::create_dir(temp.path().join(".git")).unwrap();
         assert!(file_status(directory).unwrap().is_none());
+        assert!(current_branch(directory).unwrap().is_none());
         assert!(file_status(temp.path().join("missing").to_str().unwrap()).is_err());
         run(directory, &["init", "--initial-branch=main"]).unwrap();
         std::fs::write(temp.path().join("new.txt"), "new\n").unwrap();
@@ -1938,7 +1948,6 @@ mod tests {
     #[test]
     fn file_status_reports_embedded_untracked_repositories_as_directory_entries() {
         let temp = branch_fixture();
-        let directory = temp.path().to_str().unwrap();
         let nested = temp.path().join("vendor/nested");
         std::fs::create_dir_all(&nested).unwrap();
         run(nested.to_str().unwrap(), &["init", "--initial-branch=main"]).unwrap();

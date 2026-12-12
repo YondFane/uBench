@@ -659,10 +659,15 @@ export function Sidebar({
     return result;
   }, [allProjects]);
   const projects = projectsByWorkspace.get(workspace?.selectedWorkspace ?? "local") ?? [];
+  const selectedProject = projects.find((project) => project.id === workspace?.selectedProject);
+  const selectedWorktree = selectedProject?.worktrees?.find(
+    (worktree) => worktree.id === workspace?.selectedWorktree,
+  );
   const gitChanges = useProjectGitChanges(
     allProjects,
     !!runtime && visible && shownView === "all" && !notes?.active && !agentConfig?.active,
     repositoryRevision,
+    selectedWorktree?.path ?? selectedProject?.directory,
   );
   const projectById = useMemo(
     () => new Map(allProjects.map((project) => [project.id, project])),

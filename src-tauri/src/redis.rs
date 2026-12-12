@@ -609,31 +609,23 @@ impl Connection {
                         .into();
                     }
                     "list" => {
-                        let snapshot = self.list_snapshot(&mut wire, &key).await?;
-                        let (size, bytes, version) = if let Some(bytes) = snapshot {
-                            let version = list_version(&bytes);
-                            let page = bytes
-                                .iter()
-                                .skip(offset)
-                                .take(200)
-                                .cloned()
-                                .collect::<Vec<_>>();
-                            (bytes.len() as u64, page, Some(version))
-                        } else {
-                            let size = redis::from_redis_value::<u64>(
-                                self.query(&mut wire, redis::cmd("LLEN").arg(&key), false)
-                                    .await?,
-                            )?;
-                            let bytes = redis::from_redis_value::<Vec<Vec<u8>>>(
-                                self.query(
-                                    &mut wire,
-                                    redis::cmd("LRANGE").arg(&key).arg(offset).arg(offset + 199),
-                                    false,
-                                )
+                        let size: usize = redis::from_redis_value(
+                            self.query(&mut wire, redis::cmd("LLEN").arg(&key), false)
                                 .await?,
-                            )?;
-                            (size, bytes, None)
-                        };
+                        )?;
+                        let bytes: Vec<Vec<u8>> = redis::from_redis_value(
+                            self.query(
+                                &mut wire,
+                                redis::cmd("LRANGE").arg(&key).arg(offset).arg(offset + 199),
+                                false,
+                            )
+                            .await?,
+                        )?;
+                        if size <= LIST_EDIT_MEMBERS
+                            && bytes.iter().map(Vec::len).sum::<usize>() <= PREVIEW
+                        {
+                            result["pageVersion"] = list_version(&bytes).into();
+                        }
                         result["items"] = serde_json::to_value(
                             bytes
                                 .iter()
@@ -641,7 +633,6 @@ impl Connection {
                                 .collect::<Vec<_>>(),
                         )?;
                         result["size"] = size.into();
-                        result["version"] = version.into();
                     }
                     "zset" => {
                         let mut command =
@@ -671,6 +662,36 @@ impl Connection {
                     _ => result["unsupported"] = true.into(),
                 }
                 Ok(result)
+            }
+            Request::PrepareList {
+                key,
+                db,
+                offset,
+                size,
+                expected,
+            } => {
+                self.require_write(db)?;
+                let key = key_bytes(&key)?;
+                if offset >= size || size > LIST_EDIT_MEMBERS {
+                    bail!("REDIS_INPUT_LIMIT");
+                }
+                let kind: String = redis::from_redis_value(
+                    self.query(&mut wire, redis::cmd("TYPE").arg(&key), false)
+                        .await?,
+                )?;
+                if kind != "list" {
+                    bail!("REDIS_CONFLICT");
+                }
+                let snapshot = self
+                    .list_snapshot(&mut wire, &key)
+                    .await?
+                    .context("REDIS_LIST_EDIT_LIMIT")?;
+                if snapshot.len() != size
+                    || list_version(&snapshot[offset..(offset + 200).min(size)]) != expected
+                {
+                    bail!("REDIS_CONFLICT");
+                }
+                Ok(serde_json::json!({"version": list_version(&snapshot)}))
             }
             Request::Save {
                 key,
@@ -1093,6 +1114,13 @@ pub enum Request {
         cursor: String,
         offset: usize,
         pattern: String,
+    },
+    PrepareList {
+        key: String,
+        db: u16,
+        offset: usize,
+        size: usize,
+        expected: String,
     },
     Save {
         key: String,
@@ -1588,6 +1616,70 @@ mod tests {
     }
     #[test]
     #[ignore = "requires redis-server; uses a disposable loopback server"]
+    fn list_browsing_reads_one_range_and_rejects_stale_pages_before_editing() {
+        let server = server(false);
+        runtime().block_on(async {
+            let connection = open(&server).await;
+            connection.writable.store(true, Ordering::Release);
+            {
+                let mut wire = connection.wire.lock().await;
+                let mut insert = redis::cmd("RPUSH");
+                insert.arg("paged");
+                for index in 0..LIST_EDIT_MEMBERS {
+                    insert.arg(index);
+                }
+                connection.query(&mut wire, &insert, true).await.unwrap();
+            }
+            let mut request = read("paged", None);
+            if let Request::Read { offset, .. } = &mut request {
+                *offset = 9800;
+            }
+            let page = connection.request(request).await.unwrap();
+            assert_eq!(page["items"].as_array().unwrap().len(), 200);
+            assert_eq!(page["items"][0]["text"], "9800");
+            {
+                let mut wire = connection.wire.lock().await;
+                let stats: String = redis::from_redis_value(
+                    connection
+                        .query(&mut wire, redis::cmd("INFO").arg("commandstats"), false)
+                        .await
+                        .unwrap(),
+                )
+                .unwrap();
+                assert!(stats.contains("cmdstat_lrange:calls=1,"));
+            }
+            let prepared = connection
+                .request(prepare_list("paged", &page, 9800))
+                .await
+                .unwrap();
+            assert!(prepared["version"].is_string());
+            seed(&connection, &["LSET", "paged", "9999", "changed"]).await;
+            assert!(connection
+                .request(prepare_list("paged", &page, 9800))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("REDIS_CONFLICT"));
+            seed(&connection, &["DEL", "paged"]).await;
+            assert!(connection
+                .request(prepare_list("paged", &page, 9800))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("REDIS_CONFLICT"));
+        });
+    }
+    fn prepare_list(key: &str, page: &serde_json::Value, offset: usize) -> Request {
+        Request::PrepareList {
+            key: STANDARD.encode(key),
+            db: 0,
+            offset,
+            size: page["size"].as_u64().unwrap() as usize,
+            expected: page["pageVersion"].as_str().unwrap().to_owned(),
+        }
+    }
+    #[test]
+    #[ignore = "requires redis-server; uses a disposable loopback server"]
     fn list_edits_preserve_duplicate_positions_ttl_and_reject_changed_snapshots() {
         let server = server(false);
         runtime().block_on(async {
@@ -1595,13 +1687,17 @@ mod tests {
             connection.writable.store(true, Ordering::Release);
             seed(&connection, &["RPUSH","list","same","middle","same","tail"]).await;
             seed(&connection, &["PEXPIRE","list","600000"]).await;
-            let version = connection.request(read("list",None)).await.unwrap()["version"].as_str().unwrap().to_owned();
+            let page = connection.request(read("list",None)).await.unwrap();
+            assert!(page["version"].is_null());
+            let version = connection.request(prepare_list("list", &page,0)).await.unwrap()["version"].as_str().unwrap().to_owned();
             connection.request(collection("list",serde_json::json!({"kind":"list","action":"delete","index":2,"expected":version}))).await.unwrap();
             let data = connection.request(read("list",None)).await.unwrap();
             assert_eq!(data["items"].as_array().unwrap().iter().map(|v|v["text"].as_str().unwrap()).collect::<Vec<_>>(),vec!["same","middle","tail"]);
             assert!(data["ttl"].as_i64().unwrap()>590000);
             assert!(connection.request(collection("list",serde_json::json!({"kind":"list","action":"update","index":1,"expected":version,"value":STANDARD.encode("wrong")}))).await.unwrap_err().to_string().contains("REDIS_CONFLICT"));
-            let expected = data["version"].as_str().unwrap();
+            assert!(connection.request(prepare_list("list", &page,0)).await.unwrap_err().to_string().contains("REDIS_CONFLICT"));
+            let prepared = connection.request(prepare_list("list", &data,0)).await.unwrap();
+            let expected = prepared["version"].as_str().unwrap();
             let edit = |value:&str|collection("list",serde_json::json!({"kind":"list","action":"update","index":1,"expected":expected,"value":STANDARD.encode(value)}));
             let (left,right) = tokio::join!(connection.request(edit("左")),connection.request(edit("右")));
             assert_eq!(usize::from(left.is_ok())+usize::from(right.is_ok()),1);
@@ -1610,6 +1706,7 @@ mod tests {
             let data = connection.request(read("list",None)).await.unwrap();
             assert_eq!(data["items"][0]["text"],"first");
             assert_eq!(data["items"][4]["text"],"last");
+            let data = connection.request(prepare_list("list", &data,0)).await.unwrap();
             let outsider = open(&server).await;
             seed(&outsider,&["LPUSH","list","shift"]).await;
             assert!(connection.request(collection("list",serde_json::json!({"kind":"list","action":"delete","index":1,"expected":data["version"]}))).await.unwrap_err().to_string().contains("REDIS_CONFLICT"));
@@ -1622,12 +1719,13 @@ mod tests {
                 connection.query(&mut wire,&command,true).await.unwrap();
             }
             for key in ["big","many"] {
-                assert!(connection.request(read(key,None)).await.unwrap()["version"].is_null());
+                assert!(connection.request(read(key,None)).await.unwrap()["pageVersion"].is_null());
                 assert!(connection.request(collection(key,serde_json::json!({"kind":"list","action":"delete","index":0,"expected":"old"}))).await.unwrap_err().to_string().contains("REDIS_LIST_EDIT_LIMIT"));
                 connection.request(collection(key,serde_json::json!({"kind":"list","action":"add","value":""}))).await.unwrap();
             }
             seed(&connection,&["RPUSH","single","only"]).await;
             let data=connection.request(read("single",None)).await.unwrap();
+            let data=connection.request(prepare_list("single",&data,0)).await.unwrap();
             connection.request(collection("single",serde_json::json!({"kind":"list","action":"delete","index":0,"expected":data["version"]}))).await.unwrap();
             assert!(connection.request(read("single",None)).await.unwrap_err().to_string().contains("REDIS_KEY_MISSING"));
         });

@@ -26,7 +26,7 @@ export type UsageResults = {
   truncated: boolean;
   origin: NavigationDestination;
 };
-type Request = { query: NavigationQuery; position: CodePosition; document: number };
+type Request = { query: NavigationQuery; position: CodePosition; document: number; text: string };
 type Status = "off" | "indexing" | "ready" | "querying";
 type Editor = ReturnType<typeof useFileDocument>;
 const enabledKey = "uterm.desktop.navigation.enabled.v1";
@@ -50,7 +50,11 @@ export function codeOffset(view: EditorView, point: CodePosition): number {
 function positionRange(position: CodePosition): CodeRange {
   return { start: position, end: position };
 }
-function projectBuffers(editor: Editor, root: string, language: NavigationLanguage) {
+function projectBuffers(
+  editor: Pick<Editor, "document" | "documents">,
+  root: string,
+  language: NavigationLanguage,
+) {
   const active = editor.document?.id;
   return editor.documents
     .filter(
@@ -282,9 +286,9 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
 
   async function run(request?: Request, reset = false) {
     const { root, language, editor } = active.current;
-    const document = editor.document;
+    const { document } = editor.flushEdits();
     if (!root || !language || !document || editor.pending || editor.transitioning) return;
-    if (request && request.document !== document.id) return;
+    if (request && (request.document !== document.id || request.text !== document.text)) return;
     setError("");
     if (!trusted(root, language)) {
       setConfirmation({ root, language, request });
@@ -313,11 +317,14 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
         setStatus("ready");
         return;
       }
-      if (active.current.editor.document?.text !== document.text) {
+      // The cursor already reflects pending edits. Read both buffers and text from the same snapshot.
+      // 光标已反映尚未发布的输入，缓冲区和正文必须取自同一份快照。
+      const snapshot = active.current.editor.flushEdits();
+      if (snapshot.document?.id !== document.id || snapshot.document.text !== document.text) {
         setStatus("ready");
         return;
       }
-      const buffers = projectBuffers(active.current.editor, root, language);
+      const buffers = projectBuffers(snapshot, root, language);
       setStatus("querying");
       const response = await invoke<{ locations: NavigationLocation[]; truncated: boolean }>(
         "navigation_query",
@@ -332,7 +339,8 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       );
       if (!current()) return;
       setStatus("ready");
-      if (active.current.editor.document?.text !== document.text) return;
+      const latest = active.current.editor.flushEdits().document;
+      if (latest?.id !== document.id || latest.text !== document.text) return;
       const locations = response.locations.map((location) => ({ ...location, session }));
       const origin = {
         path: document.path,
@@ -423,7 +431,9 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     back: history.index > 0,
     forward: history.index >= 0 && history.index < history.items.length - 1,
     runQuery: (query: NavigationQuery, position: CodePosition) => {
-      if (doc) void run({ query, position, document: doc.id });
+      const { document } = editor.flushEdits();
+      if (document && document.id === doc?.id)
+        void run({ query, position, document: document.id, text: document.text });
     },
     start: () => void run(),
     reindex: () => void run(undefined, true),

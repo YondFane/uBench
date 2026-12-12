@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -16,11 +16,7 @@ test("file deletion requires explicit confirmation, preserves save guards and re
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { FilePanel } = await server.ssrLoadModule("/src/components/FilePanel.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { remoteDirectory } = await server.ssrLoadModule("/src/lib/file-target.ts");

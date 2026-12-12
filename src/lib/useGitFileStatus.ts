@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { gitFileStates, type GitTreeSnapshot } from "./git-file-status";
-import { gitReadError } from "./git-snapshot";
+import { gitReadError, sameGitChanges } from "./git-snapshot";
 
 interface GitFileStatusResult {
   directory: string;
@@ -10,9 +10,32 @@ interface GitFileStatusResult {
 }
 
 const refreshDelay = 4000;
+const activeReads = new Map<string, Promise<GitTreeSnapshot | null>>();
+
+export function readGitFileStatus(directory: string) {
+  const existing = activeReads.get(directory);
+  if (existing) return existing;
+  const request = invoke<GitTreeSnapshot | null>("git_file_status", { directory }).finally(() => {
+    activeReads.delete(directory);
+  });
+  activeReads.set(directory, request);
+  return request;
+}
+
+function sameStatus(previous: GitTreeSnapshot | null, next: GitTreeSnapshot | null) {
+  return (
+    previous === next ||
+    (!!previous &&
+      !!next &&
+      previous.root === next.root &&
+      previous.truncated === next.truncated &&
+      sameGitChanges(previous.changes, next.changes))
+  );
+}
 
 export function useGitFileStatus(directory: string, enabled: boolean, revision: number) {
   const [result, setResult] = useState<GitFileStatusResult | null>(null);
+  const lastRevision = useRef(revision);
   const pendingReads = useRef(new Map<string, Promise<GitTreeSnapshot | null>>());
   const current = enabled && result?.directory === directory ? result : null;
   const states = useMemo(
@@ -22,11 +45,15 @@ export function useGitFileStatus(directory: string, enabled: boolean, revision: 
 
   useEffect(() => {
     if (!enabled) return;
+    // A sidebar read may already be in flight when the tree changes.
+    // 文件树发生变化时，侧栏可能仍在读取变更前的状态。
+    const beforeChange = revision !== lastRevision.current ? activeReads.get(directory) : undefined;
+    lastRevision.current = revision;
     let disposed = false;
     let busy = false;
     let timer: ReturnType<typeof setTimeout>;
 
-    async function refresh(force = false) {
+    async function refresh(force = false, barrier?: Promise<GitTreeSnapshot | null>) {
       if (disposed || busy) return;
       clearTimeout(timer);
       if (document.hidden && !force) {
@@ -39,17 +66,17 @@ export function useGitFileStatus(directory: string, enabled: boolean, revision: 
       try {
         // Reads outlive effect cleanup, so refreshes wait only for the same root's pending read.
         // 读取会延续到副作用清理之后，因此刷新仅等待同一根目录的未完成读取。
-        const previous = pendingReads.current.get(directory);
+        const previous = barrier ?? pendingReads.current.get(directory);
         if (previous) await previous.catch(() => null);
         if (disposed) return;
-        pending = invoke<GitTreeSnapshot | null>("git_file_status", { directory });
+        pending = readGitFileStatus(directory);
         pendingReads.current.set(directory, pending);
         const snapshot = (await pending) ?? null;
         if (!disposed)
           setResult((previous) =>
             previous?.directory === directory &&
             !previous.error &&
-            JSON.stringify(previous.snapshot) === JSON.stringify(snapshot)
+            sameStatus(previous.snapshot, snapshot)
               ? previous
               : { directory, snapshot, error: "" },
           );
@@ -66,7 +93,7 @@ export function useGitFileStatus(directory: string, enabled: boolean, revision: 
     const refreshWhenVisible = () => {
       if (!document.hidden) void refresh(true);
     };
-    void refresh(true);
+    void refresh(true, beforeChange);
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {

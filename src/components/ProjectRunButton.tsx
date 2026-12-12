@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { displayLocalPath } from "../lib/file-target";
@@ -14,6 +13,7 @@ export function ProjectRunButton({
   pressed,
   disabled = false,
   disabledReason,
+  runTasks,
   onClick,
   onSelect,
 }: {
@@ -22,39 +22,24 @@ export function ProjectRunButton({
   pressed: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  runTasks: { tasks: JavaTask[]; ready: boolean; error: string; refresh: () => void };
   onClick: () => void;
   onSelect: (task: JavaTask) => void;
 }) {
   useUiLanguage();
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
-  const [tasks, setTasks] = useState<JavaTask[] | null>(null);
-  const [error, setError] = useState("");
   const menu = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const open = !!position;
+  const { refresh } = runTasks;
+  const tasks = open
+    ? runTasks.tasks
+        .filter((task) => task.running && isProjectLaunch(task))
+        .sort((a, b) => b.task.created - a.task.created)
+    : [];
   useEffect(() => {
     if (!open) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    setTasks(null);
-    setError("");
-    const refresh = async () => {
-      try {
-        const values = await invoke<JavaTask[]>("project_task_list");
-        if (disposed) return;
-        setTasks(
-          values
-            .filter((task) => task.running && isProjectLaunch(task))
-            .sort((a, b) => b.task.created - a.task.created),
-        );
-        setError("");
-      } catch {
-        if (!disposed) setError(tx("无法读取启动列表，请稍后重试。"));
-      } finally {
-        if (!disposed) timer = setTimeout(refresh, 1500);
-      }
-    };
-    void refresh();
+    refresh();
     const outside = (event: PointerEvent) => {
       if (
         !menu.current?.contains(event.target as Node) &&
@@ -74,12 +59,10 @@ export function ProjectRunButton({
     document.addEventListener("pointerdown", outside);
     window.addEventListener("keydown", dismiss, true);
     return () => {
-      disposed = true;
-      clearTimeout(timer);
       document.removeEventListener("pointerdown", outside);
       window.removeEventListener("keydown", dismiss, true);
     };
-  }, [open]);
+  }, [open, refresh]);
   return (
     <>
       <button
@@ -152,14 +135,14 @@ export function ProjectRunButton({
             }}
           >
             <p className="project-run-menu-heading">{tx("运行列表")}</p>
-            {error ? (
-              <p role="alert">{error}</p>
-            ) : tasks === null ? (
+            {runTasks.error ? (
+              <p role="alert">{tx("无法读取启动列表，请稍后重试。")}</p>
+            ) : !runTasks.ready ? (
               <p role="status">{tx("正在读取…")}</p>
             ) : !tasks.length ? (
               <p role="status">{tx("暂无运行项目")}</p>
             ) : null}
-            {tasks?.map((task) => (
+            {tasks.map((task) => (
               <button
                 key={task.spec.id}
                 role="menuitem"

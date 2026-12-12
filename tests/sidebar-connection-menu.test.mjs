@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 
 test("connection context menus target their row, retain edit guards and dismiss stale targets", async () => {
@@ -14,12 +14,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
     addEventListener() {},
     removeEventListener() {},
   });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   try {

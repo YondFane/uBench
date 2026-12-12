@@ -770,6 +770,10 @@ export default function NotesEditor({
                 lightTheme={isLightInterfaceTheme(settings.interfaceTheme, light)}
                 searchAtTop
                 blocked={notes.busy}
+                editLarge={(edit) => {
+                  setSelectionError("");
+                  notes.editLarge({ ...edit, prefix: bom ? "\uFEFF" : "" });
+                }}
                 change={(text) => {
                   setSelectionError("");
                   notes.change(bom ? `\uFEFF${text}` : text);

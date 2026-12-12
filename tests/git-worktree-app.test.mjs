@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -38,11 +38,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "git-worktree-renderers",
@@ -114,6 +110,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     JSON.stringify({ ...defaults, language: "en", defaultShell: "cmd" }),
   );
   let created = false;
+  let newWorktreeBranch = "feature/new";
   let pull;
   const calls = [];
   mockIPC((command, args) => {
@@ -135,7 +132,9 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       return args.directory === "/repo"
         ? [
             existing,
-            ...(created ? [{ path: "/repo/new-tree", branch: "feature/new", missing: false }] : []),
+            ...(created
+              ? [{ path: "/repo/new-tree", branch: newWorktreeBranch, missing: false }]
+              : []),
           ]
         : [];
     if (command === "files_list") return { entries: [], partial: false, skipped: 0 };
@@ -159,6 +158,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       root.render(React.createElement(SettingsProvider, null, React.createElement(App))),
     );
     await act(async () => document.querySelector(".git-history-launcher").click());
+    await waitForPanel(act, () => globalThis.gitWorktreeAppProps);
     assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo/tree");
     created = true;
     await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
@@ -183,12 +183,15 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       if (key === workspaceKey) throw new Error("Storage full");
       return setItem.call(this, key, value);
     };
+    await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
+    newWorktreeBranch = "feature/renamed";
     await act(async () =>
       assert.rejects(
         globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"),
         /project tree could not be saved/,
       ),
     );
+    newWorktreeBranch = "feature/new";
     assert.equal(localStorage.getItem(workspaceKey), stored);
     dom.window.Storage.prototype.setItem = setItem;
     await t.test("Windows shell selection in Add applies only to new sessions", async () => {

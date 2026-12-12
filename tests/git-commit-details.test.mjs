@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -13,11 +13,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   for (const key of ["window", "document", "navigator", "HTMLElement", "Node", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { GitPanel } = await server.ssrLoadModule("/src/components/GitPanel.tsx");
   const { GitHistoryDock } = await server.ssrLoadModule("/src/components/GitHistoryDock.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");

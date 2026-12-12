@@ -2,10 +2,40 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { resolve, delimiter } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, delimiter, dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
+
+test(
+  "read-only table paging keeps bounded composite keys and drops incompatible history",
+  { skip: !process.env.UTERM_DATABASE_JAVA_TEST },
+  (context) => {
+    const directory = mkdtempSync(join(tmpdir(), "ubench-jdbc-"));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const jar = resolve("components/database/engine.jar");
+    const java = process.env.UTERM_DATABASE_JAVA || "java";
+    const compiler = join(dirname(java), process.platform === "win32" ? "javac.exe" : "javac");
+    execFileSync(
+      compiler,
+      [
+        "--release",
+        "17",
+        "-cp",
+        jar,
+        "-d",
+        directory,
+        resolve("tests/fixtures/DatabasePagingProbe.java"),
+      ],
+      { timeout: 20000 },
+    );
+    execFileSync(java, ["-cp", [jar, directory].join(delimiter), "DatabasePagingProbe"], {
+      timeout: 20000,
+    });
+  },
+);
 
 test(
   "backend SQL guards reject unsafe statements independently of the frontend",

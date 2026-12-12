@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 
 test("file structure handles Java records, overloaded declarations and draft coordinates", async () => {
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   try {
     const { currentStructureSymbol, readCodeStructure, structureRange } =
       await server.ssrLoadModule("/src/lib/code-structure.ts");

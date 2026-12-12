@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { panelRetryScopes } from "./scripts/panel-retry";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -18,6 +19,32 @@ for (const directory of ["cmaps", "standard_fonts", "wasm"]) {
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: "panel-retry-paths",
+      // Keep the emitted module paths available even when a WebView caches a failed import.
+      // 保留构建后的模块路径，以便 WebView 缓存了加载失败的结果时仍可重试。
+      transformIndexHtml(_, { bundle }) {
+        if (!bundle) return;
+        const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
+        const panels = chunks.filter(
+          (file) => file.isDynamicEntry && file.facadeModuleId?.includes("/src/components/"),
+        );
+        const scopes = panelRetryScopes(chunks, panels);
+        return [
+          {
+            tag: "script",
+            injectTo: "head-prepend" as const,
+            attrs: { type: "importmap" },
+            children: JSON.stringify({ scopes }).replaceAll("<", "\\u003c"),
+          },
+          ...panels.map((file) => ({
+            tag: "meta",
+            injectTo: "head" as const,
+            attrs: { name: "ubench-module-" + file.name, content: file.fileName },
+          })),
+        ];
+      },
+    },
     {
       name: "local-pdf-assets",
       generateBundle() {

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ChangeSet, Text } from "@codemirror/state";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 
 test("code navigation confirms first start, syncs drafts and reuses read-only dependency tabs", async () => {
   const dom = new JSDOM('<div id="root"></div>', {
@@ -14,11 +15,7 @@ test("code navigation confirms first start, syncs drafts and reuses read-only de
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.isTauri = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const { useCodeNavigation } = await server.ssrLoadModule("/src/lib/code-navigation.ts");
   const { useFileDocument } = await server.ssrLoadModule("/src/lib/useFileDocument.ts");
@@ -39,12 +36,14 @@ test("code navigation confirms first start, syncs drafts and reuses read-only de
     notice: null,
   };
   const calls = [];
+  let delayed;
   mockIPC((command, args) => {
     calls.push({ command, args });
     if (command === "file_read") return disk;
     if (command === "file_save") return "b".repeat(64);
     if (command === "navigation_start") return "engine";
     if (command === "navigation_query") {
+      if (delayed) return delayed.promise;
       const locations = [destination];
       if (args.query === "references")
         locations.unshift({
@@ -126,6 +125,38 @@ test("code navigation confirms first start, syncs drafts and reuses read-only de
     assert.equal(editor.document.path, destination.path);
     await act(async () => navigation.closeUsages());
     assert.equal(navigation.usages, undefined);
+
+    await act(async () => editor.open("/repo", "main.py"));
+    let doc = Text.of(editor.document.text.split("\r\n"));
+    function append(insert) {
+      const changes = ChangeSet.of({ from: doc.length, insert }, doc.length);
+      const before = doc;
+      doc = changes.apply(doc);
+      editor.editLarge({ before, doc, changes, separator: "\r\n" });
+    }
+    await act(async () => append("a".repeat(300000) + "\nfoo"));
+    const cursor = { line: doc.lines - 1, character: 5 };
+    await act(async () => {
+      append("Bar");
+      navigation.runQuery("references", cursor);
+    });
+    const latestQuery = () => calls.findLast((c) => c.command === "navigation_query").args;
+    assert.equal(latestQuery().buffers[0].text, doc.toString());
+    assert.equal(navigation.usages.symbol, "fooBar");
+
+    delayed = Promise.withResolvers();
+    await act(async () => {
+      append("X");
+      navigation.runQuery("definition", cursor);
+    });
+    assert.equal(latestQuery().buffers[0].text, doc.toString());
+    await act(async () => {
+      append("Y");
+      delayed.resolve({ locations: [destination], truncated: false });
+    });
+    assert.equal(navigation.status, "ready");
+    assert.equal(editor.document.path, "main.py");
+    assert.equal(editor.document.text.endsWith("fooBarXY"), true);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

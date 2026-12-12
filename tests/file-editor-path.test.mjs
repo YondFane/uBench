@@ -3,18 +3,14 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 
 test("file viewer headers omit Windows extended prefixes without changing file identities", async () => {
   const dom = new JSDOM("", { url: "http://localhost/" });
   for (const key of ["window", "document", "navigator", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.matchMedia = () => ({ matches: false });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   try {
     const { FileEditor } = await server.ssrLoadModule("/src/components/FileEditor.tsx");
     const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");

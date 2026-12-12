@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -38,11 +38,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "ssh-test-renderers",
@@ -152,6 +148,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     };
     const before = calls.length;
     await openRedis();
+    await waitForPanel(act, () => document.querySelector('section[aria-label="Redis workbench"]'));
     assert.equal(document.querySelectorAll("main").length, 1);
     assert.equal(document.querySelector(".app-shell > .toolbar h1").textContent, "Redis App QA");
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { EditorView } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree, highlightingFor, syntaxTree } from "@codemirror/language";
@@ -101,11 +101,7 @@ test("file presentation preserves drafts, selection and undo across theme/wrap c
     width: 0,
     height: 0,
   });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const load = (path) => server.ssrLoadModule(`/src/${path}`);
   const { SettingsProvider, useSettings } = await load("lib/SettingsContext.tsx");
   const { defaults, settingsKey } = await load("lib/settings.ts");

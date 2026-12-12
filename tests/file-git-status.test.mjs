@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -22,13 +22,9 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
   };
   let hidden = false;
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { FilePanel } = await server.ssrLoadModule("/src/components/FilePanel.tsx");
+  const { readGitFileStatus } = await server.ssrLoadModule("/src/lib/useGitFileStatus.ts");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { createRoot } = await import("react-dom/client");
   const originalTimeout = globalThis.setTimeout;
@@ -320,12 +316,15 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
         );
         await render();
         assert.equal(gitCalls().length, 1);
+        const sidebarRead = readGitFileStatus("/repo");
+        assert.equal(gitCalls().length, 1, "the sidebar joins the existing file-tree read");
         assert.equal(timerCount(4000), 0);
         await focused();
         await focused();
         await visibility();
         assert.equal(gitCalls().length, 1);
         await act(async () => resolve[0](snapshot("/repo", [])));
+        assert.deepEqual(await sidebarRead, snapshot("/repo", []));
         assert.equal(timerCount(4000), 1);
 
         await focused();
@@ -361,6 +360,27 @@ test("file tree Git status shares its root query and protects refresh lifecycle"
         assert.equal(gitCalls().length, 4);
       });
     });
+
+    await suite.test(
+      "a tree change waits for a sidebar read and fetches a fresh status",
+      async () => {
+        await panelCase(async ({ setReadGit, render, gitCalls }) => {
+          await render();
+          const old = Promise.withResolvers();
+          setReadGit(() => old.promise);
+          const sidebar = readGitFileStatus("/repo");
+          await render({ importRevision: 1 });
+          assert.equal(gitCalls().length, 2);
+          setReadGit(() => snapshot("/repo", [change("README.md", "?", "?")]));
+          await act(async () => {
+            old.resolve(snapshot("/repo", []));
+            await sidebar;
+          });
+          assert.equal(gitCalls().length, 3);
+          assert.equal(row("README.md").dataset.gitStatus, "untracked");
+        });
+      },
+    );
 
     await suite.test(
       "repeated manual refreshes wait for the same root's pending read",

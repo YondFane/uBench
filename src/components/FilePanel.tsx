@@ -230,6 +230,7 @@ export function FilePanel({
   open,
   beforeMutation,
   beforeDelete,
+  onFilesChanged,
   importRevision = 0,
   dropEnabled = false,
   dropActive = false,
@@ -247,6 +248,7 @@ export function FilePanel({
   open: (path: string, line?: number) => void;
   beforeMutation: (action: () => void) => void;
   beforeDelete?: (action: () => void) => void;
+  onFilesChanged?: () => void;
   importRevision?: number;
   dropEnabled?: boolean;
   dropActive?: boolean;
@@ -410,7 +412,10 @@ export function FilePanel({
         path: fileClipboard.path,
         destination,
       });
-      if (currentDirectory.current === directory) setRevision((value) => value + 1);
+      if (currentDirectory.current === directory) {
+        setRevision((value) => value + 1);
+        onFilesChanged?.();
+      }
     } catch (reason) {
       if (currentDirectory.current === directory) {
         setError(
@@ -601,6 +606,7 @@ export function FilePanel({
               if (operation !== mutationAttempt.current || currentDirectory.current !== directory)
                 return;
               setTarget(null);
+              if (!remote) onFilesChanged?.();
               setRevision((value) => value + 1);
               if (creatingFile) {
                 mutationDialog.current?.close();

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
@@ -35,8 +35,7 @@ test("real settings tabs, commands and panels render in both languages without u
   dom.window.HTMLElement.prototype.scrollIntoView = function () {};
   const { createRoot } = await import("react-dom/client");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const server = await createServer({
-    configFile: false,
+  const server = await createTestServer({
     ssr: { noExternal: [/^@xterm\//, /^pdfjs-dist/] },
     plugins: [
       {
@@ -62,9 +61,6 @@ test("real settings tabs, commands and panels render in both languages without u
         },
       },
     ],
-    server: { middlewareMode: true, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
   });
   context.after(async () => {
     await server.close();

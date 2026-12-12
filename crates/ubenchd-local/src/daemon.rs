@@ -205,6 +205,8 @@ struct Request {
     version: u32,
     token: String,
     operation: Operation,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    binary_read: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Endpoint {
@@ -216,18 +218,26 @@ struct Endpoint {
 #[derive(Clone)]
 pub struct Client {
     endpoint: Endpoint,
+    capabilities: Vec<String>,
 }
 impl Client {
+    fn supports(&self, capability: &str) -> bool {
+        self.capabilities.iter().any(|value| value == capability)
+    }
+    pub fn output_reader(&self) -> OutputReader<'_> {
+        OutputReader {
+            client: self,
+            stream: None,
+        }
+    }
     pub fn require_task_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "java-tasks-v1"))
-        {
+        if self.supports("java-tasks-v1") {
             return Ok(());
         }
         bail!("JAVA_HOST_UPGRADE_REQUIRED");
     }
     pub fn require_task_output_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "task-pipe-output-v1"))
-        {
+        if self.supports("task-pipe-output-v1") {
             return Ok(());
         }
         bail!("JAVA_HOST_UPGRADE_REQUIRED");
@@ -238,56 +248,124 @@ impl Client {
         if endpoint.version != VERSION {
             bail!("Local session host version is incompatible");
         }
-        let client = Self { endpoint };
+        let mut client = Self {
+            endpoint,
+            capabilities: Vec::new(),
+        };
         match client.request(Operation::Ping)? {
-            Reply::Ready { .. } => Ok(client),
+            Reply::Ready { capabilities, .. } => {
+                client.capabilities = capabilities;
+                Ok(client)
+            }
             _ => bail!("Invalid response from local session host"),
         }
     }
     pub fn require_agent_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "agent-reports-v1"))
-        {
+        if self.supports("agent-reports-v1") {
             return Ok(());
         }
         bail!("后台服务不支持 Agent 会话。请关闭会话并重新启动应用；已有进程未被终止。");
     }
     pub fn require_ssh_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "ssh-sessions-v1"))
-        {
+        if self.supports("ssh-sessions-v1") {
             return Ok(());
         }
         bail!("SSH_HOST_UPGRADE_REQUIRED");
     }
     pub fn require_ssh_config_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "ssh-options-v1"))
-        {
+        if self.supports("ssh-options-v1") {
             return Ok(());
         }
         bail!("SSH_HOST_UPGRADE_REQUIRED");
     }
     pub fn require_ssh_jump_support(&self) -> Result<()> {
-        if matches!(self.request(Operation::Ping)?, Reply::Ready { capabilities, .. } if capabilities.iter().any(|value| value == "ssh-jump-v1"))
-        {
+        if self.supports("ssh-jump-v1") {
             return Ok(());
         }
         bail!("SSH_HOST_UPGRADE_REQUIRED");
     }
-    pub fn request(&self, operation: Operation) -> Result<Reply> {
+    fn socket(&self) -> Result<TcpStream> {
         let address = SocketAddr::from(([127, 0, 0, 1], self.endpoint.port));
-        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))?;
+        let stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))?;
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_nodelay(true)?;
+        Ok(stream)
+    }
+    pub fn request(&self, operation: Operation) -> Result<Reply> {
+        self.exchange(&mut self.socket()?, operation, false)
+    }
+    fn exchange(
+        &self,
+        stream: &mut TcpStream,
+        operation: Operation,
+        binary_read: bool,
+    ) -> Result<Reply> {
         send(
-            &mut stream,
+            stream,
             &Request {
                 version: VERSION,
                 token: self.endpoint.token.clone(),
                 operation,
+                binary_read,
             },
         )?;
-        match receive(&mut stream)? {
+        let mut reply: Reply = receive(stream)?;
+        if binary_read {
+            if let Reply::Frame(frame) = &mut reply {
+                let mut size = [0; 4];
+                stream.read_exact(&mut size)?;
+                let length = u32::from_be_bytes(size) as usize;
+                if length > MAX_MESSAGE || !frame.data.is_empty() {
+                    bail!("Invalid output frame");
+                }
+                frame.data.resize(length, 0);
+                stream.read_exact(&mut frame.data)?;
+            }
+        }
+        match reply {
             Reply::Error(error) => bail!("{error}"),
             reply => Ok(reply),
+        }
+    }
+}
+
+// Only idempotent reads may reconnect. Keep writes and control requests independent of long polling.
+// 仅允许幂等读取重连，写入与控制请求独立于长轮询。
+pub struct OutputReader<'a> {
+    client: &'a Client,
+    stream: Option<TcpStream>,
+}
+impl OutputReader<'_> {
+    pub fn read(&mut self, id: &str, generation: &str, after: Option<u64>) -> Result<Frame> {
+        let operation = || Operation::Read {
+            id: id.into(),
+            generation: generation.into(),
+            after,
+        };
+        let reply = if !self.client.supports("binary-read-v1") {
+            self.client.request(operation())?
+        } else {
+            let reused = self.stream.is_some();
+            let mut stream = match self.stream.take() {
+                Some(stream) => stream,
+                None => self.client.socket()?,
+            };
+            let reply = match self.client.exchange(&mut stream, operation(), true) {
+                Err(error) if reused && error.is::<std::io::Error>() => {
+                    stream = self.client.socket()?;
+                    self.client.exchange(&mut stream, operation(), true)?
+                }
+                result => result?,
+            };
+            if matches!(&reply, Reply::Frame(frame) if !frame.exited) {
+                self.stream = Some(stream);
+            }
+            reply
+        };
+        match reply {
+            Reply::Frame(frame) => Ok(frame),
+            _ => bail!("Invalid output response"),
         }
     }
 }
@@ -325,9 +403,7 @@ pub fn ensure_update_safe(directory: &Path) -> Result<()> {
         Err(error) => return Err(error.into()),
     }
     let client = Client::connect(directory)?;
-    if matches!(client.request(Operation::Ping)?, Reply::Ready { capabilities, .. }
-        if capabilities.iter().any(|value| value == "detached-executable-v1"))
-    {
+    if client.supports("detached-executable-v1") {
         return Ok(());
     }
     bail!("后台服务无法确认安全更新。请先关闭全部会话，退出应用并等待后台结束，再重新打开应用安装更新；已有任务未被终止。");
@@ -1207,6 +1283,7 @@ impl Host {
                 pid: std::process::id(),
                 capabilities: {
                     let mut values = vec![
+                        "binary-read-v1".into(),
                         "agent-reports-v1".into(),
                         "agent-events-v1".into(),
                         "ssh-sessions-v1".into(),
@@ -1413,6 +1490,56 @@ impl Host {
     }
 }
 
+fn serve_connection(
+    stream: &mut TcpStream,
+    token: &str,
+    dispatch: impl Fn(Operation) -> Result<Reply>,
+) -> Result<()> {
+    loop {
+        let request: Request = receive(stream)?;
+        if request.version != VERSION || request.token != token {
+            bail!("Local session authentication failed");
+        }
+        if request.binary_read && !matches!(request.operation, Operation::Read { .. }) {
+            bail!("Invalid output request");
+        }
+        let mut reply =
+            dispatch(request.operation).unwrap_or_else(|error| Reply::Error(format!("{error:#}")));
+        if !request.binary_read {
+            return send(stream, &reply);
+        }
+        let Reply::Frame(frame) = &mut reply else {
+            return send(stream, &reply);
+        };
+        let bytes = std::mem::take(&mut frame.data);
+        let exited = frame.exited;
+        if bytes.len() > MAX_MESSAGE {
+            bail!("Local message is too large");
+        }
+        send(stream, &reply)?;
+        stream.write_all(&(bytes.len() as u32).to_be_bytes())?;
+        stream.write_all(&bytes)?;
+        if exited {
+            return Ok(());
+        }
+        // A renderer may remain paused beyond the socket timeout and resume from its last acknowledgement.
+        // 渲染端暂停超过套接字超时时间后，可从最后确认的位置恢复。
+        match stream.peek(&mut [0]) {
+            Ok(0) => return Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(())
+            }
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+    }
+}
+
 pub fn serve(directory: &Path) -> Result<()> {
     private_directory(directory)?;
     let ownership = private_file(&directory.join("host.lock"))?;
@@ -1449,6 +1576,7 @@ pub fn serve(directory: &Path) -> Result<()> {
                 }
                 // macOS inherits the listener's nonblocking mode on accepted sockets.
                 stream.set_nonblocking(false)?;
+                stream.set_nodelay(true)?;
                 stream.set_read_timeout(Some(Duration::from_secs(3)))?;
                 stream.set_write_timeout(Some(Duration::from_secs(10)))?;
                 let token = endpoint.token.clone();
@@ -1456,16 +1584,7 @@ pub fn serve(directory: &Path) -> Result<()> {
                 let active = active.clone();
                 active.fetch_add(1, Ordering::AcqRel);
                 std::thread::spawn(move || {
-                    let result = (|| -> Result<()> {
-                        let request: Request = receive(&mut stream)?;
-                        if request.version != VERSION || request.token != token {
-                            bail!("Local session authentication failed");
-                        }
-                        let reply = host
-                            .dispatch(request.operation)
-                            .unwrap_or_else(|error| Reply::Error(format!("{error:#}")));
-                        send(&mut stream, &reply)
-                    })();
+                    let result = serve_connection(&mut stream, &token, |op| host.dispatch(op));
                     if let Err(error) = result {
                         eprintln!("local session connection: {error:#}");
                     }
@@ -1511,6 +1630,154 @@ pub fn report_from_environment(state: String) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn reader_fixture(binary: bool) -> (TcpListener, Client) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = Endpoint {
+            version: VERSION,
+            port: listener.local_addr().unwrap().port(),
+            token: "fixture".into(),
+        };
+        let capabilities = if binary {
+            vec!["binary-read-v1".to_owned()]
+        } else {
+            vec![]
+        };
+        (
+            listener,
+            Client {
+                endpoint,
+                capabilities,
+            },
+        )
+    }
+
+    #[test]
+    fn binary_reads_reuse_the_socket_and_resume_from_the_acknowledged_cursor() {
+        let (listener, client) = reader_fixture(true);
+        let server = std::thread::spawn(move || {
+            for connection in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_nodelay(true).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let calls = std::cell::Cell::new(0);
+                serve_connection(&mut stream, "fixture", |op| {
+                    let Operation::Read {
+                        id,
+                        generation,
+                        after,
+                    } = op
+                    else {
+                        panic!("expected Read")
+                    };
+                    let index = calls.get() + connection * 2;
+                    calls.set(calls.get() + 1);
+                    assert_eq!(id, "session");
+                    assert_eq!(generation, "generation");
+                    assert_eq!(after, if index == 0 { None } else { Some(index) });
+                    let mut frame = Output::new(24, 80, None).frame(None);
+                    frame.data = if index == 1 {
+                        vec![]
+                    } else {
+                        (0..=255).cycle().take(65536).collect()
+                    };
+                    frame.sequence = index + 1;
+                    frame.reset = index == 0;
+                    frame.exited = index == 2;
+                    Ok(Reply::Frame(frame))
+                })
+                .unwrap();
+                assert_eq!(calls.get(), if connection == 0 { 2 } else { 1 });
+            }
+        });
+        let mut reader = client.output_reader();
+        let first = reader.read("session", "generation", None).unwrap();
+        assert!(first.reset);
+        assert_eq!(
+            first.data,
+            (0..=255).cycle().take(65536).collect::<Vec<_>>()
+        );
+        let second = reader
+            .read("session", "generation", Some(first.sequence))
+            .unwrap();
+        assert!(second.data.is_empty());
+        reader
+            .stream
+            .as_ref()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both)
+            .unwrap();
+        let last = reader
+            .read("session", "generation", Some(second.sequence))
+            .unwrap();
+        assert_eq!(last.data, first.data);
+        assert!(last.exited);
+        assert!(reader.stream.is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn legacy_hosts_receive_the_original_json_read_without_extension_fields() {
+        let (listener, client) = reader_fixture(false);
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let request: serde_json::Value = receive(&mut socket).unwrap();
+            assert!(request.get("binary_read").is_none());
+            assert_eq!(request["operation"]["Read"]["after"], 15);
+            let mut frame = Output::new(24, 80, None).frame(None);
+            frame.data = vec![0, 255];
+            send(&mut socket, &Reply::Frame(frame)).unwrap();
+        });
+        let mut reader = client.output_reader();
+        assert_eq!(
+            reader.read("legacy", "gen", Some(15)).unwrap().data,
+            [0, 255]
+        );
+        assert!(reader.stream.is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn repeated_binary_reads_recheck_authentication_and_reject_writes() {
+        for (token, operation) in [
+            (
+                "invalid",
+                Operation::Read {
+                    id: "s".into(),
+                    generation: "g".into(),
+                    after: None,
+                },
+            ),
+            (
+                "fixture",
+                Operation::Write {
+                    id: "s".into(),
+                    generation: "g".into(),
+                    data: vec![],
+                },
+            ),
+        ] {
+            let (listener, client) = reader_fixture(true);
+            let mut socket = client.socket().unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            send(
+                &mut socket,
+                &Request {
+                    version: VERSION,
+                    token: token.into(),
+                    operation,
+                    binary_read: true,
+                },
+            )
+            .unwrap();
+            assert!(
+                serve_connection(&mut server, "fixture", |_| panic!("unexpected dispatch"))
+                    .is_err()
+            );
+        }
+    }
+
     #[test]
     fn project_tasks_allow_other_languages_but_prevent_duplicate_scripts_and_install_races() {
         assert!(!conflicting_task_actions("run", "python:run"));

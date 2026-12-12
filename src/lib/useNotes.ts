@@ -1,3 +1,4 @@
+import { useDraftBuffer, recoverText, removeRecovery, type DocumentEdit } from "./editor-drafts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -32,6 +33,21 @@ const draftKey = (id: string) => `uterm.desktop.notes.draft.v1.${id}`;
 const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 const dirty = (note: NoteDocument | null) => !!note && note.content !== note.saved;
 
+function readNoteDraft(id: string, raw: string): Pick<Note, "content" | "revision"> {
+  try {
+    const draft = JSON.parse(raw);
+    if (typeof draft?.content === "string" && /^[a-f0-9]{64}$/.test(draft.revision))
+      return {
+        revision: draft.revision,
+        content: recoverText(draftKey(id), draft.content, draft.anchor),
+      };
+  } catch {
+    // Keep malformed snapshots and changes for recovery.
+    // 保留损坏的快照和增量，便于恢复。
+  }
+  throw new Error(tx("无法读取笔记恢复草稿。"));
+}
+
 function inNotebook(note: NoteSummary, scope: string) {
   return scope === "all" || (note.notebookId ?? "unfiled") === scope;
 }
@@ -62,6 +78,8 @@ export function useNotes() {
   const [conflict, setConflict] = useState(false);
 
   const current = useRef<NoteDocument | null>(null);
+  const buffer = useDraftBuffer();
+  const unreadable = useRef<string | null>(null);
   const inTransition = useRef(false);
   const updating = useRef(false);
   const writer = useRef(new DocumentSaveQueue());
@@ -74,14 +92,26 @@ export function useNotes() {
     setNote(value);
   }
 
-  function keepDraft(value: NoteDocument) {
+  function keepDraft(value: NoteDocument, edit?: DocumentEdit) {
     try {
-      if (dirty(value))
-        localStorage.setItem(
-          draftKey(value.id),
-          JSON.stringify({ content: value.content, revision: value.revision }),
-        );
-      else localStorage.removeItem(draftKey(value.id));
+      const key = draftKey(value.id);
+      if (unreadable.current === key) {
+        // Archive both parts before replacing either one, even if storage was temporarily full.
+        // 覆盖前先一起备份快照与增量，存储空间暂时不足时也保留原件。
+        const raw = localStorage.getItem(key);
+        const changes = localStorage.getItem(key + ".changes");
+        if (raw !== null || changes !== null)
+          localStorage.setItem(
+            key + ".invalid." + crypto.randomUUID(),
+            JSON.stringify({ raw, changes }),
+          );
+        unreadable.current = null;
+      }
+      buffer.checkpoint(
+        key,
+        dirty(value) ? { content: value.content, revision: value.revision } : null,
+        edit?.doc,
+      );
       setDraftError("");
     } catch (reason) {
       setDraftError(message(reason));
@@ -101,11 +131,12 @@ export function useNotes() {
     const next = { ...value, saved: value.content, generation: ++generation.current };
     if (!fromTrash) {
       try {
-        const raw = localStorage.getItem(draftKey(value.id));
-        if (raw && useDraft) {
-          const draft = JSON.parse(raw);
-          if (typeof draft?.content !== "string" || !/^[a-f0-9]{64}$/.test(draft.revision))
-            throw new Error(tx("无法读取笔记恢复草稿。"));
+        const key = draftKey(value.id);
+        unreadable.current = key;
+        const raw = localStorage.getItem(key);
+        const draft = raw !== null && useDraft ? readNoteDraft(value.id, raw) : null;
+        unreadable.current = null;
+        if (draft) {
           if (draft.content !== value.content) {
             next.content = draft.content;
             setRecovered(true);
@@ -114,8 +145,8 @@ export function useNotes() {
               setConflict(true);
               setSaveError(tx("笔记已在其他位置修改。"));
             }
-          } else localStorage.removeItem(draftKey(value.id));
-        } else if (!useDraft) localStorage.removeItem(draftKey(value.id));
+          } else removeRecovery(draftKey(value.id));
+        } else if (!useDraft) removeRecovery(draftKey(value.id));
         localStorage.setItem(lastNoteKey, value.id);
       } catch (reason) {
         setDraftError(message(reason));
@@ -124,7 +155,21 @@ export function useNotes() {
     setDocument(next);
   }
 
+  function editLarge(edit: DocumentEdit) {
+    const value = current.current;
+    if (!value || trashed || inTransition.current || updating.current) return;
+    // A later save failure must outlive publication of an already typed edit.
+    // 已输入内容延迟发布时，不能清除随后发生的保存错误。
+    if (saveError && !conflict) setSaveError("");
+    buffer.push(edit, (content, checkpoint) => {
+      if (current.current?.generation !== value.generation) return;
+      const next = { ...current.current, content };
+      setDocument(next);
+      if (checkpoint || !dirty(next)) keepDraft(next, edit);
+    });
+  }
   function change(content: string) {
+    buffer.flush();
     const value = current.current;
     if (!value || trashed || inTransition.current || updating.current || value.content === content)
       return;
@@ -136,6 +181,7 @@ export function useNotes() {
 
   function save() {
     return writer.current.run(async () => {
+      buffer.flush();
       const snapshot = current.current;
       if (!snapshot || !dirty(snapshot) || trashed) return true;
       setSaving(true);
@@ -145,6 +191,7 @@ export function useNotes() {
           content: snapshot.content,
           expected: snapshot.revision,
         });
+        buffer.flush();
         const value = current.current;
         if (value?.generation === snapshot.generation) {
           const next = { ...value, revision: result.revision, saved: snapshot.content };
@@ -176,6 +223,7 @@ export function useNotes() {
 
   async function run(action: () => Promise<void>, saveFirst = true) {
     if (inTransition.current || updating.current) return false;
+    buffer.flush();
     inTransition.current = true;
     setBusy(true);
     setActionError("");
@@ -416,7 +464,7 @@ export function useNotes() {
       setQuery("");
       refresh();
       try {
-        localStorage.removeItem(draftKey(value.id));
+        removeRecovery(draftKey(value.id));
       } catch (reason) {
         setDraftError(message(reason));
       }
@@ -464,10 +512,10 @@ export function useNotes() {
   }, [active, query, trashed, listRevision]);
 
   useEffect(() => {
-    if (!dirty(note) || saveError || busy || trashed) return;
+    if (!dirty(note) || conflict || saveError || saving || busy || trashed) return;
     const timer = setTimeout(() => void save(), 750);
     return () => clearTimeout(timer);
-  }, [note?.content, note?.saved, saveError, busy, trashed]);
+  }, [note?.content, note?.saved, conflict, saveError, saving, busy, trashed]);
 
   const hideWindow = useEffectEvent(() =>
     run(async () => {
@@ -549,6 +597,7 @@ export function useNotes() {
     revealNote,
     update,
     change,
+    editLarge,
     save,
     reloadNote,
     keepCopy,

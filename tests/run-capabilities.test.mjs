@@ -2,20 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("run buttons follow project capabilities, reject stale responses and disable unsupported actions", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
   for (const key of ["window", "document", "navigator", "HTMLElement"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { useRunCapabilities } = await server.ssrLoadModule("/src/lib/useRunCapabilities.ts");
   const { ProjectRunButton } = await server.ssrLoadModule("/src/components/ProjectRunButton.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
@@ -36,6 +34,7 @@ test("run buttons follow project capabilities, reject stale responses and disabl
           key: language,
           title: language,
           running: false,
+          runTasks: { tasks: [], ready: true, error: "", refresh() {} },
           pressed: false,
           disabled: !state.available(language),
           disabledReason: state.reason(language),
@@ -90,6 +89,17 @@ test("run buttons follow project capabilities, reject stale responses and disabl
       requests[4].resolve({ java: false, python: false, frontend: false, truncated: true }),
     );
     assert.match(button("python").title, /scan limit/);
+    await render("/frontend");
+    assert.equal(
+      button("frontend").disabled,
+      false,
+      "reuse only this directory's detected state while rechecking",
+    );
+    assert.equal(requests[5].args.directory, "/frontend");
+    await act(async () =>
+      requests[5].resolve({ java: true, python: false, frontend: false, truncated: false }),
+    );
+    assert.equal(button("frontend").disabled, true);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

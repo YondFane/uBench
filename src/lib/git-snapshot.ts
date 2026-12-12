@@ -45,17 +45,21 @@ export function sameGitSnapshot(previous: GitSnapshot | null, next: GitSnapshot)
     previous.branch !== next.branch ||
     previous.head !== next.head ||
     previous.truncated !== next.truncated ||
-    previous.references.length !== next.references.length ||
-    previous.changes.length !== next.changes.length
+    previous.references.length !== next.references.length
   ) {
     return false;
   }
   for (let index = 0; index < next.references.length; index++) {
     if (previous.references[index] !== next.references[index]) return false;
   }
-  for (let index = 0; index < next.changes.length; index++) {
-    const before = previous.changes[index];
-    const after = next.changes[index];
+  return sameGitChanges(previous.changes, next.changes);
+}
+
+export function sameGitChanges(previous: GitChange[], next: GitChange[]): boolean {
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < next.length; index++) {
+    const before = previous[index];
+    const after = next[index];
     if (
       before.path !== after.path ||
       before.original !== after.original ||

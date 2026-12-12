@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("global run indicators survive project changes, serialize slow reads and retain failed snapshots", async () => {
@@ -14,15 +14,9 @@ test("global run indicators survive project changes, serialize slow reads and re
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, watch: null, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
-  const { useProjectRunSummary, projectRunTitle } = await server.ssrLoadModule(
-    "/src/lib/useProjectRunSummary.ts",
-  );
+  const server = await createTestServer();
+  const { projectRunTitle } = await server.ssrLoadModule("/src/lib/useProjectRunSummary.ts");
+  const { useRunTasks } = await server.ssrLoadModule("/src/lib/useRunTasks.ts");
   const { ToolbarIcon } = await server.ssrLoadModule("/src/components/SidebarIcon.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("en");
@@ -39,14 +33,31 @@ test("global run indicators survive project changes, serialize slow reads and re
   globalThis.clearTimeout = (id) => {
     if (!polls.delete(id)) originalClearTimeout(id);
   };
+  let hidden = false;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  const snapshot = (java, python) => ({
+    java: java.length,
+    python: python.length,
+    java_roots: java,
+    python_roots: python,
+  });
+  const tasks = (java = [], python = []) =>
+    [
+      ...java.map((root) => [root, "run"]),
+      ...python.map((root) => [root, "python:run|server"]),
+    ].map(([root, action], index) => ({
+      spec: { id: String(index), directory: root },
+      task: { root, action, created: index },
+      running: true,
+    }));
   const requests = [];
   let status;
   mockIPC((command) => {
-    assert.equal(command, "project_run_summary");
+    assert.equal(command, "project_task_list");
     return new Promise((resolve, reject) => requests.push({ resolve, reject }));
   });
   function Probe({ enabled, project, panelOpen }) {
-    status = useProjectRunSummary(enabled);
+    status = useRunTasks(enabled).status;
     return React.createElement(
       "div",
       { "data-project": project, "data-panel-open": panelOpen },
@@ -83,9 +94,9 @@ test("global run indicators survive project changes, serialize slow reads and re
     await focus();
     assert.equal(requests.length, 1);
     assert.equal(polls.size, 0);
-    await act(async () => requests[0].resolve({ java: 1, python: 2 }));
+    await act(async () => requests[0].resolve(tasks(["/one"], ["/two", "/three"])));
     assert.equal(requests.length, 2);
-    await act(async () => requests[1].resolve({ java: 1, python: 2 }));
+    await act(async () => requests[1].resolve(tasks(["/one"], ["/two", "/three"])));
     assert.equal(document.querySelectorAll(".toolbar-icon-running").length, 2);
     assert.match(document.querySelectorAll("button")[1].title, /Running projects: 2/);
     assert.equal(document.querySelectorAll(".python-blue,.python-yellow").length, 2);
@@ -94,12 +105,12 @@ test("global run indicators survive project changes, serialize slow reads and re
     assert.equal(status, stableStatus);
     assert.equal(requests.length, 2);
     await poll();
-    await act(async () => requests[2].resolve({ java: 1, python: 2 }));
+    await act(async () => requests[2].resolve(tasks(["/one"], ["/two", "/three"])));
     assert.equal(status, stableStatus);
 
     await poll();
     await act(async () => requests[3].reject(new Error("host unavailable")));
-    assert.deepEqual(status, { summary: { java: 1, python: 2 }, stale: true });
+    assert.deepEqual(status, { summary: snapshot(["/one"], ["/three", "/two"]), stale: true });
     assert.equal(document.querySelectorAll(".toolbar-icon-running").length, 2);
     assert.match(
       document.querySelectorAll("button")[1].title,
@@ -112,38 +123,45 @@ test("global run indicators survive project changes, serialize slow reads and re
 
     await focus();
     assert.equal(polls.size, 0);
-    await act(async () => requests[4].resolve({ java: 0, python: 1 }));
-    assert.deepEqual(status, { summary: { java: 0, python: 1 }, stale: false });
+    await act(async () => requests[4].resolve(tasks([], ["/two"])));
+    assert.deepEqual(status, { summary: snapshot([], ["/two"]), stale: false });
     assert.equal(document.querySelectorAll(".toolbar-icon-running").length, 1);
     assert.match(document.querySelector("button").title, /暂无运行项目/);
     await poll();
-    await act(async () => requests[5].resolve({ java: 0, python: 0 }));
+    await act(async () => requests[5].resolve(tasks()));
     assert.equal(document.querySelectorAll(".toolbar-icon-running").length, 0);
 
     await focus();
     await render(false);
     await render(true);
     const newest = requests.length - 1;
-    await act(async () => requests[newest].resolve({ java: 2, python: 0 }));
-    await act(async () => requests[newest - 1].resolve({ java: 0, python: 9 }));
-    assert.deepEqual(status.summary, { java: 2, python: 0 });
-    const rootSnapshot = { java: 2, python: 0, java_roots: ["/one", "/two"], python_roots: [] };
+    await act(async () => requests[newest].resolve(tasks(["/one", "/two"])));
+    await act(async () => requests[newest - 1].resolve(tasks([], ["/another"])));
+    assert.deepEqual(status.summary, snapshot(["/one", "/two"], []));
+    hidden = true;
+    const beforeHidden = requests.length;
+    await act(async () => document.dispatchEvent(new window.Event("visibilitychange")));
     await focus();
-    await act(async () => requests.at(-1).resolve(rootSnapshot));
+    assert.equal(polls.size, 0);
+    assert.equal(requests.length, beforeHidden);
+    hidden = false;
+    await act(async () => document.dispatchEvent(new window.Event("visibilitychange")));
+    await act(async () => requests.at(-1).resolve(tasks(["/one", "/two"])));
+    const rootSnapshot = snapshot(["/one", "/two"], []);
+    await focus();
+    await act(async () => requests.at(-1).resolve(tasks(["/one", "/two"])));
     const withRoots = status;
     await focus();
-    await act(async () =>
-      requests.at(-1).resolve({ ...rootSnapshot, java_roots: [...rootSnapshot.java_roots] }),
-    );
+    await act(async () => requests.at(-1).resolve(tasks(["/one", "/two"])));
     assert.equal(status, withRoots);
     await focus();
     await act(async () => requests.at(-1).reject(new Error("host unavailable")));
-    assert.equal(status.summary, rootSnapshot);
+    assert.deepEqual(status.summary, rootSnapshot);
     assert.equal(status.stale, true);
     await focus();
     const finalRequest = requests.at(-1);
     await act(async () => root.unmount());
-    await act(async () => finalRequest.resolve({ java: 0, python: 0 }));
+    await act(async () => finalRequest.resolve(tasks()));
     await focus();
     assert.equal(requests.at(-1), finalRequest);
     assert.equal(polls.size, 0);

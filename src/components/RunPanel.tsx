@@ -9,18 +9,21 @@ const FrontendRunPanel = lazy(() =>
   import("./FrontendRunPanel").then((module) => ({ default: module.FrontendRunPanel })),
 );
 import type { RunTab } from "../lib/run-tabs";
+import type { useRunTasks } from "../lib/useRunTasks";
 import type { RunDockControls } from "./RunDock";
 export function RunPanel({
   tab,
   visible,
   register,
   onSelectTask,
+  runTasks,
   dock,
 }: {
   tab: RunTab;
   visible: boolean;
   dock: RunDockControls;
   onSelectTask: (key: string, taskId: string | null) => void;
+  runTasks: ReturnType<typeof useRunTasks>;
   register: (key: string, prepare: (() => Promise<boolean>) | null) => void;
 }) {
   const registerClose = useCallback(
@@ -51,7 +54,7 @@ export function RunPanel({
           <PythonRunPanel {...props} />
         ) : (
           <Suspense fallback={null}>
-            <FrontendRunPanel {...props} />
+            <FrontendRunPanel {...props} runTasks={runTasks} />
           </Suspense>
         )}
       </Suspense>

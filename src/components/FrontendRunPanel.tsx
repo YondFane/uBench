@@ -11,6 +11,7 @@ import {
   type JavaTask,
 } from "../lib/java-build";
 import { projectRunRootKey } from "../lib/useProjectRunSummary";
+import type { useRunTasks } from "../lib/useRunTasks";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
 import {
@@ -33,6 +34,7 @@ export function FrontendRunPanel({
   restartRequest,
   registerClose,
   dock,
+  runTasks,
 }: {
   directory: string;
   visible: boolean;
@@ -42,6 +44,7 @@ export function FrontendRunPanel({
   registerClose: (prepare: (() => Promise<boolean>) | null) => void;
   embedded?: boolean;
   dock?: RunDockControls;
+  runTasks: ReturnType<typeof useRunTasks>;
   close: () => void;
 }) {
   useUiLanguage();
@@ -55,7 +58,6 @@ export function FrontendRunPanel({
   const [tasks, setTasks] = useState<JavaTask[]>([]),
     [selectedId, setSelectedId] = useState<string | null>(requestedTask ?? null),
     [error, setError] = useState(""),
-    [taskStatusError, setTaskStatusError] = useState(""),
     [busy, setBusy] = useState(false),
     [urls, setUrls] = useState<string[]>([]);
   const pending = useRef(false),
@@ -109,42 +111,22 @@ export function FrontendRunPanel({
     } catch {}
   }, [info, directory, manager, script, args]);
   useEffect(() => {
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    setTaskStatusError("");
-    const refresh = async () => {
-      try {
-        const snapshot = await invoke<JavaTask[]>("project_task_list");
-        if (!disposed) {
-          const list = snapshot
-            .filter(
-              (t) =>
-                projectRunRootKey(t.task.root) === projectRunRootKey(directory) &&
-                t.task.action.startsWith("frontend:"),
-            )
-            .sort((a, b) => b.task.created - a.task.created);
-          setTasks(list);
-          setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
-          setTaskStatusError("");
-        }
-      } catch (reason) {
-        if (!disposed) {
-          setTaskStatusError(
-            isConnectionTimeout(reason)
-              ? tx("读取本地后台任务状态超时，正在重试。")
-              : tx("无法读取本地后台任务状态：{p0}", { p0: frontendError(reason) }),
-          );
-        }
-      } finally {
-        if (!disposed) timer = setTimeout(refresh, 1000);
-      }
-    };
-    void refresh();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, [directory]);
+    if (!runTasks.ready) return;
+    const root = projectRunRootKey(directory);
+    const list = runTasks.tasks
+      .filter(
+        (task) =>
+          projectRunRootKey(task.task.root) === root && task.task.action.startsWith("frontend:"),
+      )
+      .sort((a, b) => b.task.created - a.task.created);
+    setTasks(list);
+    setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
+  }, [directory, runTasks.ready, runTasks.tasks]);
+  const taskStatusError = runTasks.error
+    ? isConnectionTimeout(runTasks.error)
+      ? tx("读取本地后台任务状态超时，正在重试。")
+      : tx("无法读取本地后台任务状态：{p0}", { p0: frontendError(runTasks.error) })
+    : "";
   const selected = tasks.find((t) => t.spec.id === selectedId),
     installing = tasks.find((t) => t.running && t.task.action === "frontend:install"),
     anyRunning = tasks.some((t) => t.running),

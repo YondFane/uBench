@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -46,11 +46,7 @@ async function setup() {
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "redis-test-editor",
@@ -875,10 +871,16 @@ test("collection edits retain failed drafts, guard score changes, reject lost ta
           ttl: 60000,
           db: 0,
           size: 1,
-          version: "list-snapshot",
+          pageVersion: "page-digest",
           items: [blob("old"), ...(kind === "zset" ? [blob("1.25")] : [])],
           cursor: "0",
         };
+      }
+      if (request.op === "prepare_list") {
+        assert.equal(request.expected, "page-digest");
+        assert.equal(request.offset, 0);
+        assert.equal(request.size, 1);
+        return { version: "list-snapshot" };
       }
       if (request.op === "collection") {
         if (conflict) throw Error("REDIS_CONFLICT");
@@ -952,6 +954,10 @@ test("member additions select list position, page transitions guard drafts and b
             ttl: -1,
           })),
         };
+      if (request.op === "prepare_list") {
+        assert.equal(request.expected, "page");
+        return { version: "snapshot" };
+      }
       if (request.op === "collection") {
         if (request.change.action === "delete") listSize = 200;
         return { ok: true };
@@ -975,7 +981,7 @@ test("member additions select list position, page transitions guard drafts and b
               ttl: -1,
               db: 0,
               size: listSize,
-              version: key === "large" ? null : "snapshot",
+              pageVersion: key === "large" ? undefined : "page",
               items: [blob("row")],
             };
       }

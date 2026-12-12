@@ -450,19 +450,11 @@ fn encode_frame(frame: &Frame) -> Vec<u8> {
 
 fn stream(link: &Link, events: &Channel<Response>) -> Result<(), String> {
     let mut cursor = None;
+    let mut reader = link.client.output_reader();
     while !link.stopped.load(Ordering::Acquire) {
-        let frame = match link
-            .client
-            .request(Operation::Read {
-                id: link.session.clone(),
-                generation: link.generation.clone(),
-                after: cursor,
-            })
-            .map_err(|error| format!("{error:#}"))?
-        {
-            Reply::Frame(frame) => frame,
-            _ => return Err("Invalid output response".into()),
-        };
+        let frame = reader
+            .read(&link.session, &link.generation, cursor)
+            .map_err(|error| format!("{error:#}"))?;
         if link.stopped.load(Ordering::Acquire) {
             break;
         }

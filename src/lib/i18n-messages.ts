@@ -1078,6 +1078,10 @@ export const messages: Record<string, string> = {
   放大窗格: "Zoom pane",
   "新版本 uBench {p0} 可用。": "uBench {p0} is available.",
   前往设置更新: "Open update settings",
+  "正在加载面板…": "Loading panel…",
+  "面板加载失败。": "Could not load panel.",
+  "面板仍无法加载。请重试，或先保存工作再重启 uBench。":
+    "Panel still unavailable. Retry or save your work and restart uBench.",
   重试读取: "Retry loading",
   需要你处理: "Needs your attention",
   任务已完成: "Task completed",

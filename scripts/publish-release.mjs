@@ -21,6 +21,19 @@ import {
 } from "./release.mjs";
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+function fingerprint(asset) {
+  return Buffer.isBuffer(asset) ? { size: asset.length, sha256: digest(asset) } : asset;
+}
+async function readDownload(response, verifyOnly) {
+  if (!verifyOnly) return Buffer.from(await response.arrayBuffer());
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    hash.update(chunk);
+  }
+  return { size, sha256: hash.digest("hex") };
+}
 const marker = (tag, commit) => `<!-- uterm-build: ${tag} ${commit} -->`;
 
 export function assetNames(tag, target) {
@@ -39,7 +52,7 @@ export class GitHubRepository {
     this.token = token;
     this.request = request;
   }
-  async api(path = "", { method = "GET", body, binary = false } = {}) {
+  async api(path = "", { method = "GET", body, binary = false, verifyOnly = false } = {}) {
     const response = await this.request(`https://api.github.com/repos/${this.repository}${path}`, {
       method,
       headers: {
@@ -54,7 +67,7 @@ export class GitHubRepository {
     if (!response.ok)
       throw new Error(`GitHub ${method} ${this.repository}${path}: HTTP ${response.status}`);
     if (response.status === 204) return null;
-    return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
+    return binary ? readDownload(response, verifyOnly) : response.json();
   }
   async findRelease(tag) {
     for (let page = 1; ; page++) {
@@ -93,15 +106,23 @@ export class GitHubRepository {
     )
       throw new Error(`Uploaded asset differs: ${name}`);
   }
-  async download(release, name, authenticated, downloadRepository = this.repository, revision) {
+  async download(
+    release,
+    name,
+    authenticated,
+    downloadRepository = this.repository,
+    revision,
+    verifyOnly = false,
+  ) {
     if (authenticated) {
       const current = await this.api(`/releases/${release.id}`);
       const asset = current.assets.find(
         (value) => value.name === name && value.state === "uploaded",
       );
       if (!asset) throw new Error(`Missing release asset: ${name}`);
-      const bytes = await this.api(`/releases/assets/${asset.id}`, { binary: true });
-      if (asset.digest !== `sha256:${digest(bytes)}` || asset.size !== bytes.length)
+      const bytes = await this.api(`/releases/assets/${asset.id}`, { binary: true, verifyOnly });
+      const { size, sha256 } = fingerprint(bytes);
+      if (asset.digest !== `sha256:${sha256}` || asset.size !== size)
         throw new Error(`Authenticated download differs: ${name}`);
       return bytes;
     }
@@ -117,7 +138,7 @@ export class GitHubRepository {
       throw new Error(
         `Anonymous download failed: ${downloadRepository}/${name} (HTTP ${response.status})`,
       );
-    return Buffer.from(await response.arrayBuffer());
+    return readDownload(response, verifyOnly);
   }
 }
 
@@ -183,7 +204,8 @@ async function verifyAssets(
   for (const [name, bytes] of assets) {
     // Use the expected digest on retries to refresh an overwritten feed's cached redirect.
     // 重试时使用预期校验值刷新已替换更新清单的缓存重定向。
-    const revision = mutableFeed ? digest(bytes) : undefined;
+    const expected = fingerprint(bytes);
+    const revision = mutableFeed ? expected.sha256 : undefined;
     for (let attempt = 0; ; attempt++) {
       let downloaded;
       try {
@@ -193,11 +215,15 @@ async function verifyAssets(
           authenticated,
           downloadRepository,
           attempt > 0 ? revision : undefined,
+          true,
         );
       } catch (error) {
         if (attempt >= 2) throw error;
       }
-      if (downloaded?.equals(bytes)) break;
+      if (downloaded) {
+        const actual = fingerprint(downloaded);
+        if (actual.size === expected.size && actual.sha256 === expected.sha256) break;
+      }
       // Public downloads can briefly return the previous contents after an asset replacement.
       // 替换附件后，公开下载可能短暂返回旧内容。
       if (attempt >= (authenticated ? 2 : 6))
@@ -221,21 +247,22 @@ export async function publishRelease(tag, directory, context) {
     mkdirSync(bundle, { recursive: true });
     for (const name of assetNames(tag, target)) {
       const bytes = await repository.download(release, name, true);
-      assets.set(name, bytes);
-      writeFileSync(join(bundle, name), bytes);
+      const path = join(bundle, name);
+      writeFileSync(path, bytes);
+      assets.set(name, { path, ...fingerprint(bytes) });
     }
     const names = assetNames(tag, target);
     verifyArtifactSignature(
       tag,
-      assets.get(names[0]),
-      assets.get(names[1]).toString("utf8").trim(),
+      readFileSync(assets.get(names[0]).path),
+      readFileSync(assets.get(names[1]).path, "utf8").trim(),
       context.publicKey,
     );
     collect(tag, target, bundle, directory);
   }
   assets.set(
     "SHA256SUMS",
-    Buffer.from([...assets].map(([name, bytes]) => `${digest(bytes)}  ${name}\n`).join("")),
+    Buffer.from([...assets].map(([name, asset]) => `${asset.sha256}  ${name}\n`).join("")),
   );
   const pubDate = context.pubDate || new Date().toISOString();
   const channels = await Promise.all(
@@ -269,7 +296,12 @@ export async function publishRelease(tag, directory, context) {
     await verifyAssets(repository, legacy, previousLegacyFeeds, false, legacySourceRepository);
   const body = releaseBody(tag, repository.repository, notes, privateSource);
   const allAssets = new Map([...assets, ...feeds]);
-  for (const [name, bytes] of allAssets) await repository.upload(release, name, bytes);
+  for (const [name, asset] of allAssets) {
+    const bytes = Buffer.isBuffer(asset) ? asset : readFileSync(asset.path);
+    if (!Buffer.isBuffer(asset) && digest(bytes) !== asset.sha256)
+      throw new Error(`Release artifact changed: ${name}`);
+    await repository.upload(release, name, bytes);
+  }
   await verifyAssets(repository, release, allAssets, true);
   release = await repository.api(`/releases/${release.id}`, {
     method: "PATCH",

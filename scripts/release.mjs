@@ -1,5 +1,9 @@
 import {
   copyFileSync,
+  openSync,
+  readSync,
+  closeSync,
+  statSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -115,7 +119,18 @@ function files(directory) {
   );
 }
 function sha256(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(256 * 1024);
+  const file = openSync(path, "r");
+  try {
+    for (;;) {
+      const count = readSync(file, chunk, 0, chunk.length, null);
+      if (!count) return hash.digest("hex");
+      hash.update(chunk.subarray(0, count));
+    }
+  } finally {
+    closeSync(file);
+  }
 }
 export function collect(tag, target, bundle, output) {
   const version = releaseVersion(tag);
@@ -133,7 +148,8 @@ export function collect(tag, target, bundle, output) {
   const filename = `${stem}${extension}`;
   copyFileSync(source, join(output, filename));
   copyFileSync(`${source}.sig`, join(output, `${filename}.sig`));
-  let installer = { filename, sha256: sha256(source), size: readFileSync(source).length };
+  const checksum = sha256(source);
+  let installer = { filename, sha256: checksum, size: statSync(source).size };
   if (target.startsWith("darwin")) {
     const dmgs = files(bundle).filter((path) => path.endsWith(".dmg"));
     if (dmgs.length !== 1) throw new Error("Expected one DMG installer.");
@@ -141,16 +157,12 @@ export function collect(tag, target, bundle, output) {
     installer = {
       filename: `${stem}.dmg`,
       sha256: sha256(dmgs[0]),
-      size: readFileSync(dmgs[0]).length,
+      size: statSync(dmgs[0]).size,
     };
   }
   writeFileSync(
     join(output, `${target}.json`),
-    JSON.stringify(
-      { version, target, filename, signature, sha256: sha256(source), installer },
-      null,
-      2,
-    ),
+    JSON.stringify({ version, target, filename, signature, sha256: checksum, installer }, null, 2),
   );
 }
 export function requireNewerVersion(tag, previousVersion) {
@@ -189,7 +201,7 @@ export function manifest(tag, directory, previous, selectedTargets = targets, op
       url: `${releaseBase(options.repository)}/${tag}/${entry.filename}`,
       signature: entry.signature,
       sha256: entry.sha256,
-      size: readFileSync(path).length,
+      size: statSync(path).size,
     };
     const installer = entry.installer;
     if (
@@ -197,7 +209,7 @@ export function manifest(tag, directory, previous, selectedTargets = targets, op
       basename(installer.filename) !== installer.filename ||
       !Number.isSafeInteger(installer.size) ||
       installer.size <= 0 ||
-      readFileSync(join(directory, installer.filename)).length !== installer.size ||
+      statSync(join(directory, installer.filename)).size !== installer.size ||
       sha256(join(directory, installer.filename)) !== installer.sha256
     )
       throw new Error(`Installer changed: ${target}`);

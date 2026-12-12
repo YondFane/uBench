@@ -209,6 +209,28 @@ test(
         );
         await query(`DROP TABLE ${extra}`);
       }
+
+      await query(`CREATE TABLE ${extra} (grp INT, id BIGINT, PRIMARY KEY(grp,id)) ENGINE=InnoDB`);
+      const values = Array.from({ length: 405 }, (_, i) => `(${Math.floor(i / 75)},${i + 1})`);
+      await query(`INSERT INTO ${extra} VALUES ${values.join(",")}`);
+      await ok(primary, { op: "commit" });
+      const page = (offset, filters = []) =>
+        ok(observer, { op: "table", ...target, table: name + "_extra", offset, filters });
+      assert.deepEqual((await page(0)).rows.at(-1), ["2", "200"]);
+      // Insert before the boundary and delete a later row. Offset paging would now repeat row 200.
+      // 在分页边界前插入一行并删除后面的行，偏移分页会重复第 200 行。
+      await query(`INSERT INTO ${extra} VALUES (-1,0)`);
+      await query(`DELETE FROM ${extra} WHERE id=300`);
+      await ok(primary, { op: "commit" });
+      const next = await page(200);
+      assert.equal(next.rows[0][1], "201");
+      assert.equal(next.rows.at(-1)[1], "401");
+      assert.equal((await page(400)).rows[0][1], "402");
+      assert.deepEqual((await page(200)).rows, next.rows);
+      assert.equal(
+        (await page(200, [{ column: "id", operator: "gt", value: "10" }])).rows[0][1],
+        "211",
+      );
     } finally {
       await primary.request({ op: "rollback" }).catch(() => {});
       await primary.request({ op: "query", sql: `DROP TABLE IF EXISTS ${quoted}` }).catch(() => {});

@@ -98,6 +98,15 @@ fn spawn_ready(
     cancelled: Arc<AtomicBool>,
     process: Arc<Mutex<Option<BackgroundChild>>>,
 ) -> Result<()> {
+    let diagnostics = spawn_with_diagnostics(command, &cancelled, &process)?;
+    wait_for_listener(port, timeout, &cancelled, &process, &diagnostics)
+}
+
+fn spawn_with_diagnostics(
+    command: &mut std::process::Command,
+    cancelled: &AtomicBool,
+    process: &Mutex<Option<BackgroundChild>>,
+) -> Result<Arc<Mutex<Vec<u8>>>> {
     let mut slot = process
         .lock()
         .map_err(|_| anyhow::anyhow!("SSH_FORWARD_FAILED"))?;
@@ -125,6 +134,16 @@ fn spawn_ready(
             }
         }
     });
+    Ok(diagnostics)
+}
+
+fn wait_for_listener(
+    port: u16,
+    timeout: Duration,
+    cancelled: &AtomicBool,
+    process: &Mutex<Option<BackgroundChild>>,
+    diagnostics: &Mutex<Vec<u8>>,
+) -> Result<()> {
     let started = Instant::now();
     let marker = format!("Local forwarding listening on 127.0.0.1 port {port}.");
     loop {
@@ -414,24 +433,49 @@ mod tests {
         assert!(cancelled.load(Ordering::Acquire));
         assert!(child.lock().unwrap().is_none());
     }
+    fn startup_failure(mode: &str, cancelled: bool, timeout: Duration) -> String {
+        let child = Arc::new(Mutex::new(None));
+        let result = spawn_ready(
+            &mut fixture(mode),
+            43210,
+            timeout,
+            Arc::new(AtomicBool::new(cancelled)),
+            child.clone(),
+        );
+        child.lock().unwrap().take();
+        result.unwrap_err().to_string()
+    }
     #[test]
-    fn startup_exit_timeout_and_cancel_are_visible_failures() {
-        for (mode, cancelled, expected) in [
-            ("exit", false, "SSH_FORWARD_FAILED"),
-            ("hang", false, "SSH_TIMEOUT"),
-            ("ready", true, "SSH_FORWARD_CANCELLED"),
-        ] {
-            let child = Arc::new(Mutex::new(None));
-            let result = spawn_ready(
-                &mut fixture(mode),
-                43210,
-                Duration::from_millis(200),
-                Arc::new(AtomicBool::new(cancelled)),
-                child.clone(),
-            );
-            assert_eq!(result.unwrap_err().to_string(), expected);
-            child.lock().unwrap().take();
-        }
+    fn startup_exit_is_distinct_from_timeout() {
+        assert_eq!(
+            startup_failure("exit", false, Duration::from_secs(5)),
+            "SSH_FORWARD_FAILED"
+        );
+    }
+    #[test]
+    fn missing_listener_times_out() {
+        let process = Mutex::new(None);
+        let cancelled = AtomicBool::new(false);
+        let log = spawn_with_diagnostics(&mut fixture("ready"), &cancelled, &process).unwrap();
+        // Start the short timeout only after the child has reported a different listener.
+        // 等子进程明确报告另一个监听端口后，再开始短超时计时。
+        wait_for_listener(43210, Duration::from_secs(5), &cancelled, &process, &log).unwrap();
+        let result = wait_for_listener(
+            43211,
+            Duration::from_millis(200),
+            &cancelled,
+            &process,
+            &log,
+        );
+        process.lock().unwrap().take();
+        assert_eq!(result.unwrap_err().to_string(), "SSH_TIMEOUT");
+    }
+    #[test]
+    fn cancellation_before_and_during_startup() {
+        assert_eq!(
+            startup_failure("ready", true, Duration::from_secs(5)),
+            "SSH_FORWARD_CANCELLED"
+        );
         let child = Arc::new(Mutex::new(None));
         let cancelled = Arc::new(AtomicBool::new(false));
         let entry = Entry {

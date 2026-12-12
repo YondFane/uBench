@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
@@ -10,11 +10,7 @@ test("linked notes use the source notebook and honor save failures and destinati
   for (const key of ["window", "document", "navigator", "localStorage"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { useNotes } = await server.ssrLoadModule("/src/lib/useNotes.ts");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   const { createRoot } = await import("react-dom/client");

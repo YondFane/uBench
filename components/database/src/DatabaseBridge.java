@@ -38,6 +38,7 @@ public final class DatabaseBridge {
     private volatile boolean working;
     private volatile boolean writable;
     private String kind;
+    private final TablePages pages = new TablePages();
     private final String planSavepoint = "UTERM_PLAN_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -195,6 +196,7 @@ public final class DatabaseBridge {
         if (connection == null || connection.isClosed()) throw new IllegalArgumentException("DB_DISCONNECTED");
         if (op.equals("writable")) {
             connection.rollback();
+            pages.clear();
             writable = Boolean.TRUE.equals(request.get("enabled"));
             connection.setReadOnly(!writable);
             return Map.of("writable", writable);
@@ -231,7 +233,7 @@ public final class DatabaseBridge {
             if (!writable && kind.equals("oracle")) try (Statement s = connection.createStatement()) { s.execute("SET TRANSACTION READ ONLY"); }
             try {
                 long start = System.nanoTime();
-                Map<String, Object> response = op.equals("table") ? DatabaseTable.read(connection, kind, request)
+                Map<String, Object> response = op.equals("table") ? DatabaseTable.read(connection, kind, request, 30, writable ? null : pages, statement -> running = statement)
                     : op.equals("preview") ? DatabaseTable.preview(connection, kind, request) : DatabaseTable.apply(connection, kind, request);
                 response.put("elapsed", (System.nanoTime() - start) / 1000000);
                 response.put("pending", writable);

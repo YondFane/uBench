@@ -4889,6 +4889,23 @@ textarea:focus-visible {
 .platform-macos .workspace-sidebar-toolbar > .sidebar-header {
   padding-left: 46px;
 }
+.deferred-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+}
+.app-shell > .deferred-panel[data-panel="SettingsPanel"] {
+  position: fixed;
+  top: calc(var(--workspace-header-height) + 12px);
+  right: 12px;
+  z-index: 20;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-sidebar);
+}
 .app-shell > main {
   grid-area: 2 / 2;
 }

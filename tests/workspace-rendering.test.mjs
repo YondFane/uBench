@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 
 async function setup(t) {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
@@ -19,8 +19,7 @@ async function setup(t) {
   globalThis.workspaceTerminalProps = new Map();
   globalThis.workspaceTerminalMounts = new Map();
   globalThis.workspaceTerminalRenders = new Map();
-  const server = await createServer({
-    configFile: false,
+  const server = await createTestServer({
     plugins: [
       {
         name: "workspace-terminal-probe",
@@ -44,9 +43,6 @@ async function setup(t) {
         },
       },
     ],
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
   });
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));

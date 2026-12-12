@@ -867,6 +867,17 @@ fn startup_is_singleton_and_does_not_accept_stale_generations() {
         _ => panic!("ping"),
     }
     let generation = host.open("one");
+    let mut reader = host.client.output_reader();
+    assert!(reader.read("one", "stale", None).is_err());
+    let frame = reader.read("one", &generation, None).unwrap();
+    assert!(frame.reset);
+    assert!(
+        reader
+            .read("one", &generation, Some(frame.sequence))
+            .unwrap()
+            .sequence
+            >= frame.sequence
+    );
     assert_eq!(host.open("one"), generation);
     assert!(host
         .client

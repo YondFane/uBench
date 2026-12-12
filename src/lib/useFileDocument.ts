@@ -1,3 +1,4 @@
+import { useDraftBuffer, recoverText, removeRecovery, type DocumentEdit } from "./editor-drafts";
 import { localizeMessage, tx } from "./i18n.ts";
 import { useEffect, useRef, useState } from "react";
 import { fileInvoke } from "./file-target";
@@ -30,6 +31,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     renderDocuments(values);
   }
   const [error, setError] = useState("");
+  const [draftError, setDraftError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recovered, setRecovered] = useState(false);
@@ -39,7 +41,8 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
   const transition = useRef(false);
   const writing = useRef(new DocumentSaveQueue());
   const sequence = useRef(0);
-  function setDocument(value: OpenFile | null) {
+  const buffer = useDraftBuffer();
+  function setDocument(value: OpenFile | null, edit?: DocumentEdit, checkpoint = true) {
     current.current = value;
     render(value);
     if (value) {
@@ -56,14 +59,16 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       );
     }
     try {
-      if (isDirty(value)) localStorage.setItem(draftKey, JSON.stringify(value));
-      else localStorage.removeItem(draftKey);
+      if (!isDirty(value)) buffer.checkpoint(draftKey, null);
+      else if (checkpoint) buffer.checkpoint(draftKey, value, edit?.doc);
+      setDraftError("");
     } catch (reason) {
-      setError(tx("无法保存恢复草稿，请手动保存文件：{p0}", { p0: String(reason) }));
+      setDraftError(tx("无法保存恢复草稿，请手动保存文件：{p0}", { p0: String(reason) }));
     }
   }
   async function save(force = false): Promise<boolean> {
     return writing.current.run(async () => {
+      buffer.flush();
       const snapshot = current.current;
       if (!snapshot || !isDirty(snapshot) || snapshot.readonly) return true;
       setSaving(true);
@@ -76,6 +81,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
           force,
         });
         if (current.current?.id === snapshot.id) {
+          buffer.flush();
           setDocument({ ...savedVersion(current.current, snapshot, version), notice: null });
           setRecovered(false);
           setError("");
@@ -147,6 +153,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     return openDocument(directory, path, { line, external });
   }
   function revealRange(snapshot: Pick<OpenFile, "id" | "text">, range: CodeRange) {
+    buffer.flush();
     const file = current.current;
     if (
       file?.id !== snapshot.id ||
@@ -194,6 +201,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     },
   ) {
     if (transition.current || pendingAction.current || (valid && !valid())) return;
+    buffer.flush();
     const existing = current.current;
     const matches = (file: OpenFile | null) =>
       file?.directory === directory &&
@@ -325,6 +333,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     });
   }
   async function invalidateCleanFiles(matches: (file: OpenFile) => boolean) {
+    buffer.flush();
     const invalidate = (file: OpenFile) => !isDirty(file) && matches(file);
     const file = current.current;
     setDocuments(retained.current.filter((item) => !invalidate(item)));
@@ -339,6 +348,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     }
   }
   async function reload() {
+    buffer.flush();
     const snapshot = current.current;
     if (!snapshot) return;
     const action = async () => {
@@ -395,16 +405,27 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     setPending(false);
   }
   function change(text: string) {
+    buffer.cancel();
     if (current.current && !transition.current) setDocument({ ...current.current, text });
+  }
+  function editLarge(edit: DocumentEdit) {
+    const file = current.current;
+    if (!file || transition.current || file.readonly) return;
+    buffer.push(edit, (text, checkpoint) => {
+      if (current.current?.id === file.id)
+        setDocument({ ...current.current, text }, edit, checkpoint);
+    });
   }
   async function exit() {
     if (beforeExit && !(await beforeExit())) return;
     const draft = localStorage.getItem(draftKey);
-    localStorage.removeItem(draftKey);
+    const changes = localStorage.getItem(draftKey + ".changes");
+    removeRecovery(draftKey);
     try {
       await invoke("editor_exit");
     } catch (reason) {
       if (draft) localStorage.setItem(draftKey, draft);
+      if (changes) localStorage.setItem(draftKey + ".changes", changes);
       throw reason;
     }
   }
@@ -436,10 +457,16 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
         if (!raw) return;
         let restored: OpenFile;
         try {
-          restored = readDraft(raw);
-        } catch (reason) {
+          restored = readDraft(raw, (text, anchor) => recoverText(draftKey, text, anchor));
+        } catch {
           localStorage.setItem(`${draftKey}.invalid`, raw);
-          throw reason;
+          const delta = localStorage.getItem(draftKey + ".changes");
+          if (delta) localStorage.setItem(draftKey + ".invalid.changes", delta);
+          throw new Error(tx("无法读取编辑器草稿，原数据已保留。"));
+        }
+        if (!isDirty(restored)) {
+          removeRecovery(draftKey);
+          return;
         }
         await invoke("editor_guard", { active: true });
         if (!disposed) {
@@ -463,11 +490,12 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
   useEffect(() => {
     // Recovered drafts require an explicit save before autosave can overwrite the disk.
     // 恢复的草稿必须先显式保存，才允许自动保存覆盖磁盘文件。
-    if (!isDirty(document) || error || recovered || pending || transitioning) return;
+    if (!isDirty(document) || error || draftError || recovered || pending || transitioning) return;
     const timer = setTimeout(() => void save(), 750);
     return () => clearTimeout(timer);
-  }, [document?.text, document?.saved, error, recovered, pending, transitioning]);
+  }, [document?.text, document?.saved, error, draftError, recovered, pending, transitioning]);
   async function prepareUpdate() {
+    buffer.flush();
     if (isDirty(current.current)) throw new Error(tx("请先保存或放弃文件修改，再安装更新。"));
     await invoke("editor_guard", { active: false });
   }
@@ -480,7 +508,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     restoreUpdateGuard,
     document,
     documents,
-    error,
+    error: error && draftError ? `${error}\n${draftError}` : error || draftError,
     conflict,
     saving,
     transitioning,
@@ -500,6 +528,14 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     discard,
     cancel,
     change,
-    dismissError: () => setError(""),
+    editLarge,
+    flushEdits: () => {
+      buffer.flush();
+      return { document: current.current, documents: retained.current };
+    },
+    dismissError: () => {
+      setError("");
+      setDraftError("");
+    },
   };
 }

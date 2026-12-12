@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -38,8 +38,7 @@ test("Agent switches gate creation, persist, preserve sessions and report storag
     this.open = false;
   };
   dom.window.HTMLElement.prototype.scrollIntoView = function () {};
-  const server = await createServer({
-    configFile: false,
+  const server = await createTestServer({
     plugins: [
       {
         name: "agent-test-renderers",
@@ -56,9 +55,6 @@ test("Agent switches gate creation, persist, preserve sessions and report storag
         },
       },
     ],
-    server: { middlewareMode: true, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
   });
   mockIPC((command) => {
     if (command === "project_run_summary") return { java: 0, python: 0 };
@@ -150,6 +146,7 @@ test("Agent switches gate creation, persist, preserve sessions and report storag
     await shortcut();
     assert.equal(sessions().length, 0);
     await click(document.querySelector('button[aria-label="Settings"]'));
+    await waitForPanel(act, () => button("Agent"));
     await click(button("Agent"));
     assert.equal(toggle("Codex").checked, false);
     assert.equal(toggle("Grok").disabled, true);

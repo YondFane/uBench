@@ -121,8 +121,15 @@ test("Worktree discovery preserves names, pins, ordering and missing-session acc
   assert.equal(discovered.projects[0].worktrees[0].id, "tree");
   assert.equal(discovered.projects[0].worktrees[0].name, "我的分支");
   assert.equal(discovered.projects[0].worktrees[0].pinned, true);
+  assert.equal(
+    reconcileWorktrees(discovered, "p", [
+      { path: "/tmp/中文 tree", branch: "renamed-branch", missing: false },
+    ]),
+    discovered,
+  );
   const missing = reconcileWorktrees(discovered, "p", []);
   assert.equal(missing.projects[0].worktrees[0].missing, true);
+  assert.equal(reconcileWorktrees(missing, "p", []), missing);
   assert.equal(
     sessionEntries(missing).find((entry) => entry.session.id === "branch1").directory,
     "/tmp/中文 tree",

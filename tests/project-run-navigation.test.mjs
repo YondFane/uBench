@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
 test("the bottom run dock retains drafts and keeps the editor and inspector independently usable", async () => {
@@ -39,11 +39,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, watch: null, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
+  const server = await createTestServer({
     plugins: [
       {
         name: "project-run-renderers",
@@ -135,13 +131,6 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     return prepare();
   };
   let listFailure = false;
-  let summaryFailure = false;
-  let runSummary = {
-    java: 2,
-    python: 1,
-    java_roots: ["/one", "/third"],
-    python_roots: ["/one/tree"],
-  };
   let listPending;
   let listValues = tasks;
   const stopped = [];
@@ -154,10 +143,6 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     if (command === "project_run_capabilities") {
       const supported = args.directory !== unsupportedProject;
       return { java: supported, python: supported, frontend: supported, truncated: false };
-    }
-    if (command === "project_run_summary") {
-      if (summaryFailure) throw new Error("Host unavailable");
-      return runSummary;
     }
     if (command === "project_task_list") {
       if (listFailure) throw new Error("Host unavailable");
@@ -370,6 +355,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await click(runningRows[0]);
     assert.equal(panel().dataset.directory, "/one");
     await click(rail.querySelector('[aria-label="Git"]'));
+    await waitForPanel(act, () => document.querySelector(".git-file"));
     const change = document.querySelector(".git-file");
     await click(change);
     assert.equal(panel().dataset.runPanel, "java");
@@ -485,22 +471,26 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await openList();
     await key(document.querySelector(".project-run-menu"), "Escape");
     await act(async () => finishList(tasks));
+    listPending = undefined;
     assert.equal(document.querySelector(".project-run-menu"), null);
 
-    runSummary = { ...runSummary, java_roots: ["/third", "/two"] };
+    listValues = [
+      ...tasks.filter((value) => value.spec.id !== "Java one"),
+      task("Java two", "/two", "run"),
+    ];
     await refreshRuns();
-    assert.equal(resource("One").querySelector(".toolbar-icon-running"), null);
+    assert.ok(!resource("One").querySelector(".toolbar-icon-running"));
     assert.ok(resource("Two").querySelector(".toolbar-icon-java.toolbar-icon-running"));
     assert.ok(resource("Tree").querySelector(".toolbar-icon-python.toolbar-icon-running"));
-    summaryFailure = true;
+    listFailure = true;
     await refreshRuns();
     assert.ok(resource("Two").querySelector(".toolbar-icon-java.toolbar-icon-running"));
     assert.match(resource("Two").title, /temporarily unavailable/);
-    summaryFailure = false;
-    runSummary = { java: 1, python: 0, java_roots: ["/third"], python_roots: [] };
+    listFailure = false;
+    listValues = tasks.filter((value) => !["Java one", "Python tree"].includes(value.spec.id));
     await refreshRuns();
-    assert.equal(resource("Two").querySelector(".toolbar-icon-running"), null);
-    assert.equal(resource("Tree").querySelector(".toolbar-icon-running"), null);
+    assert.ok(!resource("Two").querySelector(".toolbar-icon-running"));
+    assert.ok(!resource("Tree").querySelector(".toolbar-icon-running"));
 
     unsupportedProject = "/two";
     await clickProject("Two");

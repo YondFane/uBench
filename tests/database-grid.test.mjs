@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { databaseObjects, databaseSelect, databaseClipboard } from "../src/lib/database.ts";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 
 test("database metadata retains namespaces and quotes names without interpolating SQL", () => {
@@ -57,12 +57,7 @@ test("grid supports keyboard range copying, row selection, resizing and literal 
     },
     configurable: true,
   });
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
+  const server = await createTestServer();
   const { DatabaseGrid } = await server.ssrLoadModule("/src/components/DatabaseGrid.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("en");

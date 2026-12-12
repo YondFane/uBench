@@ -185,6 +185,10 @@ to a normal build; first runs and compiler changes can still require cold compil
 
 #### Stable-release checks
 
+Release tasks keep a path, size and SHA-256 digest for each installer and handle one file at a time.
+Download verification hashes the response as it arrives. Simulated repositories cover mismatched
+downloads, retries and stable feed ordering. Peak memory during live publishing remains unmeasured.
+
 Shared formatting, documentation and JavaScript tests run on Linux alongside the three platform
 builds. Each platform runs native Rust and installer checks. All jobs use the validated tag commit,
 and publishing waits for their results.
@@ -786,6 +790,19 @@ fields. Invalid or unsupported saved data produces an error without overwriting 
 
 Startup reads only this application's workspace, without importing another application's state.
 
+An unchanged Worktree scan keeps the saved workspace as-is. Startup backs up and saves a validated
+older schema during migration.
+
+Worktree discovery runs at most four requests at once. A repository change refreshes the owning
+project, including its linked Worktrees. Late results for removed or replaced projects are ignored.
+Creating or deleting a Worktree also invalidates scans of the previous list.
+
+#### Workspace refresh checks
+
+Chromium with simulated desktop responses verified zero workspace writes after scanning 100
+unchanged projects. Linux component checks cover Worktree creation and deletion during a pending
+scan, failed storage writes and migration of saved Redis and database profiles.
+
 ### Agent detection in shell sessions
 
 Ordinary shell sessions on macOS and Windows recognize descendant Claude/Codex executables and
@@ -1043,6 +1060,10 @@ completion, errors and cancellation.
 
 #### SSH and SFTP checks
 
+- On Linux, five concurrent test runs covered SSH listener readiness, early exit, timeout and
+  cancellation. The timeout test starts its short timer after the child reports a different
+  listening port.
+
 - Windows automated checks: 17 focused frontend tests pass, including quick-address validation,
   temporary connection cleanup/promotion, host filtering, jump/rule persistence, Redis profile
   resolution, forwarding save failures and explicit start/stop, plus the existing SSH/SFTP guards.
@@ -1241,6 +1262,10 @@ continue until cursor zero.
 - Hash fields support incremental browsing and individual editing. Lists and sorted sets use
   200-member ranges; sets and hashes use cursor scanning with member patterns.
 
+- List browsing reads just the requested page. Before editing or deleting by index, uBench checks
+  the length and visible page against a bounded full snapshot. Refresh and review the page if either
+  has changed. Saving still checks the full snapshot for concurrent changes.
+
 - Collection cells show at most 64 KB; unusually large scan batches are marked partial and require a
   narrower pattern. Keys/field names are limited to 4096 bytes.
 
@@ -1363,6 +1388,10 @@ installation. At most eight Redis connections are open at once.
 Connected, busy or dirty profiles cannot be edited or removed.
 
 #### Redis connection and write checks
+
+- On a temporary Redis server, command statistics confirmed a single `LRANGE` for the last 200
+  members of a 10,000-member list. Tests also cover stale pages, expired keys, duplicate values and
+  binary data.
 
 - Validation: all six Redis-specific backend tests pass on macOS, including four opt-in real Redis
   tests executed by `pnpm test:redis`. They cover authentication, binary values, DB isolation, SCAN,
@@ -1530,6 +1559,9 @@ Status refreshes about every four seconds after the previous read finishes, on w
 Refresh files and after file operations. Updating colors retains expanded folders. Selecting a
 repository subdirectory marks only paths inside that selection; Worktree roots are supported.
 Repeated manual refreshes wait for an unfinished status read of the same root before querying again.
+The file tree and sidebar Git changes share a pending read for the same directory. After a local
+change, the tree waits for an older sidebar read to finish and requests fresh status. The sidebar
+scans the selected project or Worktree first.
 
 Only the first 2,000 selected-root Git changes are marked. A notice identifies truncated results.
 Read failures clear stale colors and show an error while leaving the file list usable. Git change
@@ -1537,11 +1569,15 @@ colors apply to the local Git file tree.
 
 #### Validation and limits
 
+- A Linux component test with simulated Git responses verifies that a file added during a sidebar
+  read is marked as untracked without waiting for the next poll.
+
 - Windows path/state checks cover both Git columns, conflict combinations, rename/copy handling,
   parent priority, selected-root boundaries, drive/UNC paths and case-sensitive POSIX names. Nine
   component checks cover shared reads, retained expansion, clearing/recovery, errors, truncation,
   stale-root responses, serialized manual refresh, view-switch isolation, focus/timer cleanup and
-  canceling operations on colored rows.
+  canceling operations on colored rows. Chromium with simulated desktop responses verifies one
+  selected-directory read on window focus with both the file tree and sidebar Git changes visible.
 - The regular backend suite passes 131 checks with nine optional checks ignored. Real temporary Git
   repositories verify non-Git/unborn repositories, staged/working/untracked/deleted files, selected
   subdirectories, untracked embedded repositories and unchanged index bytes. File operations, menus
@@ -2817,12 +2853,44 @@ acceptance remain unverified.
 File access stays within the selected project root. Text saves check for conflicts and retain
 unsaved drafts for recovery.
 
+For files and notes with at least 262,144 UTF-16 code units, the first edit writes a recovery
+snapshot. Subsequent edits immediately store changes tied to that snapshot. Large changes start a
+new snapshot. Other views receive the full text at intervals of up to 150 ms. Saving, switching
+documents and closing flush pending edits. A recovered file draft pauses timed autosave until the
+first save. Switching files still checks for conflicts and saves pending edits.
+
+Notes have a 2 MiB UTF-8 disk limit. If a save exceeds it, the last successfully stored local draft
+can still be reopened and shortened. Unreadable note drafts are backed up before new edits replace
+them. If the backup fails, the original stays in storage and a warning appears.
+
+A note conflict pauses autosave. Choose **Keep a copy** to preserve your edits or **Reload** to
+discard them and read the saved note.
+
+When draft storage temporarily fails, the editor preserves the current text and reports the error.
+The next successful draft write clears the warning and resumes autosave.
+
 Markdown is sanitized before rendering; PDF canvas dimensions are bounded. Git views include status,
 diffs and commits, with worktree management.
 
 GitHub integration requires the user's credentials and access. A non-Git directory leaves the list
 empty without displaying Git's fatal diagnostic or retaining a previous repository selection. Other
 discovery and GitHub operation failures remain visible.
+
+#### Draft recovery checks
+
+Linux component tests with simulated desktop commands cover recovery after exceeding 2 MiB, backup
+of malformed drafts and conflicts reported while a large note is being edited. The conflict notice
+remains visible and no automatic retry occurs.
+
+In Chromium with simulated desktop commands, typing 40 characters into a 1,920 KiB file wrote about
+4.04 million characters of recovery data across 40 writes. Saving preserved BOM and CRLF. Reloading
+immediately after two more keystrokes recovered both characters and left the file untouched until
+manual save. Tests cover recovery before the next render, overlapping saves, storage limits and
+switching files or notes.
+
+Chromium with simulated file operations verified that the editor resumes autosave after draft
+storage recovers. Component tests also verify that an older save completing during a newer draft
+failure preserves both the newer text and its warning.
 
 ### Markdown images
 
@@ -3135,14 +3203,21 @@ buttons.
 Detection enables Java for a root `pom.xml`, Frontend for a root `package.json` and Python for
 Python manifests or `.py` sources. Python scanning skips dependencies, virtual environments and
 build output, visits at most 2,000 entries and descends four directory levels. Select the package
-directory for sources outside that range. Detection reads files and refreshes on window focus and
-every five seconds. Switching projects ignores a previous directory's pending result.
+directory for sources outside that range. Detection caches up to 32 directories and rechecks on
+project changes, focus, returning to the foreground, Git updates and local file tree operations. A
+visible window also rechecks every 30 seconds for external changes. Pending results for the previous
+directory are ignored.
 
 The left side of the bottom run panel lists running launches of the selected type across workspaces,
 grouped by project or Worktree. Select a task to switch the log on the right while the editor and
 workspace above stay in place. The context menu offers Open, Restart and Stop. A task leaves the
 list after exit, and its output remains in the run panel's task history. A failed status read keeps
 the last confirmed list until the next successful read.
+
+The workspace run indicators, run list and frontend panel use one task snapshot. Periodic task reads
+pause while the window is hidden and resume when it becomes visible. Component tests verify that a
+failed read keeps the previous snapshot. Chromium with simulated desktop responses verifies the
+pause and refresh on return.
 
 Each language and directory retains its configuration and log view during the app session. Closing
 the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
@@ -3699,7 +3774,9 @@ selected in **Python run** or the project's `.venv` or `venv`.
 
 One definition or implementation opens directly. Multiple targets are grouped by file with line and
 column positions. Navigation uses current editor text, including unsaved changes, and follows the
-editor's save and conflict flow when opening a different file.
+editor's save and conflict flow when opening a different file. Queries include the last keystroke
+even in large files. Editing the source while a query is pending prevents a jump to an outdated
+result.
 
 **Find usages** opens a panel below the editor. Filter by **All**, **Project**, or **Dependencies**.
 The panel groups matches by file and shows the line, column and highlighted code snippet. Hover over
@@ -3721,6 +3798,9 @@ Choose **Reindex** to rebuild the current project's index. Changing the saved Ma
 configuration or changing branches from uBench refreshes the language session on the next query.
 
 ### Validation and limits
+
+- A Linux component test with a simulated language service checks immediate definition and usage
+  requests after consecutive edits in a large file and ignores a late definition after another edit.
 
 - Isolated Linux Tauri checks with the real JDT LS and Pyright archives cover component
   verification, Maven multi-module definitions, implementations and references, a custom offline
@@ -5461,14 +5541,21 @@ Terminal output crosses the desktop-to-WebView boundary as binary frames with a 
 header. The renderer passes a byte view of the received buffer to xterm without constructing a JSON
 number array or copying the output again; consumption acknowledgements retain only metadata.
 
-The desktop releases the source frame before waiting for acknowledgement. Session IDs, replay
-dimensions/order, output backpressure, scrollback settings and the local host protocol are
-preserved.
+The desktop negotiates binary output with the local host and reuses an authenticated loopback
+connection per terminal. Older hosts use individual JSON requests. A dropped read connection can
+resume from the last acknowledged position in the same session generation. Writes are never replayed
+automatically. The desktop releases the source frame before waiting for acknowledgement. Session
+identity, replay order, dimensions, backpressure and scrollback settings are preserved.
 
 Malformed frames show a connection error and detach the affected view. Tauri may internally encode
 small binary messages as JavaScript byte arrays; large frames use its binary IPC response path.
 
 #### Binary-output checks
+
+- A Linux host with 20 local terminals and five reads per terminal used 20 read connections with
+  reuse and 100 with individual requests. The count excludes handshake and control traffic. The run
+  did not establish CPU or peak memory savings. Socket tests cover reconnects, stale generations and
+  older hosts.
 
 - Validation: 156 frontend/build-helper tests and 40 backend tests, formatting, localization,
   TypeScript/production build and an isolated macOS desktop build pass. Local-service tests pass on
@@ -5494,6 +5581,24 @@ states. Unchanged Git branch polls preserve React state identity.
   retains the complete PDF resources for offline compatibility.
 
 - Key resource-lifetime decisions have English/Chinese comments.
+
+### On-demand workspace panels
+
+Database, Redis, Git Changes, Git History, GitHub and Settings load independently when first opened.
+Choose **Retry loading** to reopen a failed panel without reloading the workspace. On WebViews
+supporting import maps, the first three retries also request fresh copies of lazy dependencies. If
+failures persist, save your work before restarting uBench. Restoring a visible panel can load it
+during startup.
+
+#### Panel loading checks
+
+The production entry and its static JavaScript dependencies total about 487 KiB when compressed
+individually with gzip. None of the six panel modules is a static dependency. An isolated Linux
+desktop verified opening Settings, resizing the window and pressing Escape to return to the
+workspace. Chromium tests blocked the Settings module and two shared dependencies separately.
+Restoring access before either the first or the third retry opened Settings without reloading the
+workspace. Native retry behavior on macOS and Windows and cold startup on both platforms remain
+unverified.
 
 ### Workspace and session lookups
 
@@ -6007,8 +6112,8 @@ them in macOS Keychain or Windows Credential Manager.
 
 ### Java and driver components
 
-The SQL and MongoDB connection engine is bundled (35,462 bytes); its checked-in source, checksum and
-JAR are verified together. Connection restores missing or modified versioned cache copies
+The app bundles the SQL and MongoDB connection engine (38,382 bytes). Build checks verify the
+source, checksum and JAR together. Connection restores missing or modified versioned cache copies
 atomically.
 
 - Main builds need no JDK. Java and vendor drivers remain optional and excluded from installers.
@@ -6214,6 +6319,13 @@ keys. Toolbars scroll horizontally on narrow windows and pagination stays at the
 - Pages use primary-key order when available and rerun the query; they do not hold a snapshot or
   count the entire table.
 
+- Read-only MySQL and PostgreSQL table views use the last primary key on each page to fetch the next
+  200 rows and check for another row. Supported native integer and variable-length text keys can be
+  combined. Enums and unrecognized native types use bounded offset paging even if the driver reports
+  a text column. Each worker keeps up to 50 boundaries for one table and filter set. Changing
+  filters or reloading the first page resets the boundaries. Missing boundaries, unsupported keys,
+  other engines, editable transactions and custom SQL use the bounded offset path.
+
 ### Read-only workers and cancellation
 
 Connections start read-only. In this mode browsing reuses the existing worker and rolls back reads;
@@ -6298,6 +6410,17 @@ remain strings and binary is Base64.
 - Development JDKs, Cargo targets, test databases and node_modules never enter installers.
 
 ### Database validation
+
+#### Read-only table paging checks
+
+On Linux, PostgreSQL 16.11 and MySQL 8.4.13 returned all 450 rows in the same order as offset paging
+for composite keys containing a VARCHAR or an enum. A PostgreSQL domain also passed. Captured
+statements confirmed that VARCHAR keys use the last key and enums and the domain use offsets.
+
+On Linux, MySQL 8.4 and PostgreSQL 16 each served 51 consecutive pages from a temporary 25,555-row
+table with a composite integer key. On page 51, `EXPLAIN ANALYZE` showed an index read of 201 rows
+on both engines. Tests covered backward paging, filter changes, inserts and deletes between reads
+and a table without a primary key. Execution plans depend on schema, filters and data distribution.
 
 #### Elasticsearch address checks on macOS
 

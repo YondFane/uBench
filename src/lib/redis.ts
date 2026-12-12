@@ -53,6 +53,7 @@ export interface RedisDocument {
   size?: number;
   value?: RedisBlob | null;
   version?: string | null;
+  pageVersion?: string;
   items?: RedisBlob[];
   cursor?: string;
   partial?: boolean;

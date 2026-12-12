@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import config from "../src-tauri/tauri.conf.json" with { type: "json" };
@@ -61,8 +61,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
   globalThis.paneMounts = 0;
   globalThis.paneUnmounts = 0;
   globalThis.paneRenders = 0;
-  const server = await createServer({
-    configFile: false,
+  const server = await createTestServer({
     plugins: [
       {
         name: "pane-test-renderers",
@@ -92,9 +91,6 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         },
       },
     ],
-    server: { middlewareMode: true },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
   });
   const calls = [];
   let platform = "macos";
@@ -347,6 +343,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await clickInspector();
     assert.equal(activeInspector().title, "Files");
     await click(document.querySelector('button[aria-label="Git"]'));
+    await waitForPanel(act, () => document.querySelector(".git-files button"));
     const changesPanel = document.querySelector(".git-panel");
     await click(document.querySelector(".git-files button"));
     assert.equal(hasTerminalBackground(), false);
@@ -421,6 +418,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(hasTerminalBackground(), true);
 
     await click(document.querySelector(".git-history-launcher"));
+    await waitForPanel(act, () => document.querySelector(".git-dock-commits .git-commit"));
     await click(document.querySelector(".git-dock-commits .git-commit"));
     await click(document.querySelector('.git-dock-details .git-file[data-path="src/a.txt"]'));
     await click(document.querySelector('.git-comparison-view [aria-label="Jump to Source"]'));

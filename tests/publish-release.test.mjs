@@ -353,3 +353,34 @@ test("anonymous GitHub downloads carry no credential and lookup errors are not a
   );
   await assert.rejects(missing.findRelease("uBench-v1.2.3"), /HTTP 404/);
 });
+
+test("verification hashes streamed assets without buffering the response and rejects mismatched authenticated bytes", async () => {
+  const sha256 = createHash("sha256").update("part onepart two").digest("hex");
+  let corrupt = false;
+  const repo = new GitHubRepository(sourceRepository, "test-token", async (url) => {
+    if (url.endsWith("/releases/1"))
+      return Response.json({
+        assets: [
+          { id: 2, name: "bundle", state: "uploaded", digest: "sha256:" + sha256, size: 16 },
+        ],
+      });
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.from("part one"));
+        controller.enqueue(Buffer.from(corrupt ? "part bad" : "part two"));
+        controller.close();
+      },
+    });
+    return {
+      ok: true,
+      body,
+      arrayBuffer() {
+        throw new Error("should stream");
+      },
+    };
+  });
+  const verify = () => repo.download({ id: 1 }, "bundle", true, undefined, undefined, true);
+  assert.deepEqual(await verify(), { size: 16, sha256 });
+  corrupt = true;
+  await assert.rejects(verify(), /Authenticated download differs/);
+});

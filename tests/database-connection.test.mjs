@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -13,11 +13,7 @@ test("Elasticsearch dialog normalizes addresses before tests and credential save
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { DatabaseConnectionDialog } = await server.ssrLoadModule(
     "/src/components/DatabaseConnectionDialog.tsx",
   );

@@ -1410,34 +1410,43 @@ export function reconcileWorktrees(
   projectId: string,
   discovered: { path: string; branch: string; missing: boolean }[],
 ): Workspace {
-  const next = {
+  const project = workspace.projects.find((item) => item.id === projectId);
+  if (!project) return workspace;
+  const previousWorktrees = project.worktrees ?? [];
+  const worktrees: Worktree[] = [];
+  for (const previous of previousWorktrees) {
+    const found = discovered.find((item) => item.path === previous.path);
+    if (found) {
+      const name =
+        previous.name === previous.branch ? found.branch || previous.name : previous.name;
+      worktrees.push(
+        previous.branch === found.branch && !!previous.missing === found.missing
+          ? previous
+          : { ...previous, ...found, name },
+      );
+    } else if (project.sessions.some((session) => session.worktreeId === previous.id)) {
+      worktrees.push(previous.missing ? previous : { ...previous, missing: true });
+    }
+  }
+  for (const item of discovered) {
+    if (!worktrees.some((previous) => previous.path === item.path))
+      worktrees.push({
+        ...item,
+        id: crypto.randomUUID(),
+        name: item.branch || item.path.split(/[\\/]/).at(-1) || "Worktree",
+      });
+  }
+  if (
+    worktrees.length === previousWorktrees.length &&
+    worktrees.every((item, index) => item === previousWorktrees[index])
+  )
+    return workspace;
+  return normalizeSelection({
     ...workspace,
-    projects: workspace.projects.map((project) => {
-      if (project.id !== projectId) return project;
-      const worktrees: Worktree[] = [];
-      for (const previous of project.worktrees ?? []) {
-        const found = discovered.find((item) => item.path === previous.path);
-        if (found)
-          worktrees.push({
-            ...previous,
-            ...found,
-            name: previous.name === previous.branch ? found.branch || previous.name : previous.name,
-          });
-        else if (project.sessions.some((session) => session.worktreeId === previous.id))
-          worktrees.push({ ...previous, missing: true });
-      }
-      for (const item of discovered) {
-        if (!worktrees.some((previous) => previous.path === item.path))
-          worktrees.push({
-            ...item,
-            id: crypto.randomUUID(),
-            name: item.branch || item.path.split(/[\\/]/).at(-1) || "Worktree",
-          });
-      }
-      return { ...project, worktrees };
-    }),
-  };
-  return normalizeSelection(next);
+    projects: workspace.projects.map((item) =>
+      item === project ? { ...project, worktrees } : item,
+    ),
+  });
 }
 
 export function moveSessionPane(

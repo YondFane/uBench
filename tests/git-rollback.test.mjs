@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -29,11 +29,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.removeAttribute("open");
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { GitPanel } = await server.ssrLoadModule("/src/components/GitPanel.tsx");
   const { useFileDocument } = await server.ssrLoadModule("/src/lib/useFileDocument.ts");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");

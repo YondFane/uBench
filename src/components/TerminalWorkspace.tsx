@@ -232,7 +232,7 @@ export function TerminalWorkspace({
     }
     function dragTarget(event: PointerEvent) {
       const source = moving.current;
-      if (source?.pointerId !== event.pointerId) return;
+      if (!source || source.pointerId !== event.pointerId) return;
       const dragged = Math.hypot(event.clientX - source.x, event.clientY - source.y) >= 6;
       return {
         source,

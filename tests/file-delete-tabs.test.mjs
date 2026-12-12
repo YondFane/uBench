@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createServer } from "vite";
+import { createTestServer } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
-test("local and SSH deletion retain tabs, active content and save-conflict protection", async () => {
+test("file operations retain tabs, save-conflict protection and recover draft autosave", async (t) => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost" });
   for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage", "Node"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
@@ -16,11 +16,7 @@ test("local and SSH deletion retain tabs, active content and save-conflict prote
   dom.window.HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  const server = await createServer({
-    configFile: false,
-    server: { middlewareMode: true, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: [] },
-  });
+  const server = await createTestServer();
   const { FilePanel } = await server.ssrLoadModule("/src/components/FilePanel.tsx");
   const { RemoteFiles } = await server.ssrLoadModule("/src/components/RemoteFiles.tsx");
   const { useFileDocument } = await server.ssrLoadModule("/src/lib/useFileDocument.ts");
@@ -41,6 +37,7 @@ test("local and SSH deletion retain tabs, active content and save-conflict prote
   const remote = remoteDirectory(descriptor);
   let editor,
     conflict = false,
+    deferredSave,
     fail = false;
   const deleted = new Set(),
     mutations = [],
@@ -67,6 +64,7 @@ test("local and SSH deletion retain tabs, active content and save-conflict prote
     if (["file_save", "ssh_file_save"].includes(command)) {
       saves.push(command);
       if (conflict) throw new Error("CONFLICT:external change");
+      if (deferredSave) return deferredSave.promise;
       return "b".repeat(64);
     }
     if (["file_mutate", "ssh_file_mutate"].includes(command)) {
@@ -196,6 +194,51 @@ test("local and SSH deletion retain tabs, active content and save-conflict prote
         ids,
       );
     }
+    await t.test(
+      "a successful draft write resumes autosave and older saves retain new draft errors",
+      async () => {
+        const storage = dom.window.Storage.prototype;
+        const originalSet = storage.setItem;
+        let failDraft = false;
+        storage.setItem = function (key, value) {
+          if (failDraft && key === draftKey) throw new Error("Draft storage is full");
+          return originalSet.call(this, key, value);
+        };
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        try {
+          await act(async () => editor.open("/fixture", "keep.txt"));
+          failDraft = true;
+          await act(async () => editor.change("failed recovery write"));
+          assert.match(editor.error, /Draft storage is full/);
+          const before = saves.length;
+          await act(async () => t.mock.timers.tick(750));
+          assert.equal(saves.length, before);
+
+          failDraft = false;
+          await act(async () => editor.change("recovered draft write"));
+          assert.equal(editor.error, "");
+          assert.equal(JSON.parse(localStorage.getItem(draftKey)).text, "recovered draft write");
+          await act(async () => t.mock.timers.tick(750));
+          assert.equal(saves.length, before + 1);
+          assert.equal(editor.document.saved, "recovered draft write");
+
+          deferredSave = Promise.withResolvers();
+          await act(async () => editor.change("older save"));
+          await act(async () => t.mock.timers.tick(750));
+          assert.equal(editor.saving, true);
+          failDraft = true;
+          await act(async () => editor.change("new unsaved text"));
+          await act(async () => deferredSave.resolve("c".repeat(64)));
+          assert.equal(editor.document.saved, "older save");
+          assert.equal(editor.document.text, "new unsaved text");
+          assert.match(editor.error, /Draft storage is full/);
+        } finally {
+          deferredSave = undefined;
+          t.mock.timers.reset();
+          storage.setItem = originalSet;
+        }
+      },
+    );
   } finally {
     await act(async () => root.unmount());
     clearMocks();
