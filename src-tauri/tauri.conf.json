@@ -43,7 +43,7 @@
       "../NOTICE": "licenses/uBench-NOTICE.txt"
     },
     "targets": "all",
-    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "icon": ["icons/icon.png", "icons/ubench.icns", "icons/icon.ico"],
     "macOS": {
       "minimumSystemVersion": "14.0"
     }

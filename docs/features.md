@@ -60,7 +60,8 @@ links.
 detailed guides for projects, search and files, Git, build and run, remote access and data.
 
 The desktop icon, README, website favicon and sharing card use a white U on a black tile. The U has
-a diagonal cut at the top right and a rounded base.
+a diagonal cut at the top right and a rounded base. On macOS, uBench sets the running app’s Dock
+icon from the bundled artwork at launch, including after an in-app update.
 
 The tray uses the same shape on a transparent background. A dot marks running tasks, a check marks
 completion and a diamond marks tasks that need attention. The macOS menu bar tints the glyph and
@@ -107,7 +108,11 @@ establish hosted Pages deployment or desktop runtime acceptance.
 
 - The isolated Linux app loaded the white-on-black window icon. Asset checks decoded all Windows ICO
   and macOS ICNS sizes. Linux backend tests verified four distinct tray silhouettes and both color
-  palettes. Native Windows and macOS runtime checks for these icons are pending.
+  palettes. Native checks of the Windows icons and the macOS menu bar are pending.
+- Both macOS update archives contain the white-on-black icon. The packaging test accepts the desktop
+  artwork and rejects the red icon. The Dock module passed Rust compile checks for Apple Silicon and
+  Intel on Windows. On a Mac, verify the Dock icon after an in-app update restarts uBench and again
+  after quitting with the app pinned.
 
 ## Installation
 
@@ -126,6 +131,14 @@ GitHub's repository rename redirect carries requests from `YondFane/uTerm` to th
 Use **Settings → Software update** for existing installations. The update channel, application
 identifier `sh.uterm.desktop` and data directory stay the same. On macOS, an existing bundle can
 keep its original `uTerm.app` path.
+
+If the pinned icon in the Dock stays red after an update, pin the updated app again.
+
+1. Command-click the Dock icon to locate the app in Finder. Check that it is the copy you updated.
+2. Quit uBench with Command-Q. Drag the old icon out of the Dock until **Remove** appears, then
+   release it. This removes only the shortcut.
+3. Open the updated app in Finder. Control-click its Dock icon and choose **Options → Keep in
+   Dock**.
 
 New Windows installations use the `uBench` directory and `ubench.exe`. The stable NSIS installer
 reuses the detected per-user installation directory and removes the previous uninstall record after

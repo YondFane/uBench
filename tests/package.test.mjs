@@ -30,6 +30,20 @@ test("desktop bundles use uBench and local builds do not claim release protocols
   assert.doesNotMatch(releaseHooks, /DeleteRegKey.*(sh\.uterm\.desktop|BUNDLEID)/);
 });
 
+test("macOS upgrades use a new icon resource with the current desktop artwork", () => {
+  const icons = desktop.bundle.icon;
+  const macIcons = icons.filter((path) => path.endsWith(".icns"));
+  assert.deepEqual(macIcons, ["icons/ubench.icns"]);
+  const root = new URL("../src-tauri/", import.meta.url);
+  const icns = readFileSync(new URL(macIcons[0], root));
+  const desktopPng = icons.find((path) => path.endsWith(".png"));
+  assert.ok(desktopPng);
+  const png = readFileSync(new URL(desktopPng, root));
+  assert.equal(icns.toString("ascii", 0, 4), "icns");
+  assert.equal(icns.readUInt32BE(4), icns.length);
+  assert.ok(icns.includes(png), "The macOS icon must include the desktop PNG");
+});
+
 test("Windows upgrades request an icon refresh for the executable and the existing taskbar pin", () => {
   const hooks = new URL(
     windows.bundle.windows.nsis.installerHooks,

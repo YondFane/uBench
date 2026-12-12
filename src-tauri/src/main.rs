@@ -8,6 +8,8 @@ mod control;
 mod database;
 mod database_components;
 mod directory_workspaces;
+#[cfg(target_os = "macos")]
+mod dock_icon;
 mod downloads;
 mod files;
 mod frontend;
@@ -618,6 +620,8 @@ fn main() {
     match result {
         Ok(app) => app.run(|handle, event| {
             match &event {
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Ready => dock_icon::refresh(),
                 tauri::RunEvent::WindowEvent {
                     event: tauri::WindowEvent::CloseRequested { api, .. },
                     ..

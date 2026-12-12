@@ -39,6 +39,9 @@ Privacy & Security**. On Windows, follow the installation wizard.
 Installers and in-app updates use the public `YondFane/uBench` repository and require no GitHub
 account.
 
+If the Dock icon stays red after an update,
+[pin the updated app again](docs/features.md#stable-releases).
+
 ## Quick start
 
 1. **Add your project.** Open uBench, choose **Add project** and select a local folder. Existing Git
