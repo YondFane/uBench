@@ -60,11 +60,11 @@ jobs:
           shared-key: desktop-${{ matrix.os }}-${{ runner.arch }}
           workspaces: |
             src-tauri -> target
-            crates/utermd-local -> target
+            crates/ubenchd-local -> target
           cache-bin: false
       - run: pnpm install --frozen-lockfile
       - name: Compile host test dependencies
-        run: cargo test --manifest-path crates/utermd-local/Cargo.toml --locked --no-run
+        run: cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked --no-run
       - name: Compile desktop test dependencies
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-run
       - name: Compile release dependencies without packaging

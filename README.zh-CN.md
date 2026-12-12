@@ -6,7 +6,7 @@
 
 uBench 是面向 Windows 与 macOS 的开发者工作台。按项目组织终端和编程 Agent，搜索代码、审阅 Git 变更，并在同一工作区查看 Java、Python 和前端任务的运行状态。
 
-已安装 uTerm 的用户可通过**设置 → 软件更新**升级。
+已有安装可通过**设置 → 软件更新**升级。
 
 **[下载 uBench](https://yondfane.github.io/uBench/?lang=zh-CN#download)** ·
 [探索官网](https://yondfane.github.io/uBench/?lang=zh-CN) · [English](README.md) ·
@@ -144,11 +144,11 @@ irm https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/in
 已安装 Node.js 22.13 或以上：
 
 ```sh
-npx @yondfane/uterm-install
+npx @yondfane/ubench-install
 ```
 
-也可以使用 `pnpm dlx @yondfane/uterm-install` 启动桌面安装器。全局安装 npm 包只管理 `uterm-install`
-命令，不会安装或卸载桌面应用。使用 `uterm-install --help` 查看选项。
+也可运行 `pnpm dlx @yondfane/ubench-install`。使用 `npx @yondfane/ubench-install --help`
+查看选项，不会启动安装器。全局安装 npm 包仅管理 `ubench-install` 命令。
 
 macOS 脚本安装至
 `~/Applications/uBench.app`，无需 sudo，也不会自动启动应用。已有安装请使用应用内更新。下载支持有限重试；稳定版源提供大小和 SHA-256 时可校验并复用缓存。
@@ -159,7 +159,8 @@ macOS 脚本安装至
 基于 **Tauri · React · TypeScript · Rust ·
 xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本的 Markdown 代码块使用 Lezer 进行语法着色。
 
-环境配置、命令、仓库布局、验证和发布步骤见[开发指南](docs/development.zh-CN.md)。贡献时请遵循
+配置完成后，运行 `pnpm ubench:dev`
+启动桌面应用。环境配置、命令、仓库布局、验证和发布步骤见[开发指南](docs/development.zh-CN.md)。贡献时请遵循
 [AGENTS.md](AGENTS.md)
 和[文档编写规范](docs/writing-rules.md)，使用项目的Prettier/rustfmt，提交前运行 `pnpm format` 与
 `pnpm format:check`。

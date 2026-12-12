@@ -120,7 +120,7 @@ app_bundle=uBench.app
 if [[ ! -d "$work/mount/$app_bundle" ]]; then app_bundle=uTerm.app; fi
 [[ -d "$work/mount/$app_bundle" && ! -L "$work/mount/$app_bundle" ]] || fail 'Missing application bundle. / 安装包缺少应用。'
 mkdir -p "$HOME/Applications"
-staging=$(mktemp -d "$HOME/Applications/.uterm-install.XXXXXX")
+staging=$(mktemp -d "$HOME/Applications/.ubench-install.XXXXXX")
 trap 'rm -rf "$staging"; cleanup' EXIT
 ditto "$work/mount/$app_bundle" "$staging/$app_bundle"
 check_install_location

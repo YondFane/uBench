@@ -7,7 +7,7 @@
 uBench is a desktop developer workbench for Windows and macOS. Organize terminals and coding agents
 by project, search and review changes, and keep Java, Python and frontend runs in view.
 
-If you already use uTerm, upgrade through **Settings → Software update**.
+For existing installations, use **Settings → Software update**.
 
 **[Download uBench](https://yondfane.github.io/uBench/?lang=en#download)** ·
 [Explore the website](https://yondfane.github.io/uBench/?lang=en) · [简体中文](README.zh-CN.md) ·
@@ -103,8 +103,8 @@ Claude Code and Codex skills and rules.
 Open **Project search** from the top bar. On macOS use `Cmd+Shift+F`, and on Windows or Linux use
 `Ctrl+Alt+F`. Search file contents or names in the current project or Worktree, filter by file
 pattern and see syntax highlighting in the matches and the read-only preview. Press Enter to open
-the selected line. Drag the title bar to move the dialog, the corner to resize it, or the divider
-to adjust the result and preview panes. [Project search guide](docs/features.md#project-search)
+the selected line. Drag the title bar to move the dialog, the corner to resize it, or the divider to
+adjust the result and preview panes. [Project search guide](docs/features.md#project-search)
 
 ![Project search for load_workspace, with highlighted Python matches and a line preview](site/media/project-search.png)
 
@@ -129,7 +129,8 @@ Open **Git history** to browse branches, commits and the selected commit's files
 panes. Select another branch to see which commits the current checkout contains.
 [Git history guide](docs/features.md#git-commit-history)
 
-Right-click a branch and choose **Merge into current branch…** to merge it into the current checkout.
+Right-click a branch and choose **Merge into current branch…** to merge it into the current
+checkout.
 
 Reset the current branch from a commit's menu, or review a protected force push from a local
 branch's menu.
@@ -179,12 +180,12 @@ irm https://raw.githubusercontent.com/YondFane/uBench/release/scripts/install/in
 With Node.js 22.13 or newer:
 
 ```sh
-npx @yondfane/uterm-install
+npx @yondfane/ubench-install
 ```
 
-`pnpm dlx @yondfane/uterm-install` also starts the desktop installer. A global npm installation
-manages the `uterm-install` command only, not the desktop app. Run `uterm-install --help` for
-options.
+You can also run `pnpm dlx @yondfane/ubench-install`. To see the options without starting the
+installer, run `npx @yondfane/ubench-install --help`. A global npm installation only manages the
+`ubench-install` command.
 
 The macOS script installs to `~/Applications/uBench.app` without sudo or launching the app. Existing
 installations are preserved; use in-app updates. Downloads support bounded retries and verified
@@ -196,10 +197,11 @@ cache reuse when the stable feed supplies size and SHA-256.
 Built with **Tauri · React · TypeScript · Rust · xterm.js**, with WebGL terminal rendering. The
 editor uses CodeMirror, with Lezer syntax highlighting for Notepad's Markdown code blocks.
 
-Start with the [development guide](docs/development.md) for setup, commands, repository layout,
-validation and releases. Follow [AGENTS.md](AGENTS.md) and the
-[documentation writing rules](docs/writing-rules.md) when contributing. Use the project's
-Prettier/rustfmt and run `pnpm format` and `pnpm format:check` before committing.
+Follow the [development guide](docs/development.md) to set up the project, then run
+`pnpm ubench:dev` to start the desktop app. The guide also covers repository layout, validation and
+releases. Follow [AGENTS.md](AGENTS.md) and the [documentation writing rules](docs/writing-rules.md)
+when contributing. Use the project's Prettier/rustfmt and run `pnpm format` and `pnpm format:check`
+before committing.
 
 ## License and feedback
 

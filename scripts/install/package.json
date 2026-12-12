@@ -1,11 +1,11 @@
 {
-  "name": "@yondfane/uterm-install",
+  "name": "@yondfane/ubench-install",
   "version": "0.1.1",
   "description": "Install the stable uBench desktop application for macOS and Windows",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "bin": {
-    "uterm-install": "cli.mjs"
+    "ubench-install": "cli.mjs"
   },
   "files": [
     "LICENSE",

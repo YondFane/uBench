@@ -21,7 +21,7 @@
       nativeDemoLabel: "uBench 30 秒截图导览",
       nativeDemoDownload: "下载截图导览视频",
       nativeDemoCaption: "五张截图均来自 Linux 桌面应用，使用本地 Harbor API 演示项目。",
-      getUterm: "下载 uBench",
+      getUBench: "下载 uBench",
       takeLook: "探索工作区",
       heroBaseline: "一个项目，一处工作现场。",
       workflowTitle: "切换视图，找到你的工作流。",
@@ -153,7 +153,7 @@
       nativeDemoDownload: "Download the screenshot tour video",
       nativeDemoCaption:
         "Five screens from the Linux desktop app with the local Harbor API sample project.",
-      getUterm: "Download uBench",
+      getUBench: "Download uBench",
       takeLook: "Explore the workspace",
       heroBaseline: "One project. One place to work.",
       workflowTitle: "A view for every part of the work.",
