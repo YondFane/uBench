@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { packagingPlan } from "../scripts/package.mjs";
+import windows from "../src-tauri/tauri.windows.conf.json" with { type: "json" };
+
+test("Windows upgrades request an icon refresh for the executable and the existing taskbar pin", () => {
+  const hooks = new URL(
+    windows.bundle.windows.nsis.installerHooks,
+    new URL("../src-tauri/", import.meta.url),
+  );
+  const postInstall = readFileSync(hooks, "utf8").match(
+    /!macro NSIS_HOOK_POSTINSTALL\b([\s\S]*?)!macroend/,
+  )?.[1];
+  assert.ok(postInstall);
+  const paths = [...postInstall.matchAll(/!insertmacro UBenchRefreshIcon "(.+)"/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(paths, [
+    "$INSTDIR\\${MAINBINARYNAME}.exe",
+    "$APPDATA\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\${PRODUCTNAME}.lnk",
+  ]);
+});
 
 test("packaging selects native installers and locks Cargo resolution", () => {
   assert.deepEqual(packagingPlan([], "darwin").args, [

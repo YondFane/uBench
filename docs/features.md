@@ -128,6 +128,9 @@ identifier `sh.uterm.desktop` carry updates to existing installs and data. On ma
 uses the original application path, which can be named `uTerm.app`. The Windows NSIS installer uses
 the original installation path and registry key and registers the installed app as uBench.
 
+After installation, the Windows NSIS installer asks Explorer to refresh the app icon and any
+existing taskbar pin at the default shortcut path. It leaves the pin and its position intact.
+
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
 manifests and verifies both channels, including the old repository URL, before marking the version
@@ -170,6 +173,11 @@ to a normal build; first runs and compiler changes can still require cold compil
 Shared formatting, documentation and JavaScript tests run on Linux alongside the three platform
 builds. Each platform runs native Rust and installer checks. All jobs use the validated tag commit,
 and publishing waits for their results.
+
+- An isolated Windows NSIS build passed. A test installer using a temporary shortcut sent refresh
+  notifications for the executable and the shortcut without changing the shortcut. With no shortcut,
+  it notified Windows only about the executable. The white U was confirmed on a live taskbar after a
+  manual refresh. Automatic redrawing after an in-place upgrade still needs a visual check.
 
 - Linux desktop validation checked the uBench window, workspace and Software update labels and
   loaded an existing workspace from the original storage key. Automated checks cover both macOS
