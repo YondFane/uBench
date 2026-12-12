@@ -1,20 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">uBench</title>
-  <defs>
-    <linearGradient id="tile" x1="0" x2=".92" y1="0" y2="1">
-      <stop stop-color="#24262b" />
-      <stop offset="1" stop-color="#121316" />
-    </linearGradient>
-    <linearGradient id="mark" x1="0" x2=".75" y1="0" y2="1">
-      <stop stop-color="#ff706b" />
-      <stop offset="1" stop-color="#ff454b" />
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14.5" fill="url(#tile)" />
-  <rect x="2.35" y="2.35" width="59.3" height="59.3" rx="14.2" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".7" />
+  <rect x="2" y="2" width="60" height="60" rx="12.5" fill="#111111" />
   <path
-    d="M14 16h9v22c0 5 3 8 9 8s9-3 9-8V22q0-2 2-3.6l9-7.4q1.3-.8 1.3 1v26c0 13.2-8.5 21-21.3 21S11 51 11 38V19q0-3 3-3Z"
-    transform="translate(0 1) scale(1 .94)"
-    fill="url(#mark)"
+    d="M14 16h10.3v18.6c0 4.1 3.4 7.4 7.7 7.4s7.7-3.3 7.7-7.4V20L50 13v21.6C50 45.2 42 53 32 53s-18-7.8-18-18.4Z"
+    fill="#ffffff"
   />
 </svg>

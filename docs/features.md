@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # uBench feature guide
@@ -59,8 +59,10 @@ links.
 `README.zh-CN.md` in feature coverage, downloads and workflow screenshots. The READMEs link to
 detailed guides for projects, search and files, Git, build and run, remote access and data.
 
-The desktop icon, README, website favicon and sharing card use a folded red U on a dark tile. The
-tray uses the same shape on a transparent background. A dot marks running tasks, a check marks
+The desktop icon, README, website favicon and sharing card use a white U on a black tile. The U has
+a diagonal cut at the top right and a rounded base.
+
+The tray uses the same shape on a transparent background. A dot marks running tasks, a check marks
 completion and a diamond marks tasks that need attention. The macOS menu bar tints the glyph and
 status marker to match its background. The Windows tray uses the system taskbar theme for the glyph
 and shows blue, green and amber status markers.
@@ -102,9 +104,9 @@ establish hosted Pages deployment or desktop runtime acceptance.
   widths. Website tests cover language switching, the illustrated tabs and palettes, installation
   tabs and release links. The screenshots and tour document the application using sample data.
 
-- The isolated Linux app loaded the new window icon. The Windows ICO and macOS ICNS sizes were
-  decoded, and backend tests on Linux verified all four tray silhouettes and both color palettes.
-  Native Windows and macOS tray checks are pending.
+- The isolated Linux app loaded the white-on-black window icon. Asset checks decoded all Windows ICO
+  and macOS ICNS sizes. Linux backend tests verified four distinct tray silhouettes and both color
+  palettes. Native Windows and macOS runtime checks for these icons are pending.
 
 ## Installation
 
