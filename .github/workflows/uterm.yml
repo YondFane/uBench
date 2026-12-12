@@ -47,12 +47,12 @@ jobs:
           shared-key: desktop-${{ matrix.os }}-${{ runner.arch }}
           workspaces: |
             src-tauri -> target
-            crates/utermd-local -> target
+            crates/ubenchd-local -> target
           cache-bin: false
       - run: pnpm install --frozen-lockfile
       - name: Check formatting
         run: pnpm format:check
-      - run: cargo test --manifest-path crates/utermd-local/Cargo.toml --locked
+      - run: cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked
       - run: pnpm docs:check
       - run: pnpm test
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked

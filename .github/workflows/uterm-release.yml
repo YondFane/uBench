@@ -139,12 +139,12 @@ jobs:
           shared-key: desktop-${{ matrix.os }}-${{ runner.arch }}
           workspaces: |
             src-tauri -> target
-            crates/utermd-local -> target
+            crates/ubenchd-local -> target
           cache-bin: false
       - run: pnpm install --frozen-lockfile
       - name: Test platform installer and release helpers
         run: node --experimental-strip-types --test tests/install.test.mjs tests/install-downloads.test.mjs tests/release.test.mjs
-      - run: cargo test --manifest-path crates/utermd-local/Cargo.toml --locked
+      - run: cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - name: Import Windows signing certificate
         if: runner.os == 'Windows'

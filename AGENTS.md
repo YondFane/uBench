@@ -40,7 +40,7 @@ These instructions apply to this repository. It is a self-contained Tauri deskto
   from outside it. Copy required shared files here with their license and origin.
 - `src/components/` holds React views; `src/lib/` holds state, settings, and pure
   logic. `src-tauri/src/` holds desktop commands and OS integration.
-- `crates/utermd-local/` owns PTYs, background sessions, replay, and agent hooks.
+- `crates/ubenchd-local/` owns PTYs, background sessions, replay, and agent hooks.
 - Keep the Tauri and host Cargo manifests/lockfiles separate. The host can be
   tested without compiling the WebView app. Keep package names and wire protocol
   stable unless a migration is explicitly required.

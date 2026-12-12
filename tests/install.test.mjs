@@ -126,6 +126,22 @@ test(
 );
 
 const { installerCommand, main } = await import("../scripts/install/cli.mjs");
+test("the uBench npm command displays help without launching the installer", () => {
+  const pkg = JSON.parse(readFileSync("scripts/install/package.json", "utf8"));
+  assert.equal(pkg.name, "@yondfane/ubench-install");
+  assert.deepEqual(pkg.bin, { "ubench-install": "cli.mjs" });
+  const result = spawnSync(
+    process.execPath,
+    [resolve("scripts/install", pkg.bin["ubench-install"]), "--help"],
+    {
+      encoding: "utf8",
+      windowsHide: true,
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Usage: ubench-install \[--help\]/);
+});
+
 test("npm entry point invokes bundled scripts without a shell and propagates failures", () => {
   assert.equal(installerCommand("darwin").command, "/bin/bash");
   const windows = installerCommand("win32", { SystemRoot: "C:\\Windows" });

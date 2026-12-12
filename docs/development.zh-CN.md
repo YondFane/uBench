@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # uBench 开发指南
@@ -39,10 +39,14 @@ macOS 需要 Xcode 命令行工具。
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm uterm:dev
+pnpm ubench:dev
 ```
 
-`pnpm dev` 仅启动浏览器前端预览；桌面文件、进程和系统集成需要运行 Tauri 应用。
+已有脚本仍可使用别名 `pnpm uterm:dev`。`pnpm dev`
+仅启动浏览器前端预览。桌面文件、进程和系统集成需要运行 Tauri 应用。
+
+Vite 和 TypeScript 监听模式会跳过 `src-tauri/`、`crates/` 和本地 `.qa-*.local/`
+目录。可将临时预览页面放在 `.qa-*.local/` 中，避免刷新开发窗口。
 
 ### 编辑与格式检查
 
@@ -127,7 +131,7 @@ SQL 包声明为直接依赖，不捆绑额外编辑器或表格框架。
 
 ### npm 包维护
 
-npm 安装器已发布为 `@yondfane/uterm-install`。维护者可在 `scripts/install` 目录运行
+npm 安装器包名为 `@yondfane/ubench-install`。维护者可在 `scripts/install` 目录运行
 `npm pack --dry-run` 检查包内容，确认后使用 `npm publish --access public` 发布。
 
 开发验证可直接运行 `node scripts/install/cli.mjs --help`。
@@ -136,7 +140,7 @@ npm 安装器已发布为 `@yondfane/uterm-install`。维护者可在 `scripts/i
 
 安装包下载支持有限重试；更新清单提供大小和 SHA-256 时，还支持断点续传及校验后复用完整缓存。旧清单仍可安装，但重新下载。
 
-缓存位于 Windows 的 `%LOCALAPPDATA%/uBench/installer-cache-v1` 或 macOS 的
+缓存位于 Windows 的 `%LOCALAPPDATA%/uTerm/installer-cache-v1` 或 macOS 的
 `~/Library/Caches/sh.uterm.desktop/installer-cache-v1`，最多保留四个文件，后续使用时清理超过七天的非当前文件。macOS 强制终止脚本后，确认没有安装器运行再移除缓存中的
 `installer.lock` 目录。
 
@@ -190,6 +194,7 @@ Redis 客户端关闭默认可选功能，TLS 复用现有 rustls/ring，凭据�
 
 ## 打包与发布
 
+[打包脚本](../packaging/README.md)提供 Windows 和 macOS 的计划预览、调试和发行包命令。
 `pnpm desktop:build` 在当前系统打包原生安装程序。运行 `pnpm desktop:build --help`
 查看安装包和目标平台选项。
 
@@ -206,8 +211,8 @@ Linux 公共检查和各平台打包任务使用经核验的同一个标签提�
 
 首次发布 `uBench-v*` 前，在 GitHub 将仓库改名为 `YondFane/uBench`，然后执行
 `git remote set-url origin https://github.com/YondFane/uBench.git` 更新本地远端，并验证
-`https://yondfane.github.io/uBench/`。保留旧仓库名供 GitHub 重定向，已安装的 uTerm 可借此访问旧更新通道。
-如果 npm 上的安装器仍按 `uTerm-v*` 拼接下载地址，先发布带新版脚本的 npm 包，再推进更新清单。
+`https://yondfane.github.io/uBench/`。保留旧仓库名供 GitHub 重定向，已安装的 uTerm 可借此访问旧更新通道。如果 npm 上的安装器仍按
+`uTerm-v*` 拼接下载地址，先发布带新版脚本的 npm 包，再推进更新清单。
 
 在 CI 中配置 `DESKTOP_UPDATER_PUBLIC_KEY`、`DESKTOP_UPDATER_PRIVATE_KEY` 和
 `DESKTOP_UPDATER_KEY_PASSWORD`。Windows 证书签名还使用 `DESKTOP_WINDOWS_CERT_P12` 和
@@ -237,7 +242,7 @@ Linux 公共检查和各平台打包任务使用经核验的同一个标签提�
 | `src/components/`        | React 视图                                |
 | `src/lib/`               | 状态、设置和纯逻辑                        |
 | `src-tauri/src/`         | 桌面命令和系统集成                        |
-| `crates/utermd-local/`   | 本地 PTY、输出回放和 Agent hooks          |
+| `crates/ubenchd-local/`  | 本地 PTY、输出回放和 Agent hooks          |
 | `components/database/`   | 内置 JDBC 进程源码/JAR 与固定组件下载目录 |
 | `tests/`                 | 前端和构建工具测试                        |
 | `scripts/`、`packaging/` | 构建、发布和文档工具                      |

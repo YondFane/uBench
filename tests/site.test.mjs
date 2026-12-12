@@ -49,6 +49,24 @@ test("website assets and anchors resolve under the GitHub Pages project prefix",
   dom.window.close();
 });
 
+test("the website and quick starts use the same installer as the npm package", (t) => {
+  const { name } = JSON.parse(readFileSync("scripts/install/package.json", "utf8"));
+  const { document } = setup(t);
+  assert.equal(document.querySelector("#install-npm code").textContent, `npx ${name}`);
+  for (const file of ["README.md", "README.en.md", "README.zh-CN.md"]) {
+    const guide = readFileSync(file, "utf8");
+    assert.ok(guide.includes(`npx ${name}\n`), file);
+    assert.ok(guide.includes(`pnpm dlx ${name}`), file);
+  }
+  for (const language of ["zh-CN", "en"]) {
+    assert.equal(document.documentElement.lang, language);
+    const preview = document.querySelector("#app-preview");
+    assert.match(preview.textContent, /~\/Projects\/uBench/);
+    assert.doesNotMatch(preview.textContent, /uterm/i);
+    document.querySelector("#language-toggle").click();
+  }
+});
+
 test("website language switching translates copy, metadata and labels with storage blocked", (t) => {
   const { document, window } = setup(t, { blockStorage: true });
   assert.equal(document.documentElement.lang, "zh-CN");
@@ -145,7 +163,7 @@ test("copy writes the selected command and reports clipboard failures visibly", 
   failed.document.querySelector("#copy-command").click();
   await tick();
   assert.match(failed.document.querySelector("#copy-status").textContent, /无法访问剪贴板/);
-  assert.equal(failed.window.getSelection().toString(), "npx @yondfane/uterm-install");
+  assert.equal(failed.window.getSelection().toString(), "npx @yondfane/ubench-install");
 });
 
 test("copy completion cannot label a different install tab as copied", async (t) => {

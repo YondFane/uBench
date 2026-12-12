@@ -37,7 +37,7 @@ export function installerCommand(platform, env = process.env) {
 export function main(args = process.argv.slice(2), platform = process.platform, run = spawnSync) {
   if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
     console.log(
-      "Usage: uterm-install [--help]\nInstall stable uBench for macOS or Windows x64. / 安装 macOS 或 Windows x64 稳定版 uBench。",
+      "Usage: ubench-install [--help]\nInstall stable uBench for macOS or Windows x64. / 安装 macOS 或 Windows x64 稳定版 uBench。",
     );
     return 0;
   }

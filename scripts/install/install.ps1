@@ -1,13 +1,13 @@
 & {
     $ErrorActionPreference = 'Stop'
-    function Get-UtermHash($Path) {
+    function Get-UBenchHash($Path) {
         $stream = [IO.File]::OpenRead($Path)
         $algorithm = [Security.Cryptography.SHA256]::Create()
         try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
         finally { $stream.Dispose(); $algorithm.Dispose() }
     }
-    function Get-UtermInstaller($Uri, $Path, $Hash, $Size) {
-        if ($Hash -and (Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).Length -eq $Size -and (Get-UtermHash $Path) -eq $Hash) { return }
+    function Get-UBenchInstaller($Uri, $Path, $Hash, $Size) {
+        if ($Hash -and (Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).Length -eq $Size -and (Get-UBenchHash $Path) -eq $Hash) { return }
         if ($Hash -and (Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).Length -ge $Size) { Remove-Item -LiteralPath $Path -Force }
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
             $started = [Diagnostics.Stopwatch]::StartNew()
@@ -18,7 +18,7 @@
                 $offset = if ($Hash -and (Test-Path -LiteralPath $Path)) { (Get-Item -LiteralPath $Path).Length } else { 0 }
                 if ($offset -gt $Size -and $Hash) { Remove-Item -LiteralPath $Path -Force; $offset = 0 }
                 $request = [Net.HttpWebRequest]::Create($Uri)
-                $request.UserAgent = 'uTerm-install'
+                $request.UserAgent = 'uBench-install'
                 $request.Timeout = 30000
                 $request.ReadWriteTimeout = 120000
                 if ($offset -gt 0) { $request.AddRange([long]$offset) }
@@ -45,7 +45,7 @@
                 if ($null -ne $expectedLength -and $offset -ne $expectedLength) { throw 'DOWNLOAD_NETWORK' }
                 if ($offset -eq 0) { throw 'DOWNLOAD_RESPONSE' }
                 if ($Hash -and $offset -lt $Size) { throw 'DOWNLOAD_NETWORK' }
-                if ($Hash -and (Get-UtermHash $Path) -ne $Hash) { throw 'DOWNLOAD_VERIFY' }
+                if ($Hash -and (Get-UBenchHash $Path) -ne $Hash) { throw 'DOWNLOAD_VERIFY' }
                 return
             }
             catch {
@@ -88,7 +88,7 @@
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $base = 'https://github.com/YondFane/uBench/releases/download'
     $legacyBase = 'https://github.com/YondFane/uTerm/releases/download'
-    $work = Join-Path ([IO.Path]::GetTempPath()) ('uterm-install-' + [Guid]::NewGuid().ToString('N'))
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('ubench-install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     $cacheLock = $null
     try {
@@ -104,7 +104,7 @@
         if ($version -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
             throw 'Invalid stable version. / 稳定版本号无效。'
         }
-        $installer = Join-Path $work 'uTerm-setup.exe'
+        $installer = Join-Path $work 'uBench-setup.exe'
         $artifact = $feed.installers.'windows-x86_64'
         $installerUrl = [string]$artifact.url
         if (-not $installerUrl) {
@@ -131,8 +131,8 @@
             }
         }
         Write-Host "Downloading uBench $version / 正在下载 uBench $version"
-        Get-UtermInstaller $installerUrl $installer $hash $size
-        $executable = Join-Path $work 'uTerm-setup.exe'
+        Get-UBenchInstaller $installerUrl $installer $hash $size
+        $executable = Join-Path $work 'uBench-setup.exe'
         if ($installer -ne $executable) { Copy-Item -LiteralPath $installer -Destination $executable }
         Write-Host 'Follow the installation wizard. / 请按照安装向导完成安装。'
         $process = Start-Process -FilePath $executable -Wait -PassThru

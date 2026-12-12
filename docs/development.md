@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # uBench development guide
@@ -29,8 +29,8 @@ Agent settings can install OpenCode, Claude, Codex, Gemini, Pi, MiniMax, Qwen Co
 iFlow CLI after confirmation using the local Node.js/npm installation. This requires internet access
 and permission to write npm's global prefix. Hermes uses its official platform installation script.
 
-Agent packages are optional and are not bundled with uBench; other programs can be installed manually
-and configured by executable path.
+Agent packages are optional and are not bundled with uBench; other programs can be installed
+manually and configured by executable path.
 
 Launch at login uses the Rust dependency `tauri-plugin-autostart` and can be toggled in Settings →
 General. No additional JavaScript dependency is required.
@@ -41,11 +41,14 @@ command-line tools.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm uterm:dev
+pnpm ubench:dev
 ```
 
-`pnpm dev` starts a browser-only frontend preview; desktop file, process and OS integrations require
-the Tauri app.
+`pnpm uterm:dev` remains an alias for existing scripts. `pnpm dev` starts a browser-only frontend
+preview. Desktop file, process and OS integrations require the Tauri app.
+
+Vite and TypeScript watch mode skip `src-tauri/`, `crates/` and local `.qa-*.local/` directories.
+Keep temporary preview pages there to avoid refreshing the development window.
 
 ### Editing and formatting
 
@@ -154,9 +157,9 @@ editor or grid framework is bundled.
 
 ### npm package maintenance
 
-The npm installer is published as `@yondfane/uterm-install`. Maintainers can run
-`npm pack --dry-run` in `scripts/install` to inspect the package, then publish with
-`npm publish --access public` when ready.
+The installer package is `@yondfane/ubench-install`. Maintainers can run `npm pack --dry-run` in
+`scripts/install` to inspect the package, then publish with `npm publish --access public` when
+ready.
 
 For development validation, run `node scripts/install/cli.mjs --help`.
 
@@ -165,14 +168,13 @@ For development validation, run `node scripts/install/cli.mjs --help`.
 Installer payloads support bounded retries. Feeds with installer size and SHA-256 also enable resume
 and verified complete-cache reuse; older feeds still install using fresh downloads.
 
-Caches are stored in `%LOCALAPPDATA%/uBench/installer-cache-v1` on Windows or
+Caches are stored in `%LOCALAPPDATA%/uTerm/installer-cache-v1` on Windows or
 `~/Library/Caches/sh.uterm.desktop/installer-cache-v1` on macOS, keeping up to four files and
 pruning inactive files older than seven days on subsequent use. After forcibly terminating the macOS
 script, confirm no installer is running before removing its cached `installer.lock` directory.
 
 Scripts live in `scripts/install/`; the remote commands read scripts from the `release` branch. You
-can also download installers manually from
-[Releases](https://github.com/YondFane/uBench/releases).
+can also download installers manually from [Releases](https://github.com/YondFane/uBench/releases).
 
 ## Project website
 
@@ -230,7 +232,8 @@ uses native system APIs.
 ## Packaging and releases
 
 `pnpm desktop:build` packages native installers on the current OS. Run `pnpm desktop:build --help`
-for bundle and target options.
+for bundle and target options. The [packaging wrappers](../packaging/README.md) provide dry-run,
+debug and release commands for Windows and macOS.
 
 Development builds use `sh.uterm.desktop.dev`; signed updater builds use `sh.uterm.desktop`.
 
@@ -248,11 +251,11 @@ Rust suites and installer and release-helper tests before packaging. Publishing 
 shared checks and every platform build to pass.
 
 Rename the repository to `YondFane/uBench` in GitHub before the first `uBench-v*` release. Update
-the local remote with `git remote set-url origin https://github.com/YondFane/uBench.git` and
-verify the Pages site at `https://yondfane.github.io/uBench/`. Keep the old repository name
-available for GitHub's redirect so installed uTerm clients can reach the legacy update channel.
-Publish the bundled npm installer with the updated scripts before advancing the feeds if the
-published npm package still constructs `uTerm-v*` download URLs.
+the local remote with `git remote set-url origin https://github.com/YondFane/uBench.git` and verify
+the Pages site at `https://yondfane.github.io/uBench/`. Keep the old repository name available for
+GitHub's redirect so installed uTerm clients can reach the legacy update channel. Publish the
+bundled npm installer with the updated scripts before advancing the feeds if the published npm
+package still constructs `uTerm-v*` download URLs.
 
 Configure `DESKTOP_UPDATER_PUBLIC_KEY`, `DESKTOP_UPDATER_PRIVATE_KEY` and
 `DESKTOP_UPDATER_KEY_PASSWORD` in CI. Windows certificate signing additionally uses
@@ -289,7 +292,7 @@ See [the release skill](../.agents/skills/uterm-release/SKILL.md) for the full p
 | `src/components/`        | React views                                                                     |
 | `src/lib/`               | State, settings and pure logic                                                  |
 | `src-tauri/src/`         | Desktop commands and OS integration                                             |
-| `crates/utermd-local/`   | Local PTYs, replay and Agent hooks                                              |
+| `crates/ubenchd-local/`  | Local PTYs, replay and Agent hooks                                              |
 | `components/database/`   | Bundled JDBC worker source/JAR and pinned component catalog                     |
 | `tests/`                 | Frontend and build-helper tests                                                 |
 | `scripts/`, `packaging/` | Build, release and documentation tools                                          |

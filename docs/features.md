@@ -34,8 +34,8 @@ updated: 2026-12-12
 
 ## Product scope
 
-uBench is a developer workbench for Windows and macOS. Local terminal and Agent processes run on
-the desktop, and SSH remote shells run on their servers.
+uBench is a developer workbench for Windows and macOS. Local terminal and Agent processes run on the
+desktop, and SSH remote shells run on their servers.
 
 The interface supports Simplified Chinese and English.
 
@@ -100,9 +100,10 @@ establish hosted Pages deployment or desktop runtime acceptance.
   and macOS runtime, authenticated agent sessions and remote services were outside the screenshot
   check.
 
-- The local Pages preview was checked in English and Simplified Chinese at desktop and narrow
-  widths. Website tests cover language switching, the illustrated tabs and palettes, installation
-  tabs and release links. The screenshots and tour document the application using sample data.
+- Local Chrome checks on Windows cover the uBench demo and npm command in English and Simplified
+  Chinese at 390 and 1380 px. Website tests compare both languages and all three README files with
+  the installer package name and check tab switching, palettes, copying and release links. The
+  screenshots and tour use sample data.
 
 - The isolated Linux app loaded the white-on-black window icon. Asset checks decoded all Windows ICO
   and macOS ICNS sizes. Linux backend tests verified four distinct tray silhouettes and both color
@@ -124,8 +125,8 @@ GitHub's repository rename redirect carries requests from `YondFane/uTerm` to th
 
 To upgrade from uTerm, use **Settings → Software update**. The update channel and application
 identifier `sh.uterm.desktop` carry updates to existing installs and data. On macOS, the updater
-uses the original application path, which can be named `uTerm.app`. The Windows NSIS installer
-uses the original installation path and registry key and registers the installed app as uBench.
+uses the original application path, which can be named `uTerm.app`. The Windows NSIS installer uses
+the original installation path and registry key and registers the installed app as uBench.
 
 The workflow creates a release draft to verify Contents write access, stages the signed bundles and
 validates their signatures. It verifies the versioned downloads before advancing the stable
@@ -147,7 +148,7 @@ protection or unresolved conflicts leave synchronization explicitly incomplete.
 #### Build dependency caches
 
 PR/branch CI and stable-release jobs cache the pnpm store and Cargo dependencies, including compiled
-dependencies under both `src-tauri/target` and `crates/utermd-local/target`. Rust debug/test and
+dependencies under both `src-tauri/target` and `crates/ubenchd-local/target`. Rust debug/test and
 release artifacts remain separate. Cargo cache keys account for the runner image, CPU architecture,
 Rust compiler, build environment and both workspaces' manifests/lockfiles; pnpm keys include the OS,
 architecture, pnpm major version and `pnpm-lock.yaml`.
@@ -171,9 +172,9 @@ builds. Each platform runs native Rust and installer checks. All jobs use the va
 and publishing waits for their results.
 
 - Linux desktop validation checked the uBench window, workspace and Software update labels and
-  loaded an existing workspace from the original storage key. Automated checks cover both
-  macOS bundle names and the existing signed update feed. Windows and macOS still need
-  native upgrade validation from an installed uTerm release.
+  loaded an existing workspace from the original storage key. Automated checks cover both macOS
+  bundle names and the existing signed update feed. Windows and macOS still need native upgrade
+  validation from an installed uTerm release.
 
 - Linux fixture checks cover the signed bundles, platform manifest URLs, Minisign verification,
   authenticated downloads for private repositories and anonymous downloads for public repositories.
@@ -211,14 +212,15 @@ The remote commands fetch the installation scripts from the public `release` bra
 
 ### npm installation command
 
-The standalone npm package in `scripts/install` exposes `uterm-install` through npx, pnpm dlx or a
-global installation. Node.js 22.13 or newer is required.
+With Node.js 22.13 or newer, run `npx @yondfane/ubench-install` or
+`pnpm dlx @yondfane/ubench-install`. To check the options without installing the app, run
+`npx @yondfane/ubench-install --help`.
 
 It invokes the bundled platform script with separate arguments and no shell interpolation,
 preserving installer exit status. Help and invalid arguments never start installation.
 
-There are no install lifecycle hooks; installing/removing the npm package only manages the command,
-not the desktop application. The package is published on npm as `@yondfane/uterm-install`.
+The package in `scripts/install` has no install hooks. Installing or removing it globally only
+manages the `ubench-install` command. Existing scripts can still use `@yondfane/uterm-install`.
 
 #### Installer checks and pending acceptance
 
@@ -229,13 +231,14 @@ not the desktop application. The package is published on npm as `@yondfane/uterm
   malformed versions, download failure and existing-install protection.
 
 - The npm entry test covers platform dispatch, separate arguments, help, invalid input and failure
-  exit status. A locally packed tarball passes both npm exec and pnpm dlx help smoke tests on macOS;
-  npm pack confirms both platform scripts are included.
+  exit status. Windows checks verified that the public `@yondfane/ubench-install@0.1.1` archive
+  matched the locally packed file byte for byte, including both platform scripts. Both npx and pnpm
+  dlx displayed help for the local and published packages. The original npm command also displayed
+  help.
 
-- The published npm 0.1.0 package also passes npx and pnpm dlx help checks. These tests do not
-  download or install an application.
-
-- Actual macOS installation and Windows PowerShell/runtime acceptance remain unverified.
+- A Windows PowerShell test with a loopback server and a test executable verified retries, resuming
+  downloads, cache reuse, corruption rejection and fallback to the earlier feed. These checks did
+  not install the desktop app. End-to-end installation on Windows and macOS remains unverified.
 
 ## Workspaces and sessions
 
@@ -477,9 +480,10 @@ retains its existing mouse behavior. Close failures remain visible and retain th
 
 ### Active project tree
 
-**Active** shows complete project trees for projects with open terminal or Agent sessions, standalone
-builds or dependency installs. Activity in a Worktree also counts. **All** shows active projects
-across workspaces. **Projects and sessions** shows active projects in the current workspace.
+**Active** shows complete project trees for projects with open terminal or Agent sessions,
+standalone builds or dependency installs. Activity in a Worktree also counts. **All** shows active
+projects across workspaces. **Projects and sessions** shows active projects in the current
+workspace.
 
 - Projects with a running Java, Python or frontend launch appear in the bottom panel's **Running
   tasks** list, outside the regular workspace trees. Open sessions and standalone builds or installs
@@ -513,8 +517,8 @@ Right Arrow to expand it. Use Up or Down to select a destination and Left Arrow 
 - Moving changes workspace membership only, preserving project files and sessions. New Worktree
   remains in the project menu; New terminal and Refresh Worktrees are not offered there.
 
-- Create terminals through the toolbar, welcome page or shortcuts. Logical workspaces load
-  Worktrees with their projects. Clipboard failures remain visible.
+- Create terminals through the toolbar, welcome page or shortcuts. Logical workspaces load Worktrees
+  with their projects. Clipboard failures remain visible.
 
 ### Directory workspaces
 
@@ -1505,7 +1509,8 @@ colors apply to the local Git file tree.
 
 ### Opening changed files
 
-In **Commit details → Changed files**, middle-click a file to open its current working copy in the editor. Left-click to view the commit diff.
+In **Commit details → Changed files**, middle-click a file to open its current working copy in the
+editor. Left-click to view the commit diff.
 
 In **Git → Changes**, middle-click a file to open its current contents in a file tab. You can also
 right-click and choose **Open file**. Left-click opens the diff in the central workspace. If the
@@ -1552,7 +1557,9 @@ In Git → Changes, right-click a file in Staged or Working directory (or focus 
 Shift+F10), choose Roll back file, review the path and confirm. This restores both the file's staged
 and working changes to HEAD.
 
-- **Select All** checks every selectable file, including collapsed groups. For a file with two versions, it keeps your choice or defaults to the staged version. **Deselect all** clears the selection.
+- **Select All** checks every selectable file, including collapsed groups. For a file with two
+  versions, it keeps your choice or defaults to the staged version. **Deselect all** clears the
+  selection.
 - To roll back several files, check them under **Changes** and choose **Roll back selected** in the
   header. Review the file list and choose **Confirm rollback**. The action uses the same rollback
   rules for each checked file and keeps unchecked files and the commit message draft.
@@ -1672,11 +1679,11 @@ Use a reference's context menu for these operations:
 - **New branch** creates from the selected reference, selects the new branch and previews its
   history without switching the checkout. **Rename branch** changes only its local name and retains
   its upstream; another Worktree's occupied branch cannot be renamed.
-- **Delete branch…** asks for confirmation before removing the selected local branch. Git checks
-  for commits absent from its upstream when available and uses HEAD otherwise. If Git reports
-  unmerged commits, choose **Cancel** to keep the branch or **Force delete branch** to proceed.
-  Commits reachable only from that branch may be lost. Both actions protect branches checked out in
-  any Worktree. If history was showing the deleted branch, it switches to the current checkout.
+- **Delete branch…** asks for confirmation before removing the selected local branch. Git checks for
+  commits absent from its upstream when available and uses HEAD otherwise. If Git reports unmerged
+  commits, choose **Cancel** to keep the branch or **Force delete branch** to proceed. Commits
+  reachable only from that branch may be lost. Both actions protect branches checked out in any
+  Worktree. If history was showing the deleted branch, it switches to the current checkout.
 - **Set upstream**, **Change upstream** and **Unset upstream** manage a local branch's tracking
   relationship. Choose the remote and target branch name to set or replace it.
 - **Update branch** fetches from the selected local branch's upstream and fast-forwards it. On a
@@ -1734,9 +1741,9 @@ failed update identifies the originating checkout after leaving it. Native macOS
 verification of this interaction is pending.
 
 The Linux desktop checks cover the confirmation dialog, cancellation, a fast-forward from a fetched
-remote branch, a local merge commit, preservation of uncommitted changes, and conflict guidance
-that stays visible until the merge ends. Git tests also verify rejection when the current branch tip
-has changed. Native macOS and Windows merge verification is pending.
+remote branch, a local merge commit, preservation of uncommitted changes, and conflict guidance that
+stays visible until the merge ends. Git tests also verify rejection when the current branch tip has
+changed. Native macOS and Windows merge verification is pending.
 
 #### Branch deletion checks
 
@@ -1997,15 +2004,15 @@ Right arrows to resize or Home and End to reach the limits. Double-click a divid
 default widths.
 
 Select a commit to see its changed files, full message, hash, author and time on the right. Changed
-files default to a collapsible directory tree for single and multiple commits. Folder rows show
-file counts and combine single-child directory chains. The view button in **Commit details**
-switches between tree and list for the current app session. File navigation in the diff follows
-the selected view's order.
+files default to a collapsible directory tree for single and multiple commits. Folder rows show file
+counts and combine single-child directory chains. The view button in **Commit details** switches
+between tree and list for the current app session. File navigation in the diff follows the selected
+view's order.
 
 Hold Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on
-Windows and Linux and click to add or remove individual commits. The right pane combines the selected
-commits' files and keeps each commit's details below. Click a file to compare its state before the
-earliest selected change with its state after the latest selected change.
+Windows and Linux and click to add or remove individual commits. The right pane combines the
+selected commits' files and keeps each commit's details below. Click a file to compare its state
+before the earliest selected change with its state after the latest selected change.
 
 The combined view merges repeated edits and consecutive renames. A file disappears when the selected
 changes restore its original state. The view includes only files touched by the selected commits.
@@ -2025,13 +2032,13 @@ oversized history page displays an error and can be read in the terminal with `g
 #### History search and filters
 
 Use the toolbar above the commit list to search commit messages or hashes. Search ignores case by
-default. Use the adjacent buttons for regular expressions or case-sensitive matching. Enter runs
-the search immediately.
+default. Use the adjacent buttons for regular expressions or case-sensitive matching. Enter runs the
+search immediately.
 
 Choose a branch to preview it, or clear the branch filter to search across local and remote-tracking
 branches. Combine author name or email, an inclusive date range in the interface time zone, and
-repository-relative file or directory paths. Enter one path per line. A commit can match any of
-the paths. The **Filter commits** menu groups these controls when the history pane is narrow.
+repository-relative file or directory paths. Enter one path per line. A commit can match any of the
+paths. The **Filter commits** menu groups these controls when the history pane is narrow.
 
 Scroll near the end of the commit list to automatically load or search older commits. If the current
 results do not fill the list, the search continues automatically. Refresh rereads the local Git
@@ -2150,11 +2157,11 @@ current file in all three views. Alt+← and Alt+→ switch to the previous or n
 list. On macOS, use Option in place of Alt. Hover over the toolbar navigation buttons to see their
 shortcuts.
 
-Click a line in a text diff and choose **Jump to Source** from the toolbar to open the working
-copy at the corresponding line. With no line clicked, the command uses the current scroll
-position. Use Command+↓ on macOS or Ctrl+↓ on Windows and Linux while the diff has focus. For
-staged and historical versions, the editor adjusts the line to account for changes in the
-working tree. Jump to Source is unavailable for binary diffs and files deleted by the change.
+Click a line in a text diff and choose **Jump to Source** from the toolbar to open the working copy
+at the corresponding line. With no line clicked, the command uses the current scroll position. Use
+Command+↓ on macOS or Ctrl+↓ on Windows and Linux while the diff has focus. For staged and
+historical versions, the editor adjusts the line to account for changes in the working tree. Jump to
+Source is unavailable for binary diffs and files deleted by the change.
 
 Use the workspace tabs to switch between the Git comparison and the opened source file. The editor
 keeps its position and unsaved edits during the switch.
@@ -2164,11 +2171,10 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
-Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar
-or Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and
-change markers stay in place, and unified diff shows both old and new line numbers. Side-by-side
-diff keeps paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel
-is open.
+Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar or
+Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and change
+markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
+paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel is open.
 
 Added and removed lines use green and red backgrounds and bold `+` and `−` markers in all three diff
 views. When two lines have similar content, a stronger highlight and underline mark the specific
@@ -2191,8 +2197,8 @@ remains resizable in central display mode.
   cursor and scroll position. Automated tests cover draft retention during the switch, staged line
   mapping and navigation from deleted lines. Native macOS and Windows checks are pending.
 
-- A real Git fixture verifies the first and last unchanged lines across working, staged, branch
-  and commit diffs. It also verifies that compact fallback retains a change near the end of a large
+- A real Git fixture verifies the first and last unchanged lines across working, staged, branch and
+  commit diffs. It also verifies that compact fallback retains a change near the end of a large
   file. An isolated Linux desktop verifies scrolling from the beginning to the end of a linked
   commit diff, jumping between changes and switching to compact context. Native macOS and Windows
   checks of full-file context are pending.
@@ -2494,8 +2500,8 @@ current root leave the button disabled.
 
 Linux component checks cover nested paths, one-level expansion, collapse, missing files, keyboard
 focus, and cancellation when the root changes. An isolated Tauri window verified the toolbar and
-file navigation with a temporary project in dark and light themes. All six buttons were visible
-in the default narrow light panel. macOS and Windows native acceptance is pending.
+file navigation with a temporary project in dark and light themes. All six buttons were visible in
+the default narrow light panel. macOS and Windows native acceptance is pending.
 
 ### Automatic file-tree refresh
 
@@ -3019,8 +3025,8 @@ draft, including changes you have yet to save. Switching back keeps the editor a
 **Save** and **Compare** are available in Preview. Images display their alternative text, and HTTP
 or HTTPS links open in the browser when clicked.
 
-**History** opens previews for restores and creation reversals. Deletion also opens a preview. uBench
-checks the current version when applying each operation. Backups are kept under
+**History** opens previews for restores and creation reversals. Deletion also opens a preview.
+uBench checks the current version when applying each operation. Backups are kept under
 `agent-config/history` in the application's local data directory. Skill files are treated as data
 throughout the workflow. Editable files can be up to 2 MiB, and a whole skill can contain up to
 5,000 entries and 200 MiB.
@@ -3048,10 +3054,18 @@ Windows and macOS interactive checks remain pending.
 
 ## Run panel and frontend scripts
 
-Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the Java, Python or Frontend icon at the top of the left pane to switch types. The selected icon uses its language colors and the others stay bright white. The stop button on the right stops every running service in the current list across workspaces. The project or Worktree remembers its last selected type during the session. Switching Java task logs skips saving an unchanged configuration. If another project was saved, pending edits can use the latest revision after checking the current project and global settings. Switching projects or Worktrees in the sidebar keeps the run panel open and shows the destination directory. The run panel opens below the project list, editor and inspector at 40% of the window height.
-Click the highlighted launcher again or use the close button to hide it. Drag its top edge to
-resize, double-click the edge for the default height or use the expand and restore buttons. With the
-divider focused, use the Up and Down arrows to resize, Home for the minimum and End for the maximum.
+Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the
+Java, Python or Frontend icon at the top of the left pane to switch types. The selected icon uses
+its language colors and the others stay bright white. The stop button on the right stops every
+running service in the current list across workspaces. The project or Worktree remembers its last
+selected type during the session. Switching Java task logs skips saving an unchanged configuration.
+If another project was saved, pending edits can use the latest revision after checking the current
+project and global settings. Switching projects or Worktrees in the sidebar keeps the run panel open
+and shows the destination directory. The run panel opens below the project list, editor and
+inspector at 40% of the window height. Click the highlighted launcher again or use the close button
+to hide it. Drag its top edge to resize, double-click the edge for the default height or use the
+expand and restore buttons. With the divider focused, use the Up and Down arrows to resize, Home for
+the minimum and End for the maximum.
 
 Choose **Configure** in the run panel to open a centered dialog for the selected project or
 Worktree. Edit launch settings or use Maven build goals, Python re-detection and frontend dependency
@@ -3062,13 +3076,15 @@ to dismiss the dialog and return focus to **Configure**.
 Files, Git, GitHub and Working directory open from the right rail. While the run panel is open, you
 can continue working in the editor or terminal and open Git diffs above it.
 
-- When the selected project or Worktree supports the language, choose its type to open its
-  run panel. Use **Run** in the panel or the configuration dialog to start the task.
+- When the selected project or Worktree supports the language, choose its type to open its run
+  panel. Use **Run** in the panel or the configuration dialog to start the task.
 
-- All three type icons are available while project detection runs and for unsupported types. **Configure** and **Run** require a matching project or Worktree.
+- All three type icons are available while project detection runs and for unsupported types.
+  **Configure** and **Run** require a matching project or Worktree.
 
-The button background indicates the open panel. A green dot indicates a live launch of any supported type
-in any workspace. Standalone builds and dependency installs do not light the toolbar run buttons.
+The button background indicates the open panel. A green dot indicates a live launch of any supported
+type in any workspace. Standalone builds and dependency installs do not light the toolbar run
+buttons.
 
 Detection enables Java for a root `pom.xml`, Frontend for a root `package.json` and Python for
 Python manifests or `.py` sources. Python scanning skips dependencies, virtual environments and
@@ -3076,11 +3092,11 @@ build output, visits at most 2,000 entries and descends four directory levels. S
 directory for sources outside that range. Detection reads files and refreshes on window focus and
 every five seconds. Switching projects ignores a previous directory's pending result.
 
-The left side of the bottom run panel lists running launches of the selected type across workspaces, grouped by project
-or Worktree. Select a task to switch the log on the right while the editor and workspace above stay
-in place. The context menu offers Open, Restart and Stop. A task leaves the list after exit, and
-its output remains in the run panel's task history. A failed status read keeps the last confirmed
-list until the next successful read.
+The left side of the bottom run panel lists running launches of the selected type across workspaces,
+grouped by project or Worktree. Select a task to switch the log on the right while the editor and
+workspace above stay in place. The context menu offers Open, Restart and Stop. A task leaves the
+list after exit, and its output remains in the run panel's task history. A failed status read keeps
+the last confirmed list until the next successful read.
 
 Each language and directory retains its configuration and log view during the app session. Closing
 the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
@@ -3116,10 +3132,10 @@ rejected by the host. A running install blocks other frontend launches for that 
 ### Validation and limits
 
 Linux component checks cover dock selection by project and Worktree, preserving the editor and
-inspector, keyboard resizing, draft-safe closing, run list navigation, frontend launch
-arguments, operation guards, URL extraction and restart. Host tests cover package metadata,
-package-manager precedence, escaped package paths and task concurrency. A Linux regression test uses
-a simulated Homebrew layout and starts an npm shim that resolves Node.js through the task's PATH.
+inspector, keyboard resizing, draft-safe closing, run list navigation, frontend launch arguments,
+operation guards, URL extraction and restart. Host tests cover package metadata, package-manager
+precedence, escaped package paths and task concurrency. A Linux regression test uses a simulated
+Homebrew layout and starts an npm shim that resolves Node.js through the task's PATH.
 
 An isolated Linux desktop verifies the dock with a temporary Git project in wide dark and narrow
 light layouts. It opens all three launchers, checks the default height, drags the divider, expands
@@ -3178,11 +3194,11 @@ until the host confirms exit. Other running projects keep it lit.
 Each language and project keeps its own run panel state. Switching projects retains existing drafts
 and tasks.
 
-Right-click a run icon to open its running-project list. Each entry shows the task name and
-project root; choose one to switch to its project or Worktree, including in another workspace, and
-open the matching run panel. Only live run tasks appear, excluding standalone builds and completed
-history. The list refreshes every 1.5 seconds while open, reports empty or failed reads, and retries
-failed reads automatically. Arrow keys navigate, Enter selects and Escape returns focus to the icon;
+Right-click a run icon to open its running-project list. Each entry shows the task name and project
+root; choose one to switch to its project or Worktree, including in another workspace, and open the
+matching run panel. Only live run tasks appear, excluding standalone builds and completed history.
+The list refreshes every 1.5 seconds while open, reports empty or failed reads, and retries failed
+reads automatically. Arrow keys navigate, Enter selects and Escape returns focus to the icon;
 Shift+F10 also opens the list. Re-add a removed project before selecting its running task from this
 list.
 
@@ -3362,8 +3378,8 @@ reports the existing upgrade instruction while its running tasks remain accessib
 Java, Python and frontend logs use the selected terminal palette. Common uncolored output gets
 highlights for log levels, exceptions and HTTP or HTTPS addresses. Timestamps and Spring Boot
 process and logger details are muted. Program-supplied ANSI colors and copied log text are
-preserved, and the same highlighting applies to retained logs. Change the palette under
-**Settings → Appearance** to update the colors while tasks keep running.
+preserved, and the same highlighting applies to retained logs. Change the palette under **Settings →
+Appearance** to update the colors while tasks keep running.
 
 Task log replay shows the most recent retained text when the host snapshot ends in a blank screen
 after a terminal resize. Reopening the panel or switching task history does not require new output
@@ -3534,9 +3550,9 @@ installer.
 
 ### Configuration, logs and task lifetime
 
-Each project root, including each Worktree, saves one run configuration in uBench's application data.
-Atomic saves check revisions. A failed or conflicting save retains the draft and existing file;
-**Check again** refreshes detection without replacing edits or accepting a newer revision. Use
+Each project root, including each Worktree, saves one run configuration in uBench's application
+data. Atomic saves check revisions. A failed or conflicting save retains the draft and existing
+file; **Check again** refreshes detection without replacing edits or accepting a newer revision. Use
 **Reload saved configuration** explicitly after a conflict. Saves and task preparation block panel
 switching and repeated actions. SSH, Redis and database views retain the hidden local draft.
 
@@ -4764,13 +4780,13 @@ reserve space for the native buttons in the adjacent toolbar.
 
 The macOS menu bar provides the same commands as the application controls and command palette.
 
-- **uBench** opens Settings, Agent configuration and About, with the standard Services, Hide and Quit
-  actions. **File** adds projects, opens terminals or chats, quickly opens files and closes the
+- **uBench** opens Settings, Agent configuration and About, with the standard Services, Hide and
+  Quit actions. **File** adds projects, opens terminals or chats, quickly opens files and closes the
   current session, file or workbench. Close Window hides the window and keeps sessions running.
 
 - **Edit** provides native undo, redo, cut, copy, paste and select-all actions for the focused
-  control. **View** opens the command palette, toggles the sidebar and inspector tools
-  and searches the project.
+  control. **View** opens the command palette, toggles the sidebar and inspector tools and searches
+  the project.
 
 - **Session** switches to the previous or next session, or selects one by workspace and project, SSH
   connection or standalone session type. It also provides splitting, pane focus, zoom, Ungroup,
@@ -4915,8 +4931,8 @@ visible, and action tooltips and accessible names are retained.
 ### Inspector visibility in workbenches
 
 Database and Redis workbenches hide the project inspector and its layout column. Returning to a
-project restores the inspector on the right. GitHub falls back to Files when the
-workbench clears project selection.
+project restores the inspector on the right. GitHub falls back to Files when the workbench clears
+project selection.
 
 #### Inspector visibility checks
 
@@ -4951,7 +4967,8 @@ focus, including in both themes. Drag either divider to resize its panel.
 
 The project sidebar highlights at 72 px or less, and the inspector highlights at 30 px or less. Both
 collapse on pointer release. Drag the inspector divider to the right to narrow it. Use Left and
-Right to adjust its width and Enter or double-click to reset it. The inspector defaults to 17.5% of the available workspace width, subject to its layout limits.
+Right to adjust its width and Enter or double-click to reset it. The inspector defaults to 17.5% of
+the available workspace width, subject to its layout limits.
 
 - Dragging back above the threshold while holding cancels the snap. The inspector checks this
   threshold before applying its minimum width, remembers the current panel and reopens through its
@@ -4967,14 +4984,13 @@ Right to adjust its width and Enter or double-click to reset it. The inspector d
 
 #### Validation and limits
 
-- Focused sidebar and inspector layout tests pass, together with repository
-  formatting, documentation checks, TypeScript/production build and an isolated macOS desktop build.
-  The production build retains its existing large-chunk warning.
+- Focused sidebar and inspector layout tests pass, together with repository formatting,
+  documentation checks, TypeScript/production build and an isolated macOS desktop build. The
+  production build retains its existing large-chunk warning.
 
 - Native macOS QA (`sh.uterm.desktop.qa.panelhover`) verifies matching dark-theme divider
-  highlights, inspector resizing, drag collapse and reopen hints with
-  the previous width restored. Windows/Linux runtime acceptance of these divider styles remains
-  pending.
+  highlights, inspector resizing, drag collapse and reopen hints with the previous width restored.
+  Windows/Linux runtime acceptance of these divider styles remains pending.
 
 ### Panel keyboard shortcuts
 
@@ -5018,8 +5034,8 @@ settings and restored defaults use the same navigation layout.
   shortcuts. The color persists across restarts, renaming and moving to another workspace.
 
 - Hover over a color group heading, or reach it with the keyboard, to reveal **Clear all marks**.
-  Use it to clear that group's color from its projects across workspaces, including while the
-  group is collapsed. The empty group disappears.
+  Use it to clear that group's color from its projects across workspaces, including while the group
+  is collapsed. The empty group disappears.
 
 - **All** places **Pinned**, **Active** and **Git changes** below the color groups, in that order.
   Each list can be collapsed and appears when it has entries. **Pinned** includes pinned projects
@@ -5184,10 +5200,9 @@ navigation rail and right tool rail.
 - The frontend suite passed 390 tests with 10 skipped. Source formatting, TypeScript, localization,
   documentation and the production frontend and isolated Linux desktop builds passed.
 
-- Compact-header validation on macOS: focused sidebar and inspector checks, repository
-  formatting, TypeScript/production frontend build and an isolated desktop build pass. The
-  production build retains its large-chunk warning; tests report an occupied Vite WebSocket port
-  without failures.
+- Compact-header validation on macOS: focused sidebar and inspector checks, repository formatting,
+  TypeScript/production frontend build and an isolated desktop build pass. The production build
+  retains its large-chunk warning; tests report an occupied Vite WebSocket port without failures.
 
 - Native QA (`sh.uterm.desktop.qa.compacttitlebar`) uses the real App with temporary workspace data
   and simulated desktop responses to verify aligned headers in Black/Paper themes, the workspace
@@ -5226,10 +5241,9 @@ remained stable for 120 ms. Existing output is consumed before fitting. During a
 may clip the old grid or temporarily leave extra space until fitting finishes.
 
 Sidebar and inspector drags follow the latest pointer position once per display frame and commit the
-final width on release. Task output and activity indicators continue updating during the drag.
-The dividers support collapse highlighting and keyboard resizing.
-Cancelling a drag clears the highlight without hiding the panel; a navigation sidebar returns to its
-previous width and collapsed state.
+final width on release. Task output and activity indicators continue updating during the drag. The
+dividers support collapse highlighting and keyboard resizing. Cancelling a drag clears the highlight
+without hiding the panel; a navigation sidebar returns to its previous width and collapsed state.
 
 The host processes one resize at a time and retains only the latest pending size. Replaying a
 session keeps its saved dimensions until replay completes; closing or reconnecting drops pending
@@ -5239,9 +5253,9 @@ resizes for the old attachment. Resize errors remain visible in the session.
 
 - App regressions cover frame coalescing without session rerenders on pointer movement, task-state
   updates during a drag, the final release position, cancellation, unmount cleanup, collapse hints,
-  and navigation-rail reopening. A 60-move regression produces 60 extra
-  session renders with the previous implementation and none during pointer movement with the current
-  implementation; pointer-down, release and task-state changes still render normally.
+  and navigation-rail reopening. A 60-move regression produces 60 extra session renders with the
+  previous implementation and none during pointer movement with the current implementation;
+  pointer-down, release and task-state changes still render normally.
 
 - The frontend/build-helper suite passes (274 passed, ten optional/platform checks skipped), along
   with repository formatting, localization, TypeScript/production build, documentation checks,
@@ -5270,8 +5284,8 @@ resizes for the old attachment. Resize errors remain visible in the session.
   testing; acceptance of that OpenCode scenario remains incomplete.
 
 - The complete frontend/build-helper suite passes (273 passed, 11 optional/platform checks skipped),
-  including the workspace-layout App regression. Vite's WebSocket-port and large-chunk warnings remain.
-  Linux runtime acceptance remains pending; macOS panel-drag checks are described above.
+  including the workspace-layout App regression. Vite's WebSocket-port and large-chunk warnings
+  remain. Linux runtime acceptance remains pending; macOS panel-drag checks are described above.
 
 ### Error-banner timing
 
@@ -5589,9 +5603,12 @@ byte-verification fallback.
 
 ### Source layout
 
-React components live in `src/components/`; state and pure logic in `src/lib/`; Tauri commands in
-`src-tauri/src/`; PTYs, replay and hooks in `crates/utermd-local/`. The backend and session service
-use separate Cargo manifests and lockfiles.
+React components live in `src/components/`, state and pure logic in `src/lib/`, and Tauri commands
+in `src-tauri/src/`. The `utermd-local` package in `crates/ubenchd-local/` handles PTYs, replay and
+hooks. The backend and session service use separate Cargo manifests and lockfiles.
+
+Run `pnpm ubench:dev` for the desktop app. Vite and TypeScript watch mode ignore local QA output
+under `.qa-*.local/` at the repository root.
 
 - `src/App.tsx` coordinates workbench selection through named view-transition handlers and the
   editor's save/discard/cancel guard. Components retain their own domain forms and drafts.
@@ -5599,7 +5616,7 @@ use separate Cargo manifests and lockfiles.
   `FilePanel` owns the file rows and file operations.
 - `src-tauri/src/java.rs` separates configuration, environment detection and native launch planning.
   `java_components.rs` coordinates verified downloads, cached archives and installation.
-- `crates/utermd-local/src/tasks.rs` validates launch steps and resolves generated JARs before
+- `crates/ubenchd-local/src/tasks.rs` validates launch steps and resolves generated JARs before
   execution. `daemon.rs` owns task identity, snapshots and bounded replay history.
 
 ## Validation and limits
@@ -5625,11 +5642,14 @@ publication; native platform acceptance remains as recorded below.
   rustfmt installation; Prettier configuration resolution verifies LF source files and CRLF batch
   files.
 
-- Automated validation on Windows passes the complete frontend/build-helper suite (292 passed, 11
-  optional/platform checks skipped), 112 backend tests (nine optional checks ignored) and 38
-  local-session service tests (two optional installed-CLI checks ignored). Frozen dependency
-  installation, repository-wide formatting, localization, documentation and TypeScript/production
-  build pass.
+- Windows checks passed in a clean copy of the project with 419 frontend and build-helper tests and
+  12 optional or platform-specific skips. The backend passed 200 tests with 10 ignored. The session
+  service passed 59 tests with three optional checks ignored. Frozen dependency installation,
+  formatting, localization, documentation, TypeScript and the production build passed.
+
+- Both desktop development commands displayed the Tauri help. In a temporary project, Vite and
+  TypeScript watch mode ignored local QA output and detected edits under `src/`. TypeScript reported
+  a deliberate type error and cleared it after correction.
 
 - Windows desktop compilation (`pnpm desktop:check`) also passes. Application, desktop
   configuration, Cargo manifest and lockfile versions agree; the versioned bilingual release body
