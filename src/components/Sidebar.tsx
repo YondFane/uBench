@@ -1,4 +1,5 @@
 import { NotesList } from "./NotesList";
+import uBenchIcon from "../../site/icon.svg?url";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
 import {
@@ -1546,7 +1547,15 @@ export function Sidebar({
       <nav className="sidebar-rail" aria-label={tx("侧栏导航")}>
         {!visible && headerHost === undefined && addAction}
         <div className="sidebar-rail-items">
-          {navigationButton("all", tx("全部"), <SidebarIcon name="home" />)}
+          {navigationButton(
+            "all",
+            tx("全部"),
+            runtime?.platform === "windows" ? (
+              <img className="windows-titlebar-logo" src={uBenchIcon} alt="" draggable={false} />
+            ) : (
+              <SidebarIcon name="home" />
+            ),
+          )}
           {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
           {codeStructure && (
             <button

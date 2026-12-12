@@ -86,6 +86,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     appType: "custom",
   });
   const calls = [];
+  let platform = "macos";
+  let windowMaximized = false;
   const change = { path: "src/a.txt", original: null, index: " ", working: "M" };
   const commit = {
     id: "b".repeat(40),
@@ -98,9 +100,11 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
   mockIPC((command, args) => {
     if (command === "project_run_summary") return { java: 0, python: 0 };
     calls.push(command);
+    if (command === "plugin:window|is_maximized") return windowMaximized;
+    if (command === "plugin:window|toggle_maximize") windowMaximized = !windowMaximized;
     if (command === "runtime_info")
       return {
-        platform: "macos",
+        platform,
         home: "/test",
         agents: [],
         agent_definitions: [],
@@ -237,6 +241,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         ),
       );
     await render();
+    assert.equal(document.querySelector(".windows-window-controls"), null);
     assert.equal(hasTerminalBackground(), true);
     assert.equal(swap(), null);
     assert.equal(shell().dataset.inspectorPosition, undefined);
@@ -632,6 +637,40 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await act(async () => root.unmount());
     root = null;
     assert.equal(frames.size, 0, "unmount cancels the pending preview");
+    platform = "windows";
+    await render();
+    const titlebar = document.querySelector(".app-shell > .toolbar");
+    const controls = titlebar.querySelector('[aria-label="Window Controls"]');
+    const windowButton = (name) => controls.querySelector(`button[aria-label="${name}"]`);
+    assert.equal(controls.previousElementSibling.className, "toolbar-global-actions");
+    assert.ok(titlebar.querySelector(".windows-titlebar-drag-space[data-tauri-drag-region]"));
+    assert.ok(
+      document.querySelector('.sidebar-rail-button[aria-label="All"] .windows-titlebar-logo'),
+    );
+    assert.equal(controls.querySelectorAll("[data-tauri-drag-region]").length, 0);
+
+    await click(windowButton("Minimize"));
+    assert.equal(calls.at(-1), "plugin:window|minimize");
+    const maximize = windowButton("Maximize");
+    maximize.focus();
+    await click(maximize);
+    assert.equal(windowButton("Restore Window"), maximize);
+    assert.equal(document.activeElement, maximize);
+    windowMaximized = false;
+    await act(async () => window.dispatchEvent(new dom.window.Event("resize")));
+    assert.equal(windowButton("Maximize"), maximize);
+
+    const systemMenu = new dom.window.KeyboardEvent("keydown", {
+      code: "Space",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => maximize.dispatchEvent(systemMenu));
+    assert.equal(systemMenu.defaultPrevented, true);
+    assert.equal(calls.at(-1), "windows_system_menu");
+    await click(windowButton("Close Window"));
+    assert.equal(calls.at(-1), "plugin:window|close");
   } finally {
     t.mock.timers.reset();
     if (root) await act(async () => root.unmount());

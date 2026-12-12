@@ -4701,6 +4701,24 @@ Enter activates it, and Escape dismisses the dialog when closing is allowed.
   outline; Settings closes with Enter, and Agent closes with Escape or a mouse click. Native
   Redis/database close controls and Windows/Linux runtime acceptance remain unverified.
 
+### Windows workspace title bar
+
+The Windows workspace places **Minimize**, **Maximize** or **Restore Window**, and **Close Window**
+at the right end of the same toolbar as the project path, branch, search, Agent and settings. The
+blank part of the toolbar moves the window when dragged and toggles maximization when
+double-clicked.
+
+Use Alt+Space to open the Windows system menu. Drag to a screen edge to snap, or use Win+Z on
+Windows 11 to open Snap Layouts. Close Window follows the existing draft checks and hides the
+workspace while keeping its sessions.
+
+#### Windows title-bar checks
+
+- An application test with simulated Windows IPC verifies control placement, minimize, maximize and
+  restore, close and the system-menu request. Browser checks at 640 and 1,440 px verify that the
+  buttons and drag area fit in the toolbar. The isolated Linux app still shows its existing toolbar.
+  The Windows x64 cross-target check passes. Native Windows interaction checks are pending.
+
 ### macOS window controls
 
 On macOS, the close, minimize and zoom/full-screen controls use system window buttons at their

@@ -4817,6 +4817,63 @@ textarea:focus-visible {
   margin-inline-start: var(--workspace-bar-size);
   padding-inline-start: 0;
 }
+.app-shell > .toolbar:has(.windows-window-controls) {
+  gap: 8px;
+  padding-inline-end: 0;
+}
+.toolbar:has(.windows-window-controls) > .workspace-toolbar-content {
+  align-self: stretch;
+}
+.windows-titlebar-drag-space {
+  align-self: stretch;
+  flex: 1 1 24px;
+  min-width: 20px;
+  app-region: drag;
+}
+.windows-titlebar-logo {
+  width: 23px;
+  height: 23px;
+  pointer-events: none;
+}
+.windows-window-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-self: stretch;
+  align-items: center;
+  user-select: none;
+}
+.windows-window-controls::before {
+  content: "";
+  height: 20px;
+  border-inline-start: 1px solid var(--ui-border);
+  margin-inline-end: 4px;
+}
+.windows-window-controls > button {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 42px;
+  margin-block: -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-text);
+}
+.windows-window-controls > button:hover {
+  background: var(--ui-hover);
+}
+.windows-window-controls > button[data-action="close"]:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.windows-window-controls > button:focus-visible {
+  outline-offset: -3px;
+}
+.windows-window-controls svg {
+  width: 16px;
+  height: 16px;
+}
 .workspace-sidebar-toolbar {
   display: flex;
   align-self: stretch;

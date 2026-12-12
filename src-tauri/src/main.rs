@@ -51,6 +51,20 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+#[tauri::command]
+fn windows_system_menu(window: tauri::WebviewWindow) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SC_KEYMENU, WM_SYSCOMMAND};
+
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    // Post the native Alt+Space command without starting a menu loop in the IPC call.
+    // 投递原生 Alt+Space 命令，避免在 IPC 调用中启动菜单消息循环。
+    if unsafe { PostMessageW(hwnd.0, WM_SYSCOMMAND, SC_KEYMENU as usize, ' ' as isize) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct RuntimeInfo {
     platform: &'static str,
@@ -281,6 +295,15 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         context.package_info_mut().name = "uBench".into();
+        if let Some(window) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+        {
+            window.decorations = false;
+        }
     }
     if starts_in_background(std::env::args_os().skip(1)) {
         for window in &mut context.config_mut().app.windows {
@@ -317,8 +340,6 @@ fn main() {
             #[cfg(windows)]
             {
                 let window = app.get_webview_window("main").ok_or("找不到应用窗口。")?;
-                // Keep the native frame dark even when Windows uses a light system theme.
-                // 即使 Windows 使用浅色系统主题，也让原生窗口框架保持深色。
                 window.set_theme(Some(tauri::Theme::Dark))?;
                 // Disable WebView2 menus in every frame, including sandboxed HTML previews.
                 // 禁用所有框架中的 WebView2 菜单，包括沙盒 HTML 预览。
@@ -422,6 +443,8 @@ fn main() {
         .manage(java_components::Components::default())
         .manage(navigation::Navigation::default())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            windows_system_menu,
             sessions::project_run_summary,
             sessions::project_run_list,
             frontend::frontend_project,

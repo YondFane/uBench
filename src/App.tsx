@@ -42,6 +42,7 @@ import { subscribeTransfers, transferSnapshot } from "./lib/remote-transfers";
 import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
 import { activeLanguage, getUiLanguage, localizeMessage, translate, tx } from "./lib/i18n";
 import { useUiLanguage } from "./lib/useUiLanguage";
+import { WindowsWindowControls } from "./components/WindowsWindowControls";
 import {
   lazy,
   Suspense,
@@ -3037,6 +3038,9 @@ export function App() {
     !editor.document &&
     !gitDiffActive;
   const workspaceError = error || sessionSyncError;
+  const windowsTitlebar = runtime
+    ? runtime.platform === "windows"
+    : isDesktop() && navigator.userAgent.includes("Windows");
   const searchShortcut = shortcutLabel(
     binding(settings, "search", runtime?.platform === "macos"),
     runtime?.platform === "macos",
@@ -3650,6 +3654,9 @@ export function App() {
           {notes.active && !agentConfig.active && (
             <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
           )}
+          {windowsTitlebar && (
+            <div className="windows-titlebar-drag-space" data-tauri-drag-region />
+          )}
         </div>
         {showToolRail && roster && (
           <div className="toolbar-actions">
@@ -3763,6 +3770,7 @@ export function App() {
             <ToolbarIcon name="settings" />
           </button>
         </div>
+        {windowsTitlebar && <WindowsWindowControls onError={setError} />}
       </header>
       <main
         data-terminal-background={showTerminalBackground || undefined}
