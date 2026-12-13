@@ -1112,6 +1112,14 @@ export const messages: Record<string, string> = {
   "Worktree 目录已恢复，已保留该目录。":
     "The worktree directory is available again and has been kept.",
   "删除 Worktree": "Delete worktree",
+  "清理已锁定的 Worktree": "Clean up locked worktree",
+  "此 Worktree 的目录已不存在，但 Git 仍保留锁。":
+    "The worktree directory is missing, but Git still holds a lock.",
+  锁定来源: "Locked by",
+  所属项目: "Project",
+  "请确认目录已删除且相关工具已停止使用。清理仅移除此登记，保留本地分支和提交记录。":
+    "Confirm that the directory was deleted and no tool is using it. Only this registration will be removed. Local branches and commits will be kept.",
+  解锁并清理: "Unlock and clean up",
   "正在创建 Worktree": "Creating worktree",
   "新建 Worktree": "New worktree",
   "刷新 Worktree": "Refresh worktrees",

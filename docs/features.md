@@ -297,11 +297,15 @@ manages the `ubench-install` command. Existing scripts can still use `@yondfane/
 Close the Worktree's sessions, right-click its sidebar entry and choose **Delete Worktree**. uBench
 checks the project's current Git worktree list and keeps the local branch.
 
-- For an entry marked `!`, **Delete Worktree** skips the confirmation dialog. If the directory is
-  still missing, Git removes only that registration. If the directory is available again, uBench
-  refreshes the entry and keeps the directory. A scan alone never removes a Git registration.
-- Selecting an unavailable Worktree pauses file browsing, branch queries and run detection for that
-  path. Close any remaining sessions before removing the entry. A Git lock also blocks removal.
+- An entry marked `!` is unavailable. Selecting it pauses file browsing, branch queries and run
+  detection for that path. Scanning never unlocks or removes a Git registration.
+- If the directory is missing and unlocked, uBench clears its registration without another prompt.
+  If Git still holds a lock, check the project, path and lock owner. Choose **Unlock and clean up**
+  only after confirming that the directory was deleted and no tool still uses it. Press **Esc** or
+  choose **Cancel** to keep the lock. For a disconnected drive, reconnect it first.
+- uBench rechecks the directory and lock before cleanup. A restored directory is kept. If removal
+  fails after unlocking, uBench tries to restore the original lock on the same checkout and reports
+  the result. A locked Worktree with an existing directory must be unlocked separately.
 - For an available Worktree, confirm the prompt to remove the checkout and its registration.
   Uncommitted changes and untracked files block removal.
 - If Git has already removed the registration, uBench clears the stale entry and leaves any files at
@@ -330,12 +334,16 @@ activity rings remain visible when folded.
 #### Missing Worktree removal checks
 
 Linux tests with temporary Git repositories cover missing and restored directories, external
-removal, reused paths, dangling symlinks, locked and dirty checkouts, and preservation of local
-branches and other Worktrees. Component tests verify that unavailable paths skip reads and
-confirmation, restored checkouts require confirmation, and removing the selected entry returns to
-the project with other sessions intact. Windows drive and UNC path fixtures and the Windows target
-compile check passed. Linux tests also cover unique and ambiguous directory aliases and reject
-links. Native Windows menu verification is pending.
+removal, reused paths, dangling symlinks, inaccessible parents, directory aliases, dirty checkouts,
+changed locks and lock restoration after failure. They verify that local branches and other
+Worktrees survive cleanup. Component tests cover skipped reads, confirmation and preservation of
+other sessions.
+
+An isolated Linux desktop run used a temporary Git repository with a simulated Orca lock. Both
+languages displayed the project and path. **Cancel** received initial focus. **Esc** and **Cancel**
+kept the lock. Confirming returned to the project, and the entry stayed gone after reload. Windows
+drive, UNC and extended path fixtures and the Windows target compile check passed. Native Windows
+menu verification is pending.
 
 #### Project-action checks on Windows
 

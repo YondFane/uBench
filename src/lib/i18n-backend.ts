@@ -113,6 +113,20 @@ export const backendMessages: Record<string, string> = {
   "Worktree 路径包含无法显示的字符。": "The worktree path contains unrepresentable characters.",
   "Worktree 路径必须是绝对路径。": "The worktree path must be absolute.",
   "Worktree 目录已变更，请重新检查路径。": "The worktree directory changed. Check its path again.",
+  "Worktree 登记或锁已变更，请重新检查后再试。":
+    "The worktree registration or lock changed. Check it and try again.",
+  "此 Worktree 已锁定且目录仍存在，请先在锁定它的工具中解锁。":
+    "This worktree is locked and its directory still exists. Unlock it in the tool that locked it first.",
+  "无法确认 Worktree 目录已删除，请检查磁盘连接和访问权限。":
+    "Could not confirm that the worktree directory is missing. Check the drive connection and access permissions.",
+  "无法解锁 Worktree，请检查锁定状态和访问权限。":
+    "Could not unlock the worktree. Check the lock and access permissions.",
+  "清理未完成，请检查 Worktree 登记和锁定状态。":
+    "Cleanup was incomplete. Check the worktree registration and lock.",
+  "清理未完成，已恢复原 Worktree 锁。":
+    "Cleanup was incomplete. The original worktree lock was restored.",
+  "清理未完成，无法恢复原锁，请检查 Worktree 锁定状态。":
+    "Cleanup was incomplete and the original lock could not be restored. Check the worktree lock.",
   "origin 不是 GitHub 仓库。": "origin is not a GitHub repository.",
   "{error}; 恢复备份失败：{restore}": "{error}; could not restore backup: {restore}",
   "{p0}。新会话生效；原配置已备份。":

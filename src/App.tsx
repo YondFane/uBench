@@ -46,6 +46,7 @@ import { RemoteFiles, RemoteTransferShelf } from "./components/RemoteFiles";
 import { displayLocalPath, displayProjectPath, fileTarget, sshError } from "./lib/file-target";
 import { subscribeTransfers, transferSnapshot } from "./lib/remote-transfers";
 import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
+import { WorktreeUnlockDialog } from "./components/WorktreeUnlockDialog";
 import { activeLanguage, getUiLanguage, localizeMessage, translate, tx } from "./lib/i18n";
 import { useUiLanguage } from "./lib/useUiLanguage";
 import { WindowsWindowControls } from "./components/WindowsWindowControls";
@@ -172,6 +173,12 @@ import type {
 import { sidebarLayout, workspaceBarSize } from "./lib/sidebar-layout";
 
 const defaultSidebarWidth = 248;
+type UnlockRequest = { status: "confirm_unlock"; token: string; path: string; orca: boolean };
+type WorktreeDeletion =
+  | UnlockRequest
+  | { status: "confirm_removal"; token: string }
+  | { status: "updated"; worktrees: { path: string; branch: string; missing: boolean }[] };
+
 const javaPanelNavigationCommands = new Set<CommandId>([
   "splitRight",
   "splitDown",
@@ -819,6 +826,12 @@ export function App() {
     project?: string;
   } | null>(null);
   const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const deletingWorktree = useRef(false);
+  const [unlockRequest, setUnlockRequest] = useState<{
+    project: Project;
+    worktree: Worktree;
+    prompt: UnlockRequest;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const nameDialog = useRef<HTMLDialogElement>(null);
   const isEditing = editing !== null;
@@ -1312,36 +1325,58 @@ export function App() {
       setCreatingWorktree(false);
     }
   }
-  async function deleteWorktree(project: Project, worktree: Worktree) {
-    const removeDirectory = !worktree.missing;
-    if (
-      removeDirectory &&
-      !window.confirm(
-        tx(
-          "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。若 Git 已移除登记，只清理侧栏条目。",
-          {
-            p0: worktree.name,
-          },
-        ),
-      )
-    )
-      return;
+  async function deleteWorktree(project: Project, worktree: Worktree, unlockToken?: string) {
+    if (deletingWorktree.current) return;
+    deletingWorktree.current = true;
+    const missingOnly = !!worktree.missing || !!unlockToken;
     setMenu(null);
+    setUnlockRequest(null);
     try {
-      const discovered = await invoke<{ path: string; branch: string; missing: boolean }[]>(
-        "delete_worktree",
-        { directory: project.directory, path: worktree.path, removeDirectory },
-      );
+      const request = (token?: string) => {
+        const owner = currentWorkspace.current?.projects.find((item) => item.id === project.id);
+        const tree = owner?.worktrees?.find((item) => item.id === worktree.id);
+        if (!owner || owner.directory !== project.directory || tree?.path !== worktree.path)
+          throw tx("Worktree 登记或锁已变更，请重新检查后再试。");
+        if (owner.sessions.some((session) => session.worktreeId === worktree.id))
+          throw tx("请先关闭此 Worktree 中的所有会话");
+        return invoke<WorktreeDeletion>("delete_worktree", {
+          directory: owner.directory,
+          path: tree.path,
+          missingOnly,
+          confirmation: token ?? null,
+        });
+      };
+      let result = await request(unlockToken);
+      if (result.status === "confirm_unlock") {
+        setUnlockRequest({ project, worktree, prompt: result });
+        return;
+      }
+      if (result.status === "confirm_removal") {
+        if (
+          !window.confirm(
+            tx(
+              "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。若 Git 已移除登记，只清理侧栏条目。",
+              { p0: worktree.name },
+            ),
+          )
+        )
+          return;
+        result = await request(result.token);
+      }
+      if (result.status !== "updated") throw tx("Worktree 登记或锁已变更，请重新检查后再试。");
+      const discovered = result.worktrees;
       if (!update((previous) => reconcileWorktrees(previous, project.id, discovered))) return;
       if (
-        !removeDirectory &&
+        missingOnly &&
         discovered.some(
           (item) => !item.missing && localPathKey(item.path) === localPathKey(worktree.path),
         )
       )
         setError(tx("Worktree 目录已恢复，已保留该目录。"));
     } catch (reason) {
-      setError(tx("无法删除 Worktree：{p0}", { p0: String(reason) }));
+      setError(tx("无法删除 Worktree：{p0}", { p0: localizeMessage(String(reason)) }));
+    } finally {
+      deletingWorktree.current = false;
     }
   }
   function addLoose(kind: "terminals" | "chats", agent?: SessionConfig["agent"]) {
@@ -2501,6 +2536,7 @@ export function App() {
     editing ||
     menu ||
     showProjectDialog ||
+    unlockRequest ||
     databaseDialog ||
     redisDialog ||
     sshDialog ||
@@ -4570,6 +4606,21 @@ export function App() {
         </Suspense>
       )}
       {updates.confirmation !== null && <UpdateInstallDialog updates={updates} />}
+      {unlockRequest && (
+        <WorktreeUnlockDialog
+          project={unlockRequest.project.name}
+          path={unlockRequest.prompt.path}
+          orca={unlockRequest.prompt.orca}
+          cancel={() => setUnlockRequest(null)}
+          confirm={() =>
+            void deleteWorktree(
+              unlockRequest.project,
+              unlockRequest.worktree,
+              unlockRequest.prompt.token,
+            )
+          }
+        />
+      )}
       {settingsOpen && runtime && (
         <SettingsPanel
           runtime={runtime}

@@ -1,4 +1,6 @@
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
@@ -7,6 +9,10 @@ pub struct Worktree {
     path: String,
     branch: String,
     missing: bool,
+    #[serde(skip)]
+    head: String,
+    #[serde(skip)]
+    lock_reason: Option<String>,
 }
 fn git(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let mut command = Command::new("git");
@@ -63,10 +69,16 @@ fn parse_worktrees(bytes: &[u8]) -> Result<Vec<Worktree>, String> {
                 path: path.into(),
                 branch: String::new(),
                 missing: !Path::new(path).is_dir(),
+                head: String::new(),
+                lock_reason: None,
             });
-        } else if let Some(branch) = field.strip_prefix("branch refs/heads/") {
-            if let Some(worktree) = &mut current {
+        } else if let Some(worktree) = &mut current {
+            if let Some(branch) = field.strip_prefix("branch refs/heads/") {
                 worktree.branch = branch.into();
+            } else if let Some(head) = field.strip_prefix("HEAD ") {
+                worktree.head = head.into();
+            } else if field == "locked" || field.starts_with("locked ") {
+                worktree.lock_reason = Some(field.strip_prefix("locked ").unwrap_or("").into());
             }
         }
     }
@@ -104,17 +116,34 @@ pub async fn create_worktree(
     .await
     .map_err(|error| error.to_string())?
 }
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum WorktreeDeletion {
+    Updated {
+        worktrees: Vec<Worktree>,
+    },
+    ConfirmRemoval {
+        token: String,
+    },
+    ConfirmUnlock {
+        token: String,
+        path: String,
+        orca: bool,
+    },
+}
+
 #[tauri::command]
 pub async fn delete_worktree(
     directory: String,
     path: String,
-    remove_directory: bool,
-) -> Result<Vec<Worktree>, String> {
+    missing_only: bool,
+    confirmation: Option<String>,
+) -> Result<WorktreeDeletion, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::git::BRANCH_OPERATION
             .lock()
             .map_err(|error| error.to_string())?;
-        delete_worktree_at(&directory, &path, remove_directory)
+        request_worktree_deletion(&directory, &path, missing_only, confirmation.as_deref())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -322,55 +351,188 @@ fn registered_worktree<'a>(
     matches.next().is_none().then_some(first)
 }
 
-fn delete_worktree_at(
+const WORKTREE_CHANGED: &str = "Worktree 登记或锁已变更，请重新检查后再试。";
+const DIRECTORY_CHANGED: &str = "Worktree 目录已变更，请重新检查路径。";
+const WORKTREE_LOCKED: &str = "此 Worktree 已锁定且目录仍存在，请先在锁定它的工具中解锁。";
+
+impl Worktree {
+    // Bind the prompt to the checkout and lock without exposing machine IDs to the WebView.
+    // 将确认操作绑定到工作树和锁，不向 WebView 暴露机器标识。
+    fn confirmation(&self, directory: &str) -> String {
+        let mut hash = Sha256::new();
+        for field in [directory, &self.path, &self.branch, &self.head] {
+            hash.update(field.as_bytes());
+            hash.update([0]);
+        }
+        hash.update([self.missing as u8, self.lock_reason.is_some() as u8]);
+        if let Some(reason) = &self.lock_reason {
+            hash.update(reason.as_bytes());
+        }
+        format!("{:x}", hash.finalize())
+    }
+
+    fn same_checkout(&self, other: &Self) -> bool {
+        self.path == other.path && self.branch == other.branch && self.head == other.head
+    }
+}
+
+fn require_missing_directory(path: &Path) -> Result<(), String> {
+    // An offline drive can report NotFound even for its root. Require a readable ancestor.
+    // 离线磁盘的根目录也可能报告不存在，因此必须找到可读取的上级目录。
+    for entry in path.ancestors().take_while(|entry| entry.is_absolute()) {
+        match entry.symlink_metadata() {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Ok(metadata) if entry == path || crate::files::unsafe_copy_entry(&metadata) => {
+                return Err(DIRECTORY_CHANGED.into());
+            }
+            Ok(metadata) if metadata.is_dir() && entry.read_dir().is_ok() => return Ok(()),
+            _ => break,
+        }
+    }
+    Err("无法确认 Worktree 目录已删除，请检查磁盘连接和访问权限。".into())
+}
+
+fn with_unlocked_worktree(
+    directory: &str,
+    tree: &Worktree,
+    reason: &str,
+    remove: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    git(directory, &["worktree", "unlock", "--", &tree.path])
+        .map_err(|_| "无法解锁 Worktree，请检查锁定状态和访问权限。")?;
+    let result = (|| {
+        let fresh = discover(directory)?;
+        let Some(current) = fresh.iter().find(|item| item.path == tree.path) else {
+            return Ok(());
+        };
+        if !tree.same_checkout(current) || current.lock_reason.is_some() {
+            return Err(WORKTREE_CHANGED.into());
+        }
+        require_missing_directory(Path::new(&tree.path))?;
+        remove()
+    })();
+    if result.is_ok() {
+        return result;
+    }
+
+    // Never restore the old lock over another checkout or a newly acquired lock.
+    // 不能将原锁恢复到另一工作树，也不能覆盖新加的锁。
+    let fresh = discover(directory).map_err(|_| "清理未完成，请检查 Worktree 登记和锁定状态。")?;
+    let Some(current) = fresh.iter().find(|item| item.path == tree.path) else {
+        return Ok(());
+    };
+    if !tree.same_checkout(current) || current.lock_reason.is_some() {
+        return Err(WORKTREE_CHANGED.into());
+    }
+    let mut args = vec!["worktree", "lock"];
+    if !reason.is_empty() {
+        args.extend(["--reason", reason]);
+    }
+    args.extend(["--", &tree.path]);
+    if git(directory, &args).is_ok() {
+        Err("清理未完成，已恢复原 Worktree 锁。".into())
+    } else {
+        Err("清理未完成，无法恢复原锁，请检查 Worktree 锁定状态。".into())
+    }
+}
+
+fn request_worktree_deletion(
     directory: &str,
     path: &str,
-    remove_directory: bool,
-) -> Result<Vec<Worktree>, String> {
+    missing_only: bool,
+    confirmation: Option<&str>,
+) -> Result<WorktreeDeletion, String> {
+    use WorktreeDeletion::*;
     let target = Path::new(path);
     if !target.is_absolute() {
         return Err("Worktree 路径必须是绝对路径。".into());
     }
-    let registered = discover(directory)?;
-    let Some(worktree) = registered_worktree(&registered, path, cfg!(windows)) else {
-        return Ok(registered);
+    let worktrees = discover(directory)?;
+    let Some(tree) = registered_worktree(&worktrees, path, cfg!(windows)) else {
+        return Ok(Updated { worktrees });
     };
-    let matches = if remove_directory {
-        match target.canonicalize() {
-            Ok(canonical) => {
-                !target.is_symlink()
-                    && (worktree.path == path
-                        || Path::new(&worktree.path).canonicalize().as_ref().ok()
-                            == Some(&canonical))
+    let registered = Path::new(&tree.path);
+    if !registered.is_absolute()
+        || worktrees
+            .iter()
+            .filter(|item| item.path == tree.path)
+            .count()
+            != 1
+    {
+        return Err(WORKTREE_CHANGED.into());
+    }
+    if missing_only && !tree.missing {
+        return Ok(Updated { worktrees });
+    }
+    let token = tree.confirmation(directory);
+    if confirmation.is_some_and(|given| given != token) {
+        return Err(WORKTREE_CHANGED.into());
+    }
+    if tree.missing {
+        require_missing_directory(registered)?;
+        if registered != target {
+            require_missing_directory(target)?;
+        }
+        if let Some(reason) = &tree.lock_reason {
+            if confirmation.is_none() {
+                return Ok(ConfirmUnlock {
+                    token,
+                    path: tree.path.clone(),
+                    orca: reason.starts_with("orca-create-preparation:"),
+                });
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => worktree.missing,
-            Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
         }
     } else {
-        // A missing sidebar entry never authorizes removing a restored checkout or a dangling link.
-        // 侧栏标记为缺失时，不能删除已恢复的工作树或失效的符号链接。
-        if !worktree.missing {
-            return Ok(registered);
+        if tree.lock_reason.is_some() {
+            return Err(WORKTREE_LOCKED.into());
         }
-        match Path::new(&worktree.path).symlink_metadata() {
-            Ok(_) => false,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-            Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
+        let canonical = target.canonicalize().map_err(|_| DIRECTORY_CHANGED)?;
+        if target.is_symlink() || registered.canonicalize().ok() != Some(canonical) {
+            return Err(DIRECTORY_CHANGED.into());
         }
-    };
-    if !matches {
-        return Err("Worktree 目录已变更，请重新检查路径。".into());
+        if confirmation.is_none() {
+            return Ok(ConfirmRemoval { token });
+        }
     }
-    git(directory, &["worktree", "remove", "--", &worktree.path])?;
-    if Path::new(&worktree.path).exists() {
+    let remove = || git(directory, &["worktree", "remove", "--", &tree.path]).map(|_| ());
+    if let Some(reason) = &tree.lock_reason {
+        with_unlocked_worktree(directory, tree, reason, remove)?;
+    } else if let Err(error) = remove() {
+        if discover(directory)?
+            .iter()
+            .any(|item| item.path == tree.path && item.lock_reason.is_some())
+        {
+            return Err(WORKTREE_CHANGED.into());
+        }
+        return Err(error);
+    }
+    if registered.exists() {
         return Err("Git 未能移除 Worktree 目录。".into());
     }
-    discover(directory)
+    Ok(Updated {
+        worktrees: discover(directory)?,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn delete_worktree_at(
+        directory: &str,
+        path: &str,
+        remove_directory: bool,
+    ) -> Result<Vec<Worktree>, String> {
+        let mut result = request_worktree_deletion(directory, path, !remove_directory, None)?;
+        if let WorktreeDeletion::ConfirmRemoval { token } = result {
+            assert!(remove_directory);
+            result = request_worktree_deletion(directory, path, false, Some(&token))?;
+        }
+        match result {
+            WorktreeDeletion::Updated { worktrees } => Ok(worktrees),
+            _ => panic!("unexpected confirmation: {result:?}"),
+        }
+    }
 
     fn worktree_repository() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
@@ -528,6 +690,8 @@ mod tests {
             path: path.into(),
             branch: String::new(),
             missing: true,
+            head: String::new(),
+            lock_reason: None,
         };
         let trees = [
             missing("D:/worktrees/win-icon/uTerm"),
@@ -547,6 +711,14 @@ mod tests {
         assert!(registered_worktree(&trees, drive, false).is_none());
         assert!(registered_worktree(&trees, "E:/worktrees/win-icon/uTerm", true).is_none());
         assert!(registered_worktree(&trees, "D:/other/uTerm", true).is_none());
+        let long = format!("D:/worktrees/{}/测试 项目", "long-path/".repeat(30));
+        let extended = format!(r"\\?\{}", long.replace('/', "\\"));
+        assert_eq!(
+            registered_worktree(&[missing(&long)], &extended, true)
+                .unwrap()
+                .path,
+            long
+        );
 
         let trees = [missing("D:/Tree"), missing("D:/tree")];
         assert!(registered_worktree(&trees, "d:/TREE", true).is_none());
@@ -554,6 +726,27 @@ mod tests {
             registered_worktree(&trees, "D:/tree", true).unwrap().path,
             "D:/tree"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inaccessible_worktree_parent_cannot_authorize_cleanup() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().join("restricted");
+        std::fs::create_dir(&parent).unwrap();
+        let missing = parent.join("missing");
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let restricted = parent.read_dir().is_err();
+        let result = require_missing_directory(&missing);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if restricted {
+            assert!(result.is_err());
+        }
+        assert!(require_missing_directory(&missing).is_ok());
+        let link = parent.join("dangling");
+        std::os::unix::fs::symlink(&missing, &link).unwrap();
+        assert!(require_missing_directory(&link.join("checkout")).is_err());
     }
 
     #[cfg(unix)]
@@ -567,6 +760,8 @@ mod tests {
             path: checkout.to_str().unwrap().to_owned(),
             branch: "feature".into(),
             missing: false,
+            head: String::new(),
+            lock_reason: None,
         };
         let alias = format!("{}/./checkout", root.display());
         assert!(registered_worktree(&[tree()], &alias, true).is_some());
@@ -657,7 +852,10 @@ mod tests {
 
         git(directory, &["worktree", "lock", "--", &tree.path]).unwrap();
         std::fs::rename(path, &moved).unwrap();
-        assert!(delete_worktree_at(directory, &tree.path, false).is_err());
+        assert!(matches!(
+            request_worktree_deletion(directory, &tree.path, true, None),
+            Ok(WorktreeDeletion::ConfirmUnlock { orca: false, .. })
+        ));
         assert!(discover(directory).unwrap()[0].missing);
         git(directory, &["worktree", "unlock", "--", &tree.path]).unwrap();
         std::fs::write(path, "unrelated").unwrap();
@@ -676,6 +874,134 @@ mod tests {
             .is_empty());
         assert!(moved.join(".git").is_file());
     }
+    #[test]
+    fn locked_missing_worktree_requires_current_confirmation_and_preserves_other_checkouts() {
+        let root = worktree_repository();
+        let directory = root.path().to_str().unwrap();
+        let trees = root.path().join("中文 worktrees");
+        let tree = create_worktree_in(directory, &trees).unwrap().remove(0);
+        let other = create_worktree_in(directory, &trees)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.path != tree.path)
+            .unwrap();
+        let reason = "orca-create-preparation:v1:1234:test:machine=private-id";
+        git(
+            directory,
+            &["worktree", "lock", "--reason", reason, "--", &tree.path],
+        )
+        .unwrap();
+        let request =
+            |token: Option<&str>| request_worktree_deletion(directory, &tree.path, true, token);
+        assert_eq!(
+            request_worktree_deletion(directory, &tree.path, false, None).unwrap_err(),
+            WORKTREE_LOCKED
+        );
+        let moved = root.path().join("moved");
+        std::fs::rename(&tree.path, &moved).unwrap();
+        let prompt = request(None).unwrap();
+        assert!(!serde_json::to_string(&prompt)
+            .unwrap()
+            .contains("private-id"));
+        let WorktreeDeletion::ConfirmUnlock {
+            token,
+            orca: true,
+            path,
+        } = prompt
+        else {
+            panic!("expected unlock confirmation");
+        };
+        assert_eq!(path, tree.path);
+        let lookup = || {
+            discover(directory)
+                .unwrap()
+                .into_iter()
+                .find(|t| t.path == tree.path)
+                .unwrap()
+        };
+        assert_eq!(lookup().lock_reason.as_deref(), Some(reason));
+        assert!(!serde_json::to_string(&lookup())
+            .unwrap()
+            .contains("private-id"));
+        std::fs::rename(&moved, &tree.path).unwrap();
+        assert!(matches!(
+            request(Some(&token)),
+            Ok(WorktreeDeletion::Updated { .. })
+        ));
+        assert!(Path::new(&tree.path).join(".git").is_file());
+        assert_eq!(lookup().lock_reason.as_deref(), Some(reason));
+        std::fs::rename(&tree.path, &moved).unwrap();
+        git(directory, &["worktree", "unlock", "--", &tree.path]).unwrap();
+        assert_eq!(request(Some(&token)).unwrap_err(), WORKTREE_CHANGED);
+        git(
+            directory,
+            &["worktree", "lock", "--reason", "external", "--", &tree.path],
+        )
+        .unwrap();
+        assert_eq!(request(Some(&token)).unwrap_err(), WORKTREE_CHANGED);
+        assert_eq!(lookup().lock_reason.as_deref(), Some("external"));
+        let WorktreeDeletion::ConfirmUnlock {
+            token, orca: false, ..
+        } = request(None).unwrap()
+        else {
+            panic!("expected new confirmation");
+        };
+        let WorktreeDeletion::Updated { worktrees } = request(Some(&token)).unwrap() else {
+            panic!("expected removal");
+        };
+        assert_eq!(worktrees.len(), 1);
+        assert_eq!(worktrees[0].path, other.path);
+        assert!(Path::new(&other.path).join(".git").is_file());
+        assert!(moved.join(".git").is_file());
+        git(
+            directory,
+            &[
+                "show-ref",
+                "--verify",
+                &format!("refs/heads/{}", tree.branch),
+            ],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn failed_worktree_cleanup_restores_the_reason_without_overwriting_a_new_lock() {
+        let root = worktree_repository();
+        let directory = root.path().to_str().unwrap();
+        let tree = create_worktree_in(directory, &root.path().join("trees"))
+            .unwrap()
+            .remove(0);
+        let reason = "orca-create-preparation:v1:private-id";
+        let lock = |reason| {
+            git(
+                directory,
+                &["worktree", "lock", "--reason", reason, "--", &tree.path],
+            )
+            .unwrap()
+        };
+        lock(reason);
+        std::fs::rename(&tree.path, root.path().join("moved")).unwrap();
+        let original = discover(directory).unwrap().remove(0);
+        let failure = with_unlocked_worktree(directory, &original, reason, || {
+            assert!(discover(directory).unwrap()[0].lock_reason.is_none());
+            Err("failed".into())
+        });
+        assert_eq!(failure.unwrap_err(), "清理未完成，已恢复原 Worktree 锁。");
+        assert_eq!(
+            discover(directory).unwrap()[0].lock_reason.as_deref(),
+            Some(reason)
+        );
+        let failure = with_unlocked_worktree(directory, &original, reason, || {
+            lock("new lock");
+            Err("failed".into())
+        });
+        assert_eq!(failure.unwrap_err(), WORKTREE_CHANGED);
+        assert_eq!(
+            discover(directory).unwrap()[0].lock_reason.as_deref(),
+            Some("new lock")
+        );
+    }
+
     #[test]
     fn creates_and_removes_temporary_worktrees_without_changing_the_original_checkout() {
         let root = std::env::temp_dir().join(format!(

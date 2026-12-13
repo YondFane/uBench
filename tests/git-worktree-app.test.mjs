@@ -111,6 +111,8 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
   );
   let created = false;
   let missing = false;
+  let locked = false;
+  let unlockError;
   let newWorktreeBranch = "feature/new";
   let pull;
   const calls = [];
@@ -129,13 +131,29 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       };
     if (command === "local_session_list" || command === "ssh_session_list")
       return { sessions: [], closed: [] };
-    if (command === "delete_worktree" || command === "project_worktrees")
-      return args.directory === "/repo"
-        ? [
-            existing,
-            ...(created ? [{ path: "/repo/new-tree", branch: newWorktreeBranch, missing }] : []),
-          ]
-        : [];
+    if (command === "delete_worktree" || command === "project_worktrees") {
+      if (command === "delete_worktree") {
+        if (locked && !args.confirmation)
+          return {
+            status: "confirm_unlock",
+            token: "lock-token",
+            path: "D:/测试 项目/.orca-preparing/new-tree",
+            orca: true,
+          };
+        if (!args.missingOnly && !missing && !args.confirmation)
+          return { status: "confirm_removal", token: "directory-token" };
+        if (args.confirmation && unlockError) throw unlockError;
+        if (missing || args.confirmation) created = false;
+      }
+      const worktrees =
+        args.directory === "/repo"
+          ? [
+              existing,
+              ...(created ? [{ path: "/repo/new-tree", branch: newWorktreeBranch, missing }] : []),
+            ]
+          : [];
+      return command === "delete_worktree" ? { status: "updated", worktrees } : worktrees;
+    }
     if (command === "files_list") return { entries: [], partial: false, skipped: 0 };
     if (command === "git_branches")
       return {
@@ -211,17 +229,21 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         const action = await deleteAction(newWorktreeBranch);
         window.confirm = () => false;
         await act(async () => action.click());
-        assert.equal(
-          calls.some((call) => call.command === "delete_worktree"),
-          false,
+        assert.ok(row(newWorktreeBranch));
+        assert.deepEqual(
+          calls
+            .filter((call) => call.command === "delete_worktree")
+            .map((call) => call.args.confirmation),
+          [null],
         );
-        created = false;
         window.confirm = () => true;
-        await act(async () => action.click());
+        const retry = await deleteAction(newWorktreeBranch);
+        await act(async () => retry.click());
         assert.deepEqual(calls.findLast((call) => call.command === "delete_worktree").args, {
           directory: "/repo",
           path: "/repo/new-tree",
-          removeDirectory: true,
+          missingOnly: false,
+          confirmation: "directory-token",
         });
         assert.equal(row(newWorktreeBranch), null);
         const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
@@ -252,13 +274,13 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         assert.match(action.title, /keep the local branch/);
         let confirmations = 0;
         window.confirm = () => ++confirmations > 0;
-        created = false;
         await act(async () => action.click());
         assert.equal(confirmations, 0);
         assert.deepEqual(calls.findLast((call) => call.command === "delete_worktree").args, {
           directory: "/repo",
           path: "/repo/new-tree",
-          removeDirectory: false,
+          missingOnly: true,
+          confirmation: null,
         });
         assert.equal(row(newWorktreeBranch), null);
         const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
@@ -280,7 +302,9 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         await act(async () => action.click());
         assert.equal(row(newWorktreeBranch).querySelector(".missing-mark"), null);
         assert.match(document.body.textContent, /worktree directory is available again/);
-        const deleteCount = () => calls.filter((call) => call.command === "delete_worktree").length;
+        const deleteCount = () =>
+          calls.filter((call) => call.command === "delete_worktree" && call.args.confirmation)
+            .length;
         const before = deleteCount();
         window.confirm = () => false;
         const retry = await deleteAction(newWorktreeBranch);
@@ -288,6 +312,67 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         assert.equal(deleteCount(), before);
         created = false;
         await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
+      },
+    );
+    await t.test(
+      "locked missing Worktrees require one explicit confirmation and preserve the row on cancel or failure",
+      async () => {
+        created = true;
+        missing = true;
+        locked = true;
+        await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
+        await act(async () => row(newWorktreeBranch).click());
+        const confirmed = () =>
+          calls.filter(
+            (call) => call.command === "delete_worktree" && call.args.confirmation === "lock-token",
+          );
+        let prompts = 0;
+        window.confirm = () => ++prompts > 0;
+        const open = async () => {
+          const action = await deleteAction(newWorktreeBranch);
+          await act(async () => action.click());
+          const dialog = document.querySelector("dialog.worktree-unlock-dialog[open]");
+          assert.ok(dialog);
+          assert.match(dialog.textContent, /Orca/);
+          assert.match(dialog.textContent, /Repository/);
+          assert.ok(dialog.textContent.includes("D:\\测试 项目\\.orca-preparing\\new-tree"));
+          assert.equal(document.activeElement.textContent, "Cancel");
+          return dialog;
+        };
+        const canceled = await open();
+        await act(async () => canceled.querySelector("button").click());
+        const escaped = await open();
+        await act(async () =>
+          escaped.dispatchEvent(new window.Event("cancel", { cancelable: true })),
+        );
+        assert.equal(document.querySelector(".worktree-unlock-dialog"), null);
+        assert.equal(confirmed().length, 0);
+        assert.ok(row(newWorktreeBranch));
+        unlockError = "清理未完成，已恢复原 Worktree 锁。";
+        const failed = await open();
+        await act(async () => failed.querySelector(".danger").click());
+        assert.match(document.body.textContent, /original worktree lock was restored/);
+        assert.ok(row(newWorktreeBranch));
+        unlockError = undefined;
+        const dialog = await open();
+        assert.equal(dialog.querySelector(".danger").textContent, "Unlock and clean up");
+        await act(async () => dialog.querySelector(".danger").click());
+        assert.equal(prompts, 0);
+        assert.equal(confirmed().length, 2);
+        assert.deepEqual(confirmed().at(-1).args, {
+          directory: "/repo",
+          path: "/repo/new-tree",
+          missingOnly: true,
+          confirmation: "lock-token",
+        });
+        assert.equal(row(newWorktreeBranch), null);
+        const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
+        assert.equal(refreshed.selectedWorktree, null);
+        assert.equal(refreshed.selectedProject, "project");
+        assert.deepEqual(refreshed.projects[0].sessions, [session]);
+        locked = false;
+        missing = false;
+        await act(async () => row(existing.name).click());
       },
     );
     await t.test("Windows shell selection in Add applies only to new sessions", async () => {

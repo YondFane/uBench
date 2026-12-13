@@ -953,6 +953,26 @@ select:focus-visible {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.worktree-unlock-dialog {
+  width: min(480px, 92vw);
+  line-height: 1.55;
+}
+.worktree-unlock-dialog dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: var(--dialog-panel);
+}
+.worktree-unlock-dialog dt {
+  color: var(--ui-muted);
+}
+.worktree-unlock-dialog dd {
+  margin: 0;
+  user-select: text;
+}
 .name-dialog input {
   width: 100%;
 }
