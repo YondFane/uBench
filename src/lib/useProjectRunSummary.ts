@@ -1,3 +1,4 @@
+import type { JavaTask } from "./java-build";
 import { tx } from "./i18n";
 import { displayLocalPath } from "./file-target";
 import type { Project, Workspace, Worktree } from "./workspace";
@@ -6,6 +7,30 @@ export function projectRunRootKey(path: string) {
   const display = displayLocalPath(path);
   const value = display.replace(/[\\/]+$/, "");
   return /^[a-z]:[\\/]|^\\\\/i.test(display) ? value.toLowerCase() : value;
+}
+
+export function relativeRunDirectory(base: string, path: string) {
+  const root = projectRunRootKey(base);
+  const target = projectRunRootKey(path);
+  if (target === root) return ".";
+  const windows = /^[a-z]:|^\\\\/.test(root);
+  if (!target.startsWith(root + (windows ? "\\" : "/"))) return null;
+  const relative = displayLocalPath(path).slice(root.length + 1);
+  return windows ? relative.replaceAll("\\", "/") : relative;
+}
+
+export function runTaskDirectory(workspace: Workspace | null | undefined, task: JavaTask) {
+  const path = task.task.root;
+  if (!workspace || !task.task.action.startsWith("frontend:")) return path;
+  let closest: string | undefined;
+  for (const project of workspace.projects) {
+    for (const root of [project.directory, ...(project.worktrees ?? []).map((w) => w.path)]) {
+      if (relativeRunDirectory(root, path) === null) continue;
+      if (!closest || projectRunRootKey(root).length > projectRunRootKey(closest).length)
+        closest = root;
+    }
+  }
+  return closest ?? path;
 }
 
 export function findRunProject(workspace: Workspace, directory: string) {

@@ -79,7 +79,9 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
   const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
   const { emptyWorkspace, workspaceKey, createWorkspaceGroup } =
     await server.ssrLoadModule("/src/lib/workspace.ts");
-  const { findRunProject } = await server.ssrLoadModule("/src/lib/useProjectRunSummary.ts");
+  const { findRunProject, runTaskDirectory, relativeRunDirectory } = await server.ssrLoadModule(
+    "/src/lib/useProjectRunSummary.ts",
+  );
   const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
   const state = emptyWorkspace();
   state.groups.push(createWorkspaceGroup("other", "Other workspace"));
@@ -552,6 +554,23 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(findRunProject(windows, String.raw`\\?\c:\repo` + "\\").project.id, "one");
     assert.equal(findRunProject(windows, "c:/repo tree/").worktree.id, "tree");
     assert.equal(findRunProject(state, "/ONE"), null);
+    const nested = task(
+      "dev",
+      String.raw`\\?\c:\repo tree\apps\web`,
+      "frontend:run|dev",
+      true,
+      123,
+    );
+    const owner = runTaskDirectory(windows, nested);
+    assert.equal(owner, windows.projects[0].worktrees[0].path);
+    assert.equal(relativeRunDirectory(owner, nested.task.root), "apps/web");
+    assert.equal(relativeRunDirectory("C:/repo", nested.task.root), null);
+    assert.equal(
+      relativeRunDirectory(String.raw`\\host\share`, String.raw`\\?\UNC\host\share\apps\UI`),
+      "apps/UI",
+    );
+    assert.equal(relativeRunDirectory("/one", "/ONE/apps"), null);
+    assert.equal(relativeRunDirectory("/one", "/one-other/apps"), null);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

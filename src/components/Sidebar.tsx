@@ -21,7 +21,11 @@ import { matchesSsh } from "../lib/ssh";
 import { displayLocalPath } from "../lib/file-target";
 import { projectColorLabel, projectColors, type ProjectColor } from "../lib/project-colors";
 import { useProjectGitChanges } from "../lib/useProjectGitChanges";
-import { projectRunRootKey, runningProjectRoots } from "../lib/useProjectRunSummary";
+import {
+  projectRunRootKey,
+  runningProjectRoots,
+  runTaskDirectory,
+} from "../lib/useProjectRunSummary";
 import type { ProjectRunStatus } from "../lib/useProjectRunSummary";
 import { useSettings } from "../lib/SettingsContext";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from "react";
@@ -212,7 +216,7 @@ export function Sidebar({
     const launchedRoots = new Set<string>();
     for (const task of runTasks) {
       if (!task.running) continue;
-      const root = projectRunRootKey(task.task.root);
+      const root = projectRunRootKey(runTaskDirectory(workspace, task));
       if (isProjectLaunch(task)) {
         launchedRoots.add(root);
         continue;
@@ -222,7 +226,7 @@ export function Sidebar({
       else roots.set(root, [task]);
     }
     return { runningTasksByRoot: roots, launchedRoots };
-  }, [runTasks]);
+  }, [runTasks, workspace]);
   const activeProjectIds = useMemo(() => {
     const ids = new Set<string>();
     for (const project of workspace?.projects ?? []) {
@@ -252,9 +256,9 @@ export function Sidebar({
     const roots = new Map<string, RunLanguage>(runningProjectRoots(projectRuns?.summary));
     for (const task of runTasks)
       if (task.running && taskLanguage(task) === "frontend")
-        roots.set(projectRunRootKey(task.task.root), "frontend");
+        roots.set(projectRunRootKey(runTaskDirectory(workspace, task)), "frontend");
     return roots;
-  }, [projectRuns?.summary, runTasks]);
+  }, [projectRuns?.summary, runTasks, workspace]);
 
   const { settings, save } = useSettings();
   const [localView, setLocalView] = useState<SidebarView>("all");

@@ -2,7 +2,12 @@ import { useEffect, useState, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "./i18n";
 import type { RunLanguage } from "./run-tabs";
+export interface FrontendPackages {
+  directories: string[];
+  truncated: boolean;
+}
 export interface RunCapabilities {
+  frontend_packages?: FrontendPackages;
   java: boolean;
   python: boolean;
   frontend: boolean;
@@ -10,6 +15,7 @@ export interface RunCapabilities {
 }
 export function useRunCapabilities(directory: string | null, enabled: boolean, revision = 0) {
   const [cache, setCache] = useState(new Map<string, RunCapabilities | null>());
+  const [scanning, setScanning] = useState(false);
   const reload = useRef<() => void>(undefined);
   useEffect(() => {
     if (!directory || !enabled) return;
@@ -29,7 +35,8 @@ export function useRunCapabilities(directory: string | null, enabled: boolean, r
             old.java === value.java &&
             old.python === value.python &&
             old.frontend === value.frontend &&
-            old.truncated === value.truncated)
+            old.truncated === value.truncated &&
+            JSON.stringify(old.frontend_packages) === JSON.stringify(value.frontend_packages))
         )
           return previous;
         const next = new Map(previous);
@@ -65,7 +72,10 @@ export function useRunCapabilities(directory: string | null, enabled: boolean, r
           if (again) {
             again = false;
             void refresh();
-          } else timer = setTimeout(refresh, 30000);
+          } else {
+            setScanning(false);
+            timer = setTimeout(refresh, 30000);
+          }
         }
       }
     };
@@ -76,6 +86,7 @@ export function useRunCapabilities(directory: string | null, enabled: boolean, r
     void refresh(true);
     return () => {
       disposed = true;
+      setScanning(false);
       clearTimeout(timer);
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", focus);
@@ -85,6 +96,16 @@ export function useRunCapabilities(directory: string | null, enabled: boolean, r
   const value = enabled && directory ? cache.get(directory) : undefined;
   return {
     refresh: () => reload.current?.(),
+    rescan: () => {
+      if (!reload.current) return;
+      setScanning(true);
+      reload.current();
+    },
+    scanning,
+    packagesFor: (root: string) => {
+      const result = cache.get(root);
+      return result === null ? null : result?.frontend_packages;
+    },
     available: (language: RunLanguage) => !!value?.[language],
     reason: (language: RunLanguage) => {
       if (!directory) return tx("请选择本地项目。");
@@ -92,7 +113,7 @@ export function useRunCapabilities(directory: string | null, enabled: boolean, r
       if (!value) return tx("正在识别项目类型…");
       if (value[language]) return "";
       if (language === "java") return tx("当前目录未找到 pom.xml，Java 入口不可用。");
-      if (language === "frontend") return tx("当前目录未找到 package.json，前端入口不可用。");
+      if (language === "frontend") return tx("未找到 package.json，请在配置中选择工作目录。");
       return value.truncated
         ? tx("项目扫描达到上限，请选择 Python 子项目目录。")
         : tx("未识别到 Python 源码或项目配置。");

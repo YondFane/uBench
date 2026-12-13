@@ -52,8 +52,8 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     "正在识别项目类型…": "Identifying project type…",
     "当前目录未找到 pom.xml，Java 入口不可用。":
       "No pom.xml in this directory. Java is unavailable.",
-    "当前目录未找到 package.json，前端入口不可用。":
-      "No package.json in this directory. Frontend is unavailable.",
+    "未找到 package.json，请在配置中选择工作目录。":
+      "No package.json found. Choose a working directory in Configure.",
     "项目扫描达到上限，请选择 Python 子项目目录。":
       "Project scan limit reached. Select the Python package directory.",
     "未识别到 Python 源码或项目配置。": "No Python source or project configuration found.",
@@ -73,6 +73,16 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     输出日志: "Output",
     移除: "Remove",
     前端运行: "Frontend run",
+    选择前端工作目录: "Choose frontend working directory",
+    选择目录: "Choose folder",
+    重新扫描: "Rescan",
+    "正在扫描…": "Scanning…",
+    "扫描未覆盖所有目录，可手动选择包含 package.json 的目录。":
+      "Some directories were skipped. Choose a folder containing package.json manually.",
+    "工作目录必须位于当前项目内，不能经过链接目录。":
+      "Choose a folder inside this project without following directory links.",
+    "无法解析 package.json，请检查文件格式。":
+      "Could not parse package.json. Check the file format.",
     包管理器: "Package manager",
     运行脚本: "Run script",
     脚本命令: "Script command",

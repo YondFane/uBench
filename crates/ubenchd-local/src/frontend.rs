@@ -108,15 +108,48 @@ pub fn root(directory: &str) -> Result<PathBuf> {
     }
     Ok(root)
 }
-pub fn project(root: &Path) -> Result<ProjectInfo> {
-    let path = root
-        .join("package.json")
-        .canonicalize()
+fn package(root: &Path) -> Result<serde_json::Value> {
+    let path = root.join("package.json");
+    let meta = path
+        .symlink_metadata()
         .context("FRONTEND_PACKAGE_MISSING")?;
-    if !path.starts_with(root) || path.metadata()?.len() > 2 * 1024 * 1024 {
+    if !meta.is_file() || meta.len() > 2 * 1024 * 1024 || !path.canonicalize()?.starts_with(root) {
         bail!("FRONTEND_PROJECT_INVALID");
     }
-    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+    serde_json::from_slice(&std::fs::read(path)?).context("FRONTEND_PACKAGE_INVALID")
+}
+
+fn preferred_manager(root: &Path, value: &serde_json::Value) -> Option<String> {
+    if let Some(manager) = value
+        .get("packageManager")
+        .and_then(|v| v.as_str())
+        .and_then(|v| v.split('@').next())
+        .filter(|m| ["npm", "pnpm", "yarn", "bun"].contains(m))
+    {
+        return Some(manager.to_owned());
+    }
+    [
+        ("pnpm-lock.yaml", "pnpm"),
+        ("pnpm-workspace.yaml", "pnpm"),
+        ("yarn.lock", "yarn"),
+        ("bun.lock", "bun"),
+        ("bun.lockb", "bun"),
+        ("package-lock.json", "npm"),
+    ]
+    .iter()
+    .find(|(file, _)| {
+        root.join(file)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    })
+    .map(|(_, manager)| (*manager).into())
+}
+
+pub fn project_in(base: &Path, root: &Path) -> Result<ProjectInfo> {
+    if !root.starts_with(base) {
+        bail!("FRONTEND_PROJECT_INVALID");
+    }
+    let value = package(root)?;
     let scripts = value
         .get("scripts")
         .and_then(|v| v.as_object())
@@ -132,24 +165,14 @@ pub fn project(root: &Path) -> Result<ProjectInfo> {
         .filter(|m| resolve_manager(m, &paths).is_ok())
         .map(|m| (*m).into())
         .collect();
-    let preferred = value
-        .get("packageManager")
-        .and_then(|v| v.as_str())
-        .and_then(|v| v.split('@').next())
-        .filter(|m| ["npm", "pnpm", "yarn", "bun"].contains(m));
-    let manager = preferred.map(str::to_owned).unwrap_or_else(|| {
-        [
-            ("pnpm-lock.yaml", "pnpm"),
-            ("yarn.lock", "yarn"),
-            ("bun.lock", "bun"),
-            ("bun.lockb", "bun"),
-            ("package-lock.json", "npm"),
-        ]
-        .iter()
-        .find(|(f, _)| root.join(f).exists())
-        .map(|(_, m)| (*m).into())
-        .unwrap_or_else(|| "npm".into())
-    });
+    let manager = preferred_manager(root, &value)
+        .or_else(|| {
+            root.ancestors()
+                .skip(1)
+                .take_while(|dir| dir.starts_with(base))
+                .find_map(|dir| preferred_manager(dir, &package(dir).unwrap_or_default()))
+        })
+        .unwrap_or_else(|| "npm".into());
     Ok(ProjectInfo {
         scripts,
         manager,
@@ -277,20 +300,23 @@ mod tests {
         let temp = tempdir().unwrap();
         std::fs::write(temp.path().join("package.json"), r#"{"packageManager":"yarn@4.0.0","scripts":{"dev":"vite","build":"vite build","invalid":1}}"#).unwrap();
         std::fs::write(temp.path().join("pnpm-lock.yaml"), "").unwrap();
-        let info = project(temp.path()).unwrap();
+        let info = project_in(temp.path(), temp.path()).unwrap();
         assert_eq!(info.manager, "yarn");
         assert_eq!(info.scripts.len(), 2);
         std::fs::write(temp.path().join("package.json"), "{}").unwrap();
-        assert_eq!(project(temp.path()).unwrap().manager, "pnpm");
+        assert_eq!(
+            project_in(temp.path(), temp.path()).unwrap().manager,
+            "pnpm"
+        );
         std::fs::remove_file(temp.path().join("pnpm-lock.yaml")).unwrap();
-        assert_eq!(project(temp.path()).unwrap().manager, "npm");
+        assert_eq!(project_in(temp.path(), temp.path()).unwrap().manager, "npm");
     }
     #[test]
     fn missing_invalid_and_escaped_package_files_are_rejected() {
         let temp = tempdir().unwrap();
-        assert!(project(temp.path()).is_err());
+        assert!(project_in(temp.path(), temp.path()).is_err());
         std::fs::write(temp.path().join("package.json"), "invalid").unwrap();
-        assert!(project(temp.path()).is_err());
+        assert!(project_in(temp.path(), temp.path()).is_err());
         #[cfg(unix)]
         {
             std::fs::remove_file(temp.path().join("package.json")).unwrap();
@@ -301,7 +327,7 @@ mod tests {
                 temp.path().join("package.json"),
             )
             .unwrap();
-            assert!(project(temp.path()).is_err());
+            assert!(project_in(temp.path(), temp.path()).is_err());
         }
         assert!(resolve_manager("npm; echo injected", &[]).is_err());
     }

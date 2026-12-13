@@ -3219,14 +3219,15 @@ can continue working in the editor or terminal and open Git diffs above it.
 - When the selected project or Worktree supports the language, choose its type to open its run
   panel. Use **Run** in the panel or the configuration dialog to start the task.
 
-- All three type icons are available while project detection runs and for unsupported types.
-  **Configure** and **Run** require a matching project or Worktree.
+- All three type icons remain available during detection. Java and Python require matching projects
+  for configuration. Frontend also allows manual folder selection when detection finds no packages.
+  Choose a valid script to enable **Run**.
 
 The button background indicates the open panel. A green dot indicates a live launch of any supported
 type in any workspace. Standalone builds and dependency installs do not light the toolbar run
 buttons.
 
-Detection enables Java for a root `pom.xml`, Frontend for a root `package.json` and Python for
+Detection enables Java for a root `pom.xml`, Frontend for a detected `package.json` and Python for
 Python manifests or `.py` sources. Python scanning skips dependencies, virtual environments and
 build output, visits at most 2,000 entries and descends four directory levels. Select the package
 directory for sources outside that range. Detection caches up to 32 directories and rechecks on
@@ -3249,11 +3250,30 @@ Each language and directory retains its configuration and log view during the ap
 the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
 discovers tasks still running on the host.
 
-Choose Frontend to read the selected directory's `package.json`. Package manager selection prefers
-`packageManager`, then a recognized lockfile, then npm. Users can choose an installed npm, pnpm,
-Yarn or Bun. On macOS, uBench checks PATH and common install directories, including
-`/opt/homebrew/bin` and `/usr/local/bin`. It passes those directories to frontend tasks so package
-managers started from the desktop can find Node.js.
+### Frontend working directory
+
+Open **Run → Frontend → Configure** for the project or Worktree. In **Working directory**, select
+the folder containing the intended `package.json`. The script list and command come from that file.
+Use **Rescan** after adding packages or changing scripts. **Choose folder** also reaches packages
+beyond the scan depth. The folder must belong to this project and cannot pass through directory
+links.
+
+- Scanning runs in the background, checks the root and up to eight levels below it, and stops at
+  20,000 entries or 512 packages. It skips links, dependency directories and build output such as
+  `node_modules`, `dist`, `build` and `target`. An incomplete scan shows a notice in configuration.
+
+- uBench remembers the last package per project or Worktree. By default it selects a root with
+  scripts first, then packages matching the root `pnpm-workspace.yaml` or `package.json`
+  `workspaces`, then other packages. A root without scripts comes last. Patterns starting with `!`
+  exclude matching packages from the list.
+
+- Package manager detection checks the package's `packageManager`, then lockfiles or pnpm workspace
+  configuration. It repeats these checks in parent directories up to the selected project root and
+  falls back to npm. Choose an installed npm, pnpm, Yarn or Bun to override detection.
+
+On macOS, uBench checks PATH and common install directories, including `/opt/homebrew/bin` and
+`/usr/local/bin`. It passes those directories to frontend tasks so package managers started from the
+desktop can find Node.js.
 
 The Frontend title and tooltip show regular Windows drive-letter or UNC paths. Project detection and
 task operations keep the original directory value. When the panel times out while reading task
@@ -3262,21 +3282,29 @@ succeeds. If a manual operation times out, check the task status before retrying
 
 Windows supports native executables and the standard npm/pnpm/Yarn JavaScript entry points beside
 PATH directories. Corepack shims and custom installations may require an ordinary project terminal.
-Monorepos use the selected package directory.
 
 Select a script, optionally add literal arguments and per-run environment variables, then choose
 **Run**. Install dependencies only runs when explicitly clicked and may execute the package
-manager's usual lifecycle scripts. Manager, script and argument choices are remembered locally;
-environment values are not persisted. Restart stops the existing frontend task and waits for exit
-before starting it again. Complete HTTP/HTTPS addresses found in logs have an Open in browser
-action; an address is not proof of service readiness. Logs support search, copying, clearing the
-displayed buffer and auto-follow.
+manager's usual lifecycle scripts. Manager, script and arguments are saved separately for each
+working directory. Environment values are not persisted. Restart stops the existing frontend task
+and waits for exit before starting it again. Complete HTTP/HTTPS addresses found in logs have an
+Open in browser action; an address is not proof of service readiness. Logs support search, copying,
+clearing the displayed buffer and auto-follow.
 
-Java and Python each allow one task per root. Different languages may run together. Frontend scripts
-with different names may run together; duplicate scripts and concurrent dependency installation are
-rejected by the host. A running install blocks other frontend launches for that root.
+Java and Python each allow one task per root. Different languages may run together. To start two
+frontend services such as `apps/admin` and `apps/web`, select each folder in turn and run `dev`. The
+run list shows the relative paths. Select a task to view its logs, restart it or stop it
+independently. Within one package, different scripts may run together. Duplicate launches are
+blocked and dependency installation requires exclusive use of that package.
 
 ### Validation and limits
+
+An isolated Linux desktop verified nested package discovery, rescanning after adding a package, two
+concurrent `dev` scripts and restarting just one of them. The native folder picker launched a script
+nine levels deep and the panel restored that selection after reload. The configuration dialog was
+checked in English and Simplified Chinese, including a narrow window. Automated tests cover
+workspace patterns, link and parent path rejection, Windows path matching, stale responses and
+per-package preferences. Native Windows and macOS verification of this flow is pending.
 
 Linux component checks cover dock selection by project and Worktree, preserving the editor and
 inspector, keyboard resizing, draft-safe closing, run list navigation, frontend launch arguments,

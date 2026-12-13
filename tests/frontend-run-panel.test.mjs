@@ -236,3 +236,173 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     dom.window.close();
   }
 });
+
+test("nested frontend folders isolate scripts, pending reads, settings, tasks and manual picks", async () => {
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  for (const key of ["window", "document", "navigator", "HTMLElement", "localStorage"])
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const server = await createTestServer({
+    plugins: [
+      {
+        name: "nested-frontend-terminal",
+        enforce: "pre",
+        resolveId(id) {
+          if (id.endsWith("/TerminalView")) return "\0nested-terminal";
+        },
+        load(id) {
+          if (id === "\0nested-terminal")
+            return 'import React from "react";export function TerminalView({session}){return React.createElement("div",{"data-log":session.id});}';
+        },
+      },
+    ],
+  });
+  const { FrontendRunPanel } = await server.ssrLoadModule("/src/components/FrontendRunPanel.tsx");
+  const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+  setUiLanguage("en");
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  const base = "/repo";
+  let folders = [],
+    requestedTask,
+    finishRead,
+    picked,
+    rescans = 0;
+  const tasks = [],
+    launches = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "select_project_directory") {
+      assert.equal(args.single, true);
+      return picked ? [picked] : null;
+    }
+    assert.equal(args.directory, base);
+    const folder = args.workingDirectory;
+    if (cmd === "frontend_project") {
+      const info = {
+        manager: folder === "apps/web" ? "pnpm" : "npm",
+        managers: ["npm", "pnpm"],
+        scripts: { dev: folder + " dev", build: folder + " build" },
+      };
+      if (folder === "apps/slow")
+        return new Promise((resolve) => {
+          finishRead = () => resolve(info);
+        });
+      if (folder === "invalid") throw new Error("FRONTEND_PACKAGE_MISSING");
+      return info;
+    }
+    if (cmd === "frontend_start") {
+      launches.push(args);
+      const id = folder + " " + args.script;
+      const path = base + "/" + folder;
+      const task = {
+        spec: { id, directory: path },
+        task: {
+          root: path,
+          action: args.script ? "frontend:run|" + args.script : "frontend:install",
+          name: args.script ?? "install",
+          created: Date.now(),
+        },
+        running: true,
+      };
+      tasks.push(task);
+      return task;
+    }
+    throw new Error(cmd);
+  });
+  function Harness() {
+    const [selected, select] = React.useState();
+    requestedTask = select;
+    return React.createElement(FrontendRunPanel, {
+      directory: base,
+      visible: true,
+      registerClose() {},
+      requestedTask: selected,
+      onTaskSelected: select,
+      packages: { directories: folders, truncated: true },
+      rescan() {
+        rescans++;
+      },
+      runTasks: { ready: true, tasks },
+    });
+  }
+  const draw = () => act(async () => root.render(React.createElement(Harness)));
+  const button = (text) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === text);
+  const click = (text) => act(async () => button(text).click());
+  const select = (label) =>
+    [...document.querySelectorAll("label")]
+      .find((l) => l.textContent.startsWith(label))
+      .querySelector("select");
+  const change = (label, v) =>
+    act(async () => {
+      const el = select(label);
+      el.value = v;
+      el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+  const dir = "Working directory";
+  try {
+    await draw();
+    assert.ok(button("Start").disabled);
+    assert.match(document.body.textContent, /Some directories were skipped/);
+    picked = "/repo-sibling/ui";
+    await click("Choose folder");
+    assert.match(document.querySelector('[role="alert"]').textContent, /inside this project/);
+    picked = "/repo/one/two/three/four/five/six/seven/eight/nine";
+    await click("Choose folder");
+    assert.equal(select(dir).value, picked.slice(base.length + 1));
+    await click("Rescan");
+    assert.equal(rescans, 1);
+    folders = ["apps/admin", "apps/web", "apps/slow", "invalid"];
+    await draw();
+    await change(dir, "apps/slow");
+    assert.equal(button("Start").disabled, true);
+    await change(dir, "apps/admin");
+    await act(async () => finishRead());
+    assert.equal(document.querySelector("input[readonly]").value, "apps/admin dev");
+    await change("Package manager", "pnpm");
+    await act(async () => {
+      const el = document.querySelector("input:not([readonly])");
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        el,
+        "--port 4001",
+      );
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click("Start");
+    assert.equal(button("Start").disabled, true);
+    await change(dir, "apps/web");
+    assert.equal(select("Package manager").value, "pnpm");
+    assert.equal(document.querySelector("input:not([readonly])").value, "");
+    assert.equal(document.querySelector("[data-log]"), null);
+    await click("Start");
+    assert.deepEqual(
+      launches.map((l) => [l.workingDirectory, l.script, l.arguments]),
+      [
+        ["apps/admin", "dev", ["--port", "4001"]],
+        ["apps/web", "dev", []],
+      ],
+    );
+    await act(async () => requestedTask("apps/admin dev"));
+    assert.equal(select(dir).value, "apps/admin");
+    assert.equal(document.querySelector("[data-log]").dataset.log, "apps/admin dev");
+    assert.equal(document.querySelector("input:not([readonly])").value, "--port 4001");
+    assert.equal(select("Package manager").value, "pnpm");
+    await change("Run script", "build");
+    await change(dir, "invalid");
+    assert.ok(button("Start").disabled);
+    assert.ok(button("Install dependencies").disabled);
+    await change(dir, "apps/admin");
+    assert.equal(select("Run script").value, "build");
+    await change(dir, "apps/web");
+    assert.equal(select("Run script").value, "dev");
+    assert.equal(localStorage.getItem("frontend-directory:/repo"), "apps/web");
+  } finally {
+    await act(async () => root.unmount());
+    clearMocks();
+    await server.close();
+    dom.window.close();
+  }
+});

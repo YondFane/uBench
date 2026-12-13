@@ -11,7 +11,12 @@ import {
   taskLanguage,
   type RunLanguage,
 } from "../lib/run-tabs";
-import { findRunProject, projectRunRootKey } from "../lib/useProjectRunSummary";
+import {
+  findRunProject,
+  projectRunRootKey,
+  runTaskDirectory,
+  relativeRunDirectory,
+} from "../lib/useProjectRunSummary";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { Workspace } from "../lib/workspace";
 import { DialogHeader } from "./DialogHeader";
@@ -177,12 +182,18 @@ export function RunDockTaskList({
       if (group) {
         group.tasks.push(task);
       } else {
-        const target = workspace && findRunProject(workspace, root);
+        const base = runTaskDirectory(workspace, task);
+        const relative = relativeRunDirectory(base, root);
+        const target = workspace && findRunProject(workspace, base);
         const path = displayLocalPath(root);
         const label = target?.worktree
           ? `${target.project.name} / ${target.worktree.name}`
           : (target?.project.name ?? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path);
-        byRoot.set(key, { path, label, tasks: [task] });
+        byRoot.set(key, {
+          path,
+          label: relative && relative !== "." ? `${label} / ${relative}` : label,
+          tasks: [task],
+        });
       }
     }
     return [...byRoot.values()];
@@ -283,6 +294,13 @@ export function RunConfiguration({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { id, open, visible, setOpen } = configuration;
+  const docked = !!dock;
+  useEffect(() => {
+    const modal = dialog.current;
+    return () => {
+      if (modal?.open) modal.close();
+    };
+  }, [docked]);
   useEffect(() => {
     const modal = dialog.current;
     if (!modal) return;

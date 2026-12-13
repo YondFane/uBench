@@ -1,22 +1,31 @@
+mod packages;
+
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::sync::Arc;
 use utermd_local::daemon::{Client, Operation, Reply, SessionSpec, TaskSession};
-use utermd_local::frontend::{manager_command, project, root, script_arguments, ProjectInfo};
+use utermd_local::frontend::{manager_command, project_in, script_arguments, ProjectInfo};
 use utermd_local::tasks::{Launch, Step, TaskInfo};
 
 #[tauri::command]
-pub async fn frontend_project(directory: String) -> Result<ProjectInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || project(&root(&directory)?))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+pub async fn frontend_project(
+    directory: String,
+    working_directory: Option<String>,
+) -> Result<ProjectInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (base, root) = packages::resolve(&directory, working_directory.as_deref())?;
+        project_in(&base, &root)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn frontend_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::sessions::Sessions>>,
     directory: String,
+    working_directory: Option<String>,
     manager: String,
     script: Option<String>,
     arguments: Vec<String>,
@@ -24,8 +33,8 @@ pub async fn frontend_start(
 ) -> Result<TaskSession, String> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<TaskSession> {
-        let root = root(&directory)?;
-        let info = project(&root)?;
+        let (base, root) = packages::resolve(&directory, working_directory.as_deref())?;
+        let info = project_in(&base, &root)?;
         if script.is_none() && !environment.is_empty() {
             bail!("FRONTEND_SCRIPT_INVALID");
         }
@@ -111,14 +120,28 @@ pub async fn project_task_list(app: tauri::AppHandle) -> Result<Vec<TaskSession>
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub async fn project_run_capabilities(
-    directory: String,
-) -> Result<utermd_local::project_kind::RunCapabilities, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        utermd_local::project_kind::detect(std::path::Path::new(&directory))
+#[derive(serde::Serialize)]
+pub struct RunCapabilities {
+    #[serde(flatten)]
+    languages: utermd_local::project_kind::RunCapabilities,
+    frontend_packages: packages::Packages,
+}
+
+fn detect(directory: &str) -> Result<RunCapabilities> {
+    let base = utermd_local::frontend::root(directory)?;
+    let mut languages = utermd_local::project_kind::detect(&base)?;
+    let frontend_packages = packages::scan(&base)?;
+    languages.frontend = !frontend_packages.directories.is_empty();
+    Ok(RunCapabilities {
+        languages,
+        frontend_packages,
     })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn project_run_capabilities(directory: String) -> Result<RunCapabilities, String> {
+    tauri::async_runtime::spawn_blocking(move || detect(&directory))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
 }

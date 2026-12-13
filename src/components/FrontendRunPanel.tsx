@@ -10,7 +10,8 @@ import {
   javaError,
   type JavaTask,
 } from "../lib/java-build";
-import { projectRunRootKey } from "../lib/useProjectRunSummary";
+import type { FrontendPackages } from "../lib/useRunCapabilities";
+import { projectRunRootKey, relativeRunDirectory } from "../lib/useProjectRunSummary";
 import type { useRunTasks } from "../lib/useRunTasks";
 import { TerminalView } from "./TerminalView";
 import { ToolbarIcon } from "./SidebarIcon";
@@ -26,16 +27,10 @@ interface Info {
   managers: string[];
   node_version: string;
 }
-export function FrontendRunPanel({
-  directory,
-  visible,
-  requestedTask,
-  onTaskSelected,
-  restartRequest,
-  registerClose,
-  dock,
-  runTasks,
-}: {
+interface PanelProps {
+  packages?: FrontendPackages | null;
+  rescan?: () => void;
+  scanning?: boolean;
   directory: string;
   visible: boolean;
   requestedTask?: string;
@@ -46,9 +41,78 @@ export function FrontendRunPanel({
   dock?: RunDockControls;
   runTasks: ReturnType<typeof useRunTasks>;
   close: () => void;
+}
+function rememberedFolder(directory: string) {
+  try {
+    return localStorage.getItem(`frontend-directory:${directory}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function FrontendRunPanel(props: PanelProps) {
+  const { directory, visible, dock, requestedTask, runTasks, packages, rescan, onTaskSelected } =
+    props;
+  const runConfiguration = useRunConfiguration(visible && !dock?.projectActionsDisabled);
+  const [choice, setChoice] = useState<string | null>(() => rememberedFolder(directory));
+  const [manual, setManual] = useState<string[]>([]);
+  const task =
+    requestedTask &&
+    runTasks.tasks.find(
+      (t) => t.spec.id === requestedTask && t.task.action.startsWith("frontend:"),
+    );
+  const requestedFolder = task ? relativeRunDirectory(directory, task.task.root) : null;
+  const scanned = packages?.directories ?? (rescan ? [] : ["."]);
+  const folder = requestedFolder ?? choice ?? scanned[0] ?? "";
+  const options = Array.from(new Set([...scanned, ...manual, ...(folder ? [folder] : [])]));
+  useEffect(() => {
+    if (folder) setChoice(folder);
+  }, [folder]);
+  function choose(value: string, picked = false) {
+    if (picked) setManual((old) => (old.includes(value) ? old : [...old, value]));
+    if (value === folder) return;
+    onTaskSelected?.(null);
+    setChoice(value);
+  }
+  return (
+    <FrontendPackagePanel
+      key={JSON.stringify([directory, folder])}
+      {...props}
+      folder={folder}
+      options={options}
+      choose={choose}
+      runConfiguration={runConfiguration}
+    />
+  );
+}
+
+function FrontendPackagePanel({
+  directory,
+  visible,
+  requestedTask,
+  onTaskSelected,
+  restartRequest,
+  registerClose,
+  dock,
+  runTasks,
+  folder,
+  options,
+  choose,
+  runConfiguration,
+  rescan,
+  scanning,
+  packages,
+}: PanelProps & {
+  folder: string;
+  options: string[];
+  choose: (value: string, picked?: boolean) => void;
+  runConfiguration: ReturnType<typeof useRunConfiguration>;
 }) {
   useUiLanguage();
-  const runConfiguration = useRunConfiguration(visible && !dock?.projectActionsDisabled);
+  const cwd =
+    !folder || folder === "." ? directory : directory.replace(/[\\/]+$/, "") + "/" + folder;
+  const storageKey = `frontend:${cwd}`;
+  const [reload, setReload] = useState(0);
   const configurationOpen = !!dock && runConfiguration.open;
   const [info, setInfo] = useState<Info | null>(null),
     [manager, setManager] = useState("npm"),
@@ -77,13 +141,17 @@ export function FrontendRunPanel({
   }, [requestedTask]);
   useEffect(() => {
     let disposed = false;
-    void invoke<Info>("frontend_project", { directory })
+    if (!folder) return;
+    setInfo(null);
+    setError("");
+    void invoke<Info>("frontend_project", { directory, workingDirectory: folder })
       .then((value) => {
         if (disposed) return;
         setInfo(value);
         let saved: { manager?: string; script?: string; args?: string } = {};
         try {
-          saved = JSON.parse(localStorage.getItem(`frontend:${directory}`) ?? "{}");
+          saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+          localStorage.setItem(`frontend-directory:${directory}`, folder);
         } catch {}
         setManager(saved.manager ?? value.manager);
         setScript(
@@ -103,16 +171,16 @@ export function FrontendRunPanel({
     return () => {
       disposed = true;
     };
-  }, [directory]);
+  }, [directory, folder, storageKey, reload]);
   useEffect(() => {
     if (!info) return;
     try {
-      localStorage.setItem(`frontend:${directory}`, JSON.stringify({ manager, script, args }));
+      localStorage.setItem(storageKey, JSON.stringify({ manager, script, args }));
     } catch {}
-  }, [info, directory, manager, script, args]);
+  }, [info, storageKey, manager, script, args]);
   useEffect(() => {
     if (!runTasks.ready) return;
-    const root = projectRunRootKey(directory);
+    const root = projectRunRootKey(cwd);
     const list = runTasks.tasks
       .filter(
         (task) =>
@@ -121,7 +189,7 @@ export function FrontendRunPanel({
       .sort((a, b) => b.task.created - a.task.created);
     setTasks(list);
     setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
-  }, [directory, runTasks.ready, runTasks.tasks]);
+  }, [cwd, runTasks.ready, runTasks.tasks]);
   const taskStatusError = runTasks.error
     ? isConnectionTimeout(runTasks.error)
       ? tx("读取本地后台任务状态超时，正在重试。")
@@ -179,6 +247,7 @@ export function FrontendRunPanel({
       }
       const task = await invoke<JavaTask>("frontend_start", {
         directory,
+        workingDirectory: folder,
         manager,
         script: install ? null : (scriptOverride ?? script),
         arguments: install ? [] : parseJavaArguments(args),
@@ -214,19 +283,37 @@ export function FrontendRunPanel({
       busy ||
       !info ||
       (!script && selected?.task.action !== "frontend:install") ||
-      (requestedTask && !selected)
+      !requestedTask ||
+      selected?.spec.id !== requestedTask ||
+      !selected.running ||
+      (selected.task.action !== "frontend:install" &&
+        !Object.hasOwn(info.scripts, selected.task.name))
     )
       return;
     restarted.current = restartRequest;
-    void start(selected?.task.action === "frontend:install", true, selected?.task.name);
-  }, [restartRequest, busy, info, script, selected]);
-  const projectPath = displayLocalPath(directory);
+    void start(selected.task.action === "frontend:install", true, selected.task.name);
+  }, [restartRequest, requestedTask, busy, info, script, selected]);
+  const projectPath = displayLocalPath(cwd);
+  async function chooseFolder() {
+    await operation(async () => {
+      const paths = await invoke<string[] | null>("select_project_directory", {
+        directory,
+        title: tx("选择前端工作目录"),
+        single: true,
+      });
+      if (!paths?.[0] || !mounted.current) return;
+      const path = relativeRunDirectory(directory, paths[0]);
+      if (!path) throw new Error("FRONTEND_OUTSIDE_PROJECT");
+      if (path === folder) setReload((value) => value + 1);
+      choose(path, true);
+    }, frontendError);
+  }
   const taskStatus = (
     <span
       className={dock ? `java-task-state${controlled ? " running" : ""}` : undefined}
       role="status"
     >
-      {controlled
+      {controlled || selected?.running
         ? tx("运行中")
         : selected
           ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
@@ -234,14 +321,69 @@ export function FrontendRunPanel({
     </span>
   );
   const installButton = (
-    <button disabled={busy || anyRunning || !info} onClick={() => void start(true)}>
+    <button disabled={busy || scanning || anyRunning || !info} onClick={() => void start(true)}>
       {tx("安装依赖")}
     </button>
+  );
+  const folderPicker = rescan && (
+    <>
+      <div className="java-fields frontend-directories">
+        <label>
+          {tx("工作目录")}
+          <select
+            title={projectPath}
+            value={folder}
+            disabled={busy || scanning || !options.length}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {!folder && (
+              <option value="">
+                {packages === undefined ? tx("正在识别项目类型…") : tx("选择前端工作目录")}
+              </option>
+            )}
+            {options.map((path) => (
+              <option key={path} value={path}>
+                {path === "." ? `./ · ${tx("项目根目录")}` : path}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="run-dock-configuration-actions">
+          <button type="button" disabled={busy || scanning} onClick={() => void chooseFolder()}>
+            {tx("选择目录")}
+          </button>
+          <button
+            type="button"
+            disabled={busy || scanning}
+            onClick={() => {
+              rescan();
+              setReload((value) => value + 1);
+            }}
+          >
+            {scanning ? tx("正在扫描…") : tx("重新扫描")}
+          </button>
+          {dock && installButton}
+        </div>
+      </div>
+      {packages?.truncated && (
+        <p className="java-help" role="status">
+          {tx("扫描未覆盖所有目录，可手动选择包含 package.json 的目录。")}
+        </p>
+      )}
+    </>
   );
   const startButton = (
     <button
       className={dock ? "primary" : undefined}
-      disabled={dock?.projectActionsDisabled || busy || !!running || !!installing || !script}
+      disabled={
+        dock?.projectActionsDisabled ||
+        !info ||
+        scanning ||
+        busy ||
+        !!running ||
+        !!installing ||
+        !script
+      }
       onClick={() => void start()}
     >
       {dock && <ToolbarIcon name="play" />}
@@ -251,7 +393,7 @@ export function FrontendRunPanel({
   const restartButton = (
     <button
       className={dock ? "primary" : undefined}
-      disabled={busy || !running || !script}
+      disabled={busy || scanning || !info || !running || !script}
       onClick={() => void start(false, true)}
     >
       {dock && <ToolbarIcon name="restart" />}
@@ -266,6 +408,13 @@ export function FrontendRunPanel({
   );
   const configurationFeedback = (
     <>
+      {rescan && !error && (packages === null || (!folder && !!packages)) && (
+        <p className="java-help" role="status">
+          {packages === null
+            ? tx("无法识别项目类型，返回窗口后重试。")
+            : tx("未找到 package.json，请在配置中选择工作目录。")}
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -315,13 +464,14 @@ export function FrontendRunPanel({
         runAction={running ? restartButton : startButton}
       >
         {configurationOpen && configurationFeedback}
-        {dock && <div className="run-dock-configuration-actions">{installButton}</div>}
+        {folderPicker}
+        {dock && !rescan && <div className="run-dock-configuration-actions">{installButton}</div>}
         <div className="java-fields">
           <label>
             {tx("包管理器")}
             <select
               value={manager}
-              disabled={busy || anyRunning}
+              disabled={busy || !info || anyRunning}
               onChange={(e) => setManager(e.target.value)}
             >
               {["npm", "pnpm", "yarn", "bun"].map((m) => (
@@ -336,7 +486,7 @@ export function FrontendRunPanel({
             {tx("运行脚本")}
             <select
               value={script}
-              disabled={busy || !!installing}
+              disabled={busy || !info || !!installing}
               onChange={(e) => setScript(e.target.value)}
             >
               {Object.keys(info?.scripts ?? {}).map((s) => (
@@ -427,6 +577,10 @@ export function FrontendRunPanel({
 }
 function frontendError(reason: unknown) {
   const text = String(reason);
+  if (text.includes("FRONTEND_OUTSIDE_PROJECT"))
+    return tx("工作目录必须位于当前项目内，不能经过链接目录。");
+  if (text.includes("FRONTEND_PACKAGE_INVALID"))
+    return tx("无法解析 package.json，请检查文件格式。");
   if (text.includes("FRONTEND_PACKAGE_MISSING"))
     return tx("当前目录未找到 package.json，请选择前端项目目录。");
   if (text.includes("FRONTEND_MANAGER_MISSING")) return tx("未找到包管理器，请安装后重启 uBench。");

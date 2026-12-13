@@ -8770,6 +8770,18 @@ dialog.run-configuration-dialog > .run-configuration-footer {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.run-configuration-dialog .frontend-directories {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  padding: 0 0 6px;
+}
+.frontend-directories label {
+  flex: 1 1 230px;
+}
+.frontend-directories .run-dock-configuration-actions > button {
+  min-height: 30px;
+}
 dialog.project-search-dialog > footer {
   justify-content: flex-start;
   padding: var(--dialog-footer-padding) var(--dialog-inset);

@@ -123,7 +123,7 @@ import { getRuntimeInfo, isDesktop } from "./lib/desktop";
 import type { RuntimeInfo } from "./lib/desktop";
 import { buildTaskbarSnapshot, taskbarSnapshotSignature } from "./lib/taskbar";
 import { useMacosMenu } from "./lib/useMacosMenu";
-import { findRunProject, projectRunRootKey } from "./lib/useProjectRunSummary";
+import { findRunProject, projectRunRootKey, runTaskDirectory } from "./lib/useProjectRunSummary";
 import { ProjectRunButton } from "./components/ProjectRunButton";
 import type { JavaTask } from "./lib/java-build";
 import {
@@ -252,7 +252,11 @@ export function App() {
     setRunTabs((previous) =>
       previous.map((tab) =>
         tab.key === key && tab.taskId !== (taskId ?? undefined)
-          ? { ...tab, taskId: taskId ?? undefined }
+          ? {
+              ...tab,
+              taskId: taskId ?? undefined,
+              restartRequest: tab.language === "frontend" ? undefined : tab.restartRequest,
+            }
           : tab,
       ),
     );
@@ -942,7 +946,12 @@ export function App() {
 
   const directoryProtectedPaths = new Set([
     ...editor.documents.map((file) => localPathKey(file.directory)),
-    ...runTasks.tasks.filter((task) => task.running).map((task) => localPathKey(task.task.root)),
+    ...runTasks.tasks
+      .filter((task) => task.running)
+      .flatMap((task) => [
+        localPathKey(task.task.root),
+        localPathKey(runTaskDirectory(workspace, task)),
+      ]),
   ]);
   const directoryWorkspaces = useDirectoryWorkspaces(
     !!runtime,
@@ -2811,7 +2820,7 @@ export function App() {
   }
   function revealProjectRun(language: RunLanguage, task: JavaTask, restart = false) {
     const state = currentWorkspace.current;
-    const target = state && findRunProject(state, task.task.root);
+    const target = state && findRunProject(state, runTaskDirectory(state, task));
     if (!target) {
       setError(tx("此运行项目已从工作区移除，请先重新添加项目。"));
       return;
@@ -2828,11 +2837,13 @@ export function App() {
   async function selectDockRun(task: JavaTask, restart = false) {
     const language = taskLanguage(task);
     const state = currentWorkspace.current;
-    const target = state && findRunProject(state, task.task.root);
+    const target = state && findRunProject(state, runTaskDirectory(state, task));
     const directory = target?.worktree?.path ?? target?.project.directory ?? task.task.root;
     const key = runTabKey(language, directory);
     const prepare =
-      activeRun && activeRun !== key ? runPreparers.current.get(activeRun) : undefined;
+      activeRun && (activeRun !== key || language === "frontend")
+        ? runPreparers.current.get(activeRun)
+        : undefined;
     if (prepare && !(await prepare())) {
       setError(tx("无法切换运行项目，请先完成当前操作或处理配置保存错误。"));
       return;
@@ -4453,6 +4464,11 @@ export function App() {
           <RunPanel
             key={tab.key}
             tab={tab}
+            frontendPackages={runCapabilities.packagesFor(tab.directory)}
+            rescanFrontend={runCapabilities.rescan}
+            scanningFrontend={
+              runCapabilities.scanning && projectRunRootKey(tab.directory) === workbenchRunRoot
+            }
             runTasks={runTasks}
             visible={!usageDockVisible && !gitDockVisible && dockVisible && activeRun === tab.key}
             register={registerRunClose}
@@ -4460,7 +4476,7 @@ export function App() {
             dock={{
               projectActionsDisabled:
                 projectRunRootKey(tab.directory) !== workbenchRunRoot ||
-                !runCapabilities.available(tab.language),
+                (tab.language !== "frontend" && !runCapabilities.available(tab.language)),
               expanded: runDockExpanded,
               toggleExpanded: () => setRunDockExpanded((value) => !value),
               close: () => void closeRun(tab.key),

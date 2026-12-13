@@ -8,11 +8,15 @@ const PythonRunPanel = lazy(() =>
 const FrontendRunPanel = lazy(() =>
   import("./FrontendRunPanel").then((module) => ({ default: module.FrontendRunPanel })),
 );
+import type { FrontendPackages } from "../lib/useRunCapabilities";
 import type { RunTab } from "../lib/run-tabs";
 import type { useRunTasks } from "../lib/useRunTasks";
 import type { RunDockControls } from "./RunDock";
 export function RunPanel({
   tab,
+  frontendPackages,
+  rescanFrontend,
+  scanningFrontend,
   visible,
   register,
   onSelectTask,
@@ -20,6 +24,9 @@ export function RunPanel({
   dock,
 }: {
   tab: RunTab;
+  frontendPackages?: FrontendPackages | null;
+  rescanFrontend: () => void;
+  scanningFrontend: boolean;
   visible: boolean;
   dock: RunDockControls;
   onSelectTask: (key: string, taskId: string | null) => void;
@@ -54,7 +61,13 @@ export function RunPanel({
           <PythonRunPanel {...props} />
         ) : (
           <Suspense fallback={null}>
-            <FrontendRunPanel {...props} runTasks={runTasks} />
+            <FrontendRunPanel
+              {...props}
+              runTasks={runTasks}
+              packages={frontendPackages}
+              rescan={rescanFrontend}
+              scanning={scanningFrontend}
+            />
           </Suspense>
         )}
       </Suspense>
