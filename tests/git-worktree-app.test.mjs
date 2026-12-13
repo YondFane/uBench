@@ -110,6 +110,7 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     JSON.stringify({ ...defaults, language: "en", defaultShell: "cmd" }),
   );
   let created = false;
+  let missing = false;
   let newWorktreeBranch = "feature/new";
   let pull;
   const calls = [];
@@ -128,14 +129,11 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
       };
     if (command === "local_session_list" || command === "ssh_session_list")
       return { sessions: [], closed: [] };
-    if (command === "delete_worktree") return [existing];
-    if (command === "project_worktrees")
+    if (command === "delete_worktree" || command === "project_worktrees")
       return args.directory === "/repo"
         ? [
             existing,
-            ...(created
-              ? [{ path: "/repo/new-tree", branch: newWorktreeBranch, missing: false }]
-              : []),
+            ...(created ? [{ path: "/repo/new-tree", branch: newWorktreeBranch, missing }] : []),
           ]
         : [];
     if (command === "files_list") return { entries: [], partial: false, skipped: 0 };
@@ -195,29 +193,35 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
     newWorktreeBranch = "feature/new";
     assert.equal(localStorage.getItem(workspaceKey), stored);
     dom.window.Storage.prototype.setItem = setItem;
+    const row = (name) => document.querySelector('.folder-row .row-label[title^="' + name + ' —"]');
+    const deleteAction = async (name) => {
+      await act(async () =>
+        row(name).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+      );
+      return [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+        (item) => item.textContent === "Delete worktree",
+      );
+    };
     await t.test(
-      "deleting a stale sidebar Worktree restores the project and keeps other sessions",
+      "deleting a normal Worktree requires confirmation and keeps other sessions",
       async () => {
-        const row = (name) =>
-          document.querySelector('.folder-row .row-label[title^="' + name + ' —"]');
-        const deleteAction = async (name) => {
-          await act(async () =>
-            row(name).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
-          );
-          return [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
-            (item) => item.textContent === "Delete worktree",
-          );
-        };
         assert.equal((await deleteAction(existing.name)).disabled, true);
         await act(async () => row(newWorktreeBranch).click());
         assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo/new-tree");
-        created = false;
         const action = await deleteAction(newWorktreeBranch);
+        window.confirm = () => false;
+        await act(async () => action.click());
+        assert.equal(
+          calls.some((call) => call.command === "delete_worktree"),
+          false,
+        );
+        created = false;
         window.confirm = () => true;
         await act(async () => action.click());
         assert.deepEqual(calls.findLast((call) => call.command === "delete_worktree").args, {
           directory: "/repo",
           path: "/repo/new-tree",
+          removeDirectory: true,
         });
         assert.equal(row(newWorktreeBranch), null);
         const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
@@ -227,6 +231,63 @@ test("Git Worktree registration refreshes the owning project, preserves its sele
         assert.deepEqual(refreshed.projects[0].sessions, [session]);
         assert.equal(refreshed.projects[0].worktrees[0].id, existing.id);
         await act(async () => row(existing.name).click());
+      },
+    );
+    await t.test(
+      "missing Worktrees skip reads and confirmation and can only clear a stale registration",
+      async () => {
+        created = true;
+        missing = true;
+        await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
+        assert.ok(row(newWorktreeBranch).querySelector(".missing-mark"));
+        const before = calls.length;
+        await act(async () => row(newWorktreeBranch).click());
+        assert.ok(JSON.parse(localStorage.getItem(workspaceKey)).selectedWorktree);
+        assert.equal(document.querySelector(".branch-trigger"), null);
+        assert.deepEqual(
+          calls.slice(before).filter((call) => call.args?.directory === "/repo/new-tree"),
+          [],
+        );
+        const action = await deleteAction(newWorktreeBranch);
+        assert.match(action.title, /keep the local branch/);
+        let confirmations = 0;
+        window.confirm = () => ++confirmations > 0;
+        created = false;
+        await act(async () => action.click());
+        assert.equal(confirmations, 0);
+        assert.deepEqual(calls.findLast((call) => call.command === "delete_worktree").args, {
+          directory: "/repo",
+          path: "/repo/new-tree",
+          removeDirectory: false,
+        });
+        assert.equal(row(newWorktreeBranch), null);
+        const refreshed = JSON.parse(localStorage.getItem(workspaceKey));
+        assert.equal(refreshed.selectedWorktree, null);
+        assert.equal(refreshed.selectedProject, "project");
+        assert.equal(globalThis.gitWorktreeAppProps.directory, "/repo");
+        assert.deepEqual(refreshed.projects[0].sessions, [session]);
+        await act(async () => row(existing.name).click());
+      },
+    );
+    await t.test(
+      "a restored checkout is refreshed and requires confirmation to delete",
+      async () => {
+        created = true;
+        missing = true;
+        await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
+        const action = await deleteAction(newWorktreeBranch);
+        missing = false;
+        await act(async () => action.click());
+        assert.equal(row(newWorktreeBranch).querySelector(".missing-mark"), null);
+        assert.match(document.body.textContent, /worktree directory is available again/);
+        const deleteCount = () => calls.filter((call) => call.command === "delete_worktree").length;
+        const before = deleteCount();
+        window.confirm = () => false;
+        const retry = await deleteAction(newWorktreeBranch);
+        await act(async () => retry.click());
+        assert.equal(deleteCount(), before);
+        created = false;
+        await act(async () => globalThis.gitWorktreeAppProps.onWorktreeCreated("/repo/tree"));
       },
     );
     await t.test("Windows shell selection in Add applies only to new sessions", async () => {

@@ -297,9 +297,13 @@ manages the `ubench-install` command. Existing scripts can still use `@yondfane/
 Close the Worktree's sessions, right-click its sidebar entry and choose **Delete Worktree**. uBench
 checks the project's current Git worktree list and keeps the local branch.
 
-- For a registered Worktree, Git removes the checkout and its registration. If the directory is
-  missing, Git removes the registration alone. Locks, uncommitted changes and untracked files block
-  normal removal.
+- For an entry marked `!`, **Delete Worktree** skips the confirmation dialog. If the directory is
+  still missing, Git removes only that registration. If the directory is available again, uBench
+  refreshes the entry and keeps the directory. A scan alone never removes a Git registration.
+- Selecting an unavailable Worktree pauses file browsing, branch queries and run detection for that
+  path. Close any remaining sessions before removing the entry. A Git lock also blocks removal.
+- For an available Worktree, confirm the prompt to remove the checkout and its registration.
+  Uncommitted changes and untracked files block removal.
 - If Git has already removed the registration, uBench clears the stale entry and leaves any files at
   that path untouched. Removing the selected entry returns you to its project.
 - On Windows, a refresh preserves the name, pins and sessions when Git reports the same path with
@@ -325,12 +329,13 @@ activity rings remain visible when folded.
 
 #### Missing Worktree removal checks
 
-Linux tests with temporary Git repositories cover missing directories, external removal, reused
-paths, symlinks, locked and dirty checkouts, and preservation of local branches and other Worktrees.
-Component tests cover sidebar removal, returning to the project and retaining other sessions.
-Windows drive and UNC path fixtures and the Windows target compile check passed. Linux tests also
-cover unique and ambiguous directory aliases and reject links. Native Windows menu verification is
-pending.
+Linux tests with temporary Git repositories cover missing and restored directories, external
+removal, reused paths, dangling symlinks, locked and dirty checkouts, and preservation of local
+branches and other Worktrees. Component tests verify that unavailable paths skip reads and
+confirmation, restored checkouts require confirmation, and removing the selected entry returns to
+the project with other sessions intact. Windows drive and UNC path fixtures and the Windows target
+compile check passed. Linux tests also cover unique and ambiguous directory aliases and reject
+links. Native Windows menu verification is pending.
 
 #### Project-action checks on Windows
 

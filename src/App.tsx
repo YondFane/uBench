@@ -190,6 +190,11 @@ function focusedRunPanel() {
   return document.activeElement?.closest(".run-dock .java-build-panel:not([hidden])");
 }
 
+function availableProjectDirectory(project?: Project, worktree?: Worktree) {
+  if (worktree) return worktree.missing ? null : worktree.path;
+  return project?.directoryMissing ? null : (project?.directory ?? null);
+}
+
 const AgentConfigPanel = lazy(() => import("./components/AgentConfigPanel"));
 const AgentConfigExit = lazy(() =>
   import("./components/AgentConfigPanel").then((module) => ({ default: module.AgentConfigExit })),
@@ -1308,7 +1313,9 @@ export function App() {
     }
   }
   async function deleteWorktree(project: Project, worktree: Worktree) {
+    const removeDirectory = !worktree.missing;
     if (
+      removeDirectory &&
       !window.confirm(
         tx(
           "删除 Worktree “{p0}”及其文件夹？未提交或未跟踪的文件会阻止删除。若 Git 已移除登记，只清理侧栏条目。",
@@ -1323,9 +1330,16 @@ export function App() {
     try {
       const discovered = await invoke<{ path: string; branch: string; missing: boolean }[]>(
         "delete_worktree",
-        { directory: project.directory, path: worktree.path },
+        { directory: project.directory, path: worktree.path, removeDirectory },
       );
-      update((previous) => reconcileWorktrees(previous, project.id, discovered));
+      if (!update((previous) => reconcileWorktrees(previous, project.id, discovered))) return;
+      if (
+        !removeDirectory &&
+        discovered.some(
+          (item) => !item.missing && localPathKey(item.path) === localPathKey(worktree.path),
+        )
+      )
+        setError(tx("Worktree 目录已恢复，已保留该目录。"));
     } catch (reason) {
       setError(tx("无法删除 Worktree：{p0}", { p0: String(reason) }));
     }
@@ -1509,8 +1523,7 @@ export function App() {
   const selectedWorktree = selected?.worktrees?.find(
     (item) => item.id === terminalWorkspace?.selectedWorktree,
   );
-  const selectedRunDirectory =
-    selectedWorktree?.path ?? (selected?.directoryMissing ? null : (selected?.directory ?? null));
+  const selectedRunDirectory = availableProjectDirectory(selected, selectedWorktree);
   const workbenchRunRoot = selectedRunDirectory ? projectRunRootKey(selectedRunDirectory) : null;
   const lastRunLanguage = useRef(new Map<string, RunLanguage>());
   const runCapabilities = useRunCapabilities(
@@ -1817,13 +1830,9 @@ export function App() {
       ? ""
       : activeSsh
         ? (remoteDirectories[sshTargetKey] ?? "")
-        : selected?.directoryMissing && !selectedWorktree
-          ? ""
-          : (selectedWorktree?.path ??
-            selected?.directory ??
-            activeSession?.directory ??
-            runtime?.home ??
-            "");
+        : selected
+          ? (selectedRunDirectory ?? "")
+          : (activeSession?.directory ?? runtime?.home ?? "");
   const [fileImportRevision, setFileImportRevision] = useState(0);
   const repositoryRevision = repositoryRevisions.get(fileDirectory) ?? 0;
   const projectTitlePath =
@@ -1980,17 +1989,16 @@ export function App() {
   function selectSidebarProject(id: string, worktree?: string) {
     revealWithEditorGuard(() => {
       const project = currentWorkspace.current?.projects.find((item) => item.id === id);
-      if (!project || (worktree && !project.worktrees?.some((item) => item.id === worktree)))
-        return;
+      const tree = project?.worktrees?.find((item) => item.id === worktree);
+      if (!project || (worktree && !tree)) return;
       if (
         update((previous) =>
           selectProject(switchWorkspace(previous, project.workspaceId ?? "local"), id, worktree),
         )
       ) {
         if (activeRunTab && !gitDockVisible && !usageDockVisible) {
-          const directory =
-            project.worktrees?.find((item) => item.id === worktree)?.path ?? project.directory;
-          if (projectRunRootKey(directory) !== workbenchRunRoot) {
+          const directory = availableProjectDirectory(project, tree);
+          if (directory && projectRunRootKey(directory) !== workbenchRunRoot) {
             const language =
               lastRunLanguage.current.get(projectRunRootKey(directory)) ?? activeRunTab.language;
             showRun(language, directory);
@@ -4801,7 +4809,9 @@ export function App() {
                 title={
                   menuWorktreeHasSessions
                     ? tx("请先关闭此 Worktree 中的所有会话")
-                    : tx("删除 Worktree 及其文件夹")
+                    : menuWorktree?.missing
+                      ? tx("清理失效的 Worktree 登记，保留本地分支")
+                      : tx("删除 Worktree 及其文件夹")
                 }
                 onClick={() => {
                   if (menuProject && menuWorktree) void deleteWorktree(menuProject, menuWorktree);

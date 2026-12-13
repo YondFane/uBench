@@ -105,12 +105,16 @@ pub async fn create_worktree(
     .map_err(|error| error.to_string())?
 }
 #[tauri::command]
-pub async fn delete_worktree(directory: String, path: String) -> Result<Vec<Worktree>, String> {
+pub async fn delete_worktree(
+    directory: String,
+    path: String,
+    remove_directory: bool,
+) -> Result<Vec<Worktree>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::git::BRANCH_OPERATION
             .lock()
             .map_err(|error| error.to_string())?;
-        delete_worktree_at(&directory, &path)
+        delete_worktree_at(&directory, &path, remove_directory)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -318,7 +322,11 @@ fn registered_worktree<'a>(
     matches.next().is_none().then_some(first)
 }
 
-fn delete_worktree_at(directory: &str, path: &str) -> Result<Vec<Worktree>, String> {
+fn delete_worktree_at(
+    directory: &str,
+    path: &str,
+    remove_directory: bool,
+) -> Result<Vec<Worktree>, String> {
     let target = Path::new(path);
     if !target.is_absolute() {
         return Err("Worktree 路径必须是绝对路径。".into());
@@ -327,14 +335,28 @@ fn delete_worktree_at(directory: &str, path: &str) -> Result<Vec<Worktree>, Stri
     let Some(worktree) = registered_worktree(&registered, path, cfg!(windows)) else {
         return Ok(registered);
     };
-    let matches = match target.canonicalize() {
-        Ok(canonical) => {
-            !target.is_symlink()
-                && (worktree.path == path
-                    || Path::new(&worktree.path).canonicalize().as_ref().ok() == Some(&canonical))
+    let matches = if remove_directory {
+        match target.canonicalize() {
+            Ok(canonical) => {
+                !target.is_symlink()
+                    && (worktree.path == path
+                        || Path::new(&worktree.path).canonicalize().as_ref().ok()
+                            == Some(&canonical))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => worktree.missing,
+            Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => worktree.missing,
-        Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
+    } else {
+        // A missing sidebar entry never authorizes removing a restored checkout or a dangling link.
+        // 侧栏标记为缺失时，不能删除已恢复的工作树或失效的符号链接。
+        if !worktree.missing {
+            return Ok(registered);
+        }
+        match Path::new(&worktree.path).symlink_metadata() {
+            Ok(_) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => return Err(format!("无法读取要删除的 Worktree：{error}")),
+        }
     };
     if !matches {
         return Err("Worktree 目录已变更，请重新检查路径。".into());
@@ -566,7 +588,7 @@ mod tests {
             .find(|item| item.path != stale.path)
             .unwrap();
         git(directory, &["worktree", "remove", "--", &stale.path]).unwrap();
-        let remaining = delete_worktree_at(directory, &stale.path).unwrap();
+        let remaining = delete_worktree_at(directory, &stale.path, false).unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].path, other.path);
         assert!(Path::new(&other.path).join(".git").is_file());
@@ -583,14 +605,19 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&other.path, &stale.path).unwrap();
-            assert_eq!(delete_worktree_at(directory, &stale.path).unwrap().len(), 1);
+            assert_eq!(
+                delete_worktree_at(directory, &stale.path, true)
+                    .unwrap()
+                    .len(),
+                1
+            );
             assert!(Path::new(&other.path).join(".git").is_file());
             std::fs::remove_file(&stale.path).unwrap();
             let alias = root.path().join("alias");
             std::os::unix::fs::symlink(&trees, &alias).unwrap();
             let checkout = alias.join(Path::new(&other.path).file_name().unwrap());
             assert_eq!(
-                delete_worktree_at(directory, checkout.to_str().unwrap())
+                delete_worktree_at(directory, checkout.to_str().unwrap(), true)
                     .unwrap()
                     .len(),
                 1
@@ -600,15 +627,54 @@ mod tests {
         std::fs::create_dir(&stale.path).unwrap();
         let file = Path::new(&stale.path).join("keep.txt");
         std::fs::write(&file, "unrelated").unwrap();
-        let remaining = delete_worktree_at(directory, &stale.path).unwrap();
+        let remaining = delete_worktree_at(directory, &stale.path, true).unwrap();
         assert_eq!(remaining[0].path, other.path);
         assert_eq!(std::fs::read_to_string(file).unwrap(), "unrelated");
         git(directory, &["worktree", "lock", "--", &other.path]).unwrap();
-        assert!(delete_worktree_at(directory, &other.path).is_err());
+        assert!(delete_worktree_at(directory, &other.path, true).is_err());
         assert!(Path::new(&other.path).join(".git").is_file());
-        assert!(delete_worktree_at(directory, "relative").is_err());
+        assert!(delete_worktree_at(directory, "relative", false).is_err());
         let unrelated = tempfile::tempdir().unwrap();
-        assert!(delete_worktree_at(unrelated.path().to_str().unwrap(), &stale.path).is_err());
+        assert!(
+            delete_worktree_at(unrelated.path().to_str().unwrap(), &stale.path, false).is_err()
+        );
+    }
+
+    #[test]
+    fn missing_worktree_cleanup_preserves_restored_directories_links_and_locks() {
+        let root = worktree_repository();
+        let directory = root.path().to_str().unwrap();
+        let trees = root.path().join("worktrees");
+        let tree = create_worktree_in(directory, &trees).unwrap().remove(0);
+        let path = Path::new(&tree.path);
+        let moved = root.path().join("moved");
+        std::fs::rename(path, &moved).unwrap();
+        assert!(discover(directory).unwrap()[0].missing);
+        std::fs::rename(&moved, path).unwrap();
+        let refreshed = delete_worktree_at(directory, &tree.path, false).unwrap();
+        assert!(!refreshed[0].missing);
+        assert!(path.join(".git").is_file());
+
+        git(directory, &["worktree", "lock", "--", &tree.path]).unwrap();
+        std::fs::rename(path, &moved).unwrap();
+        assert!(delete_worktree_at(directory, &tree.path, false).is_err());
+        assert!(discover(directory).unwrap()[0].missing);
+        git(directory, &["worktree", "unlock", "--", &tree.path]).unwrap();
+        std::fs::write(path, "unrelated").unwrap();
+        assert!(delete_worktree_at(directory, &tree.path, false).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "unrelated");
+        std::fs::remove_file(path).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.path().join("absent"), path).unwrap();
+            assert!(delete_worktree_at(directory, &tree.path, false).is_err());
+            assert!(path.is_symlink());
+            std::fs::remove_file(path).unwrap();
+        }
+        assert!(delete_worktree_at(directory, &tree.path, false)
+            .unwrap()
+            .is_empty());
+        assert!(moved.join(".git").is_file());
     }
     #[test]
     fn creates_and_removes_temporary_worktrees_without_changing_the_original_checkout() {
@@ -661,20 +727,20 @@ mod tests {
             .iter()
             .any(|item| item.branch == "feature/sidebar-worktree-2"));
         let second = worktree_root.join("feature-sidebar-worktree-2");
-        let items =
-            delete_worktree_at(directory, first.to_str().expect("path")).expect("delete Worktree");
+        let items = delete_worktree_at(directory, first.to_str().expect("path"), true)
+            .expect("delete Worktree");
         assert!(!first.exists(), "requested {first:?}, remaining {items:?}");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].branch, "feature/sidebar-worktree-2");
         std::fs::write(second.join("draft.txt"), "uncommitted").expect("dirty file");
-        assert!(delete_worktree_at(directory, second.to_str().expect("path")).is_err());
+        assert!(delete_worktree_at(directory, second.to_str().expect("path"), true).is_err());
         assert!(second.is_dir());
         let moved = root.join("moved");
         std::fs::rename(&second, &moved).expect("simulate missing checkout");
         let registered = &items[0].path;
         #[cfg(windows)]
         let registered = &registered.replace('/', "\\");
-        assert!(delete_worktree_at(directory, registered)
+        assert!(delete_worktree_at(directory, registered, false)
             .unwrap()
             .is_empty());
         assert!(moved.join("draft.txt").exists());

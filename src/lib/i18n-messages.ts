@@ -1107,6 +1107,10 @@ export const messages: Record<string, string> = {
   新建会话: "New session",
   "请先关闭此 Worktree 中的所有会话": "Close all sessions in this worktree first",
   "删除 Worktree 及其文件夹": "Delete worktree and its directory",
+  "清理失效的 Worktree 登记，保留本地分支":
+    "Remove the missing worktree registration and keep the local branch",
+  "Worktree 目录已恢复，已保留该目录。":
+    "The worktree directory is available again and has been kept.",
   "删除 Worktree": "Delete worktree",
   "正在创建 Worktree": "Creating worktree",
   "新建 Worktree": "New worktree",
