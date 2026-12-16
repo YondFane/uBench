@@ -1,7 +1,7 @@
 import { useDraftBuffer, recoverText, removeRecovery, type DocumentEdit } from "./editor-drafts";
 import { localizeMessage, tx } from "./i18n.ts";
-import { useEffect, useRef, useState } from "react";
-import { fileInvoke } from "./file-target";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { fileInvoke, isRemoteDirectory } from "./file-target";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -21,6 +21,29 @@ function readDropped(directory: string, source: string) {
   });
 }
 
+function isLocalProjectFile(file: OpenFile) {
+  return !file.external && !file.dependency && !isRemoteDirectory(file.directory);
+}
+
+function readFile({ directory, path }: Pick<OpenFile, "directory" | "path">) {
+  return fileInvoke<FileData>("file_read", { directory, path });
+}
+
+function withDiskContents(file: OpenFile, data: FileData): OpenFile {
+  if (
+    file.version === data.version &&
+    file.kind === data.kind &&
+    file.readonly === data.readonly &&
+    file.notice === data.notice
+  )
+    return file;
+  return { ...file, ...data, saved: data.text, diskRevision: (file.diskRevision ?? 0) + 1 };
+}
+
+function needsEditorGuard(file: FileData | null) {
+  return file?.kind === "text" && !file.readonly;
+}
+
 export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<boolean>) {
   const [document, render] = useState<OpenFile | null>(null);
   const current = useRef<OpenFile | null>(null);
@@ -31,6 +54,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     renderDocuments(values);
   }
   const [error, setError] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [draftError, setDraftError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,6 +65,8 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
   const transition = useRef(false);
   const writing = useRef(new DocumentSaveQueue());
   const sequence = useRef(0);
+  const operation = useRef(0);
+  const checkingDisk = useRef(false);
   const buffer = useDraftBuffer();
   function setDocument(value: OpenFile | null, edit?: DocumentEdit, checkpoint = true) {
     current.current = value;
@@ -85,6 +111,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
           setDocument({ ...savedVersion(current.current, snapshot, version), notice: null });
           setRecovered(false);
           setError("");
+          setRefreshError("");
           setConflict(false);
         }
         return true;
@@ -106,6 +133,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
   }
   async function request(action: () => Promise<void>) {
     if (transition.current || pendingAction.current) return;
+    operation.current++;
     transition.current = true;
     setTransitioning(true);
     try {
@@ -207,7 +235,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       file?.directory === directory &&
       file.path === path &&
       (source ? file.dependency : !!file.external === !!external);
-    if (existing && matches(existing)) {
+    if (existing && matches(existing) && (!isLocalProjectFile(existing) || isDirty(existing))) {
       setDocument({ ...existing, line, range, jump: existing.jump + 1 });
       onOpened?.();
       return;
@@ -216,7 +244,12 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       if (valid && !valid()) return;
       const cached = retained.current.find(matches);
       if (cached) {
-        await activateDocument({ ...cached, line, range, jump: cached.jump + 1 });
+        const next =
+          isLocalProjectFile(cached) && !isDirty(cached)
+            ? withDiskContents(cached, await readFile(cached))
+            : cached;
+        if (valid && !valid()) return;
+        await activateDocument({ ...next, line, range, jump: cached.jump + 1 });
         onOpened?.();
         return;
       }
@@ -224,7 +257,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
         ? await source()
         : external
           ? (await readDropped(directory, path)).data
-          : await fileInvoke<FileData>("file_read", { directory, path });
+          : await readFile({ directory, path });
       if (valid && !valid()) return;
       await activateDocument({
         ...data,
@@ -258,15 +291,19 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
             (item) => item.directory === directory && item.path === path,
           );
           await activateDocument(
-            cached ?? {
-              ...data,
-              id: ++sequence.current,
-              directory,
-              path,
-              external,
-              saved: data.text,
-              jump: 0,
-            },
+            cached
+              ? isLocalProjectFile(cached) && !isDirty(cached) && !external
+                ? withDiskContents(cached, data)
+                : cached
+              : {
+                  ...data,
+                  id: ++sequence.current,
+                  directory,
+                  path,
+                  external,
+                  saved: data.text,
+                  jump: 0,
+                },
           );
           await trimTabs();
           opened = true;
@@ -280,10 +317,11 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     });
   }
   async function activateDocument(value: OpenFile | null) {
-    await invoke("editor_guard", { active: value?.kind === "text" && !value.readonly });
+    await invoke("editor_guard", { active: needsEditorGuard(value) });
     setDocument(value);
     setRecovered(false);
     setError("");
+    setRefreshError("");
     setConflict(false);
   }
   async function hide(after?: () => void | Promise<void>) {
@@ -302,8 +340,19 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     }
     await request(async () => {
       const next = retained.current.find(({ id }) => id === keepId && !closing.has(id));
-      await activateDocument(next ?? null);
+      let replacement = next;
+      let readError = "";
+      if (next && isLocalProjectFile(next) && !isDirty(next)) {
+        try {
+          replacement = withDiskContents(next, await readFile(next));
+        } catch (reason) {
+          replacement = undefined;
+          readError = String(reason);
+        }
+      }
+      await activateDocument(replacement ?? null);
       remove();
+      if (readError) setError(readError);
     });
   }
   async function close(after?: () => void | Promise<void>, id = current.current?.id) {
@@ -340,6 +389,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     if (!file || !invalidate(file)) return;
     setDocument(null);
     setRecovered(false);
+    setRefreshError("");
     setConflict(false);
     try {
       await invoke("editor_guard", { active: false });
@@ -347,6 +397,50 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       setError(String(reason));
     }
   }
+  async function checkCurrentFile(valid: () => boolean) {
+    if (checkingDisk.current || transition.current || pendingAction.current || saving || conflict)
+      return;
+    buffer.flush();
+    const snapshot = current.current;
+    if (!snapshot || !isLocalProjectFile(snapshot) || isDirty(snapshot)) return;
+    const started = operation.current;
+    const isCurrent = () =>
+      valid() &&
+      current.current === snapshot &&
+      operation.current === started &&
+      !pendingAction.current;
+    checkingDisk.current = true;
+    let applying = false;
+    try {
+      const data = await readFile(snapshot);
+      // Materialize batched edits before deciding whether this snapshot can still be replaced.
+      // 判断能否替换快照前，先同步批量缓冲区中的编辑。
+      buffer.flush();
+      if (!isCurrent() || transition.current) return;
+      const next = withDiskContents(snapshot, data);
+      if (next !== snapshot) {
+        if (needsEditorGuard(next) !== needsEditorGuard(snapshot)) {
+          transition.current = applying = true;
+          setTransitioning(true);
+          await invoke("editor_guard", { active: needsEditorGuard(next) });
+          if (current.current !== snapshot || operation.current !== started) return;
+        }
+        setDocument(next);
+      }
+      setRefreshError("");
+    } catch (reason) {
+      if (isCurrent() && (!transition.current || applying)) {
+        setRefreshError(tx("无法刷新文件：{p0}", { p0: localizeMessage(String(reason)) }));
+      }
+    } finally {
+      if (applying) {
+        transition.current = false;
+        setTransitioning(false);
+      }
+      checkingDisk.current = false;
+    }
+  }
+
   async function reload() {
     buffer.flush();
     const snapshot = current.current;
@@ -355,14 +449,12 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       if (snapshot.dependency) return;
       const data = snapshot.external
         ? { ...(await readDropped(snapshot.directory, snapshot.path)).data, readonly: true }
-        : await fileInvoke<FileData>("file_read", {
-            directory: snapshot.directory,
-            path: snapshot.path,
-          });
+        : await readFile(snapshot);
       await invoke("editor_guard", { active: data.kind === "text" && !data.readonly });
       setDocument({ ...snapshot, ...data, id: ++sequence.current, saved: data.text });
       setRecovered(false);
       setError("");
+      setRefreshError("");
       setConflict(false);
     };
     if (isDirty(snapshot)) {
@@ -375,6 +467,7 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     pendingAction.current = null;
     setPending(false);
     if (!action || transition.current) return;
+    operation.current++;
     transition.current = true;
     setTransitioning(true);
     try {
@@ -509,6 +602,8 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
     document,
     documents,
     error: error && draftError ? `${error}\n${draftError}` : error || draftError,
+    refreshError,
+    checkCurrentFile,
     conflict,
     saving,
     transitioning,
@@ -538,4 +633,30 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       setDraftError("");
     },
   };
+}
+
+export function useVisibleFileRefresh(
+  editor: ReturnType<typeof useFileDocument>,
+  visible: boolean,
+) {
+  const file = editor.document;
+  const id = visible && file?.kind === "text" && isLocalProjectFile(file) ? file.id : undefined;
+  const check = useEffectEvent((valid: () => boolean) => editor.checkCurrentFile(valid));
+  useEffect(() => {
+    if (!isTauri() || id === undefined) return;
+    let disposed = false;
+    const valid = () => !disposed && !document.hidden;
+    const refresh = () => {
+      if (valid()) void check(valid);
+    };
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [id]);
 }

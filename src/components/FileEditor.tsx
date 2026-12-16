@@ -73,7 +73,16 @@ export function CodeEditor({
 }: {
   document: Pick<
     OpenFile,
-    "id" | "text" | "path" | "readonly" | "line_ending" | "bom" | "line" | "range" | "jump"
+    | "id"
+    | "diskRevision"
+    | "text"
+    | "path"
+    | "readonly"
+    | "line_ending"
+    | "bom"
+    | "line"
+    | "range"
+    | "jump"
   >;
   blocked: boolean;
   change: (text: string) => void;
@@ -126,15 +135,31 @@ export function CodeEditor({
   const position = selection.documentId === document.id ? selection : { line: 1, column: 1 };
   const attribution = lineLabel(gitBlame, position.line, uiLanguage);
   const [languageError, setLanguageError] = useState("");
+  const previousView = useRef<{
+    id: number;
+    anchor: number;
+    head: number;
+    top: number;
+    left: number;
+    focused: boolean;
+  }>(undefined);
   const [languageState, setLanguageState] = useState<"plain" | "loading" | "large" | "ready">(
     "plain",
   );
   useEffect(() => {
     if (!host.current) return;
+    const text = editorText(document.text);
+    const previous = previousView.current?.id === document.id ? previousView.current : null;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
-        doc: editorText(document.text),
+        doc: text,
+        selection: previous
+          ? {
+              anchor: Math.min(previous.anchor, text.length),
+              head: Math.min(previous.head, text.length),
+            }
+          : undefined,
         extensions: [
           basicSetup,
           appearance.current.of(editorAppearance),
@@ -258,12 +283,37 @@ export function CodeEditor({
       }),
     });
     controls.current = view;
-    if (autoFocus) view.focus();
+    if (previous ? previous.focused : autoFocus) view.focus();
+    if (previous) {
+      const selection = view.state.selection.main;
+      const line = view.state.doc.lineAt(selection.head);
+      setSelection({
+        documentId: document.id,
+        line: line.number,
+        column: selection.head - line.from + 1,
+      });
+      view.requestMeasure({
+        read: () => previous,
+        write: ({ top, left }) => {
+          view.scrollDOM.scrollTop = top;
+          view.scrollDOM.scrollLeft = left;
+        },
+      });
+    }
     return () => {
+      const { anchor, head } = view.state.selection.main;
+      previousView.current = {
+        id: document.id,
+        anchor,
+        head,
+        top: view.scrollDOM.scrollTop,
+        left: view.scrollDOM.scrollLeft,
+        focused: view.hasFocus,
+      };
       controls.current = null;
       view.destroy();
     };
-  }, [document.id]);
+  }, [document.id, document.diskRevision]);
   useEffect(() => {
     const view = controls.current;
     if (!view) return;
@@ -299,7 +349,7 @@ export function CodeEditor({
     return () => {
       disposed = true;
     };
-  }, [syntax, document.id, document.path, mode, filePresentation]);
+  }, [syntax, document.id, document.diskRevision, document.path, mode, filePresentation]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: locale.current.reconfigure([
@@ -327,7 +377,7 @@ export function CodeEditor({
   useEffect(() => {
     const view = controls.current;
     if (view) onCaretChange?.(document.id, view.state.selection.main.head);
-  }, [onCaretChange, document.id]);
+  }, [onCaretChange, document.id, document.diskRevision]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: editable.current.reconfigure([
@@ -505,7 +555,10 @@ export function FileEditor({
   const { document } = editor;
   const view = useRef<EditorView | null>(null);
   const [navigationAnchor, setNavigationAnchor] = useState<NavigationAnchor>();
-  useEffect(() => setNavigationAnchor(undefined), [document?.id, projectDirectory]);
+  useEffect(
+    () => setNavigationAnchor(undefined),
+    [document?.id, document?.diskRevision, projectDirectory],
+  );
 
   const [preview, setPreview] = useState(false);
   const [previewError, setPreviewError] = useState("");
@@ -723,6 +776,11 @@ export function FileEditor({
             </button>
           )}
         </div>
+      )}
+      {editor.refreshError && !editor.error && (
+        <p className="editor-error" role="alert">
+          {editor.refreshError}
+        </p>
       )}
       {previewError && (
         <p className="editor-error" role="alert">

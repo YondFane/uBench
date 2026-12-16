@@ -111,7 +111,7 @@ import {
   type DirectoryScan,
 } from "./lib/useDirectoryWorkspaces";
 import { DeferredFileEditor } from "./components/DeferredFileEditor";
-import { useFileDocument } from "./lib/useFileDocument";
+import { useFileDocument, useVisibleFileRefresh } from "./lib/useFileDocument";
 import type { GitMutationGuard } from "./lib/git-references";
 import { useAgentConfig } from "./lib/useAgentConfig";
 import { useNotes } from "./lib/useNotes";
@@ -1899,6 +1899,7 @@ export function App() {
     ? gitDiffSource === "comparison"
     : gitWorkingDiffAvailable && gitDiffSource === "working";
   const gitWorkingDiffActive = gitDiffActive && !activeGitComparison;
+  useVisibleFileRefresh(editor, !documentMode && !gitDiffActive && !activeRedis && !activeDatabase);
   const activeFileLocation =
     !documentMode && !gitDiffActive && editor.document ? openFileLocation(editor.document) : null;
   const activeFileTreePath =
@@ -3942,8 +3943,10 @@ export function App() {
             disabled={editor.transitioning || editor.pending}
             selectSession={revealTaskbarSession}
             selectFile={(file) => {
-              if (file.id === editor.document?.id) setGitDiffSource(null);
-              else void editor.open(file.directory, file.path, undefined, file.external);
+              if (file.id === editor.document?.id) {
+                setGitDiffSource(null);
+                if (gitDiffActive) void editor.checkCurrentFile(() => true);
+              } else void editor.open(file.directory, file.path, undefined, file.external);
             }}
             diff={
               activeGitComparison

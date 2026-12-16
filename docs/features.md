@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 
 # uBench feature guide
@@ -2391,10 +2391,22 @@ Settings → General → File tab limit sets the maximum number of open file tab
 
 ### Switching file tabs
 
-File-tab selection directly uses the guarded open operation, avoiding a nested hide/open transition
-that would block opening the target.
+Opening a local project or Worktree file reads the current disk version. Selecting a retained tab
+refreshes its saved contents and keeps its position in the tab bar. Tabs with unsaved edits keep
+their drafts and use the existing save conflict checks.
+
+While the editor is visible, uBench checks the current local text file every 10 seconds and on
+window focus. It updates clean text and previews in place. If the file cannot be read, the editor
+keeps the last contents and shows an error until a successful refresh. Images and PDFs are read when
+opened or selected. Periodic checks apply to local project and Worktree files.
 
 #### Validation and limits
+
+- Automated checks cover reopening, retained tabs, the refresh interval, stale responses, batched
+  unsaved edits, and read failures. An isolated Linux desktop app verified external changes while
+  the file was closed, retained in another tab, or visible in the Markdown preview or source editor.
+  It also verified that deletion keeps the visible contents and restoration clears the read error.
+  Native macOS and Windows checks of automatic refresh are pending.
 
 - App regression checks verify switching between retained files, saving edits and returning from a
   terminal to a file. All 156 frontend/build-helper tests and frontend/isolated macOS desktop builds

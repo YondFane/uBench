@@ -46,13 +46,14 @@ test("workspace tabs retain files, guard switching and only offer file close but
     let selected = "terminal";
     let failSave = false;
     const calls = [];
+    const savedFiles = new Map();
     mockIPC((command, args) => {
       calls.push({ command, args });
       if (command === "file_read")
         return {
           kind: "text",
-          text: `${args.directory}/${args.path}`,
-          version: "a".repeat(64),
+          text: savedFiles.get(args.path) ?? `${args.directory}/${args.path}`,
+          version: (savedFiles.has(args.path) ? "b" : "a").repeat(64),
           line_ending: "\n",
           bom: false,
           readonly: false,
@@ -60,6 +61,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
         };
       if (command === "file_save") {
         if (failSave) throw new Error("CONFLICT:External change");
+        savedFiles.set(args.path, args.text);
         return "b".repeat(64);
       }
       return null;
@@ -137,7 +139,7 @@ test("workspace tabs retain files, guard switching and only offer file close but
     await act(async () => editor.open("/repo", "first.txt", 3));
     assert.equal(editor.document.id, firstId);
     assert.equal(editor.document.line, 3);
-    assert.equal(calls.filter((call) => call.command === "file_read").length, 2);
+    assert.equal(calls.filter((call) => call.command === "file_read").length, 3);
     const tabs = () => [...document.querySelectorAll('[role="tab"]')];
     assert.equal(tabs().length, 3);
     assert.ok(!tabs().some((item) => item.textContent === "Claude"));

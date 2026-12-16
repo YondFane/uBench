@@ -1435,6 +1435,7 @@ export const messages: Record<string, string> = {
   "查找/替换": "Find/replace",
   跳转行: "Go to line",
   重新读取: "Reload",
+  "无法刷新文件：{p0}": "Could not refresh the file: {p0}",
   关闭文件: "Close file",
   覆盖磁盘版本: "Overwrite disk version",
   "正在加载 PDF 阅读器…": "Loading PDF reader…",

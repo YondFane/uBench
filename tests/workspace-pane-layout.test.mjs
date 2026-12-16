@@ -93,6 +93,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     ],
   });
   const calls = [];
+  const savedFiles = new Map();
   let platform = "macos";
   let windowMaximized = false;
   const change = { path: "src/a.txt", original: null, index: " ", working: "M" };
@@ -159,11 +160,15 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         text: "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-original\n+changed",
         truncated: false,
       };
+    if (command === "file_save") {
+      savedFiles.set(args.path, args.text);
+      return "c".repeat(64);
+    }
     if (command === "file_read")
       return {
         kind: "text",
-        text: "original",
-        version: "a".repeat(64),
+        text: savedFiles.get(args.path) ?? "original",
+        version: (savedFiles.has(args.path) ? "c" : "a").repeat(64),
         line_ending: "\n",
         bom: false,
         readonly: false,
@@ -440,7 +445,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(sourceEditor.parentElement.hidden, false);
     assert.strictEqual(globalThis.paneEditor.document, sourceDocument);
     assert.equal(sourceEditor.value, "unsaved draft");
-    assert.equal(calls.slice(callsBeforeSelectingFile).includes("file_read"), false);
+    assert.equal(calls.slice(callsBeforeSelectingFile).includes("file_read"), true);
 
     await act(async () => prefs.save({ ...prefs.settings, language: "zh-Hans" }, true));
     assert.equal(

@@ -27,6 +27,7 @@ export interface OpenFile extends FileData {
   range?: CodeRange;
   dependency?: boolean;
   jump: number;
+  diskRevision?: number;
 }
 export function clipboardPath(path: string): string {
   if (isRemoteDirectory(path)) return displayDirectory(path);
