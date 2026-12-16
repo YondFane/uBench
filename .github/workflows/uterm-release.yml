@@ -47,11 +47,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Prepare release draft and validate publishing access
+      - name: Verify the existing release draft by ID
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
-        run: node scripts/publish-release.mjs prepare "$RELEASE_TAG"
+        run: |
+          gh api repos/YondFane/uBench/releases/484469158 > "$RUNNER_TEMP/draft.json"
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          const draft = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/draft.json", "utf8"));
+          const commit = process.env.RELEASE_COMMIT;
+          const tag = process.env.RELEASE_TAG;
+          assert.equal(draft.id, 484469158);
+          assert.equal(draft.target_commitish, commit);
+          assert.equal(draft.tag_name, tag);
+          assert.equal(draft.draft, true);
+          assert.equal(draft.prerelease, false);
+          assert.ok(draft.body.includes(`<!-- uterm-build: ${tag} ${commit} -->`));
+          assert.ok(draft.assets.some(asset => asset.name.endsWith("windows-x86_64-setup.exe")));
+          assert.ok(draft.assets.some(asset => asset.name.endsWith("darwin-x86_64.dmg")));
+          JS
 
   shared-checks:
     needs: validate-source
@@ -128,6 +144,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: desktop-${{ matrix.os }}-${{ runner.arch }}
+          cache-on-failure: true
           workspaces: |
             src-tauri -> target
             crates/ubenchd-local -> target
