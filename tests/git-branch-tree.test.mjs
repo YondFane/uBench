@@ -254,6 +254,7 @@ test("branch tree previews without switching, isolates late history and applies 
       root.render(React.createElement(Harness));
     });
     assert.ok(row("refs/remotes/origin/unfetched"));
+    assert.equal(row("local").nextElementSibling, row("refs/heads/main"));
     assert.equal(row("refs/heads/main").getAttribute("aria-current"), "true");
     assert.match(row("refs/heads/main").textContent, /↑2.*↓1/);
     assert.match(row("refs/heads/occupied").title, /C:\/other tree/);
@@ -334,6 +335,33 @@ test("branch tree previews without switching, isolates late history and applies 
     ]);
     await click(row("local/feature"));
     assert.equal(row("refs/heads/feature/中文/deep"), undefined);
+    async function switchCheckout(name) {
+      catalog = {
+        ...catalog,
+        current: name,
+        references: catalog.references.map((item) => ({
+          ...item,
+          current: item.kind === "local" && item.name === name,
+        })),
+      };
+      await act(async () => window.dispatchEvent(new window.Event("focus")));
+    }
+    await switchCheckout("feature/中文/deep");
+    const pinned = row("local").nextElementSibling;
+    assert.equal(pinned.dataset.node, unmergedBranch);
+    assert.equal(pinned.querySelector(".git-tree-name").textContent, "feature/中文/deep");
+    assert.equal(pinned.getAttribute("aria-current"), "true");
+    assert.equal(row("local/feature"), undefined);
+    await key(pinned, "ArrowLeft");
+    assert.equal(document.activeElement, row("local"));
+    await menu(unmergedBranch);
+    assert.equal(action("Switch to this branch").disabled, true);
+    assert.equal(action("Delete branch…").disabled, true);
+    await key(document.activeElement, "Escape");
+    await switchCheckout("main");
+    assert.equal(row("local").nextElementSibling, row("refs/heads/main"));
+    assert.equal(row("local/feature").getAttribute("aria-expanded"), "false");
+    assert.equal(row(unmergedBranch), undefined);
     await input("Search branches or tags", "FEATURE/中文");
     assert.ok(row("refs/heads/feature/中文/deep"));
     await input("Search branches or tags", "");

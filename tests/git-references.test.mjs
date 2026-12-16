@@ -40,6 +40,40 @@ test("reference hierarchy preserves full identities across remotes and nested bi
   assert.equal(rows.find((row) => row.id === "remote/origin").remote, "origin");
   assert.equal(rows.filter((row) => row.reference).length, references.length);
 });
+test("the checked-out local branch stays above favorites and outside collapsed folders", () => {
+  const branch = ref("local", "feature/中文/deep", { current: true, ahead: 2, behind: 1 });
+  const favorite = ref("local", "alpha");
+  const sibling = ref("local", "feature/other");
+  const remote = ref("remote", "origin/feature/中文/deep", {
+    remote: "origin",
+    branch: branch.name,
+  });
+  const refs = [favorite, sibling, remote, branch];
+  const favorites = new Set([favorite.full_name]);
+  const tree = referenceTree(refs, favorites);
+  const [first, second, folder] = tree[0].children;
+  assert.equal(first.reference, branch);
+  assert.equal(first.label, branch.name);
+  assert.equal(first.parent, "local");
+  assert.equal(second.reference, favorite);
+  assert.deepEqual(
+    folder.children.map((node) => node.reference),
+    [sibling],
+  );
+  const rows = visibleReferenceNodes(tree, new Set(["local/feature"]), false);
+  assert.equal(rows[1].id, branch.full_name);
+  assert.equal(rows[1].level, 2);
+  assert.equal(rows.find((row) => row.id === remote.full_name).level, 5);
+  assert.equal(referenceTree(refs, favorites, "DEEP")[0].children[0].label, branch.name);
+  assert.deepEqual(
+    referenceTree(refs, favorites, "alpha")[0].children.map((node) => node.id),
+    [favorite.full_name],
+  );
+  assert.deepEqual(
+    referenceTree([branch], favorites)[0].children.map((node) => node.id),
+    [branch.full_name],
+  );
+});
 test("search matches full names and expands matches without changing saved collapse state", () => {
   const refs = [ref("local", "feature/中文/deep"), ref("local", "main")];
   const collapsed = new Set(["local", "local/feature"]);

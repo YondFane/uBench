@@ -80,6 +80,7 @@ export function referenceTree(
   }));
   const result: ReferenceNode[] = [];
   const query = search.toLocaleLowerCase();
+  const isCurrentLocal = (ref?: GitReference) => ref?.kind === "local" && ref.current;
   for (const reference of references) {
     if (query && !reference.name.toLocaleLowerCase().includes(query)) continue;
     if (reference.kind === "head") {
@@ -87,8 +88,9 @@ export function referenceTree(
       continue;
     }
     let parent = groups.find((group) => group.id === reference.kind)!;
-    const parts =
-      reference.kind === "remote" && reference.remote
+    const parts = isCurrentLocal(reference)
+      ? [reference.name]
+      : reference.kind === "remote" && reference.remote
         ? [reference.remote, ...(reference.branch ?? "").split("/")]
         : reference.name.split("/");
     for (const [index, label] of parts.entries()) {
@@ -103,11 +105,10 @@ export function referenceTree(
       parent = node;
     }
   }
+  const priority = (node: ReferenceNode) =>
+    isCurrentLocal(node.reference) ? 2 : Number(favorites.has(node.id));
   const sort = (nodes: ReferenceNode[]) => {
-    nodes.sort(
-      (a, b) =>
-        Number(favorites.has(b.id)) - Number(favorites.has(a.id)) || a.label.localeCompare(b.label),
-    );
+    nodes.sort((a, b) => priority(b) - priority(a) || a.label.localeCompare(b.label));
     nodes.forEach((node) => sort(node.children));
   };
   groups.forEach((group) => sort(group.children));

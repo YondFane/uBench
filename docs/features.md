@@ -1738,9 +1738,11 @@ panel shows the branch tree on the left and the commit list on the right. Click 
 to close it. Drag the divider to resize the panel or use the header controls to expand and restore
 it.
 
-- Local branches, remote branches and tags form separate groups. Names containing `/` form folders,
-  and remote branches are grouped by remote first. The history initially follows the current
-  checkout.
+- The checked-out branch appears once at the top of **Local branches**, above favorites. It shows
+  its full name even when its folder is collapsed. Switching branches moves the new checkout to the
+  top and returns the previous branch to its usual place. Previewing a reference keeps the order.
+- Other branches and tags form folders by `/`. Remote branches are grouped by remote first. History
+  initially follows the current checkout.
 
 - Click a branch or tag to preview its history with the commit graph. Double-click also only
   previews. Use **Switch to this branch** or **Switch and track** in the context menu to change the
@@ -1750,8 +1752,9 @@ it.
   run.
 - The current-branch dot is separate from the selection background. Local branches show upstream
   ahead/behind counts; branches in another Worktree show an occupancy marker and directory tooltip.
-- Favorite local or remote branches from their context menu. Favorites sort first among siblings and
-  are saved per repository, shared with its Worktrees. Storage errors remain visible.
+- Favorite local or remote branches from their context menu. After the current branch, favorites
+  sort first among siblings. Favorites are saved per repository and shared with its Worktrees.
+  Storage errors remain visible.
 
 Local references load before server discovery. Periodic and window-focus refreshes read local state;
 Refresh branches also queries servers. Unfetched branches show **Fetch to preview** and support
@@ -1918,6 +1921,10 @@ untracked and binary files. Frontend coverage checks hierarchy, full-name search
 keyboard menus, preview without switching, stale history, save-conflict guards and operation
 targets.
 
+- In a temporary Git repository on an isolated Linux desktop, switching branches from the context
+  menu moved the checked-out branch above favorites. Collapsing its folder kept it visible. Search
+  and history previews preserved the order. Native Windows and macOS checks of this ordering are
+  pending.
 - An isolated Linux desktop uses a temporary repository and a local bare remote. Updating a
   non-current branch from the context menu refreshes its history and preserves the current checkout,
   staged changes and working files. Automated checks exercise stale targets, divergent history and
