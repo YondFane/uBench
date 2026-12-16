@@ -1,8 +1,6 @@
 name: uBench release
 
 on:
-  push:
-    tags: ["uBench-v*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -36,9 +34,10 @@ jobs:
         id: source
         shell: bash
         run: |
-          [[ "$RELEASE_TAG" =~ ^uBench-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid release tag.'; exit 1; }
+          [[ "$RELEASE_TAG" == 'uBench-v1.0.70' ]] || { echo 'Expected uBench-v1.0.70.'; exit 1; }
           git fetch origin refs/heads/release:refs/remotes/origin/release --tags
           COMMIT=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          test "$COMMIT" = "06993bfdb71278e0442f62cae92c202af820418d"
           git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/release || {
             echo 'Release tag must point to a commit on origin/release.'
             exit 1
@@ -94,18 +93,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-latest
             rust: aarch64-apple-darwin
             platform: darwin-aarch64
             bundles: app,dmg
-          - os: macos-15-intel
-            rust: x86_64-apple-darwin
-            platform: darwin-x86_64
-            bundles: app,dmg
-          - os: windows-latest
-            rust: x86_64-pc-windows-msvc
-            platform: windows-x86_64
-            bundles: nsis
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -146,22 +137,8 @@ jobs:
         run: node --experimental-strip-types --test tests/install.test.mjs tests/install-downloads.test.mjs tests/release.test.mjs
       - run: cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - name: Import Windows signing certificate
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          CERTIFICATE: ${{ secrets.DESKTOP_WINDOWS_CERT_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_WINDOWS_CERT_PASSWORD }}
-        run: |
-          if (-not $env:CERTIFICATE) {
-            Write-Host 'No Windows code-signing certificate configured; updater signing remains required.'
-            exit 0
-          }
-          $certificatePath = Join-Path $env:RUNNER_TEMP 'signing.pfx'
-          [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:CERTIFICATE))
-          $password = ConvertTo-SecureString -String $env:CERTIFICATE_PASSWORD -AsPlainText -Force
-          $certificate = Import-PfxCertificate -FilePath $certificatePath -CertStoreLocation Cert:\CurrentUser\My -Password $password
-          "WINDOWS_CERTIFICATE_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+      - name: Check Apple Silicon runner
+        run: test "$(uname -m)" = arm64
       - name: Configure stable update channel
         env:
           DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
