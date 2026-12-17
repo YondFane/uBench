@@ -5336,9 +5336,19 @@ settings and restored defaults use the same navigation layout.
 
 - On macOS, the uBench icon opens **All**. The sidebar starts at **Projects and sessions** on macOS
   and **All** on other platforms. Restoring a selected SSH session opens **SSH connections**.
-- Use the sidebar shortcut or drag the divider left to hide the content list. The workspace controls
-  and the 42 px rail stay visible. Click a category or press the shortcut to restore the previous
-  width, or drag the rail's right edge below the toolbar to expand it.
+
+- Click the highlighted icon to hide the list. The workspace controls and 42 px rail stay visible,
+  with the current category highlighted. Click the same icon to restore the previous width, or click
+  another category to open its list directly. Hiding the list keeps the current session, connection
+  and unsaved edits in place.
+
+- This works for All, Projects and sessions, File structure, SSH, Redis, Database and Notepad. The
+  close button in File structure returns to the previous category. Global configuration, Git and Run
+  open their own views.
+
+- You can also toggle the list with the sidebar shortcut, drag the divider left to hide it or drag
+  the rail's right edge below the toolbar to expand it.
+
 - The Add button is at the top left. Its menu starts with New terminal, followed by Add project and
   enabled Agent chats, then SSH, Redis and database connections. Use the Command Palette shortcut or
   the macOS View menu to open the palette. Selected navigation icons use the configured Icon
@@ -5352,6 +5362,11 @@ settings and restored defaults use the same navigation layout.
 
 - An isolated Linux desktop verifies the rail separator in dark and light themes, including when the
   content list is collapsed.
+
+- On an isolated Linux desktop, all seven categories collapse to 42 px and reopen at the custom
+  width of 320 px. Checks also cover switching categories while collapsed, using the shortcut and
+  keeping an unsaved editor draft. Component tests with simulated connections verify that a restored
+  SSH session and the Redis workbench stay open. Native macOS and Windows checks are pending.
 
 - An isolated Linux desktop with temporary Git projects and saved connection profiles verifies
   switching back from SSH, Redis, Database, Notepad and Global configuration. It covers SSH profiles
@@ -5388,7 +5403,7 @@ settings and restored defaults use the same navigation layout.
   connection checks use fixture profiles. Live server login and the new sidebar behavior on macOS
   and Windows remain unverified.
 
-- On Linux x86-64 with Node.js 24, `pnpm test` passes 374 tests and skips 10 optional or
+- On Linux x86-64 with Node.js 26, `pnpm test` passes 447 tests and skips 11 optional or
   platform-specific checks. Coverage includes legacy layout normalization, settings reload/reset,
   connection categories, bilingual menus and dialogs, retained session data and rail
   collapse/resize/restore. Formatting, localization, documentation, TypeScript, production frontend

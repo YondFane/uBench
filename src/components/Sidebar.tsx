@@ -175,7 +175,7 @@ export function Sidebar({
     active: boolean;
     disabled: boolean;
     content: ReactNode;
-    onToggle: () => void;
+    onOpen: () => void;
     onClose: () => void;
   };
   view?: SidebarView;
@@ -1429,49 +1429,61 @@ export function Sidebar({
     setPopover(null);
     action();
   }
+  const activeView = agentConfig?.active
+    ? "agent-config"
+    : notes?.active
+      ? "notes"
+      : codeStructure?.active
+        ? "structure"
+        : shownView;
   function navigationButton(
-    view: SidebarView | "notes" | "agent-config",
+    view: SidebarView | "notes" | "agent-config" | "structure",
     name: string,
     icon: ReactNode,
   ) {
+    const selected = view === activeView;
     return (
       <button
+        type="button"
         ref={view === "all" ? allNavigation : undefined}
-        className="sidebar-rail-button"
+        className={`sidebar-rail-button${view === "structure" ? " code-structure-launcher" : ""}`}
         aria-label={name}
         title={name}
-        aria-pressed={
-          agentConfig?.active
-            ? view === "agent-config"
-            : notes?.active
-              ? view === "notes"
-              : !codeStructure?.active && shownView === view
-        }
+        aria-pressed={selected}
+        aria-expanded={view === "agent-config" ? undefined : selected && visible}
         aria-controls={
           view === "agent-config"
             ? agentConfig?.active
               ? "agent-config"
               : undefined
-            : "sidebar-sections"
+            : "sidebar-main"
         }
         disabled={
+          (view === "structure" && codeStructure?.disabled) ||
           ((view === "notes" || view === "agent-config") && !runtime) ||
           notes?.busy ||
           agentConfig?.busy
         }
         onClick={async () => {
-          if (notes && !(await notes.setVisible(view === "notes"))) return;
           setPopover(null);
           setConnectionMenu(null);
+          if (selected && view !== "agent-config") {
+            toggleVisibility();
+            return;
+          }
+          if (notes && !(await notes.setVisible(view === "notes"))) return;
+          if (view === "structure") {
+            codeStructure?.onOpen();
+            return;
+          }
           codeStructure?.onClose();
           if (view === "agent-config") {
             await agentConfig?.setVisible(true);
             return;
           }
-          const leavingConfig = agentConfig?.active;
-          if (leavingConfig) await agentConfig.setVisible(false);
+          if (agentConfig?.active) await agentConfig.setVisible(false);
           if (view !== "notes") setSidebarView(view);
-          if (!visible && !leavingConfig) toggleVisibility();
+          if (!visible) toggleVisibility();
         }}
       >
         {icon}
@@ -1566,24 +1578,8 @@ export function Sidebar({
             ),
           )}
           {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
-          {codeStructure && (
-            <button
-              type="button"
-              className="sidebar-rail-button code-structure-launcher"
-              aria-label={tx("文件结构")}
-              title={tx("文件结构")}
-              aria-pressed={codeStructure.active && visible}
-              aria-controls={codeStructure.active && visible ? "code-structure" : undefined}
-              disabled={codeStructure.disabled}
-              onClick={() => {
-                setPopover(null);
-                setConnectionMenu(null);
-                codeStructure.onToggle();
-              }}
-            >
-              <SidebarIcon name="structure" />
-            </button>
-          )}
+          {codeStructure &&
+            navigationButton("structure", tx("文件结构"), <SidebarIcon name="structure" />)}
           {(viewAvailable.ssh ||
             viewAvailable.redis ||
             viewAvailable.database ||
@@ -1601,7 +1597,7 @@ export function Sidebar({
         </div>
         {runActions && <div className="sidebar-rail-footer">{runActions}</div>}
       </nav>
-      <div className="sidebar-main" hidden={!visible}>
+      <div id="sidebar-main" className="sidebar-main" hidden={!visible}>
         {headerHost === undefined && visible && header}
         {notes?.active ? (
           <div id="sidebar-sections" className="notes-sidebar-container">
