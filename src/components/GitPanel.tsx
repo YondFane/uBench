@@ -16,6 +16,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { GitImageDiff } from "./GitImageDiff";
+import { GitBranchReview } from "./GitBranchReview";
 import { GitChangeLabel } from "./GitChangeLabel";
 import {
   GitFileMenu,
@@ -25,6 +27,7 @@ import {
 } from "./GitFileMenu";
 import { openFilePath } from "../lib/file-document";
 import {
+  blockLines,
   compactDiffFileHeader,
   diffSourceLines,
   hasCurrentWorkingDiff,
@@ -78,7 +81,31 @@ type RollbackConfirmation = (
   head: string | null;
 };
 
-export function GitPanel({
+export function GitPanel(props: React.ComponentProps<typeof GitPanelContent>) {
+  if (props.comparison?.mode !== "compare") return <GitPanelContent {...props} />;
+  return (
+    <GitBranchReview
+      directory={props.directory}
+      initial={props.comparison.reference}
+      revision={props.refreshRevision ?? 0}
+      onClose={props.onCloseComparison}
+    >
+      {(comparison, header, root) => (
+        <GitPanelContent
+          {...props}
+          key={comparison.reference + ":" + !!comparison.selectionFiles}
+          comparison={comparison}
+          reviewFiles
+          checkoutRoot={root ?? props.checkoutRoot}
+          headerActions={header}
+        />
+      )}
+    </GitBranchReview>
+  );
+}
+
+function GitPanelContent({
+  reviewFiles = false,
   ref,
   resizeHandle,
   headerActions,
@@ -105,6 +132,7 @@ export function GitPanel({
   commitDrafts,
   dirtyFiles,
 }: {
+  reviewFiles?: boolean;
   ref?: Ref<GitPanelHandle>;
   resizeHandle?: ReactNode;
   headerActions: ReactNode;
@@ -133,7 +161,9 @@ export function GitPanel({
 }) {
   useUiLanguage();
 
-  const [changesView, setChangesView] = useState<GitChangesView>(readChangesView);
+  const [changesView, setChangesView] = useState<GitChangesView>(
+    reviewFiles ? "tree" : readChangesView,
+  );
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
@@ -186,12 +216,14 @@ export function GitPanel({
     });
   }, [commit?.id]);
   const showCommitFiles = tab === "history" && !!commitReference && !commitComparison;
-  const showFileView = tab === "changes" || showCommitFiles;
+  const showFileView = tab === "changes" || showCommitFiles || reviewFiles;
   const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
-  const commitTreeView = commitComparison
-    ? (commitFilesView ?? (selectionFiles ? "tree" : "list")) === "tree"
-    : showCommitFiles && treeView;
+  const commitTreeView = reviewFiles
+    ? treeView
+    : commitComparison
+      ? (commitFilesView ?? (selectionFiles ? "tree" : "list")) === "tree"
+      : showCommitFiles && treeView;
   const commitTree = useMemo(
     () => (commitTreeView ? changesTree(files) : null),
     [files, commitTreeView],
@@ -217,6 +249,12 @@ export function GitPanel({
       return next;
     });
   }, [changeGroup, changesOnly, selection?.path]);
+  useEffect(() => {
+    if (reviewFiles)
+      setOpenDirectories(
+        new Set(files.flatMap((file) => changeParents(file.path).map((path) => "commit:" + path))),
+      );
+  }, [reviewFiles, files]);
   useEffect(() => {
     if (!treeView || !selection) return;
     setOpenDirectories(
@@ -264,9 +302,13 @@ export function GitPanel({
   const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
   const [loadedDiff, setDiff] = useState<{
     selection: NonNullable<typeof selection>;
-    result: { text: string; truncated: boolean; full_file: boolean };
+    result: { text: string; truncated: boolean; full_file: boolean; stage_token?: string };
   } | null>(null);
   const diff = loadedDiff && loadedDiff.selection === selection ? loadedDiff.result : null;
+  const [folded, setFolded] = useState(false);
+  const [picks, setPicks] = useState<Set<string> | null>(null);
+  const [stageBusy, setStageBusy] = useState(false);
+  const stagedPath = useRef<{ path: string; key: string } | null>(null);
   const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
@@ -284,7 +326,22 @@ export function GitPanel({
   const [linkedWrap, setLinkedWrap] = useState(false);
   const [activeBlock, setActiveBlock] = useState(0);
   const diffContentRef = useRef<GitDiffContentHandle>(null);
+  const jumpCentered = useCallback(
+    (index: number) => diffContentRef.current?.jump(index, "center"),
+    [],
+  );
   const positionedSelection = useRef<typeof selection>(null);
+  const more = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (more.current && !more.current.contains(event.target as Node)) more.current.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, []);
+  useEffect(() => {
+    setPicks(null);
+  }, [selection, diff?.stage_token, snapshot?.branch, snapshot?.head]);
   const diffRegion = useRef<HTMLElement>(null);
   const hideHunkHeader = diff?.full_file && !showDiffFileHeader && (sideBySide || showLinkedDiff);
   const visibleDiffLines = useMemo(() => {
@@ -591,6 +648,26 @@ export function GitPanel({
                   error: tx("部分 Git 变更已改变，请重新勾选。"),
                 });
             }
+            const queued = stagedPath.current;
+            if (queued) {
+              stagedPath.current = null;
+              const staged = next.changes.find(
+                (c) => c.path === queued.path && c.index !== " " && c.index !== "?",
+              );
+              if (staged && key === queued.key) {
+                const current = drafts.get(key) ?? emptyGitCommitDraft;
+                const choices = new Map(current.choices);
+                choices.set(staged.path, { change: staged, version: "staged" });
+                setDraft(key, {
+                  ...current,
+                  choices,
+                  expanded: true,
+                  error: undefined,
+                  result: undefined,
+                });
+                setSelection({ path: staged.path, mode: "staged" });
+              }
+            }
           }
           setError("");
           if (selectedChange.current) setDiffRevision((value) => value + 1);
@@ -854,6 +931,78 @@ export function GitPanel({
   );
   const sourceDeleted =
     selection?.mode === "working" ? sourceChange?.working === "D" : sourceChange?.index === "D";
+  const stageAvailable = !!(
+    changesOnly &&
+    selection?.mode === "working" &&
+    sourceChange?.working === "M" &&
+    !sourceChange.original &&
+    diff?.stage_token &&
+    snapshot?.branch !== "Detached HEAD" &&
+    canLink
+  );
+  const stageDisabled = !!(
+    disabled ||
+    stageBusy ||
+    committing ||
+    mutating ||
+    branchBusy ||
+    draft.result?.index_error ||
+    confirmation ||
+    error ||
+    dirtyFiles?.some(
+      (file) =>
+        snapshot &&
+        sourceChange &&
+        gitFilePath(file.directory, snapshot.root, sourceChange.path) === file.path,
+    )
+  );
+  async function stagePicked() {
+    if (
+      !stageAvailable ||
+      !selection ||
+      !snapshot ||
+      !draftKey ||
+      changing.current ||
+      stageDisabled ||
+      !picks?.size
+    )
+      return;
+    changing.current = true;
+    setStageBusy(true);
+    onBusyChange?.(true);
+    setSourceError("");
+    try {
+      await invoke("git_stage_lines", {
+        directory,
+        selection: {
+          path: selection.path,
+          branch: snapshot.branch,
+          head: snapshot.head ?? null,
+          token: diff?.stage_token,
+          lines: [...picks],
+        },
+      });
+      stagedPath.current = { path: selection.path, key: draftKey };
+      setPicks(null);
+      onChanged?.();
+    } catch (reason) {
+      if (alive.current) setSourceError(String(reason));
+    } finally {
+      changing.current = false;
+      onBusyChange?.(false);
+      if (alive.current) {
+        setStageBusy(false);
+        refresh();
+      }
+    }
+  }
+  const imageFile =
+    selection &&
+    /\.(png|jpg|jpeg|gif|webp)$/i.test(selection.path) &&
+    sourceChange &&
+    !canLink &&
+    !!patch;
+  const imageVersion = selectionFiles?.find((file) => file.path === selection?.path);
   const canOpenSource = !!(
     onOpenFile &&
     sourcePath !== null &&
@@ -993,7 +1142,12 @@ export function GitPanel({
           onExpandedChange(true);
         }}
       >
-        <GitChangeLabel change={change} status={status} showDirectory={!depth} />
+        <GitChangeLabel
+          change={change}
+          status={status}
+          showDirectory={!depth}
+          stats={version ? snapshot?.stats?.[version]?.[change.path] : change.stats}
+        />
       </button>
     );
     return version ? (
@@ -1179,6 +1333,7 @@ export function GitPanel({
     const next = changesView === "list" ? "tree" : "list";
     setChangesView(next);
     closeMenu();
+    if (reviewFiles) return;
     try {
       localStorage.setItem(gitChangesViewKey, next);
       setViewError("");
@@ -1198,7 +1353,7 @@ export function GitPanel({
         <span className="git-diff-path" title={selection.path}>
           {selection.path}
         </span>
-        {linked && (
+        {canLink && (
           <div className="git-linked-counts">
             <span data-kind="added" aria-label={tx("新增 {p0} 行", { p0: layout.counts.added })}>
               +{layout.counts.added}
@@ -1212,49 +1367,85 @@ export function GitPanel({
           </div>
         )}
         <div className="git-diff-actions">
-          <button
-            className="git-diff-compact-action"
-            aria-label={tx("复制 Diff")}
-            title={tx("复制 Diff")}
-            disabled={!diff}
-            onClick={() => {
-              if (diff)
-                void navigator.clipboard
-                  .writeText(diff.text)
-                  .catch((reason) => setError(gitReadError(reason)));
+          {stageAvailable && (
+            <button
+              aria-pressed={!!picks}
+              disabled={stageBusy}
+              onClick={() => setPicks(picks ? null : new Set())}
+            >
+              {tx("部分暂存")}
+            </button>
+          )}
+          {canLink && diff?.full_file && (
+            <button aria-pressed={folded} onClick={() => setFolded(!folded)}>
+              {folded ? tx("全部展开") : tx("折叠未改动")}
+            </button>
+          )}
+          <details
+            ref={more}
+            className="git-diff-more"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector("summary")?.focus();
+              }
             }}
           >
-            <ToolbarIcon name="copy" />
-            <span>{tx("复制 Diff")}</span>
-          </button>
-          {compactLines.length !== diffLines.length && (
-            <button
-              type="button"
-              className="icon-button"
-              title={tx("Git 文件头")}
-              aria-label={tx("Git 文件头")}
-              aria-pressed={showDiffFileHeader}
-              onClick={() => setShowDiffFileHeader((value) => !value)}
-            >
-              <ToolbarIcon name="info" />
-            </button>
-          )}
-          {(canLink || !diff) && (
-            <button
-              type="button"
-              className="git-diff-compact-action"
-              title={tx("完整文件")}
-              aria-label={tx("完整文件")}
-              aria-pressed={showFullFile}
-              onClick={() => {
-                setDiff(null);
-                setShowFullFile((value) => !value);
+            <summary aria-label={tx("更多对比操作")} title={tx("更多对比操作")}>
+              •••
+            </summary>
+            <div
+              onClick={(e) => {
+                if ((e.target as Element).closest("button") && more.current)
+                  more.current.open = false;
               }}
             >
-              <ToolbarIcon name="quick" />
-              <span>{tx("完整文件")}</span>
-            </button>
-          )}
+              <button
+                className="git-diff-compact-action"
+                aria-label={tx("复制 Diff")}
+                title={tx("复制 Diff")}
+                disabled={!diff}
+                onClick={() => {
+                  if (diff)
+                    void navigator.clipboard
+                      .writeText(diff.text)
+                      .catch((reason) => setError(gitReadError(reason)));
+                }}
+              >
+                <ToolbarIcon name="copy" />
+                <span>{tx("复制 Diff")}</span>
+              </button>
+              {compactLines.length !== diffLines.length && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  title={tx("Git 文件头")}
+                  aria-label={tx("Git 文件头")}
+                  aria-pressed={showDiffFileHeader}
+                  onClick={() => setShowDiffFileHeader((value) => !value)}
+                >
+                  <ToolbarIcon name="info" />
+                </button>
+              )}
+              {(canLink || !diff) && (
+                <button
+                  type="button"
+                  className="git-diff-compact-action"
+                  title={tx("完整文件")}
+                  aria-label={tx("完整文件")}
+                  aria-pressed={showFullFile}
+                  onClick={() => {
+                    setDiff(null);
+                    setShowFullFile((value) => !value);
+                  }}
+                >
+                  <ToolbarIcon name="quick" />
+                  <span>{tx("完整文件")}</span>
+                </button>
+              )}
+            </div>
+          </details>
           {canLink && (
             <button
               type="button"
@@ -1264,71 +1455,75 @@ export function GitPanel({
               {tx("连线对比")}
             </button>
           )}
-          <button
-            className="icon-button"
-            title={compareLabel}
-            aria-label={compareLabel}
-            aria-pressed={!linked && sideBySide}
-            onClick={() => {
-              const next = !linked && !sideBySide;
-              setShowLinkedDiff(false);
-              setPreferredSideBySide(next);
-              if (tab === "changes") setUnifiedChange(next ? null : selection);
-            }}
-          >
-            <ToolbarIcon name="compare" />
-          </button>
-          <button
-            className="git-diff-compact-action"
-            aria-label={tx("自动换行")}
-            title={tx("自动换行")}
-            aria-pressed={wrap}
-            onClick={() => (linked ? setLinkedWrap(!wrap) : setDiffWrap(!wrap))}
-          >
-            <ToolbarIcon name="wrap" />
-            <span>{tx("自动换行")}</span>
-          </button>
-          {canLink && (
-            <div className="git-linked-navigation">
+          {!imageFile && (
+            <>
               <button
                 className="icon-button"
-                title={`${tx("上一个改动")} (Alt+↑)`}
-                aria-label={tx("上一个改动")}
-                aria-keyshortcuts="Alt+ArrowUp"
-                disabled={currentBlock <= 0}
-                onClick={() => navigateBlock(-1)}
+                title={compareLabel}
+                aria-label={compareLabel}
+                aria-pressed={!linked && sideBySide}
+                onClick={() => {
+                  const next = !linked && !sideBySide;
+                  setShowLinkedDiff(false);
+                  setPreferredSideBySide(next);
+                  if (tab === "changes") setUnifiedChange(next ? null : selection);
+                }}
               >
-                <ToolbarIcon name="previous" />
+                <ToolbarIcon name="compare" />
               </button>
-              <output
-                aria-label={tx("改动 {p0} / {p1}", { p0: currentBlock + 1, p1: blockCount })}
-                aria-live="off"
-              >
-                {currentBlock + 1} / {blockCount}
-              </output>
               <button
-                className="icon-button"
-                title={`${tx("下一个改动")} (Alt+↓)`}
-                aria-label={tx("下一个改动")}
-                aria-keyshortcuts="Alt+ArrowDown"
-                disabled={currentBlock >= blockCount - 1}
-                onClick={() => navigateBlock(1)}
+                className="git-diff-compact-action"
+                aria-label={tx("自动换行")}
+                title={tx("自动换行")}
+                aria-pressed={wrap}
+                onClick={() => (linked ? setLinkedWrap(!wrap) : setDiffWrap(!wrap))}
               >
-                <ToolbarIcon name="next" />
+                <ToolbarIcon name="wrap" />
+                <span>{tx("自动换行")}</span>
               </button>
-            </div>
+              {canLink && (
+                <div className="git-linked-navigation">
+                  <button
+                    className="icon-button"
+                    title={`${tx("上一个改动")} (Alt+↑)`}
+                    aria-label={tx("上一个改动")}
+                    aria-keyshortcuts="Alt+ArrowUp"
+                    disabled={currentBlock <= 0}
+                    onClick={() => navigateBlock(-1)}
+                  >
+                    <ToolbarIcon name="previous" />
+                  </button>
+                  <output
+                    aria-label={tx("改动 {p0} / {p1}", { p0: currentBlock + 1, p1: blockCount })}
+                    aria-live="off"
+                  >
+                    {currentBlock + 1} / {blockCount}
+                  </output>
+                  <button
+                    className="icon-button"
+                    title={`${tx("下一个改动")} (Alt+↓)`}
+                    aria-label={tx("下一个改动")}
+                    aria-keyshortcuts="Alt+ArrowDown"
+                    disabled={currentBlock >= blockCount - 1}
+                    onClick={() => navigateBlock(1)}
+                  >
+                    <ToolbarIcon name="next" />
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                title={`${tx("跳到源文件")} (${mac ? "⌘↓" : "Ctrl+↓"})`}
+                aria-label={tx("跳到源文件")}
+                aria-keyshortcuts={jumpKey}
+                disabled={!canOpenSource}
+                onClick={() => void jumpToSource()}
+              >
+                <ToolbarIcon name="edit" />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            className="icon-button"
-            title={`${tx("跳到源文件")} (${mac ? "⌘↓" : "Ctrl+↓"})`}
-            aria-label={tx("跳到源文件")}
-            aria-keyshortcuts={jumpKey}
-            disabled={!canOpenSource}
-            onClick={() => void jumpToSource()}
-          >
-            <ToolbarIcon name="edit" />
-          </button>
           <button
             className="icon-button"
             title={`${tx("上一个文件")} (Alt+←)`}
@@ -1389,6 +1584,27 @@ export function GitPanel({
           </button>
         </div>
       </header>
+      {stageAvailable && picks && (
+        <div className="git-stage-tools">
+          <button
+            disabled={stageBusy}
+            onClick={() => setPicks(new Set([...picks, ...blockLines(layout, currentBlock)]))}
+          >
+            {tx("选中当前块")}
+          </button>
+          <button disabled={stageBusy} onClick={() => setPicks(new Set())}>
+            {tx("清空选择")}
+          </button>
+          <span>
+            {stageDisabled && !stageBusy
+              ? tx("请先保存文件并检查 Git 状态。")
+              : tx("将勾选暂存版本，含此文件原有的暂存内容。")}
+          </span>
+          <button disabled={!picks.size || stageDisabled} onClick={() => void stagePicked()}>
+            {tx("暂存选中行（{p0}）", { p0: picks.size })}
+          </button>
+        </div>
+      )}
       {sourceError && (
         <p className="inspector-message" role="alert">
           {localizeMessage(sourceError)}
@@ -1404,8 +1620,40 @@ export function GitPanel({
           {diff.truncated && (
             <p className="inspector-message">{tx("Diff 较大，仅显示前 2 MB 或 10,000 行。")}</p>
           )}
-          {diff.text ? (
+          {imageFile && sourceChange ? (
+            <GitImageDiff
+              directory={directory}
+              patch={patch}
+              request={JSON.stringify({
+                mode: imageVersion ? "selection" : selection.mode,
+                path: selection.path,
+                original: selection.mode === "working" ? null : sourceChange.original,
+                status: selection.mode === "working" ? sourceChange.working : sourceChange.index,
+                before: imageVersion?.before,
+                after: imageVersion?.after,
+                reference:
+                  selection.mode === "commit" ? commitReference : workingComparisonReference,
+              })}
+            />
+          ) : diff.text ? (
             <GitDiffContent
+              activeBlock={currentBlock}
+              onJump={jumpCentered}
+              folded={folded && !!diff.full_file}
+              staging={
+                stageAvailable && picks
+                  ? {
+                      picks,
+                      toggle: (key) => {
+                        if (stageBusy) return;
+                        const next = new Set(picks);
+                        if (next.has(key)) next.delete(key);
+                        else next.add(key);
+                        setPicks(next);
+                      },
+                    }
+                  : undefined
+              }
               ref={diffContentRef}
               key={JSON.stringify([selection.path, selection.mode, !!linked, sideBySide])}
               path={selection.path}
@@ -1596,13 +1844,19 @@ export function GitPanel({
               {tx("正在回滚文件…")}
             </p>
           )}
-          {tab === "history" && preview.full_name !== "HEAD" && (
+          {tab === "history" && !comparison && preview.full_name !== "HEAD" && (
             <h3 className="git-history-target" title={preview.name}>
               {preview.name}
             </h3>
           )}
           <div className="git-content">
-            <div ref={listArea} className="git-list-area" hidden={commitComparison}>
+            <div ref={listArea} className="git-list-area" hidden={commitComparison && !reviewFiles}>
+              {reviewFiles && (
+                <>
+                  <h3>{tx("变动文件（{p0}）", { p0: files.length })}</h3>
+                  {fileList(files, "commit", commitTree)}
+                </>
+              )}
               {tab === "changes" && snapshot && (
                 <>
                   {snapshot.truncated && (
@@ -1771,7 +2025,13 @@ export function GitPanel({
             </div>
             {commitComparison && !selection && !error && (
               <p className="inspector-message">
-                {tx(loading || files.length ? "正在读取…" : "此提交没有变动文件。")}
+                {tx(
+                  loading || files.length
+                    ? "正在读取…"
+                    : reviewFiles
+                      ? "与所选分支没有差异。"
+                      : "此提交没有变动文件。",
+                )}
               </p>
             )}
             {expanded && diffTarget ? createPortal(diffView, diffTarget) : diffView}

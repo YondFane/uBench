@@ -291,6 +291,7 @@ export function App() {
   const [inspectorCollapseHint, setInspectorCollapseHint] = useState(false);
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
+  const [gitPreview, setGitPreview] = useState(false);
   const [gitDockOpen, setGitDockOpen] = useState(false);
   const [commitFilesView, setCommitFilesView] = useState<GitChangesView>("tree");
   const [gitComparison, setGitComparison] = useState<{
@@ -1972,6 +1973,7 @@ export function App() {
   const usageDockVisible =
     showProjectTools && !!projectTitlePath && !!usages && suspendedUsage !== usages.id;
   const usageDockCollapsed = usageDockVisible && collapsedUsage === usages.id;
+  useEffect(() => setGitPreview(false), [fileDirectory, showProjectTools]);
   const gitDockVisible = showProjectTools && gitDockOpen && !!projectTitlePath && !usageDockVisible;
   const dockVisible =
     showProjectTools && (usageDockVisible || gitDockVisible || activeRun !== null);
@@ -2771,10 +2773,13 @@ export function App() {
   }
   function openGitComparison(request: GitComparison) {
     if (editor.transitioning || editor.pending || gitBusy) return;
+    setGitPreview(false);
+    if (request.mode === "compare") setRunDockExpanded(false);
     setGitComparison({ directory: fileDirectory, request });
     setGitDiffSource("comparison");
   }
   function openGitFile(path: string, line?: number) {
+    setGitPreview(false);
     if (gitDockVisible) setRunDockExpanded(false);
     setGitDiffSource(null);
     void editor.open(fileDirectory, path, line);
@@ -3656,6 +3661,8 @@ export function App() {
             </h1>
             {showProjectTools && runtime && fileDirectory && (
               <BranchSelector
+                previewOpen={gitPreview}
+                onPreview={() => setGitPreview((value) => !value)}
                 key={fileDirectory}
                 directory={fileDirectory}
                 disabled={editor.transitioning || editor.pending || gitBusy}
@@ -3952,7 +3959,10 @@ export function App() {
               activeGitComparison
                 ? {
                     path: activeGitComparison.title,
-                    label: tx("Git 对比 · {p0}", { p0: activeGitComparison.title }),
+                    label:
+                      activeGitComparison.mode === "compare"
+                        ? tx("分支对比")
+                        : tx("Git 对比 · {p0}", { p0: activeGitComparison.title }),
                     active: gitDiffActive,
                   }
                 : gitWorkingDiffAvailable && gitDiffPath
@@ -4407,9 +4417,17 @@ export function App() {
             }}
           />
         )}
-        {gitDockVisible && (
+        {(gitDockVisible || (gitPreview && showProjectTools && !!projectTitlePath)) && (
           <GitHistoryDock
             key={fileDirectory}
+            popup={gitPreview}
+            onOpenDock={() => {
+              setGitPreview(false);
+              setSuspendedUsage(usages?.id);
+              setActiveRun(null);
+              setRunDockExpanded(false);
+              setGitDockOpen(true);
+            }}
             directory={fileDirectory}
             checkoutRoot={gitCheckoutRoot}
             onCheckoutRoot={(root) =>
@@ -4427,7 +4445,14 @@ export function App() {
             dock={{
               expanded: runDockExpanded,
               toggleExpanded: () => setRunDockExpanded((value) => !value),
-              close: closeGitDock,
+              close: gitPreview
+                ? () => {
+                    setGitPreview(false);
+                    shellElement.current
+                      ?.querySelector<HTMLButtonElement>(".git-preview-launcher")
+                      ?.focus();
+                  }
+                : closeGitDock,
             }}
             beforeMutation={beforeGitBranchMutation}
             guardReset={(action) => void editor.guardMutation(action)}

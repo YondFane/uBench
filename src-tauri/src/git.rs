@@ -9,6 +9,7 @@ const LIMIT: usize = 2 * 1024 * 1024;
 pub(crate) mod blame;
 pub(crate) mod commit;
 pub(crate) mod history_query;
+pub(crate) mod review;
 pub(crate) mod rewrite;
 pub(crate) mod selection;
 pub(crate) mod source;
@@ -177,6 +178,7 @@ pub struct Snapshot {
     branch: String,
     head: Option<String>,
     references: Vec<String>,
+    stats: Option<review::WorkingStats>,
     changes: Vec<Change>,
     truncated: bool,
 }
@@ -257,12 +259,15 @@ fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String>
             branch
         },
         references,
+        stats: None,
         changes,
         truncated,
     })
 }
 #[derive(Serialize)]
 pub struct Diff {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage_token: Option<String>,
     text: String,
     truncated: bool,
     full_file: bool,
@@ -342,6 +347,7 @@ fn diff_patch(
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-color",
+                    "--diff-algorithm=histogram",
                     context,
                 ];
                 if mode == "staged" {
@@ -363,6 +369,7 @@ fn diff_patch(
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-color",
+                    "--diff-algorithm=histogram",
                     context,
                     "--no-renames",
                     &reference,
@@ -380,6 +387,7 @@ fn diff_patch(
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-color",
+                    "--diff-algorithm=histogram",
                     context,
                     &format!("{reference}...HEAD"),
                     "--",
@@ -396,6 +404,7 @@ fn diff_patch(
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-color",
+                "--diff-algorithm=histogram",
                 context,
                 "--find-renames",
                 &reference,
@@ -420,16 +429,25 @@ fn diff(
     original: Option<&str>,
     full_file: bool,
 ) -> Result<Diff, String> {
-    load_diff(full_file, |context| {
-        diff_patch(directory, path, mode, reference, original, context)
-    })
+    let mut stage_token = None;
+    let mut result = load_diff(full_file, |context| {
+        let bytes = diff_patch(directory, path, mode, reference, original, context)?;
+        if mode == "working" && full_file {
+            stage_token = commit::stage_token(&bytes);
+        }
+        Ok(bytes)
+    })?;
+    if result.full_file {
+        result.stage_token = stage_token;
+    }
+    Ok(result)
 }
 
 const DIFF_LINE_LIMIT: usize = 10_000;
 
 fn load_diff(
     full_file: bool,
-    patch: impl Fn(&str) -> Result<Vec<u8>, String>,
+    mut patch: impl FnMut(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Diff, String> {
     if full_file {
         // A context as large as the line limit covers any file that fits in the view.
@@ -454,6 +472,7 @@ fn format_diff(bytes: &[u8]) -> Diff {
         .join("\n");
     let truncated = bytes.len() > LIMIT || lines.next().is_some();
     Diff {
+        stage_token: None,
         text,
         truncated,
         full_file: false,
@@ -1067,7 +1086,11 @@ pub async fn git_snapshot(
     selected_only: Option<bool>,
 ) -> Result<Snapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        snapshot_in(&directory, selected_only.unwrap_or_default())
+        let mut snapshot = snapshot_in(&directory, selected_only.unwrap_or_default())?;
+        if selected_only == Some(true) && !snapshot.truncated && !snapshot.changes.is_empty() {
+            snapshot.stats = Some(review::working_stats(&directory, &snapshot.changes));
+        }
+        Ok(snapshot)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1288,10 +1311,19 @@ pub async fn git_files(
     directory: String,
     reference: String,
     compare: bool,
-) -> Result<Vec<Change>, String> {
-    tauri::async_runtime::spawn_blocking(move || files_at(&directory, &reference, compare))
-        .await
-        .map_err(|error| error.to_string())?
+) -> Result<Vec<review::ReviewFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let oid = revision(&directory, &reference)?;
+        let files = files_at(&directory, &oid, compare)?;
+        let stats = if compare {
+            Default::default()
+        } else {
+            review::commit_stats(&directory, &oid).unwrap_or_default()
+        };
+        Ok(review::with_stats(files, stats))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Reference {

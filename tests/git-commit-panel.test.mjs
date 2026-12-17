@@ -27,6 +27,7 @@ test("right Git panel submits checked versions and retains draft or index recove
   const oid = "b".repeat(40);
   const requests = [];
   let reject = true;
+  let stageToken;
   mockIPC((command, args) => {
     if (command === "git_snapshot")
       return {
@@ -37,7 +38,17 @@ test("right Git panel submits checked versions and retains draft or index recove
         references: ["release"],
         truncated: false,
       };
-    if (command === "git_diff") return { text: "-old\n+new", truncated: false };
+    if (command === "git_diff")
+      return {
+        text: "@@ -1,2 +1,2 @@\n-old\n+new\n keep",
+        truncated: false,
+        full_file: true,
+        stage_token: args.mode === "working" ? stageToken : undefined,
+      };
+    if (command === "git_stage_lines") {
+      requests.push({ command, args });
+      return null;
+    }
     if (command === "git_commit_selected") {
       requests.push({ command, args });
       if (reject) return Promise.reject("hook refused");
@@ -130,6 +141,27 @@ test("right Git panel submits checked versions and retains draft or index recove
       args: { directory: "/repo", oid },
     });
     assert.equal(requests.filter(({ command }) => command === "git_commit_selected").length, 2);
+
+    stageToken = "first";
+    await click('.git-file[data-mode="working"]');
+    await click(".git-diff-actions > button:first-child");
+    await click(".git-stage-tools button:first-child");
+    assert.equal(document.querySelectorAll(".git-stage-check:checked").length, 2);
+    stageToken = "second";
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(find(".git-stage-tools"), null);
+    await click(".git-diff-actions > button:first-child");
+    await click('.git-stage-check[aria-label="Select changed line +1"]');
+    await click(".git-stage-tools button:last-child");
+    assert.deepEqual(requests.at(-1), {
+      command: "git_stage_lines",
+      args: {
+        directory: "/repo",
+        selection: { path: change.path, branch: "release", head, token: "second", lines: ["+1"] },
+      },
+    });
+    assert.equal(find(staged).checked, true);
+    assert.equal(find(working).checked, false);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

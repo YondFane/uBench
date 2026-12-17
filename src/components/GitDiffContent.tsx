@@ -14,6 +14,9 @@ import { useUiLanguage } from "../lib/useUiLanguage";
 import { fileCodeHighlightStyle, fileHighlightLimit, fileLanguage } from "../lib/file-code";
 import {
   highlightDiffLines,
+  stageKey,
+  linkedDiffLayout,
+  foldDiff,
   isDiffCodeLine,
   sideBySideDiff,
   type DiffCodeLine,
@@ -22,6 +25,7 @@ import {
   type LinkedDiffLayout,
 } from "../lib/git-diff";
 import { diffDisplayTokens, inlineDiffRanges, type DiffInlineRange } from "../lib/git-diff-inline";
+import { GitDiffRuler } from "./GitDiffRuler";
 import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
 export type GitDiffContentHandle = GitLinkedDiffHandle & {
@@ -133,33 +137,50 @@ function DiffDivider({
   );
 }
 
+type StagePicker = { picks: ReadonlySet<string>; toggle: (key: string) => void };
 function CodeCell({
+  paired,
+  staging,
   line,
   side,
   tokens,
   changes,
   sourceLine,
 }: {
+  paired?: boolean;
+  staging?: StagePicker;
   line?: DiffCodeLine;
   side?: "before" | "after";
   tokens?: DiffToken[];
   changes?: readonly DiffInlineRange[];
   sourceLine?: number;
 }) {
+  const key = line && stageKey(line);
   const display =
     line && (tokens || changes) ? diffDisplayTokens(line.text, tokens, changes) : null;
   return (
     <td
       className={line ? `diff-${line.kind}` : "diff-empty"}
+      data-paired={paired || undefined}
       data-side={side}
       data-source-line={sourceLine}
     >
       <div className="git-diff-line">
         {side !== "after" && <span className="git-diff-number">{line?.oldLine}</span>}
         {side !== "before" && <span className="git-diff-number">{line?.newLine}</span>}
-        <span className="git-diff-sign" aria-hidden="true">
-          {line?.kind === "added" ? "+" : line?.kind === "removed" ? "−" : ""}
-        </span>
+        {key && staging ? (
+          <input
+            type="checkbox"
+            className="git-stage-check"
+            checked={staging.picks.has(key)}
+            aria-label={tx("选择改动行 {p0}", { p0: key })}
+            onChange={() => staging.toggle(key)}
+          />
+        ) : (
+          <span className="git-diff-sign" aria-hidden="true">
+            {line?.kind === "added" ? "+" : line?.kind === "removed" ? "−" : ""}
+          </span>
+        )}
         <div className="git-diff-code">
           {line && (
             <code className="git-diff-text">
@@ -188,10 +209,14 @@ function CodeCell({
 export const GitDiffContent = memo(function GitDiffContent({
   ref,
   path,
-  lines,
+  lines: allLines,
+  folded,
+  staging,
+  activeBlock,
+  onJump,
   patchLength,
   sideBySide,
-  layout,
+  layout: fullLayout,
   linked,
   onActiveBlock,
   sourceLines,
@@ -202,6 +227,10 @@ export const GitDiffContent = memo(function GitDiffContent({
   ref?: Ref<GitDiffContentHandle>;
   path: string;
   lines: readonly DiffLine[];
+  folded: boolean;
+  activeBlock: number;
+  onJump: (index: number) => void;
+  staging?: StagePicker;
   patchLength: number;
   sideBySide: boolean;
   layout: LinkedDiffLayout;
@@ -213,18 +242,43 @@ export const GitDiffContent = memo(function GitDiffContent({
   light: boolean;
 }) {
   useUiLanguage();
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const previousFold = useRef(folded);
+  const lines = useMemo(
+    () => (folded ? foldDiff(allLines, expanded) : allLines),
+    [folded, allLines, expanded],
+  );
+  const layout = useMemo(
+    () => (folded ? linkedDiffLayout(lines) : fullLayout),
+    [folded, lines, fullLayout],
+  );
   const pairs = useMemo(() => sideBySideDiff(lines), [lines]);
+  const paired = useMemo(() => {
+    const result = new Set<DiffCodeLine>();
+    for (const row of pairs)
+      if (row.kind === "pair" && row.left?.kind === "removed" && row.right?.kind === "added") {
+        result.add(row.left);
+        result.add(row.right);
+      }
+    return result;
+  }, [pairs]);
   const inlineChanges = useMemo(() => inlineDiffRanges(pairs), [pairs]);
   const changeStarts = useMemo(() => {
     const starts = new Map<DiffLine, number>();
     if (!linked)
       for (const [index, { before, after }] of layout.blocks.entries()) {
-        const line =
-          before[0] < before[1] ? layout.rows.before[before[0]] : layout.rows.after[after[0]];
-        starts.set(line, index);
+        const firstAdded = layout.rows.after[after[0]];
+        const startsWithInsertion =
+          sideBySide && firstAdded?.kind === "added" && !paired.has(firstAdded);
+        starts.set(
+          before[0] < before[1] && !startsWithInsertion
+            ? layout.rows.before[before[0]]
+            : firstAdded,
+          index,
+        );
       }
     return starts;
-  }, [layout, linked]);
+  }, [layout, linked, sideBySide, paired]);
   const style = light ? diffStyles.light : diffStyles.dark;
   const language = useMemo(
     () =>
@@ -252,11 +306,11 @@ export const GitDiffContent = memo(function GitDiffContent({
   const highlights = useMemo(() => {
     if (!parser) return null;
     try {
-      return highlightDiffLines(lines, parser, style);
+      return highlightDiffLines(allLines, parser, style);
     } catch {
       return null;
     }
-  }, [lines, parser, style]);
+  }, [allLines, parser, style]);
   const gutterDigits = useMemo(() => {
     let last = 0;
     for (const line of lines)
@@ -334,6 +388,12 @@ export const GitDiffContent = memo(function GitDiffContent({
     [linked, onActiveBlock],
   );
 
+  useLayoutEffect(() => {
+    if (previousFold.current === folded) return;
+    previousFold.current = folded;
+    if (!folded) setExpanded(new Set());
+    onJump(activeBlock);
+  }, [folded, activeBlock, onJump]);
   function positionCode() {
     viewport.current?.style.setProperty(
       "--git-diff-offset",
@@ -419,7 +479,17 @@ export const GitDiffContent = memo(function GitDiffContent({
     return () => view.removeEventListener("wheel", wheel);
   }, [wrap]);
 
-  function headerRow(kind: string, text: string, index: number, columns: number) {
+  function headerRow(kind: string, text: string, index: number, columns: number, count?: number) {
+    if (kind === "fold")
+      return (
+        <tr key={"fold" + text}>
+          <td colSpan={columns} className="git-fold-row">
+            <button type="button" onClick={() => setExpanded((prev) => new Set(prev).add(text))}>
+              ⌄　{tx("展开 {p0} 行未改动代码", { p0: count ?? 0 })}　⌄
+            </button>
+          </td>
+        </tr>
+      );
     return (
       <tr key={index}>
         <td
@@ -440,147 +510,166 @@ export const GitDiffContent = memo(function GitDiffContent({
   return (
     <>
       {highlights && <style>{style.module?.getRules()}</style>}
-      <div
-        ref={viewport}
-        className={`git-diff-scroll ${linked ? "git-linked-diff" : sideBySide ? "git-side-diff" : "git-unified-diff"}`}
-        data-wrap={wrap || undefined}
-        role="region"
-        aria-label={linked ? tx("连线对比") : sideBySide ? tx("左右对比") : tx("统一 Diff")}
-        tabIndex={linked ? undefined : 0}
-        style={
-          {
-            "--git-diff-digits": `${gutterDigits}ch`,
-            "--git-diff-split": split.current,
-          } as CSSProperties
-        }
-        onClick={(event) => {
-          if (!(event.target instanceof HTMLElement)) return;
-          const cell = event.target.closest<HTMLElement>("[data-source-line]");
-          if (cell) pickedSource.current = Number(cell.dataset.sourceLine);
-        }}
-        onScrollCapture={() => {
-          pickedSource.current = undefined;
-        }}
-        onScroll={
-          linked
-            ? undefined
-            : (event) => {
-                const view = event.currentTarget;
-                const expected = pendingJump.current;
-                pendingJump.current = undefined;
-                if (expected !== undefined && Math.abs(view.scrollTop - expected) < 0.5) return;
-                const top = navigationTop(view);
-                let active = 0;
-                for (const row of view.querySelectorAll<HTMLElement>("[data-change-block]")) {
-                  if (row.getBoundingClientRect().top > top) break;
-                  active = Number(row.dataset.changeBlock);
+      <div className="git-diff-frame">
+        <div
+          ref={viewport}
+          className={`git-diff-scroll ${linked ? "git-linked-diff" : sideBySide ? "git-side-diff" : "git-unified-diff"}`}
+          data-wrap={wrap || undefined}
+          role="region"
+          aria-label={linked ? tx("连线对比") : sideBySide ? tx("左右对比") : tx("统一 Diff")}
+          tabIndex={linked ? undefined : 0}
+          style={
+            {
+              "--git-diff-digits": `${gutterDigits}ch`,
+              "--git-diff-split": split.current,
+            } as CSSProperties
+          }
+          onClick={(event) => {
+            if (!(event.target instanceof HTMLElement)) return;
+            const cell = event.target.closest<HTMLElement>("[data-source-line]");
+            if (cell) pickedSource.current = Number(cell.dataset.sourceLine);
+          }}
+          onScrollCapture={() => {
+            pickedSource.current = undefined;
+          }}
+          onScroll={
+            linked
+              ? undefined
+              : (event) => {
+                  const view = event.currentTarget;
+                  const expected = pendingJump.current;
+                  pendingJump.current = undefined;
+                  if (expected !== undefined && Math.abs(view.scrollTop - expected) < 0.5) return;
+                  const top = navigationTop(view);
+                  let active = 0;
+                  for (const row of view.querySelectorAll<HTMLElement>("[data-change-block]")) {
+                    if (row.getBoundingClientRect().top > top) break;
+                    active = Number(row.dataset.changeBlock);
+                  }
+                  onActiveBlock?.(active);
                 }
-                onActiveBlock?.(active);
-              }
-        }
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-          if (
-            (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-            moveCode(event.key === "ArrowLeft" ? -40 : 40)
-          )
-            event.preventDefault();
-        }}
-      >
-        {linked ? (
-          <>
-            <GitLinkedDiff
-              ref={linkedRef}
-              layout={layout}
-              wrap={wrap}
-              onActiveBlock={onActiveBlock}
-              renderLine={(line, side, index) =>
-                isDiffCodeLine(line) ? (
-                  <tr key={index}>
-                    <CodeCell
-                      line={line}
-                      side={side}
-                      tokens={highlights?.[side].get(line)}
-                      changes={inlineChanges.get(line)}
-                      sourceLine={sourceLines.get(line)}
-                    />
-                  </tr>
-                ) : (
-                  headerRow(line.kind, line.text, index, 1)
-                )
-              }
-            />
-            {divider}
-          </>
-        ) : sideBySide ? (
-          <div className="git-diff-split-table">
-            <table className="git-diff-table">
-              <colgroup>
-                <col className="git-diff-split-before" />
-                <col />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">{tx("修改前")}</th>
-                  <th scope="col">{tx("修改后")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pairs.map((row, index) =>
-                  row.kind === "pair" ? (
-                    <tr
-                      key={index}
-                      data-change-block={
-                        row.left
-                          ? changeStarts.get(row.left)
-                          : row.right && changeStarts.get(row.right)
-                      }
-                    >
+          }
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (
+              (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+              moveCode(event.key === "ArrowLeft" ? -40 : 40)
+            )
+              event.preventDefault();
+          }}
+        >
+          {linked ? (
+            <>
+              <GitLinkedDiff
+                ref={linkedRef}
+                layout={layout}
+                wrap={wrap}
+                onActiveBlock={onActiveBlock}
+                renderLine={(line, side, index) =>
+                  isDiffCodeLine(line) ? (
+                    <tr key={index}>
                       <CodeCell
-                        line={row.left}
-                        side="before"
-                        tokens={row.left && highlights?.before.get(row.left)}
-                        changes={row.left && inlineChanges.get(row.left)}
-                        sourceLine={row.left && sourceLines.get(row.left)}
-                      />
-                      <CodeCell
-                        line={row.right}
-                        side="after"
-                        tokens={row.right && highlights?.after.get(row.right)}
-                        changes={row.right && inlineChanges.get(row.right)}
-                        sourceLine={row.right && sourceLines.get(row.right)}
+                        staging={staging}
+                        paired={line && paired.has(line)}
+                        line={line}
+                        side={side}
+                        tokens={highlights?.[side].get(line)}
+                        changes={inlineChanges.get(line)}
+                        sourceLine={sourceLines.get(line)}
                       />
                     </tr>
                   ) : (
-                    headerRow(row.kind, row.text, index, 2)
+                    headerRow(line.kind, line.text, index, 1, line.count)
+                  )
+                }
+              />
+              {divider}
+            </>
+          ) : sideBySide ? (
+            <div className="git-diff-split-table">
+              <table className="git-diff-table">
+                <colgroup>
+                  <col className="git-diff-split-before" />
+                  <col />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">{tx("修改前")}</th>
+                    <th scope="col">{tx("修改后")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pairs.map((row, index) =>
+                    row.kind === "pair" ? (
+                      <tr
+                        key={index}
+                        data-change-block={
+                          row.left
+                            ? changeStarts.get(row.left)
+                            : row.right && changeStarts.get(row.right)
+                        }
+                      >
+                        <CodeCell
+                          staging={staging}
+                          paired={row.left && paired.has(row.left)}
+                          line={row.left}
+                          side="before"
+                          tokens={row.left && highlights?.before.get(row.left)}
+                          changes={row.left && inlineChanges.get(row.left)}
+                          sourceLine={row.left && sourceLines.get(row.left)}
+                        />
+                        <CodeCell
+                          staging={staging}
+                          paired={row.right && paired.has(row.right)}
+                          line={row.right}
+                          side="after"
+                          tokens={row.right && highlights?.after.get(row.right)}
+                          changes={row.right && inlineChanges.get(row.right)}
+                          sourceLine={row.right && sourceLines.get(row.right)}
+                        />
+                      </tr>
+                    ) : (
+                      headerRow(row.kind, row.text, index, 2, row.count)
+                    ),
+                  )}
+                </tbody>
+              </table>
+              {divider}
+            </div>
+          ) : (
+            <table className="git-diff-table">
+              <tbody>
+                {lines.map((line, index) =>
+                  isDiffCodeLine(line) ? (
+                    <tr key={index} data-change-block={changeStarts.get(line)}>
+                      <CodeCell
+                        staging={staging}
+                        paired={line && paired.has(line)}
+                        line={line}
+                        sourceLine={sourceLines.get(line)}
+                        changes={inlineChanges.get(line)}
+                        tokens={(line.kind === "removed"
+                          ? highlights?.before
+                          : highlights?.after
+                        )?.get(line)}
+                      />
+                    </tr>
+                  ) : (
+                    headerRow(line.kind, line.text, index, 1, line.count)
                   ),
                 )}
               </tbody>
             </table>
-            {divider}
-          </div>
-        ) : (
-          <table className="git-diff-table">
-            <tbody>
-              {lines.map((line, index) =>
-                isDiffCodeLine(line) ? (
-                  <tr key={index} data-change-block={changeStarts.get(line)}>
-                    <CodeCell
-                      line={line}
-                      sourceLine={sourceLines.get(line)}
-                      changes={inlineChanges.get(line)}
-                      tokens={(line.kind === "removed"
-                        ? highlights?.before
-                        : highlights?.after
-                      )?.get(line)}
-                    />
-                  </tr>
-                ) : (
-                  headerRow(line.kind, line.text, index, 1)
-                ),
-              )}
-            </tbody>
-          </table>
+          )}
+        </div>
+        {!!layout.blocks.length && (
+          <GitDiffRuler
+            layout={layout}
+            viewport={viewport}
+            linked={linked}
+            active={activeBlock}
+            jump={onJump}
+          />
         )}
       </div>
       <input

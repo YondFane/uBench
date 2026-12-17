@@ -1,4 +1,5 @@
 export interface GitChange {
+  stats?: [number, number] | null;
   path: string;
   original: string | null;
   index: string;
@@ -11,6 +12,7 @@ export interface GitSelectionChange extends GitChange {
 }
 
 export interface GitSnapshot {
+  stats?: Record<"working" | "staged", Record<string, [number, number]>>;
   root: string;
   branch: string;
   head?: string | null;
@@ -45,6 +47,7 @@ export function sameGitSnapshot(previous: GitSnapshot | null, next: GitSnapshot)
     previous.branch !== next.branch ||
     previous.head !== next.head ||
     previous.truncated !== next.truncated ||
+    JSON.stringify(previous.stats) !== JSON.stringify(next.stats) ||
     previous.references.length !== next.references.length
   ) {
     return false;

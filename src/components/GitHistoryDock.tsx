@@ -365,6 +365,8 @@ function historyDateBoundary(day: string, after: boolean) {
 }
 
 export function GitHistoryDock({
+  popup = false,
+  onOpenDock,
   directory,
   name,
   revision,
@@ -390,6 +392,8 @@ export function GitHistoryDock({
   name: string;
   revision: number;
   disabled: boolean;
+  popup?: boolean;
+  onOpenDock?: () => void;
   dock: RunDockControls;
   beforeMutation: GitMutationGuard;
   guardReset?: (action: () => Promise<void>) => void;
@@ -481,6 +485,17 @@ export function GitHistoryDock({
   const selectionKey = JSON.stringify([directory, ...selectedCommits.map(({ id }) => id)]);
   const graph = useMemo(() => (filtered ? [] : commitGraph(commits)), [commits, filtered]);
   const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
+  const labels = useMemo(() => {
+    const groups = new Map<string, GitReference[]>();
+    for (const ref of branchChoices) {
+      if (!ref.oid || ref.kind === "head") continue;
+      const list = groups.get(ref.oid) ?? [];
+      if (ref.current) list.unshift(ref);
+      else list.push(ref);
+      groups.set(ref.oid, list);
+    }
+    return groups;
+  }, [branchChoices]);
   const scope = allBranches ? null : reference.full_name;
   const scopeOid = allBranches ? undefined : reference.oid;
   const scopeName = allBranches
@@ -692,27 +707,72 @@ export function GitHistoryDock({
   const searchError = /^(?:Error: )?GIT_HISTORY_REGEX_INVALID$/.test(history.error);
   const historyErrorId = useId();
   const projectPath = displayLocalPath(directory);
-  return (
-    <section className="git-history-dock" aria-label={tx("Git 历史")}>
+  const chosen = branchChoices.find((ref) => ref.full_name === scope);
+  const [maximized, setMaximized] = useState(false);
+  const popupRoot = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    setMaximized(false);
+    if (popup)
+      popupRoot.current?.querySelector<HTMLInputElement>(".git-branch-tree input")?.focus();
+  }, [popup]);
+  const content = (
+    <section
+      ref={popupRoot}
+      className="git-history-dock"
+      aria-label={popup ? tx("分支预览") : tx("Git 历史")}
+      role={popup ? "dialog" : undefined}
+      data-preview={popup || undefined}
+      data-maximized={(popup && maximized) || undefined}
+      data-details={!!selectedCommits.length || undefined}
+      onKeyDown={(event) => {
+        if (
+          !popup ||
+          event.defaultPrevented ||
+          document.querySelector("dialog[open],.context-menu")
+        )
+          return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dock.close();
+        }
+        if (event.key === "Tab") {
+          const controls = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled),input:not(:disabled),[tabindex="0"]',
+            ),
+          ].filter((el) => el.tabIndex >= 0 && el.getClientRects().length);
+          if (
+            controls.length &&
+            document.activeElement === (event.shiftKey ? controls[0] : controls.at(-1))
+          ) {
+            event.preventDefault();
+            (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+          }
+        }
+      }}
+    >
       <header className="java-panel-header">
         <ToolbarIcon name="git" />
-        <strong>{tx("Git · {p0}", { p0: name })}</strong>
+        <strong>{popup ? tx("分支预览") : tx("Git · {p0}", { p0: name })}</strong>
         <span className="java-project-path" title={projectPath}>
-          {projectPath}
+          {popup ? tx("当前分支：{p0}", { p0: currentBranch?.name ?? "HEAD" }) : projectPath}
         </span>
         <div className="run-dock-header-actions">
           <button
             type="button"
             className="toolbar-icon-button"
-            aria-label={dock.expanded ? tx("还原 Git 面板") : tx("展开 Git 面板")}
-            onClick={dock.toggleExpanded}
+            aria-label={
+              (popup ? maximized : dock.expanded) ? tx("还原 Git 面板") : tx("展开 Git 面板")
+            }
+            onClick={popup ? () => setMaximized(!maximized) : dock.toggleExpanded}
           >
-            <ToolbarIcon name={dock.expanded ? "restore" : "maximize"} />
+            <ToolbarIcon name={(popup ? maximized : dock.expanded) ? "restore" : "maximize"} />
           </button>
           <button
             type="button"
             className="toolbar-icon-button"
-            aria-label={tx("隐藏 Git 面板")}
+            aria-label={popup ? tx("关闭分支预览") : tx("隐藏 Git 面板")}
             onClick={dock.close}
           >
             <ToolbarIcon name="close" />
@@ -822,6 +882,27 @@ export function GitHistoryDock({
                       merge={item.parents.length > 1}
                     />
                   )}
+                  {labels.has(item.id) && (
+                    <span
+                      className="git-ref-labels"
+                      title={labels
+                        .get(item.id)
+                        ?.map((ref) => ref.full_name)
+                        .join("\n")}
+                    >
+                      {labels
+                        .get(item.id)
+                        ?.slice(0, 2)
+                        .map((ref) => (
+                          <span key={ref.full_name} data-kind={ref.kind}>
+                            {ref.name}
+                          </span>
+                        ))}
+                      {(labels.get(item.id)?.length ?? 0) > 2 && (
+                        <small>+{labels.get(item.id)!.length - 2}</small>
+                      )}
+                    </span>
+                  )}
                   <span className="git-dock-commit-subject">{item.subject}</span>
                   <GitCommitBranchStatus included={item.in_current_branch} />
                   <code>{item.id.slice(0, 8)}</code>
@@ -915,6 +996,37 @@ export function GitHistoryDock({
           </aside>
         }
       />
+      {popup && (
+        <footer className="git-preview-actions">
+          <span>{tx("单击分支只预览历史")}</span>
+          <button onClick={onOpenDock}>{tx("在历史中打开")}</button>
+          <button
+            title={chosen?.name}
+            disabled={
+              disabled ||
+              !chosen ||
+              chosen.current ||
+              !!chosen.worktree ||
+              !(chosen.kind === "local" || chosen.kind === "remote")
+            }
+            onClick={() => chosen && branchTree.current?.checkout(chosen)}
+          >
+            {chosen && chosen.kind !== "head"
+              ? tx("切换到 {p0}", { p0: chosen.name })
+              : tx("切换分支")}
+          </button>
+          <button
+            className="primary"
+            disabled={disabled || !chosen?.oid || chosen.current || chosen.kind === "head"}
+            onClick={() =>
+              chosen &&
+              onComparison({ mode: "compare", reference: chosen.full_name, title: chosen.name })
+            }
+          >
+            {tx("与当前分支对比")}
+          </button>
+        </footer>
+      )}
       {rewriteResult && (
         <div className="git-rewrite-result">
           <span role={rewriteResult.error ? "alert" : "status"}>{rewriteResult.message}</span>
@@ -1031,4 +1143,17 @@ export function GitHistoryDock({
       )}
     </section>
   );
+  return popup
+    ? createPortal(
+        <div
+          className="git-preview-backdrop"
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget && !disabled) dock.close();
+          }}
+        >
+          {content}
+        </div>,
+        document.body,
+      )
+    : content;
 }

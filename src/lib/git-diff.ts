@@ -10,7 +10,8 @@ export interface DiffCodeLine {
   kind: "context" | "added" | "removed";
 }
 interface DiffHeader {
-  kind: "hunk" | "meta" | "no-newline";
+  kind: "hunk" | "meta" | "no-newline" | "fold";
+  count?: number;
   text: string;
 }
 export type DiffLine = DiffCodeLine | DiffHeader;
@@ -71,14 +72,66 @@ export function parseGitDiff(text: string): DiffLine[] {
   return rows;
 }
 
+// Match replacements in order even if an adjacent insertion or deletion shifts them.
+// 相邻的增删行可能导致替换行错位，按相似度保留顺序配对。
+function alignChanges(removed: DiffCodeLine[], added: DiffCodeLine[]) {
+  const flip = removed.length > added.length;
+  const short = flip ? added : removed;
+  const long = flip ? removed : added;
+  const gap = long.length - short.length;
+  const stride = gap + 1;
+  const matched = new Map<number, DiffCodeLine>();
+  if (!gap || short.length * stride > 16384) {
+    short.forEach((line, i) => matched.set(i, line));
+  } else if (short.length) {
+    const sample = (line: DiffCodeLine) => line.text.trim().slice(0, 256);
+    const samples = long.map(sample);
+    const scores = new Float32Array((short.length + 1) * stride);
+    const skip = new Uint8Array(scores.length);
+    for (let i = short.length - 1; i >= 0; i--) {
+      const a = sample(short[i]);
+      for (let offset = gap; offset >= 0; offset--) {
+        const b = samples[i + offset],
+          n = Math.min(a.length, b.length);
+        let prefix = 0,
+          suffix = 0;
+        while (prefix < n && a[prefix] === b[prefix]) prefix++;
+        while (suffix < n - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix])
+          suffix++;
+        const k = i * stride + offset;
+        const similarity =
+          prefix + suffix >= 3 ? (prefix + suffix) / Math.max(a.length, b.length) : 0;
+        scores[k] = scores[k + stride] + similarity;
+        if (offset < gap && scores[k + 1] > scores[k]) {
+          scores[k] = scores[k + 1];
+          skip[k] = 1;
+        }
+      }
+    }
+    let offset = 0;
+    for (let i = 0; i < short.length; i++) {
+      while (skip[i * stride + offset]) offset++;
+      matched.set(i + offset, short[i]);
+    }
+  }
+  return long.map((line, i) =>
+    flip ? { left: line, right: matched.get(i) } : { left: matched.get(i), right: line },
+  );
+}
+
 export function diffSourceLines(lines: readonly DiffLine[]): Map<DiffCodeLine, number> {
   const locations = new Map<DiffCodeLine, number>();
   let next = 1;
   const removed: DiffCodeLine[] = [];
-  const added: number[] = [];
+  const added: DiffCodeLine[] = [];
   function settle() {
-    for (const [index, line] of removed.entries())
-      locations.set(line, added[Math.min(index, added.length - 1)] ?? next);
+    if (removed.length) {
+      let anchor = added[0]?.newLine ?? next;
+      for (const { left, right } of alignChanges(removed, added)) {
+        anchor = right?.newLine ?? anchor;
+        if (left) locations.set(left, anchor);
+      }
+    }
     removed.length = 0;
     added.length = 0;
   }
@@ -88,7 +141,7 @@ export function diffSourceLines(lines: readonly DiffLine[]): Map<DiffCodeLine, n
     } else if (line.kind === "added") {
       const position = line.newLine ?? next;
       locations.set(line, position);
-      added.push(position);
+      added.push(line);
     } else if (line.kind !== "no-newline") {
       settle();
       if (line.kind === "context") {
@@ -126,9 +179,8 @@ export function sideBySideDiff(lines: readonly DiffLine[]): DiffSplitRow[] {
   const added: DiffCodeLine[] = [];
   const notices: DiffHeader[] = [];
   function flush() {
-    for (let index = 0; index < Math.max(removed.length, added.length); index++) {
-      rows.push({ kind: "pair", left: removed[index], right: added[index] });
-    }
+    if (removed.length || added.length)
+      for (const pair of alignChanges(removed, added)) rows.push({ kind: "pair", ...pair });
     for (const notice of notices) rows.push(notice);
     removed.length = added.length = notices.length = 0;
   }
@@ -259,4 +311,46 @@ export function highlightDiffLines(
   }
   flushHunk();
   return { before, after };
+}
+export function foldDiff(lines: readonly DiffLine[], expanded: ReadonlySet<string>) {
+  const compact: DiffLine[] = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (line.kind !== "context") {
+      compact.push(line);
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (lines[end]?.kind === "context") end++;
+    const from = i + 3,
+      to = end - 3;
+    const id = String(line.oldLine) + "-" + line.newLine;
+    if (to - from > 1 && !expanded.has(id)) {
+      compact.push(
+        ...lines.slice(i, from),
+        { kind: "fold", text: id, count: to - from },
+        ...lines.slice(to, end),
+      );
+    } else compact.push(...lines.slice(i, end));
+    i = end;
+  }
+  return compact;
+}
+
+export function stageKey(line: DiffLine) {
+  if (line.kind === "added") return "+" + line.newLine;
+  if (line.kind === "removed") return "-" + line.oldLine;
+  return "";
+}
+
+export function blockLines(layout: LinkedDiffLayout, index: number) {
+  const block = layout.blocks[index];
+  if (!block) return [];
+  return (["before", "after"] as const).flatMap((side) =>
+    layout.rows[side]
+      .slice(...block[side])
+      .map(stageKey)
+      .filter(Boolean),
+  );
 }

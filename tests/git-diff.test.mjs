@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  blockLines,
+  foldDiff,
   compactDiffFileHeader,
   diffSourceLines,
   hasCurrentWorkingDiff,
@@ -238,5 +240,46 @@ test("Python syntax uses each side of a hunk and keeps the original code text", 
     );
     assert.notDeepEqual(before.get(lines[4]), after.get(lines[4]));
     assert.ok(before.get(lines[6]).some(({ text, classes }) => text === "0" && classes));
+  }
+});
+
+test("mixed insertion and replacement match the actual line and jump to its source", () => {
+  const lines = parseGitDiff(
+    "@@ -1 +1,4 @@\n-  int limit = 20;\n+  if (empty) {\n+    return;\n+  }\n+  int limit = 50;\n",
+  );
+  const rows = sideBySideDiff(lines);
+  assert.equal(rows[1].left, undefined);
+  assert.equal(rows.at(-1).left, lines[1]);
+  assert.equal(diffSourceLines(lines).get(lines[1]), 4);
+  const changes = inlineDiffRanges(rows);
+  assert.deepEqual(changes.get(lines[1]), [{ from: 14, to: 15 }]);
+  const inverse = parseGitDiff(
+    "@@ -1,3 +1 @@\n-  cleanup();\n-  int limit = 20;\n-  end();\n+  int limit = 50;",
+  );
+  assert.equal(sideBySideDiff(inverse)[2].right.newLine, 1);
+});
+test("context folds keep block order, original staging coordinates and independent expansion", () => {
+  const lines = parseGitDiff(
+    "@@ -1,32 +1,32 @@\n" +
+      " x\n".repeat(10) +
+      "-a\n+b\n" +
+      " y\n".repeat(10) +
+      "-c\n+d\n" +
+      " z\n".repeat(10),
+  );
+  const compact = foldDiff(lines, new Set());
+  const folds = compact.filter((l) => l.kind === "fold");
+  assert.deepEqual(
+    folds.map((l) => l.count),
+    [4, 4, 4],
+  );
+  assert.equal(
+    foldDiff(lines, new Set([folds[1].text])).filter((l) => l.kind === "fold").length,
+    2,
+  );
+  for (const version of [lines, compact]) {
+    const layout = linkedDiffLayout(version);
+    assert.deepEqual(blockLines(layout, 0), ["-11", "+11"]);
+    assert.deepEqual(blockLines(layout, 1), ["-22", "+22"]);
   }
 });

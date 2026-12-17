@@ -139,7 +139,7 @@ fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
     Ok(changes)
 }
 
-fn in_scope(path: &str, repository: &Path, directory: &Path) -> bool {
+pub(super) fn in_scope(path: &str, repository: &Path, directory: &Path) -> bool {
     !path.is_empty()
         && !path.ends_with('/')
         && Path::new(path).components().all(
@@ -583,6 +583,143 @@ pub async fn git_sync_commit_index(directory: String, oid: String) -> Result<(),
     .map_err(|error| error.to_string())?
 }
 
+pub(super) fn stage_token(bytes: &[u8]) -> Option<String> {
+    let patch = std::str::from_utf8(bytes).ok()?;
+    let (header, body) = patch.split_once("\n@@ ")?;
+    if bytes.len() > LIMIT
+        || !header.starts_with("diff --git ")
+        || !header.contains("\n--- ")
+        || header.contains("\nold mode ")
+        || header.contains("\nnew file mode ")
+        || header.contains("\ndeleted file mode ")
+        || header.contains(" 160000\n")
+        || header.contains(" 120000\n")
+        || body.contains("\n@@ ")
+        || body.contains("\ndiff --git ")
+    {
+        return None;
+    }
+    Some(format!("{:x}", Sha256::digest(bytes)))
+}
+
+#[derive(Deserialize)]
+pub struct LineSelection {
+    path: String,
+    branch: String,
+    head: Option<String>,
+    token: String,
+    lines: BTreeSet<String>,
+}
+
+// Rebuild only from Git's verified patch. The webview sends signed line numbers, never patch bytes.
+// 只从 Git 校验过的补丁生成暂存内容。前端只传带增删符号的行号，不传补丁内容。
+fn selected_patch(raw: &[u8], mut picks: BTreeSet<String>) -> Result<Vec<u8>, String> {
+    let patch = std::str::from_utf8(raw).map_err(|_| STALE)?;
+    let (header, body) = patch.split_once("\n@@ ").ok_or(STALE)?;
+    let (hunk, body) = body.split_once('\n').ok_or(STALE)?;
+    let mut output = format!("{header}\n@@ {hunk}\n");
+    let (mut old, mut new) = (0, 0);
+    let mut kept = false;
+    if picks.is_empty() {
+        return Err(STALE.into());
+    }
+    for row in body.split_inclusive('\n') {
+        kept = match row.as_bytes()[0] {
+            b' ' => {
+                old += 1;
+                new += 1;
+                true
+            }
+            b'-' => {
+                old += 1;
+                if !picks.remove(&format!("-{old}")) {
+                    output.push(' ');
+                    output.push_str(&row[1..]);
+                    kept = true;
+                    continue;
+                }
+                true
+            }
+            b'+' => {
+                new += 1;
+                picks.remove(&format!("+{new}"))
+            }
+            b'\\' => kept,
+            _ => return Err(STALE.into()),
+        };
+        if kept {
+            output.push_str(row)
+        }
+    }
+    if !picks.is_empty() {
+        return Err(STALE.into());
+    }
+    Ok(output.into_bytes())
+}
+
+fn stage_lines(directory: &str, selection: LineSelection) -> Result<(), String> {
+    let repo = root(directory)?;
+    let path = selection.path.as_str();
+    let canonical = Path::new(&repo).canonicalize().map_err(|e| e.to_string())?;
+    let folder = Path::new(directory)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    if !in_scope(path, &canonical, &folder) {
+        return Err(STALE.into());
+    }
+    let index = git_path(&repo, "index")?;
+    let _lock = IndexLock::acquire(&index)?;
+    let original = fingerprint(&index)?;
+    let expected = (format!("refs/heads/{}", selection.branch), selection.head);
+    if checked_head(&repo)? != expected {
+        return Err(BRANCH_CHANGED.into());
+    }
+    if !status_for_commit(&repo)?
+        .iter()
+        .any(|c| c.path == path && c.working == "M" && c.original.is_none())
+    {
+        return Err(STALE.into());
+    }
+    let raw = super::diff_patch(
+        &repo,
+        path,
+        "working",
+        None,
+        None,
+        &format!("--unified={}", super::DIFF_LINE_LIMIT),
+    )?;
+    if stage_token(&raw).as_ref() != Some(&selection.token) || super::format_diff(&raw).truncated {
+        return Err(STALE.into());
+    }
+    let patch = selected_patch(&raw, selection.lines)?;
+    let replacement =
+        NamedTempFile::new_in(index.parent().ok_or(INDEX_CHANGED)?).map_err(|e| e.to_string())?;
+    fs::copy(&index, replacement.path()).map_err(|e| e.to_string())?;
+    with_index(
+        &repo,
+        replacement.path(),
+        &["apply", "--cached", "--recount", "--whitespace=nowarn", "-"],
+        Some(patch),
+    )?;
+    if checked_head(&repo)? != expected || fingerprint(&index)? != original {
+        return Err(INDEX_CHANGED.into());
+    }
+    replacement
+        .persist(&index)
+        .map_err(|e| e.error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn git_stage_lines(directory: String, selection: LineSelection) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = BRANCH_OPERATION.lock().map_err(|e| e.to_string())?;
+        stage_lines(&directory, selection)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -863,5 +1000,73 @@ mod tests {
         assert!(sync_index(path, &oid).is_ok());
         assert_eq!(fingerprint(&index).unwrap(), original);
         assert!(sync_index(path, &oid).is_err());
+    }
+
+    #[test]
+    fn partial_stage_and_commit_leave_other_edits_and_paths_in_place() {
+        let temp = fixture(&["team file.txt", "keep"]);
+        let dir = temp.path().to_str().unwrap();
+        let head = revision(dir, "HEAD").unwrap();
+        let path = temp.path().join("team file.txt");
+        fs::write(&path, "base\nbefore\nkeep\nlast").unwrap();
+        fs::write(temp.path().join("keep"), "indexed\n").unwrap();
+        run(dir, &["add", "."]).unwrap();
+        let disk = "base\nafter\nkeep\nother\nnew";
+        fs::write(&path, disk).unwrap();
+        let diff = super::super::diff(dir, "team file.txt", "working", None, None, true).unwrap();
+        let token = diff.stage_token.unwrap();
+        let pick = |keys: &[&str]| LineSelection {
+            branch: "main".into(),
+            head: Some(head.clone()),
+            token: token.clone(),
+            path: "team file.txt".into(),
+            lines: keys.iter().map(|v| v.to_string()).collect(),
+        };
+        assert!(stage_lines(dir, pick(&["+999"])).is_err());
+        fs::write(&path, "external\n").unwrap();
+        assert!(stage_lines(dir, pick(&["-2", "+2"])).is_err());
+        assert_eq!(
+            run(dir, &["show", ":team file.txt"]).unwrap(),
+            b"base\nbefore\nkeep\nlast"
+        );
+        fs::write(&path, disk).unwrap();
+        stage_lines(dir, pick(&["-2", "+2"])).unwrap();
+        assert_eq!(
+            run(dir, &["show", ":team file.txt"]).unwrap(),
+            b"base\nafter\nkeep\nlast"
+        );
+        assert!(stage_lines(dir, pick(&["-2", "+2"])).is_err());
+        let choices = choose(dir, &[("team file.txt", Version::Staged)]);
+        commit(dir, "main", Some(&head), &choices, "partial").unwrap();
+        assert_eq!(
+            run(dir, &["show", "HEAD:team file.txt"]).unwrap(),
+            b"base\nafter\nkeep\nlast"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), disk);
+        assert_eq!(run(dir, &["show", ":keep"]).unwrap(), b"indexed\n");
+        assert_eq!(run(dir, &["show", "HEAD:keep"]).unwrap(), b"base\n");
+    }
+
+    #[test]
+    fn stage_one_addition_from_a_multi_line_block() {
+        let temp = fixture(&["f"]);
+        let dir = temp.path().to_str().unwrap();
+        fs::write(temp.path().join("f"), "base\none\ntwo\n").unwrap();
+        let token = super::super::diff(dir, "f", "working", None, None, true)
+            .unwrap()
+            .stage_token
+            .unwrap();
+        stage_lines(
+            dir,
+            LineSelection {
+                branch: "main".into(),
+                head: Some(revision(dir, "HEAD").unwrap()),
+                token,
+                path: "f".into(),
+                lines: BTreeSet::from(["+3".into()]),
+            },
+        )
+        .unwrap();
+        assert_eq!(run(dir, &["show", ":f"]).unwrap(), b"base\ntwo\n");
     }
 }

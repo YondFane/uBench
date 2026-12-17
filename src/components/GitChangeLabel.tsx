@@ -7,10 +7,12 @@ export function GitChangeLabel({
   change,
   status,
   showDirectory,
+  stats = change.stats,
 }: {
   change: GitChange;
   status: ReturnType<typeof changeStatus>;
   showDirectory: boolean;
+  stats?: [number, number] | null;
 }) {
   const name = changeFileName(change.path);
   const parent = change.path.slice(0, Math.max(0, change.path.lastIndexOf("/")));
@@ -40,6 +42,12 @@ export function GitChangeLabel({
           </span>
         )}
       </span>
+      {stats && (
+        <span className="git-line-stats">
+          <span>+{stats[0]}</span>
+          <span>−{stats[1]}</span>
+        </span>
+      )}
     </>
   );
 }

@@ -1908,10 +1908,37 @@ Choose **Compare with working directory** on a local branch, fetched remote bran
 including staged and unstaged content, additions, deletions and binary-file indicators. Untracked
 files are listed separately and can be previewed. Save editor drafts first to include them.
 
-The existing **Compare** tab continues to compare the selected base's common ancestor with HEAD.
-Both comparison views retain file navigation, unified/side-by-side diffs and central expansion.
+### Preview and compare branches
+
+Choose **Branch preview** beside the branch picker. Select a branch or tag to see its history and
+graph. Labels show local branches, remote branches and tags at each commit. **Open in history**
+moves the preview into the bottom dock. To change the checkout, use the explicit switch action.
+
+1. Choose **Compare with current branch**. The selected reference becomes the base and HEAD is the
+   initial target. Choose either side independently or swap them.
+
+2. **From merge base** shows the changes from the common ancestor to the target. **Branch tips**
+   compares the two snapshots directly and works even without a common ancestor. Both modes use
+   committed data only.
+
+3. Select a file in the tree to review the diff. Totals count added and deleted text lines. Expand
+   **Unique commits** to see the commits reachable only from each side. Scroll to load more, or
+   select a commit and use **Back to branch comparison** to return.
+
+Use **Refresh comparison** after a branch moves. To include local edits, use **Compare with working
+directory** instead.
 
 #### Branch tree validation and limits
+
+An isolated Linux desktop with a real repository verified preview without switching, both comparison
+modes, swapping sides, reviewing a unique commit and returning to the comparison. The preview and
+comparison were also checked at a window width of 760 pixels. Repository tests cover renames,
+unrelated histories and preservation of the index. A component test verifies that an older response
+cannot replace the comparison after swapping sides.
+
+In the same Linux window, opening the preview in history preserved the selection. A switch that
+would overwrite local edits was blocked. Switching to a compatible branch moved it to the top of the
+tree. Native Windows and macOS checks for these controls are pending.
 
 Windows Git regressions use real temporary repositories and local bare remotes. Coverage includes
 reference-specific history, creation without checkout, stale-target rejection, rename/tracking,
@@ -2078,6 +2105,16 @@ version, and the working edits remain available afterward. **Changes** uses the 
 Save unsaved editor changes before committing the working version. Checkboxes and messages stay with
 their project, Worktree and branch while the app is open.
 
+To include part of a tracked text file, open its **Changes** diff in **Full file** mode. Choose
+**Stage changes** and check the changed lines or use **Select current block**. For a replacement,
+select both the removed and added lines.
+
+**Stage selected lines** updates the index and checks this file’s staged version for commit. Review
+it before committing. This version includes any earlier staged edits in the same file. The working
+copy keeps the remaining changes. Partial staging requires a local branch and a complete patch for a
+modified file without a rename or mode change. If the patch or branch changes, review the refreshed
+diff and select again.
+
 Only checked paths enter the commit. Other staged files keep their index entries, including files
 outside the selected project folder. Resolve conflicts or complete an active merge, rebase, cherry
 pick or revert before using the panel.
@@ -2099,12 +2136,17 @@ entered the commit, an unrelated staged file stayed staged and the later edits t
 staged file remained in the working tree. The compact layout was checked at 640 pixels. macOS and
 Windows runtime validation remains pending.
 
+An isolated Linux window verified that committing one block left two other edits on disk and an
+unrelated image staged. Repository tests also cover stale patches, individual lines and missing
+final newlines. Component tests verify that a changed patch clears the line selection and that
+staging checks the index version for commit. Native Windows and macOS checks for partial staging are
+pending.
+
 ### Git commit history
 
 The bottom Git panel opens to the selected checkout. Choose a named branch or tag to preview its
-history. The graph shows commit relationships and merges. The search field filters loaded commits by
-subject or hash, and the graph returns when the search is cleared. Use **Load earlier commits** to
-load another page of up to 100 commits.
+history. The graph shows commit relationships and merges. Search by text or hash. Scroll toward the
+end to load older results automatically, up to 100 commits per page.
 
 When you preview another local or remote branch, commit rows show **Merged** or **Not merged**
 against the currently checked-out branch. Merged rows receive a subtle highlight. Click a commit to
@@ -2246,21 +2288,30 @@ Click a file in **Changes**, **Commit details** or a branch comparison to view i
 center. The right inspector keeps the current project’s changes, and the bottom Git dock keeps the
 branch tree and history.
 
-The diff toolbar provides Copy Diff, unified or side-by-side comparison and Close diff. Working-tree
-changes can also move between the center and the right inspector.
+Use the toolbar to switch between unified, side-by-side and linked layouts. **More diff actions**
+contains **Copy diff**, **Git file header** and **Full file** when available. Working-tree changes
+can also move between the center and the right inspector.
 
 Text comparisons show the full file by default. When you open or switch to a changed file, its first
 change appears in the middle of the view when there is enough surrounding code. Scroll up or down to
 read more. A refresh keeps your current scroll position.
 
-In the diff toolbar, turn off **Full file** to show changes with nearby lines. The setting applies
-while browsing files in the same comparison. If the full patch exceeds 2 MB or 10,000 lines, the
-view shows the compact patch and indicates the fallback. Binary and metadata-only changes display
-their Git details.
+Click a colored marker on the right to center a change. **Fold unchanged** keeps three context lines
+on each side of a folded region. Click its line count to expand that region or choose **Expand
+all**.
+
+In **More diff actions**, turn off **Full file** to show changes with nearby lines. The setting
+applies while browsing files in the same comparison. If the full patch exceeds 2 MB or 10,000 lines,
+the view shows the compact patch and indicates the fallback. Metadata-only changes display their Git
+details.
+
+PNG, JPEG, GIF and WebP images up to 2 MB per side appear side by side with their dimensions. A dash
+marks an absent version. Other binary changes show Git details. The preview reports unsupported
+formats or oversized images.
 
 Single-file text diffs fold the repeated Git file header by default. Use **Git file header** in the
-compact toolbar to show the original path and index lines. Rename and mode information, binary
-messages and multi-file boundaries remain visible.
+**More diff actions** menu to show the original path and index lines. Rename and mode information,
+binary messages and multi-file boundaries remain visible.
 
 Choose **Linked diff** in the toolbar to give each column its own layout. Colored bands connect
 replacement blocks and mark where insertions or deletions occur on the opposite side. The toolbar
@@ -2291,10 +2342,10 @@ Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Lin
 markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
 paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel is open.
 
-Added and removed lines use green and red backgrounds and bold `+` and `−` markers in all three diff
-views. When two lines have similar content, a stronger highlight and underline mark the specific
-text added or removed. Whole-line changes and comparisons beyond the inline calculation limit use
-the row background.
+All three layouts show insertions in green, deletions in red and paired replacements in blue. The
+`+` and `−` markers indicate the direction. For similar lines, red and green highlights and
+underlines identify the changed text. Whole-line changes and comparisons beyond the inline
+calculation limit use the row background.
 
 Syntax coloring follows the selected file type and interface theme. Each change block is highlighted
 from its before and after text. Unknown types, binary messages and diffs above the file editor's
@@ -2305,6 +2356,11 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- An isolated Linux desktop verified navigation by the colored markers, folding and expanding
+  context, and a PNG comparison between the index and disk. Automated tests cover paired lines next
+  to insertions, folded line numbers, image size and project scope. Native Windows and macOS checks
+  for these features are pending.
 
 - An isolated Linux desktop with a real Git repository verified that the button and Ctrl+↓ open the
   editor at the matching working-tree line after an insertion shifts a historical line. A Markdown

@@ -18,7 +18,11 @@ export function BranchSelector({
   onError,
   refreshRevision = 0,
   onBusyChange,
+  onPreview,
+  previewOpen,
 }: {
+  onPreview?: () => void;
+  previewOpen?: boolean;
   directory: string;
   disabled: boolean;
   beforeSwitch: (action: () => Promise<void>) => void;
@@ -233,6 +237,36 @@ export function BranchSelector({
           {busy ? tx("正在执行 {p0}…", { p0: busy }) : result}
         </span>
       </span>
+      {onPreview && current && (
+        <button
+          type="button"
+          className="toolbar-icon-button git-preview-launcher"
+          aria-label={tx("分支预览")}
+          title={tx("分支预览")}
+          aria-haspopup="dialog"
+          aria-expanded={!!previewOpen}
+          disabled={disabled || !!busy}
+          onClick={() => {
+            closeMenu();
+            onPreview();
+          }}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            width="17"
+            height="17"
+            stroke="currentColor"
+            fill="none"
+            strokeWidth="1.5"
+            aria-hidden="true"
+          >
+            <circle cx="5" cy="4" r="2" />
+            <circle cx="5" cy="16" r="2" />
+            <circle cx="15" cy="13" r="2" />
+            <path d="M5 6v8M5 7c0 3 10 0 10 4" />
+          </svg>
+        </button>
+      )}
       {menu &&
         createPortal(
           <div

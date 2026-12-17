@@ -52,6 +52,7 @@ test("Git history shows full messages, metadata and files without stale commit r
   let checkoutRoot;
   let pending;
   let comparisonHead;
+  let delayedReview;
   let delayedHistory;
   let olderHistory;
   const topic = "refs/heads/topic";
@@ -112,6 +113,17 @@ test("Git history shows full messages, metadata and files without stale commit r
           : commits;
       return command === "git_history_query" ? { items, next: null } : items;
     }
+    if (command === "git_branch_review") {
+      if (args.base === topic) return delayedReview.promise;
+      return {
+        left: commits[0].id,
+        right: commits[1].id,
+        before: args.fromFork ? combinedFile.before : commits[0].id,
+        counts: [1, 0],
+        files: [{ ...files[1], stats: [2, 1] }],
+      };
+    }
+    if (command === "git_review_commits") return [commits[0]];
     if (command === "git_files") {
       if (args.reference === commits[0].id) return pending?.promise ?? files;
       if (args.reference === commits[2].id) throw Error("Commit file read failed");
@@ -717,6 +729,61 @@ test("Git history shows full messages, metadata and files without stale commit r
           calls.filter(({ command }) => command === "git_history_query").length > beforeRefresh,
         );
         assert.equal(latestQuery().filter.author, "Test Author");
+      },
+    );
+    await context.test(
+      "branch comparison discards an older response after swapping sides",
+      async () => {
+        comparisonHead = commits[0].id;
+        delayedReview = Promise.withResolvers();
+        const latest = (command) => calls.findLast((call) => call.command === command).args;
+        await act(async () =>
+          root.render(
+            React.createElement(GitPanel, {
+              directory: "/repo",
+              comparison: { mode: "compare", reference: topic, title: "topic" },
+              expanded: false,
+              onExpandedChange() {},
+            }),
+          ),
+        );
+        assert.deepEqual(latest("git_branch_review"), {
+          directory: "/repo",
+          base: topic,
+          target: "HEAD",
+          fromFork: true,
+        });
+        await click('[aria-label="Swap branches"]');
+        assert.deepEqual(latest("git_branch_review"), {
+          directory: "/repo",
+          base: "HEAD",
+          target: topic,
+          fromFork: true,
+        });
+        assert.equal(latest("git_selection_diff").before, combinedFile.before);
+        assert.equal(latest("git_selection_diff").after, commits[1].id);
+        assert.equal(latest("git_selection_diff").original, files[1].original);
+        assert.equal(latest("git_review_commits").include, commits[0].id);
+        await act(async () =>
+          delayedReview.resolve({
+            left: commits[1].id,
+            right: commits[0].id,
+            counts: [0, 0],
+            files: [],
+          }),
+        );
+        assert.equal(document.querySelector(".git-diff-path").textContent, files[1].path);
+        await click(".git-review-modes button:last-child");
+        assert.equal(latest("git_branch_review").fromFork, false);
+        assert.equal(latest("git_selection_diff").before, commits[0].id);
+        await click(".git-exclusive section:first-child button");
+        assert.equal(latest("git_files").reference, commits[0].id);
+        await click(".git-branch-review .inspector-header button");
+        assert.equal(latest("git_selection_diff").after, commits[1].id);
+        assert.match(
+          document.querySelector(".git-branch-review .inspector-header").textContent,
+          /Committed changes only/,
+        );
       },
     );
   } finally {

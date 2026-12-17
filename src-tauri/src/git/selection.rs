@@ -177,6 +177,7 @@ fn selection_patch(
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",
+        "--diff-algorithm=histogram",
         context,
     ];
     let mut args = diff_args.to_vec();

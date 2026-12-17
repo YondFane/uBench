@@ -45,7 +45,10 @@ type ActionFields = {
 };
 const errorNoticeDuration = 12_000;
 
-export type GitBranchTreeHandle = { preview: (reference: GitReference) => void };
+export type GitBranchTreeHandle = {
+  checkout: (reference: GitReference) => void;
+  preview: (reference: GitReference) => void;
+};
 
 export function GitBranchTree({
   ref,
@@ -321,7 +324,17 @@ export function GitBranchTree({
     setView((previous) => ({ ...previous, selected: reference.full_name }));
     callbacks.current.onPreview(reference, navigate);
   }
-  useImperativeHandle(ref, () => ({ preview }), [preview]);
+  useImperativeHandle(ref, () => ({
+    preview,
+    checkout(target) {
+      if (
+        (target.kind === "local" || target.kind === "remote") &&
+        !target.current &&
+        !target.worktree
+      )
+        execute("switch", target);
+    },
+  }));
   function toggle(node: ReferenceNode) {
     setView((previous) => ({
       ...previous,
