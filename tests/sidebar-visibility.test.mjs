@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createTestServer } from "./vite-server.mjs";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 
@@ -105,6 +105,8 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       if (["project_worktrees", "directory_tools"].includes(command)) return [];
       if (command === "update_status") return { enabled: false, version: "", downloaded: false };
       if (command === "ssh_info") return { available: true, aliases: [] };
+      if (command === "notes_list") return { notes: [], notebooks: [], skipped: 0 };
+      if (command === "agent_config_list") return { resources: [], warnings: [], locations: [] };
       return null;
     });
     await act(async () =>
@@ -120,6 +122,14 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const add = header.querySelector(".sidebar-add");
     const width = () => Number.parseFloat(shell().style.getPropertyValue("--sidebar-width"));
     const click = (selector) => act(async () => document.querySelector(selector).click());
+    const rail = (name) => `.sidebar-rail-button[aria-label="${name}"]`;
+    const checkCategory = (name, expanded) => {
+      const selected = document.querySelectorAll('.sidebar-rail-items [aria-pressed="true"]');
+      assert.equal(selected.length, 1);
+      assert.equal(selected[0], document.querySelector(rail(name)));
+      assert.equal(selected[0].getAttribute("aria-expanded"), String(expanded));
+      assert.equal(content().hidden, !expanded);
+    };
     const separator = () => document.querySelector(".sidebar-resizer");
     const toggleSidebar = () =>
       act(async () =>
@@ -221,6 +231,45 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     await toggleSidebar();
     assert.equal(width(), 180);
     assert.equal(content().hidden, false);
+    for (const name of [
+      "Projects and sessions",
+      "All",
+      "SSH connections",
+      "Redis connections",
+      "Database connections",
+      "File structure",
+      "Notepad",
+    ]) {
+      if (name !== "Projects and sessions") await click(rail(name));
+      if (name === "Notepad")
+        await waitForPanel(act, () => document.querySelector(".notes-workbench"));
+      checkCategory(name, true);
+      await click(rail(name));
+      checkCategory(name, false);
+      collapsed();
+      await click(rail(name));
+      checkCategory(name, true);
+      assert.equal(width(), 180);
+      if (name === "File structure") assert.ok(document.querySelector("#code-structure"));
+    }
+    assert.equal(calls.filter((command) => command === "notes_guard").length, 1);
+    await click(rail("Notepad"));
+    await click(rail("Projects and sessions"));
+    checkCategory("Projects and sessions", true);
+    await click(rail("File structure"));
+    await click('[aria-label="Close file structure"]');
+    checkCategory("Projects and sessions", true);
+    await click(rail("Projects and sessions"));
+    await click(rail("Global configuration"));
+    await waitForPanel(act, () => document.querySelector("#agent-config"));
+    collapsed();
+    assert.equal(
+      document.querySelector(rail("Global configuration")).getAttribute("aria-pressed"),
+      "true",
+    );
+    await click(rail("All"));
+    checkCategory("All", true);
+    assert.equal(width(), 180);
     assert.equal(localStorage.getItem(workspaceKey), savedWorkspace);
     assert.equal(
       calls.some((command) =>

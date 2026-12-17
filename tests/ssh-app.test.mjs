@@ -180,9 +180,14 @@ test("App restores SSH sessions without authorizing new logins or running local 
         ),
       ),
     );
-    await act(async () =>
-      document.querySelector('.sidebar-rail [aria-label="SSH connections"]').click(),
-    );
+    const navigate = (label) =>
+      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
+    for (const collapsed of [true, false]) {
+      await navigate("SSH connections");
+      assert.equal(document.querySelector(".sidebar-main").hidden, collapsed);
+      assert.equal(globalThis.sshWorkspaceProps.workspace.selectedSession, "existing");
+      assert.equal(globalThis.sshWorkspaceProps.sshLaunches.size, 0);
+    }
     const connectionRow = [...document.querySelectorAll(".ssh-connection .row-label")].find(
       (button) => button.textContent === "Remote QA",
     );
@@ -288,8 +293,6 @@ test("App restores SSH sessions without authorizing new logins or running local 
     assert.equal(crossWorkspace.selectedWorkspace, "local");
     assert.equal(newRemoteSession.ssh.workspace_id, "other");
     assert.equal(globalThis.sshWorkspaceProps.workspace.selectedSession, newRemoteSession.id);
-    const navigate = (label) =>
-      act(async () => document.querySelector(`.sidebar-rail [aria-label="${label}"]`).click());
     await navigate("Projects and sessions");
     assert.equal(document.querySelector(".ssh-context"), null);
     assert.equal(globalThis.sshWorkspaceProps.workspace.selectedProject, "fallback");

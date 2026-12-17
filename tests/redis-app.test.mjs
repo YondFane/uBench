@@ -151,6 +151,13 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     await waitForPanel(act, () => document.querySelector('section[aria-label="Redis workbench"]'));
     assert.equal(document.querySelectorAll("main").length, 1);
     assert.equal(document.querySelector(".app-shell > .toolbar h1").textContent, "Redis App QA");
+    const workbench = document.querySelector('section[aria-label="Redis workbench"]');
+    for (const collapsed of [true, false]) {
+      await navigate("Redis connections");
+      assert.equal(document.querySelector(".sidebar-main").hidden, collapsed);
+      assert.equal(document.querySelector('section[aria-label="Redis workbench"]'), workbench);
+      assert.equal(workbench.hidden, false);
+    }
     assert.equal(document.querySelector('section[aria-label="Redis workbench"]').hidden, false);
     assert.equal(document.querySelector('select[aria-label="New session shell"]'), null);
     assert.equal(

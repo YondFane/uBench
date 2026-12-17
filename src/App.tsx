@@ -762,6 +762,7 @@ export function App() {
   const notes = useNotes();
   const agentConfig = useAgentConfig(notes.beforeExit);
   const documentMode = notes.active || agentConfig.active;
+  const sidebarListVisible = sidebarVisible && !agentConfig.active;
   const [notesToolbarHost, setNotesToolbarHost] = useState<HTMLDivElement | null>(null);
   const editor = useFileDocument(
     settings.fileTabLimit,
@@ -3088,7 +3089,7 @@ export function App() {
       data-run-dock-expanded={dockExpanded || undefined}
       data-run-dock-collapsed={usageDockCollapsed || undefined}
       data-sidebar-style={settings.sidebarStyle}
-      data-sidebar-collapsed={!sidebarVisible || agentConfig.active || undefined}
+      data-sidebar-collapsed={!sidebarListVisible || undefined}
       data-resizing-inspector={resizingInspector || undefined}
       data-resizing-sidebar={resizingSidebar || undefined}
       data-expanded-inspector={(inspectorVisible && gitWorkingDiffActive) || undefined}
@@ -3106,8 +3107,8 @@ export function App() {
         codeStructure={{
           active: structureOpen && !documentMode,
           disabled: documentMode || editor.transitioning || !!editor.pending,
-          onToggle: () => {
-            setStructureOpen(!structureOpen || !sidebarVisible);
+          onOpen: () => {
+            setStructureOpen(true);
             setSidebarVisible(true);
           },
           onClose: () => setStructureOpen(false),
@@ -3137,10 +3138,10 @@ export function App() {
         closeSession={(id) =>
           setCloseRequest((previous) => ({ id, sequence: (previous?.sequence ?? 0) + 1 }))
         }
-        visible={sidebarVisible && !agentConfig.active}
+        visible={sidebarListVisible}
         toggleVisibility={() => {
           setMenu(null);
-          setSidebarVisible((value) => !value);
+          setSidebarVisible(!sidebarListVisible);
         }}
         workspace={workspace}
         runtime={runtime}

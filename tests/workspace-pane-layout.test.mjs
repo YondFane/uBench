@@ -605,6 +605,12 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await act(async () => globalThis.paneEditor.open("/test", "shortcut.txt"));
     await act(async () => globalThis.paneEditor.open("/test", "another.txt"));
     await act(async () => globalThis.paneEditor.change("retained tab draft"));
+    const currentCategory = document.querySelector('.sidebar-rail-items [aria-pressed="true"]');
+    for (const collapsed of [true, false]) {
+      await click(currentCategory);
+      assert.equal(sidebarHidden(), collapsed);
+      assert.equal(document.querySelector(".editor-test").value, "retained tab draft");
+    }
     const fileTab = (path) => document.querySelector(`[role="tab"][title="/test/${path}"]`);
     await click(fileTab("shortcut.txt"));
     assert.equal(globalThis.paneEditor.document?.path, "shortcut.txt");
