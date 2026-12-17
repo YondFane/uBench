@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
 # uBench feature guide
@@ -2288,6 +2288,9 @@ Click a file in **Changes**, **Commit details** or a branch comparison to view i
 center. The right inspector keeps the current project’s changes, and the bottom Git dock keeps the
 branch tree and history.
 
+The diff toolbar shows the file type icon before the path. If the path is shortened, hover over it
+to see the full path.
+
 Use the toolbar to switch between unified, side-by-side and linked layouts. **More diff actions**
 contains **Copy diff**, **Git file header** and **Full file** when available. Working-tree changes
 can also move between the center and the right inspector.
@@ -2356,6 +2359,9 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- An isolated Linux desktop verified that the icon stays visible in narrow windows and updates when
+  switching between TSX and Markdown files. Native Windows and macOS checks are pending.
 
 - An isolated Linux desktop verified navigation by the colored markers, folding and expanding
   context, and a PNG comparison between the index and disk. Automated tests cover paired lines next

@@ -428,6 +428,8 @@ test("Git history shows full messages, metadata and files without stale commit r
           files[1].path,
         );
         const central = () => document.querySelector(".git-comparison-view");
+        const pathIcon = () => central().querySelector(".git-diff-path .file-type-icon");
+        assert.equal(pathIcon()?.dataset.fileIcon, "typescript");
         assert.equal(central().querySelector(".git-file"), null);
         assert.equal(central().querySelector(".git-list-area").hidden, true);
         assert.equal(central().querySelector(".git-changes-view"), null);
@@ -466,6 +468,7 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.match(central().textContent, /last unchanged line/);
         await altArrow(central().querySelector(".git-diff"), "ArrowRight");
         assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
+        assert.equal(pathIcon()?.dataset.fileIcon, "text");
         assert.equal(central().querySelectorAll(".git-linked-pane").length, 2);
         await click(summarySelector);
         assert.equal(folderDetails().open, false);

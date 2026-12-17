@@ -2217,7 +2217,7 @@ select:focus-visible {
   .app-shell.with-inspector {
     grid-template-columns: 220px minmax(0, 1fr);
   }
-  .git-panel {
+  .app-shell > .git-panel {
     position: absolute;
     inset: 44px 0 0 auto;
     width: min(440px, calc(100vw - 220px));
@@ -3522,7 +3522,7 @@ select:focus-visible {
   .app-shell.sidebar-hidden.with-files {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sidebar-hidden .git-panel {
+  .sidebar-hidden > .git-panel {
     width: min(440px, calc(100vw - 48px));
   }
   .sidebar-hidden .file-panel {
@@ -3634,6 +3634,9 @@ select:focus-visible {
 }
 
 .git-diff header .git-diff-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 1 1 112px;
   min-width: 0;
 }

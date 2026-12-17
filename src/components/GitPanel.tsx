@@ -1351,7 +1351,11 @@ function GitPanelContent({
     >
       <header>
         <span className="git-diff-path" title={selection.path}>
-          {selection.path}
+          <FileTypeIcon
+            filename={changeFileName(selection.path)}
+            directory={selection.path.endsWith("/")}
+          />
+          <span>{selection.path}</span>
         </span>
         {canLink && (
           <div className="git-linked-counts">
