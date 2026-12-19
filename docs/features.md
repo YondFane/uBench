@@ -153,10 +153,11 @@ Latest. Public download checks retry content mismatches and use the expected che
 cached update feed redirects before comparing the bytes again. Inspect any draft or partially
 published version before retrying and preserve existing version tags.
 
-The release skill requires notes to start with `# uBench MAJOR.MINOR.PATCH`, followed by matching
-Chinese and English feature highlights and usage instructions. Release preparation checks that this
-heading matches the application version, notes filename and release tag; publication verification
-also checks the heading in the release body and stable update feed.
+The `ubench-release` skill uses `ubench-commit` for commits and pushes. Release notes must start
+with `# uBench MAJOR.MINOR.PATCH`, followed by matching Chinese and English feature highlights and
+usage instructions. Release preparation checks that this heading matches the application version,
+notes filename and release tag; publication verification also checks the heading in the release body
+and stable update feed.
 
 After an authorized stable release passes CI, download, stable-feed and Latest verification, the
 release skill requires merging its published commit into `main` and pushing it. The workflow
@@ -184,6 +185,10 @@ source/tag validation, signing or download/update-feed checks. A missing or expi
 to a normal build; first runs and compiler changes can still require cold compilation.
 
 #### Stable-release checks
+
+Repository checks confirmed that the `ubench-commit` and `ubench-release` names match their skill
+directories and that the links in the READMEs and development guides resolve to the corresponding
+`SKILL.md` files.
 
 Release tasks keep a path, size and SHA-256 digest for each installer and handle one file at a time.
 Download verification hashes the response as it arrives. Simulated repositories cover mismatched

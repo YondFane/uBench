@@ -1,5 +1,5 @@
 ---
-name: uterm-commit
+name: ubench-commit
 description: "Commit and optionally push uBench changes with scoped staging, relevant validation, and aligned Simplified Chinese and English descriptions. 在用户要求提交或推送 uBench 代码时使用，确保暂存范围准确、验证结果真实，并提供对齐的中英文变更说明。"
 ---
 

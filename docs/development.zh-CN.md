@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-12
+updated: 2026-12-19
 ---
 
 # uBench 开发指南
@@ -233,7 +233,8 @@ Linux 公共检查和各平台打包任务使用经核验的同一个标签提�
 并推送。保留双方历史，不夹带后续未发布提交。冲突、分支保护及远端验证遵循发布技能；只有远端 `main`
 已包含发布提交，发版收尾才算完成。
 
-完整流程见[发布技能](../.agents/skills/uterm-release/SKILL.md)。
+提交与推送流程见 [`ubench-commit`](../.agents/skills/ubench-commit/SKILL.md)，完整发版流程见
+[`ubench-release`](../.agents/skills/ubench-release/SKILL.md)。
 
 ## 目录
 

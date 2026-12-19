@@ -172,6 +172,8 @@ xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本�
 和[文档编写规范](docs/writing-rules.md)，使用项目的Prettier/rustfmt，提交前运行 `pnpm format` 与
 `pnpm format:check`。
 
+仓库技能提供[提交与推送](.agents/skills/ubench-commit/SKILL.md)和[稳定版发布](.agents/skills/ubench-release/SKILL.md)的操作步骤。
+
 ## 许可与反馈
 
 uBench 按 [PolyForm Noncommercial License 1.0.0](LICENSE)

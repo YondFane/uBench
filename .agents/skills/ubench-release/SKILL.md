@@ -1,5 +1,5 @@
 ---
-name: uterm-release
+name: ubench-release
 description:
   Prepare uBench releases by collecting pending workspace changes, writing concise bilingual release
   notes, and publishing from release. Use for uBench release preparation, tagging, publishing,
@@ -20,7 +20,7 @@ description:
    `git diff --cached`，覆盖已暂存、未暂存和未跟踪的文件。检查相关本地分支相对 `origin/release`
    的未合入提交，即使工作树干净也要核对。用提交祖先关系及实际差异识别已合入的等价改动。
 
-2. 将已完成的功能、修复及配套测试和文档纳入发布。按 `uterm-commit`
+2. 将已完成的功能、修复及配套测试和文档纳入发布。按 `ubench-commit`
    技能明确暂存路径、复核差异并提交未提交的改动，复用已提交的改动。排除密钥、本机配置、生成产物和无关草稿。需要区分重叠改动时，先尝试按文件或补丁拆分。只有无法安全确定范围时才询问用户。
 
 3. 使用干净的 `release` 工作树，或从最新 `origin/release`
@@ -70,7 +70,7 @@ description:
 
 2. 使用干净的 `main`，或从最新 `origin/main`
    建立临时同步分支。可快进时优先快进；分叉时正常合并已发布提交，保留双方历史。先检查合并结果，按
-   `uterm-commit` 技能写对齐的中英文合并说明，并执行合并涉及层的检查。不要重置
+   `ubench-commit` 技能写对齐的中英文合并说明，并执行合并涉及层的检查。不要重置
    `main`、强推、移动标签或覆盖用户改动。
 
 3. 推送到 `origin/main`，核对远端提交并用祖先关系确认版本标签的提交已包含在远端 `main`

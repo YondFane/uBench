@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-12
+updated: 2026-12-19
 ---
 
 # uBench development guide
@@ -283,7 +283,8 @@ After a stable release passes CI, public-download and update-feed checks, merge 
 commits. The release skill defines conflict, branch-protection and remote verification handling. A
 release is not fully wrapped up until remote `main` contains its published commit.
 
-See [the release skill](../.agents/skills/uterm-release/SKILL.md) for the full procedure.
+See [`ubench-commit`](../.agents/skills/ubench-commit/SKILL.md) for commits and pushes and
+[`ubench-release`](../.agents/skills/ubench-release/SKILL.md) for the full release procedure.
 
 ## Repository
 
