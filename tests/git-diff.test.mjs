@@ -283,3 +283,15 @@ test("context folds keep block order, original staging coordinates and independe
     assert.deepEqual(blockLines(layout, 1), ["-22", "+22"]);
   }
 });
+
+test("renames highlight each side with its own parser and leave unknown sides plain", async () => {
+  const lines = parseGitDiff("@@ -1 +1 @@\n-# previous\n+const value = 3;\n");
+  const python = (await fileLanguage("old.py").load()).language.parser;
+  const ts = (await fileLanguage("new.TS").load()).language.parser;
+  const style = fileCodeHighlightStyle(false);
+  const { before, after } = highlightDiffLines(lines, ts, style, python);
+  assert.ok(before.get(lines[1]).some(({ text, classes }) => text === "# previous" && classes));
+  assert.ok(after.get(lines[2]).some(({ text, classes }) => text === "const" && classes));
+  assert.equal(highlightDiffLines(lines, ts, style, null).before.size, 0);
+  assert.equal(highlightDiffLines(lines, null, style, python).after.size, 0);
+});

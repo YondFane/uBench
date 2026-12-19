@@ -16,6 +16,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
+import { GitFileViewButtons, GitExtensionGroups } from "./GitFileViews";
+import { fileLanguage } from "../lib/file-code";
 import { GitImageDiff } from "./GitImageDiff";
 import { GitBranchReview } from "./GitBranchReview";
 import { GitChangeLabel } from "./GitChangeLabel";
@@ -56,10 +58,10 @@ import {
   changeFileName,
   changeParents,
   changeStatus,
-  changesTree,
+  changeLayout,
+  changeExtension,
   groupChanges,
   isUntrackedChange,
-  treeChanges,
   readChangesView,
   gitChangesViewKey,
   type ChangeDirectory,
@@ -162,7 +164,7 @@ function GitPanelContent({
   useUiLanguage();
 
   const [changesView, setChangesView] = useState<GitChangesView>(
-    reviewFiles ? "tree" : readChangesView,
+    reviewFiles || comparison?.mode === "reference-working" ? "extension" : readChangesView,
   );
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
@@ -216,22 +218,27 @@ function GitPanelContent({
     });
   }, [commit?.id]);
   const showCommitFiles = tab === "history" && !!commitReference && !commitComparison;
-  const showFileView = tab === "changes" || showCommitFiles || reviewFiles;
+  const showFileView = tab !== "history" || showCommitFiles || reviewFiles;
   const treeView = showFileView && changesView === "tree";
   const [files, setFiles] = useState<Change[]>([]);
-  const commitTreeView = reviewFiles
-    ? treeView
-    : commitComparison
-      ? (commitFilesView ?? (selectionFiles ? "tree" : "list")) === "tree"
-      : showCommitFiles && treeView;
-  const commitTree = useMemo(
-    () => (commitTreeView ? changesTree(files) : null),
-    [files, commitTreeView],
+  const fileView =
+    commitComparison && !reviewFiles
+      ? (commitFilesView ?? (selectionFiles ? "tree" : "list"))
+      : changesView;
+  const fileLayout = useMemo(
+    () =>
+      changeLayout(
+        tab === "working" ? files.filter((file) => file.index !== "?") : files,
+        fileView,
+      ),
+    [files, tab, fileView],
   );
-  const orderedCommitFiles = useMemo(
-    () => (commitTree ? treeChanges(commitTree) : files),
-    [commitTree, files],
+  const extraLayout = useMemo(
+    () =>
+      changeLayout(tab === "working" ? files.filter((file) => file.index === "?") : [], fileView),
+    [files, tab, fileView],
   );
+  const orderedCommitFiles = fileLayout.ordered;
   const [selection, setSelection] = useState<{ path: string; mode: string } | null>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const changeGroup =
@@ -297,9 +304,18 @@ function GitPanelContent({
     return files;
   }, [stagedChanges, unstaged]);
   const allFilesSelected = selectableFiles.size > 0 && draft.choices.size === selectableFiles.size;
-  const stagedTree = useMemo(() => changesTree(stagedChanges), [stagedChanges]);
-  const workingTree = useMemo(() => changesTree(workingChanges), [workingChanges]);
-  const untrackedTree = useMemo(() => changesTree(untrackedChanges), [untrackedChanges]);
+  const stagedLayout = useMemo(
+    () => changeLayout(stagedChanges, changesView),
+    [stagedChanges, changesView],
+  );
+  const workingLayout = useMemo(
+    () => changeLayout(workingChanges, changesView),
+    [workingChanges, changesView],
+  );
+  const untrackedLayout = useMemo(
+    () => changeLayout(untrackedChanges, changesView),
+    [untrackedChanges, changesView],
+  );
   const [loadedDiff, setDiff] = useState<{
     selection: NonNullable<typeof selection>;
     result: { text: string; truncated: boolean; full_file: boolean; stage_token?: string };
@@ -887,19 +903,16 @@ function GitPanelContent({
   const navigableFiles =
     tab === "changes"
       ? [
-          ...(treeView ? treeChanges(stagedTree) : stagedChanges).map((change) => ({
+          ...stagedLayout.ordered.map((change) => ({
             path: change.path,
             mode: "staged",
           })),
-          ...(treeView
-            ? [...treeChanges(workingTree), ...treeChanges(untrackedTree)]
-            : [...workingChanges, ...untrackedChanges]
-          ).map((change) => ({
+          ...[...workingLayout.ordered, ...untrackedLayout.ordered].map((change) => ({
             path: change.path,
             mode: "working",
           })),
         ]
-      : orderedCommitFiles.map((change) => ({
+      : [...orderedCommitFiles, ...extraLayout.ordered].map((change) => ({
           path: change.path,
           mode:
             tab === "compare"
@@ -1252,8 +1265,20 @@ function GitPanelContent({
       </>
     );
   }
-  function fileList(changes: Change[], mode: string, tree?: ChangeDirectory | null, group = mode) {
-    if (treeView && tree && changes.length)
+  function fileList(
+    { ordered: changes, tree, groups }: ReturnType<typeof changeLayout>,
+    mode: string,
+    group = mode,
+  ) {
+    if (groups)
+      return (
+        <GitExtensionGroups
+          groups={groups}
+          selectedPath={selection?.mode === mode ? selection.path : undefined}
+          renderFile={(change) => fileRow(change, mode)}
+        />
+      );
+    if (tree && changes.length)
       return (
         <ul
           className="git-changes-tree"
@@ -1291,9 +1316,9 @@ function GitPanelContent({
   function changeSection(
     group: "staged" | "working" | "untracked",
     title: string,
-    changes: Change[],
-    tree: ChangeDirectory,
+    layout: ReturnType<typeof changeLayout>,
   ) {
+    const changes = layout.ordered;
     if (!changes.length) return null;
     const closed = changesOnly && closedGroups.has(group);
     const count = <span className="git-change-count">{changes.length}</span>;
@@ -1325,15 +1350,14 @@ function GitPanelContent({
             </>
           )}
         </h3>
-        {!closed && fileList(changes, group === "staged" ? "staged" : "working", tree, group)}
+        {!closed && fileList(layout, group === "staged" ? "staged" : "working", group)}
       </section>
     );
   }
-  function switchChangesView() {
-    const next = changesView === "list" ? "tree" : "list";
+  function switchChangesView(next: GitChangesView) {
     setChangesView(next);
     closeMenu();
-    if (reviewFiles) return;
+    if (comparison) return;
     try {
       localStorage.setItem(gitChangesViewKey, next);
       setViewError("");
@@ -1341,6 +1365,22 @@ function GitPanelContent({
       setViewError(tx("无法保存 Git 视图：{p0}", { p0: String(reason) }));
     }
   }
+  const originalPath =
+    selection?.mode === "working" ? null : (sourceChange?.original ?? commitOriginal);
+  const language = useMemo(
+    () => (selection ? fileLanguage(selection.path) : null),
+    [selection?.path],
+  );
+  const originalLanguage = useMemo(
+    () => (originalPath ? fileLanguage(originalPath) : language),
+    [originalPath, language],
+  );
+  const currentType = selection && (language?.name ?? changeExtension(selection.path));
+  const previousType = originalPath && (originalLanguage?.name ?? changeExtension(originalPath));
+  const languageLabel =
+    previousType && currentType && previousType !== currentType
+      ? `${previousType} → ${currentType}`
+      : currentType;
   const diffView = selection && (
     <section
       ref={diffRegion}
@@ -1357,6 +1397,11 @@ function GitPanelContent({
           />
           <span>{selection.path}</span>
         </span>
+        {languageLabel && languageLabel !== "/" && (
+          <span className="git-diff-type" title={languageLabel}>
+            {languageLabel}
+          </span>
+        )}
         {canLink && (
           <div className="git-linked-counts">
             <span data-kind="added" aria-label={tx("新增 {p0} 行", { p0: layout.counts.added })}>
@@ -1660,7 +1705,8 @@ function GitPanelContent({
               }
               ref={diffContentRef}
               key={JSON.stringify([selection.path, selection.mode, !!linked, sideBySide])}
-              path={selection.path}
+              language={language}
+              originalLanguage={originalLanguage}
               lines={visibleDiffLines}
               sourceLines={sourceLines}
               patchLength={patch.length}
@@ -1692,7 +1738,22 @@ function GitPanelContent({
       <header className="inspector-header">
         {headerActions}
         {changesOnly && (
-          <>
+          <button
+            type="button"
+            className="toolbar-icon-button git-changes-refresh"
+            title={tx("刷新变更")}
+            aria-label={tx("刷新变更")}
+            disabled={committing || mutating}
+            onClick={refresh}
+          >
+            <ToolbarIcon name="restart" />
+          </button>
+        )}
+        {(changesOnly || comparison) && showFileView && (
+          <GitFileViewButtons view={changesView} onChange={switchChangesView} />
+        )}
+        {changesOnly && (
+          <div className="git-batch-actions">
             <button
               type="button"
               className="git-changes-select-all"
@@ -1737,28 +1798,7 @@ function GitPanelContent({
             >
               {tx("批量回滚")}
             </button>
-            <button
-              type="button"
-              className="toolbar-icon-button git-changes-refresh"
-              title={tx("刷新变更")}
-              aria-label={tx("刷新变更")}
-              disabled={committing || mutating}
-              onClick={refresh}
-            >
-              <ToolbarIcon name="restart" />
-            </button>
-          </>
-        )}
-        {(changesOnly || comparison) && showFileView && (
-          <button
-            className="git-changes-view"
-            title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
-            aria-label={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
-            aria-pressed={changesView === "tree"}
-            onClick={switchChangesView}
-          >
-            <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
-          </button>
+          </div>
         )}
       </header>
       <div className="git-reference-layout">
@@ -1810,17 +1850,7 @@ function GitPanelContent({
                 )}
               </div>
               {showFileView && (
-                <button
-                  className="git-changes-view"
-                  title={changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")}
-                  aria-label={
-                    changesView === "list" ? tx("切换到目录树视图") : tx("切换到列表视图")
-                  }
-                  aria-pressed={changesView === "tree"}
-                  onClick={switchChangesView}
-                >
-                  <ToolbarIcon name={changesView === "list" ? "tree" : "files"} />
-                </button>
+                <GitFileViewButtons view={changesView} onChange={switchChangesView} />
               )}
               {tab === "history" && !commit && (
                 <button
@@ -1858,7 +1888,7 @@ function GitPanelContent({
               {reviewFiles && (
                 <>
                   <h3>{tx("变动文件（{p0}）", { p0: files.length })}</h3>
-                  {fileList(files, "commit", commitTree)}
+                  {fileList(fileLayout, "commit")}
                 </>
               )}
               {tab === "changes" && snapshot && (
@@ -1869,14 +1899,13 @@ function GitPanelContent({
                   {!scopedChanges.length && (
                     <p className="inspector-message">{tx("没有未提交的变更。")}</p>
                   )}
-                  {changeSection("staged", tx("已暂存"), stagedChanges, stagedTree)}
+                  {changeSection("staged", tx("已暂存"), stagedLayout)}
                   {changeSection(
                     "working",
                     changesOnly ? tx("变更") : tx("工作目录"),
-                    workingChanges,
-                    workingTree,
+                    workingLayout,
                   )}
-                  {changeSection("untracked", tx("未跟踪文件"), untrackedChanges, untrackedTree)}
+                  {changeSection("untracked", tx("未跟踪文件"), untrackedLayout)}
                 </>
               )}
               {changesOnly && !snapshot && !error && (
@@ -1906,7 +1935,7 @@ function GitPanelContent({
                   {base && !loading && !files.length && !error && (
                     <p className="inspector-message">{tx("与所选分支没有差异。")}</p>
                   )}
-                  {fileList(files, "compare")}
+                  {fileList(fileLayout, "compare")}
                 </>
               )}
               {tab === "working" && (workingReference || comparison) && (
@@ -1919,17 +1948,11 @@ function GitPanelContent({
                   {!loading && !files.length && !error && (
                     <p className="inspector-message">{tx("没有差异。")}</p>
                   )}
-                  {fileList(
-                    files.filter((change) => change.index !== "?"),
-                    "reference-working",
-                  )}
-                  {files.some((change) => change.index === "?") && (
+                  {fileList(fileLayout, "reference-working")}
+                  {extraLayout.ordered.length > 0 && (
                     <>
                       <h3>{tx("未跟踪文件")}</h3>
-                      {fileList(
-                        files.filter((change) => change.index === "?"),
-                        "working",
-                      )}
+                      {fileList(extraLayout, "working")}
                     </>
                   )}
                 </>
@@ -2017,7 +2040,7 @@ function GitPanelContent({
                       )}
                     </>
                   )}
-                  {commit && fileList(files, "commit", commitTree)}
+                  {commit && fileList(fileLayout, "commit")}
                   {commit && !loading && !files.length && !error && (
                     <p className="inspector-message">{tx("此提交没有变动文件。")}</p>
                   )}

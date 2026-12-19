@@ -491,6 +491,15 @@ test("Git history shows full messages, metadata and files without stale commit r
         await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
         assert.equal(central().querySelector(".git-diff-path").textContent, files[0].path);
         assert.ok(central().querySelector(".git-unified-diff"));
+        await click('.git-dock-details [aria-label="Group by extension"]');
+        assert.equal(
+          right().querySelector(".git-extension-groups .git-directory-name").textContent,
+          ".ts",
+        );
+        assert.equal(right().querySelector(".git-file.selected").dataset.path, files[0].path);
+        await altArrow(central().querySelector(".git-diff"), "ArrowLeft");
+        assert.equal(central().querySelector(".git-diff-path").textContent, files[1].path);
+        assert.equal(calls.filter(({ command }) => command === "git_files").length, fetchCount);
         await click('.git-dock-details [aria-label="Switch to tree view"]');
         await click('.git-comparison-view [aria-label="Close diff"]');
         assert.equal(central(), null);
@@ -763,6 +772,17 @@ test("Git history shows full messages, metadata and files without stale commit r
           target: topic,
           fromFork: true,
         });
+        assert.equal(
+          document
+            .querySelector(".git-branch-review .git-extension-view")
+            .getAttribute("aria-pressed"),
+          "true",
+        );
+        assert.equal(
+          document.querySelector(".git-branch-review .git-extension-groups .git-directory-name")
+            .textContent,
+          ".ts",
+        );
         assert.equal(latest("git_selection_diff").before, combinedFile.before);
         assert.equal(latest("git_selection_diff").after, commits[1].id);
         assert.equal(latest("git_selection_diff").original, files[1].original);

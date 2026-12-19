@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   changeStatus,
+  changeLayout,
   groupChanges,
   changesTree,
   treeChanges,
@@ -76,6 +77,32 @@ test("list groups preserve snapshot order, while tree counts and order use only 
   assert.deepEqual(changeParents(".hidden/中文/main.py"), [".hidden", ".hidden/中文"]);
   assert.ok(!tree.directories.some((dir) => dir.name === "old"));
   assert.equal(rows[0].path, "root.txt");
+});
+
+test("extension groups use the final suffix, keep Git order inside each group and navigate in display order", () => {
+  const rows = [
+    change("one.test.TS"),
+    change("a.b/Dockerfile"),
+    change(".gitignore"),
+    change("lib/main.java", "R", " ", "old.js"),
+    change("types.d.ts"),
+    change(".env.local"),
+    change("trailing."),
+    change("assets.png/"),
+  ];
+  const { groups, ordered } = changeLayout(rows, "extension");
+  const map = new Map(groups);
+  assert.deepEqual(map.get(".ts"), [rows[0], rows[4]]);
+  assert.deepEqual(map.get(".java"), [rows[3]]);
+  assert.deepEqual(map.get(".local"), [rows[5]]);
+  assert.deepEqual(map.get(""), [rows[1], rows[2], rows[6]]);
+  assert.deepEqual(map.get("/"), [rows[7]]);
+  assert.deepEqual(
+    ordered,
+    groups.flatMap(([, files]) => files),
+  );
+  assert.equal(new Set(ordered).size, rows.length);
+  assert.equal(changeLayout(rows, "list").ordered[0].path, "one.test.TS");
 });
 
 test("large change trees count loaded leaves once and retain distinct same-name files", () => {

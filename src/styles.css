@@ -3640,6 +3640,16 @@ select:focus-visible {
   flex: 1 1 112px;
   min-width: 0;
 }
+.git-diff header .git-diff-type {
+  flex: 0 1 auto;
+  max-width: min(30%, 25ch);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--ui-selected);
+  color: var(--ui-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
 .git-diff-actions {
   display: flex;
   align-items: center;
@@ -3840,8 +3850,18 @@ select:focus-visible {
 }
 .git-diff-text .git-diff-inline {
   background: var(--git-diff-inline-bg);
-  box-shadow: inset 0 -1px var(--git-diff-inline-edge);
-  color: var(--ui-text);
+  box-shadow: inset 0 -2px var(--git-diff-inline-edge);
+}
+.git-diff-table :is(.diff-added, .diff-removed) .git-diff-number {
+  color: var(--git-diff-inline-edge);
+  background: color-mix(in srgb, var(--git-diff-inline-edge) 12%, transparent);
+  font-weight: 600;
+}
+.git-diff-table :is(.diff-added, .diff-removed) .git-diff-number:first-child {
+  box-shadow: inset 3px 0 var(--git-diff-inline-edge);
+}
+.git-diff-table td.diff-removed[data-side="before"] .git-diff-number {
+  box-shadow: inset -3px 0 var(--git-diff-removed);
 }
 :is(.diff-added, .diff-removed) .git-diff-sign {
   font-weight: 700;
@@ -8418,7 +8438,6 @@ button:hover:not(:disabled) > .close-icon > circle {
   flex: 0 0 24px;
   width: 24px;
   height: 20px;
-  margin-inline-start: auto;
   padding: 2px 4px;
 }
 .git-history-toolbar {
@@ -9471,20 +9490,69 @@ dialog.project-search-dialog > footer {
   }
 }
 
-.inspector-header > .git-changes-select-all {
+.git-panel > .inspector-header:has(.git-batch-actions) {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.inspector-header:has(.git-batch-actions) > strong {
+  flex: 1 0 max-content;
+}
+.git-batch-actions {
+  display: flex;
+  gap: 4px;
   margin-inline-start: auto;
 }
-.inspector-header > :is(.git-changes-select-all, .git-changes-rollback) {
+.git-batch-actions > button {
   flex-shrink: 0;
   border: 1px solid var(--ui-border);
   white-space: nowrap;
   font-size: 12px;
 }
-.inspector-header > :is(.git-changes-select-all, .git-changes-rollback):hover:not(:disabled) {
+.git-batch-actions > button:hover:not(:disabled) {
   background: var(--ui-selected);
 }
-.git-changes-refresh + .git-changes-view {
-  margin-inline-start: 0;
+button.git-extension-view {
+  flex: none;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+button.git-extension-view[aria-pressed="true"] {
+  background: var(--ui-selected);
+  border-color: var(--ui-border);
+  color: var(--ui-accent);
+}
+.git-dock-history-header .git-extension-view {
+  margin-inline-start: auto;
+}
+.git-extension-groups summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ui-border) 28%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.git-extension-groups summary::-webkit-details-marker {
+  display: none;
+}
+.git-extension-groups summary:hover,
+button.git-extension-view:hover {
+  background: var(--ui-hover);
+}
+.git-extension-groups details[open] > summary .git-change-chevron {
+  transform: rotate(90deg);
+}
+.git-extension-groups details > :is(.git-checkable-row, .git-file) {
+  padding-inline-start: 20px;
 }
 .git-content h3:has(.git-change-group-toggle) {
   margin: 3px 8px;
@@ -10195,15 +10263,6 @@ dialog.project-search-dialog > footer {
   min-height: 0;
   min-width: 0;
   flex: 1;
-}
-.git-diff-table td[data-paired] {
-  background: color-mix(in srgb, #639dfa 20%, var(--ui-canvas));
-}
-.git-diff-table td[data-paired].diff-added {
-  --git-diff-inline-bg: color-mix(in srgb, #209d52 50%, var(--ui-canvas));
-}
-.git-diff-table td[data-paired].diff-removed {
-  --git-diff-inline-bg: color-mix(in srgb, #db4448 48%, var(--ui-canvas));
 }
 .git-diff-table .git-fold-row {
   padding: 0;

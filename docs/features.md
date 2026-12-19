@@ -2035,14 +2035,19 @@ force or automatic tag pushing.
 ### Git changes list and directory tree
 
 Open **Git** on the right rail to see **Changes** for the selected project or Worktree. For a
-project opened inside a repository, only files under the selected folder appear. The header icon
-switches between a list and a directory tree. The list is the default, and restarting the app
-restores the last view choice. Switching views keeps the selected file, its group and the
-center-pane diff.
+project opened inside a repository, only files under the selected folder appear. The list is the
+default. Use the tree icon to browse directories or **Ext** to group files by extension. Click
+**Ext** again to return to the list. The app restores your last view on restart. Switching views
+keeps the selected file and its diff.
+
+Each extension group shows a file count. Click its heading to collapse or expand it. Groups use the
+last suffix of the current file name, ignoring case. For example, `types.d.ts` and `main.TS` appear
+under `.ts`. Files such as `Dockerfile` and `.gitignore` appear under **No extension**. Staged,
+Changes and Untracked files keep separate groups.
 
 Opening a file in Changes starts with a side-by-side diff, including when using **Previous file** or
-**Next file**. Use the diff toolbar to switch the current file to a unified diff. Refreshes and
-list/tree switches keep its layout.
+**Next file**. Use the diff toolbar to switch the current file to a unified diff. Refreshing or
+switching file views keeps the layout.
 
 File names and status letters use the file sidebar's dark/light colors:
 
@@ -2064,11 +2069,10 @@ before files at each level and show their changed-file count with a neutral name
 start collapsed; the selected file's ancestors expand when entering tree view or navigating to it.
 Counts use only loaded entries, retaining the existing 2,000-change snapshot limit and its notice.
 
-Both views share file actions: left-click for a diff, middle-click to open an editor tab and
-right-click for the existing menu. Folder buttons support click, Enter/Space and arrow-key
-expansion; Up/Down and Home/End move focus. Previous/next diff follows the current list or complete
-tree order, including targets inside collapsed folders. Narrow panels keep the view icon beside the
-Changes heading with a tooltip. Preference-save failures remain visible.
+In all three views, left-click to review a diff, middle-click to open an editor tab or right-click
+for file actions. In the tree, use Enter, Space or the arrow keys to expand folders. Up, Down, Home
+and End move focus. Previous and next file follow the current view's order and expand the
+destination folder or extension group. The panel reports any error saving your view preference.
 
 #### Changes-view validation
 
@@ -2094,7 +2098,7 @@ changed-file format/documentation checks pass.
 
 Open **Git** on the right rail and check files in **Staged**, **Changes**, or **Untracked files**.
 Click a file name separately to review its diff. Groups can collapse, and the checkboxes keep their
-state when you switch between the list and directory tree.
+state when you switch file views.
 
 1. Expand **Commit** at the bottom of the panel.
 2. Enter a commit message.
@@ -2162,9 +2166,9 @@ default widths.
 
 Select a commit to see its changed files, full message, hash, author and time on the right. Changed
 files default to a collapsible directory tree for single and multiple commits. Folder rows show file
-counts and combine single-child directory chains. The view button in **Commit details** switches
-between tree and list for the current app session. File navigation in the diff follows the selected
-view's order.
+counts and combine single-child directory chains. In **Commit details**, use **Ext** to group by
+extension or the view icon to switch between tree and list for the current app session. File
+navigation in the diff follows the selected view's order.
 
 Hold Shift and click to select a range in the displayed history. Hold Command on macOS or Ctrl on
 Windows and Linux and click to add or remove individual commits. The right pane combines the
@@ -2232,8 +2236,8 @@ Windows checkout to verify renamed paths, file names and the selected project bo
 
 On an isolated Linux desktop, a temporary Git repository verifies the single-commit tree, folder
 counts, compact paths, collapsing folders, switching to list view and opening a file diff. A
-component test verifies matching file navigation in both views and reopening a folder for the next
-selected file. Native macOS and Windows review of these controls is pending.
+component test verifies matching file navigation in all three views and reopening a folder for the
+next selected file. Native macOS and Windows review of these controls is pending.
 
 The component test covers range selection, individual toggles, the combined tree and opening a
 combined diff. A real Git fixture covers the before and after versions, skipped commits, chains of
@@ -2259,6 +2263,7 @@ Use the file list at the bottom to choose another file. Toolbar buttons and keyb
 switch files also update the selection in **Commit details**. **View commit diff** opens the first
 changed file when no file is specified.
 
+Branch comparisons and comparisons with the working directory open with files grouped by extension.
 For branch comparisons, right-click a file in the comparison list or press Shift+F10 for the same
 file actions as in **Commit details**. Click a file to open its diff.
 
@@ -2345,20 +2350,25 @@ Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Lin
 markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
 paired rows aligned when wrapping is on. Wrap choices stay selected while the Git panel is open.
 
-All three layouts show insertions in green, deletions in red and paired replacements in blue. The
-`+` and `−` markers indicate the direction. For similar lines, red and green highlights and
-underlines identify the changed text. Whole-line changes and comparisons beyond the inline
-calculation limit use the row background.
+All three layouts use red for removed lines and green for added lines, including both sides of
+replacements. The line numbers and `−` or `+` markers show the direction. On similar lines, a
+stronger background and underline mark the exact changes while preserving syntax colors. Whole-line
+changes and comparisons beyond the inline calculation limit use the row background.
 
-Syntax coloring follows the selected file type and interface theme. Each change block is highlighted
-from its before and after text. Unknown types, binary messages and diffs above the file editor's
-highlighting limit display without syntax coloring. **Copy diff** copies the original patch.
+The diff header shows the detected language or file extension. When a rename changes the language,
+each side uses its own file name for syntax highlighting. Unknown types, binary messages and diffs
+at or above the editor's highlighting limit use plain text. **Copy diff** copies the original patch.
 
 Inspector-only display returns the diff to the inspector; closing the diff restores the previous
 central terminal/editor without terminating sessions or discarding file buffers. The inspector
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- Linux Chromium with simulated Git responses verified extension groups, TypeScript, Java and SQL
+  highlighting, all three diff layouts in dark and light themes, and narrow headers in Chinese and
+  English. Automated tests cover group order, navigation and cross-language renames. Native desktop
+  checks of these changes are pending.
 
 - An isolated Linux desktop verified that the icon stays visible in narrow windows and updates when
   switching between TSX and Markdown files. Native Windows and macOS checks are pending.

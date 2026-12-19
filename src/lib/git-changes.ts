@@ -1,7 +1,7 @@
 import type { GitChange } from "./git-snapshot";
 import type { GitFileState } from "./git-file-status";
 
-export type GitChangesView = "list" | "tree";
+export type GitChangesView = "list" | "tree" | "extension";
 export const gitChangesViewKey = "uterm.desktop.gitChangesView.v1";
 export interface ChangeDirectory {
   path: string;
@@ -40,6 +40,29 @@ export function groupChanges(changes: GitChange[], mode: "staged" | "working"): 
 
 export function changeFileName(path: string): string {
   return path.replace(/\/$/, "").split("/").at(-1) ?? path;
+}
+
+export function changeExtension(path: string): string {
+  if (path.endsWith("/")) return "/";
+  const name = changeFileName(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : "";
+}
+
+export function changeLayout(files: GitChange[], view: GitChangesView) {
+  const tree = view === "tree" ? changesTree(files) : null;
+  if (view !== "extension")
+    return { tree, groups: null, ordered: tree ? treeChanges(tree) : files };
+
+  const byExtension = new Map<string, GitChange[]>();
+  for (const file of files) {
+    const extension = changeExtension(file.path);
+    const group = byExtension.get(extension);
+    if (group) group.push(file);
+    else byExtension.set(extension, [file]);
+  }
+  const groups = [...byExtension].sort(([a], [b]) => (a || "~").localeCompare(b || "~", "en"));
+  return { tree, groups, ordered: groups.flatMap(([, changes]) => changes) };
 }
 
 export function changeParents(path: string): string[] {
@@ -85,7 +108,8 @@ export function treeChanges(root: ChangeDirectory): GitChange[] {
 
 export function readChangesView(): GitChangesView {
   try {
-    return localStorage.getItem(gitChangesViewKey) === "tree" ? "tree" : "list";
+    const view = localStorage.getItem(gitChangesViewKey);
+    return view === "tree" || view === "extension" ? view : "list";
   } catch {
     return "list";
   }

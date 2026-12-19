@@ -8,10 +8,10 @@ import {
   useState,
 } from "react";
 import type { CSSProperties, Ref, RefObject } from "react";
-import type { Language } from "@codemirror/language";
+import type { Language, LanguageDescription } from "@codemirror/language";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { fileCodeHighlightStyle, fileHighlightLimit, fileLanguage } from "../lib/file-code";
+import { fileCodeHighlightStyle, fileHighlightLimit } from "../lib/file-code";
 import {
   highlightDiffLines,
   stageKey,
@@ -139,7 +139,6 @@ function DiffDivider({
 
 type StagePicker = { picks: ReadonlySet<string>; toggle: (key: string) => void };
 function CodeCell({
-  paired,
   staging,
   line,
   side,
@@ -147,7 +146,6 @@ function CodeCell({
   changes,
   sourceLine,
 }: {
-  paired?: boolean;
   staging?: StagePicker;
   line?: DiffCodeLine;
   side?: "before" | "after";
@@ -161,7 +159,6 @@ function CodeCell({
   return (
     <td
       className={line ? `diff-${line.kind}` : "diff-empty"}
-      data-paired={paired || undefined}
       data-side={side}
       data-source-line={sourceLine}
     >
@@ -206,9 +203,32 @@ function CodeCell({
   );
 }
 
+function useDiffParser(language: LanguageDescription | null) {
+  const [loaded, setLoaded] = useState<{
+    language: LanguageDescription;
+    parser: Language["parser"];
+  }>();
+  const parser = language === loaded?.language ? loaded?.parser : undefined;
+  useEffect(() => {
+    if (!language || parser) return;
+    let active = true;
+    void language.load().then(
+      (support) => {
+        if (active) setLoaded({ language, parser: support.language.parser });
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [language, parser]);
+  return parser ?? null;
+}
+
 export const GitDiffContent = memo(function GitDiffContent({
   ref,
-  path,
+  language,
+  originalLanguage,
   lines: allLines,
   folded,
   staging,
@@ -225,7 +245,8 @@ export const GitDiffContent = memo(function GitDiffContent({
   light,
 }: {
   ref?: Ref<GitDiffContentHandle>;
-  path: string;
+  language: LanguageDescription | null;
+  originalLanguage: LanguageDescription | null;
   lines: readonly DiffLine[];
   folded: boolean;
   activeBlock: number;
@@ -280,37 +301,23 @@ export const GitDiffContent = memo(function GitDiffContent({
     return starts;
   }, [layout, linked, sideBySide, paired]);
   const style = light ? diffStyles.light : diffStyles.dark;
-  const language = useMemo(
-    () =>
-      patchLength < fileHighlightLimit && lines.some(isDiffCodeLine) ? fileLanguage(path) : null,
-    [lines, path, patchLength],
+  const canHighlight = useMemo(
+    () => patchLength < fileHighlightLimit && lines.some(isDiffCodeLine),
+    [lines, patchLength],
   );
-  const [loaded, setLoaded] = useState<{
-    language: NonNullable<typeof language>;
-    parser: Language["parser"];
-  }>();
-  const parser = language === loaded?.language ? loaded?.parser : undefined;
-  useEffect(() => {
-    if (!language || parser) return;
-    let active = true;
-    void language.load().then(
-      (support) => {
-        if (active) setLoaded({ language, parser: support.language.parser });
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [language, parser]);
+  const parser = useDiffParser(canHighlight ? language : null);
+  const originalParser = useDiffParser(
+    canHighlight && originalLanguage !== language ? originalLanguage : null,
+  );
+  const beforeParser = originalLanguage === language ? parser : originalParser;
   const highlights = useMemo(() => {
-    if (!parser) return null;
+    if (!parser && !beforeParser) return null;
     try {
-      return highlightDiffLines(allLines, parser, style);
+      return highlightDiffLines(allLines, parser, style, beforeParser);
     } catch {
       return null;
     }
-  }, [allLines, parser, style]);
+  }, [allLines, parser, style, beforeParser]);
   const gutterDigits = useMemo(() => {
     let last = 0;
     for (const line of lines)
@@ -570,7 +577,6 @@ export const GitDiffContent = memo(function GitDiffContent({
                     <tr key={index}>
                       <CodeCell
                         staging={staging}
-                        paired={line && paired.has(line)}
                         line={line}
                         side={side}
                         tokens={highlights?.[side].get(line)}
@@ -611,7 +617,6 @@ export const GitDiffContent = memo(function GitDiffContent({
                       >
                         <CodeCell
                           staging={staging}
-                          paired={row.left && paired.has(row.left)}
                           line={row.left}
                           side="before"
                           tokens={row.left && highlights?.before.get(row.left)}
@@ -620,7 +625,6 @@ export const GitDiffContent = memo(function GitDiffContent({
                         />
                         <CodeCell
                           staging={staging}
-                          paired={row.right && paired.has(row.right)}
                           line={row.right}
                           side="after"
                           tokens={row.right && highlights?.after.get(row.right)}
@@ -644,7 +648,6 @@ export const GitDiffContent = memo(function GitDiffContent({
                     <tr key={index} data-change-block={changeStarts.get(line)}>
                       <CodeCell
                         staging={staging}
-                        paired={line && paired.has(line)}
                         line={line}
                         sourceLine={sourceLines.get(line)}
                         changes={inlineChanges.get(line)}

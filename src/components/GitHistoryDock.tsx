@@ -30,11 +30,12 @@ import {
   changeFileName,
   changeParents,
   changeStatus,
-  changesTree,
+  changeLayout,
   type ChangeDirectory,
   type GitChangesView,
 } from "../lib/git-changes";
 import type { ReactNode } from "react";
+import { GitFileViewButtons, GitExtensionGroups } from "./GitFileViews";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitBranchTree, type GitBranchTreeHandle } from "./GitBranchTree";
 import { GitHistoryToolbar, emptyHistoryFields } from "./GitHistoryToolbar";
@@ -203,8 +204,8 @@ function CommitFiles({
   const reference = combined ? JSON.stringify(commits.map(({ id }) => id)) : commits[0].id;
   const selectedPath =
     activeCommitFile?.reference === reference ? activeCommitFile.path : undefined;
-  const tree = useMemo(
-    () => (filesView === "tree" && result ? changesTree(result.files) : null),
+  const { tree, groups } = useMemo(
+    () => changeLayout(result?.files ?? [], filesView),
     [filesView, result],
   );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -294,7 +295,7 @@ function CommitFiles({
         <GitChangeLabel
           change={change}
           status={changeStatus(change, "commit")}
-          showDirectory={filesView === "list"}
+          showDirectory={filesView !== "tree"}
         />
       </button>
     );
@@ -323,6 +324,12 @@ function CommitFiles({
               node={tree}
               collapsed={collapsed}
               toggle={toggleDirectory}
+              renderFile={renderFile}
+            />
+          ) : groups ? (
+            <GitExtensionGroups
+              groups={groups}
+              selectedPath={selectedPath}
               renderFile={renderFile}
             />
           ) : (
@@ -953,15 +960,7 @@ export function GitHistoryDock({
                 <span role="status">{tx("已选 {p0} 个提交", { p0: selectedCommits.length })}</span>
               )}
               {selectedCommits.length > 0 && (
-                <button
-                  type="button"
-                  className="toolbar-icon-button git-dock-file-view"
-                  title={filesView === "tree" ? tx("切换到列表视图") : tx("切换到目录树视图")}
-                  aria-label={filesView === "tree" ? tx("切换到列表视图") : tx("切换到目录树视图")}
-                  onClick={() => onFilesViewChange(filesView === "tree" ? "list" : "tree")}
-                >
-                  <ToolbarIcon name={filesView === "tree" ? "files" : "tree"} />
-                </button>
+                <GitFileViewButtons dock view={filesView} onChange={onFilesViewChange} />
               )}
             </header>
             {selectedCommits.length ? (

@@ -268,14 +268,20 @@ export type DiffToken = { text: string; classes: string };
 
 export function highlightDiffLines(
   lines: readonly DiffLine[],
-  parser: Language["parser"],
+  afterParser: Language["parser"] | null,
   style: Highlighter,
+  beforeParser = afterParser,
 ) {
   const before = new Map<DiffCodeLine, DiffToken[]>();
   const after = new Map<DiffCodeLine, DiffToken[]>();
   const hunk: DiffCodeLine[] = [];
 
-  function highlightSide(code: DiffCodeLine[], output: Map<DiffCodeLine, DiffToken[]>) {
+  function highlightSide(
+    code: DiffCodeLine[],
+    output: Map<DiffCodeLine, DiffToken[]>,
+    parser: Language["parser"] | null,
+  ) {
+    if (!parser) return;
     const source = code.map((line) => line.text).join("\n");
     if (!source) return;
     let index = 0;
@@ -297,10 +303,12 @@ export function highlightDiffLines(
     highlightSide(
       hunk.filter((item) => item.oldLine !== undefined),
       before,
+      beforeParser,
     );
     highlightSide(
       hunk.filter((item) => item.newLine !== undefined),
       after,
+      afterParser,
     );
     hunk.length = 0;
   }

@@ -210,7 +210,32 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
       calls.filter((call) => call.command === "git_snapshot").at(-1).args.selectedOnly,
       true,
     );
+    await click(row("staged", "quickstart.md"));
+    const diffCount = () => calls.filter(({ command }) => command === "git_diff").length;
+    const countBefore = diffCount();
+    await click(document.querySelector(".git-extension-view"));
+    assert.equal(localStorage.getItem(gitChangesViewKey), "extension");
+    assert.equal(document.querySelector(".git-file.selected").dataset.path, "quickstart.md");
+    assert.equal(document.querySelector(".git-diff-type").textContent, "Markdown");
+    assert.equal(diffCount(), countBefore);
+    const python = row("staged", "a/main.py").closest("details");
+    assert.equal(python.querySelector(".git-directory-name").textContent, ".py");
+    assert.equal(python.querySelector(".git-change-count").textContent, "2");
+    assert.notEqual(row("working", "a/main.py").closest("details"), python);
+    await click(python.querySelector("summary"));
+    assert.equal(python.open, false);
+    await click(document.querySelector('[aria-label="Next file"]'));
+    assert.equal(document.querySelector(".git-file.selected").dataset.path, "a/main.py");
+    assert.equal(python.open, true);
+    await click(row("staged", "b/main.py"));
+    assert.equal(document.querySelector(".git-diff-type").textContent, "TypeScript → Python");
+    await click(row("working", "b/main.py"));
+    assert.equal(document.querySelector(".git-diff-type").textContent, "Python");
     await render("subproject", "/repo/a", true);
+    assert.equal(
+      document.querySelector(".git-extension-view").getAttribute("aria-pressed"),
+      "true",
+    );
     assert.deepEqual(
       [...document.querySelectorAll(".git-file")].map((item) => item.dataset.path),
       ["a/main.py", "a/main.py"],
