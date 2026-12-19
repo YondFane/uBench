@@ -2350,6 +2350,11 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
+With 300 or more displayed diff lines, dragging the sidebar, inspector or bottom panel previews the
+new panel size while the code keeps its current layout. Dragging the divider between code columns
+previews its position. Release the pointer to reflow the code. A large file can take a moment to
+wrap at the new width.
+
 Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar or
 Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and change
 markers stay in place, and unified diff shows both old and new line numbers. Side-by-side diff keeps
@@ -2369,6 +2374,11 @@ central terminal/editor without terminating sessions or discarding file buffers.
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- In Linux Chromium, a simulated 2,000-line TypeScript comparison was resized using the sidebar,
+  inspector, bottom Git panel and diff divider. None of those drags measured individual text or
+  table rows during pointer movement. Tests cover cancellation, horizontal scroll limits and
+  remeasurement after font and wrapping changes. Native Windows and macOS timing is unverified.
 
 - Linux Chromium with simulated Git responses verified extension groups, TypeScript, Java and SQL
   highlighting, all three diff layouts in dark and light themes, and narrow headers in Chinese and

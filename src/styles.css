@@ -3590,6 +3590,27 @@ select:focus-visible {
   background: #8883;
 }
 
+/* Keep live grid dimensions local to the shell, except for the sidebar's dock clearance.
+   拖动时网格尺寸只在外壳内生效，侧栏仅继承需要为底部面板预留的高度。 */
+@property --sidebar-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 248px;
+}
+@property --inspector-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 300px;
+}
+@property --run-dock-requested-height {
+  syntax: "*";
+  inherits: false;
+}
+@property --run-dock-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 .app-shell.with-inspector {
   grid-template-columns: var(--sidebar-width) minmax(320px, 1fr) var(--inspector-width);
   overflow-x: auto;
@@ -3618,8 +3639,7 @@ select:focus-visible {
 .inspector-resizer:focus-visible {
   outline: none;
 }
-[data-resizing-inspector],
-[data-resizing-inspector] * {
+[data-resizing-inspector] {
   cursor: col-resize !important;
   user-select: none !important;
 }
@@ -3699,6 +3719,7 @@ select:focus-visible {
   }
 }
 .git-diff-scroll {
+  contain: strict;
   --git-diff-added: #8ed7a0;
   --git-diff-removed: #ef9ba5;
   --git-diff-added-bg: #192e22;
@@ -3731,6 +3752,9 @@ select:focus-visible {
   width: 100%;
   table-layout: fixed;
   border-spacing: 0;
+}
+.git-diff-table tbody {
+  --git-diff-split: initial;
 }
 .git-diff-table td {
   padding: 0;
@@ -3930,6 +3954,9 @@ select:focus-visible {
 }
 .git-linked-diff > .git-diff-divider::before {
   content: none;
+}
+.git-linked-diff[data-large] > .git-diff-divider[data-dragging]::before {
+  content: "";
 }
 .git-linked-diff > .git-diff-divider:focus-visible:not([data-dragging])::before {
   content: "";
@@ -7451,6 +7478,10 @@ button:hover:not(:disabled) > .close-icon > circle {
       --workspace-bar-size
     );
 }
+.app-shell[data-tool-rail] > .sidebar,
+.app-shell[data-tool-rail] > .sidebar > :is(.sidebar-main, .sidebar-resizer) {
+  --run-dock-height: inherit;
+}
 .app-shell[data-tool-rail] > .sidebar {
   grid-row-end: 4;
 }
@@ -10258,7 +10289,21 @@ button.git-extension-view:hover {
 :root[data-appearance="light"] .git-line-stats span:last-child {
   color: #ac3041;
 }
+.git-diff-frame:has(> .git-diff-scroll[data-large]) {
+  will-change: transform;
+}
 .git-diff-frame {
+  /* Limit inheritance in WebViews without @property support.
+     在不支持 @property 的 WebView 中也限制变量继承。 */
+  --sidebar-width: initial;
+  --inspector-width: initial;
+  --run-dock-height: initial;
+  --run-dock-requested-height: initial;
+  --workspace-header-height: initial;
+  contain: strict;
+  cursor: auto;
+  user-select: text;
+  overflow: clip;
   display: flex;
   min-height: 0;
   min-width: 0;

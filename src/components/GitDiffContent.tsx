@@ -35,6 +35,41 @@ const diffStyles = { light: fileCodeHighlightStyle(true), dark: fileCodeHighligh
 const minimumSplit = 20;
 const maximumSplit = 80;
 const navigationInset = 8;
+const largeDiffLines = 300;
+const panelDrags = ["data-resizing-sidebar", "data-resizing-inspector", "data-resizing-run-dock"];
+
+function useDiffResizePreview(viewport: RefObject<HTMLDivElement | null>, large: boolean) {
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    const shell = view?.closest(".app-shell");
+    if (!large || !view || !shell) return;
+
+    // Keep the code at its measured size while the shell moves. The frame clips it until the drag ends.
+    // 拖动工作区面板时保留代码原有尺寸，外框裁剪溢出内容，拖动结束后再排版。
+    const release = () => {
+      view.style.removeProperty("flex");
+      view.style.removeProperty("height");
+    };
+    const preview = () => {
+      if (!panelDrags.some((name) => shell.hasAttribute(name))) {
+        release();
+        return;
+      }
+      const { width, height } = view.getBoundingClientRect();
+      if (width && height) {
+        view.style.flex = `0 0 ${width}px`;
+        view.style.height = `${height}px`;
+      }
+    };
+    const observer = new window.MutationObserver(preview);
+    observer.observe(shell, { attributeFilter: panelDrags });
+    preview();
+    return () => {
+      observer.disconnect();
+      release();
+    };
+  }, [viewport, large]);
+}
 
 function DiffDivider({
   viewport,
@@ -50,18 +85,19 @@ function DiffDivider({
   const drag = useRef<{ pointer: number; x: number; value: number; width: number }>(null);
   const label = tx("调整差异对比宽度");
 
-  function resize(next: number) {
+  function resize(next: number, preview = false) {
     const bounded = Math.max(minimumSplit, Math.min(maximumSplit, next));
+    setValue(bounded);
+    if (preview && viewport.current?.hasAttribute("data-large")) return;
     split.current = bounded;
     viewport.current?.style.setProperty("--git-diff-split", String(bounded));
-    setValue(bounded);
     onResize();
   }
 
   function resizeFromPointer(pointer: number, x: number, finish = false) {
     const start = drag.current;
     if (!start || start.pointer !== pointer) return;
-    resize(start.value + ((x - start.x) * 100) / start.width);
+    resize(start.value + ((x - start.x) * 100) / start.width, !finish);
     if (finish) {
       drag.current = null;
       setDragging(false);
@@ -88,6 +124,11 @@ function DiffDivider({
       aria-valuenow={Math.round(value)}
       title={label}
       data-dragging={dragging || undefined}
+      style={
+        dragging && drag.current && value !== split.current
+          ? { translate: `${((value - split.current) * drag.current.width) / 100}px` }
+          : undefined
+      }
       onPointerDown={(event) => {
         if (event.button !== 0 || drag.current) return;
         const view = viewport.current;
@@ -326,6 +367,8 @@ export const GitDiffContent = memo(function GitDiffContent({
   }, [lines]);
 
   const viewport = useRef<HTMLDivElement>(null);
+  const large = lines.length >= largeDiffLines;
+  useDiffResizePreview(viewport, large);
   const pickedSource = useRef<number | undefined>(undefined);
   useEffect(() => {
     pickedSource.current = undefined;
@@ -423,17 +466,37 @@ export const GitDiffContent = memo(function GitDiffContent({
     const bar = scrollbar.current;
     if (!view || !bar) return;
 
+    // Unwrapped text has an intrinsic width. Only the widest line of each column can set the scroll limit.
+    // 不换行时文本有固有宽度，只有各列最宽的一行会决定横向滚动范围。
+    let fontSize = "";
+    const widest = new Map<string, { width: number; column: HTMLElement }>();
+    let lastWidth = -1;
+    let lastLimit = -1;
     const measure = () => {
-      if (!view.clientWidth) return;
+      const width = view.clientWidth;
+      if (!width) return;
       let overflow = 0;
       if (!wrap) {
-        for (const line of view.querySelectorAll<HTMLElement>(".git-diff-text"))
-          overflow = Math.max(
-            overflow,
-            line.getBoundingClientRect().width - (line.parentElement?.clientWidth ?? 0),
-          );
+        const size = window.getComputedStyle(view).fontSize;
+        if (!widest.size || fontSize !== size) {
+          fontSize = size;
+          widest.clear();
+          for (const line of view.querySelectorAll<HTMLElement>(".git-diff-text")) {
+            const column = line.parentElement;
+            if (!column) continue;
+            const side = line.closest("td")?.dataset.side ?? "unified";
+            const intrinsic = line.getBoundingClientRect().width;
+            if (intrinsic > (widest.get(side)?.width ?? 0))
+              widest.set(side, { width: intrinsic, column });
+          }
+        }
+        for (const entry of widest.values())
+          overflow = Math.max(overflow, entry.width - entry.column.clientWidth);
       }
       const limit = Math.ceil(overflow);
+      if (lastWidth === width && lastLimit === limit) return;
+      lastWidth = width;
+      lastLimit = limit;
       const previous = bar.valueAsNumber;
       bar.max = String(limit);
       bar.valueAsNumber = Math.min(previous, limit);
@@ -441,7 +504,7 @@ export const GitDiffContent = memo(function GitDiffContent({
       if (limit)
         bar.style.setProperty(
           "--git-diff-thumb",
-          `${Math.max(24, view.clientWidth ** 2 / (view.clientWidth + limit))}px`,
+          `${Math.max(24, width ** 2 / (width + limit))}px`,
         );
       positionCode();
     };
@@ -456,11 +519,17 @@ export const GitDiffContent = memo(function GitDiffContent({
     }
     measure();
     measureScrollbar.current = schedule;
+    function resetWidths() {
+      widest.clear();
+      schedule();
+    }
+    document.fonts?.addEventListener("loadingdone", resetWidths);
     const observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
     observer?.observe(view);
     for (const table of view.querySelectorAll(".git-diff-table")) observer?.observe(table);
     return () => {
+      document.fonts?.removeEventListener("loadingdone", resetWidths);
       measureScrollbar.current = null;
       observer?.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
@@ -522,6 +591,7 @@ export const GitDiffContent = memo(function GitDiffContent({
           ref={viewport}
           className={`git-diff-scroll ${linked ? "git-linked-diff" : sideBySide ? "git-side-diff" : "git-unified-diff"}`}
           data-wrap={wrap || undefined}
+          data-large={large || undefined}
           role="region"
           aria-label={linked ? tx("连线对比") : sideBySide ? tx("左右对比") : tx("统一 Diff")}
           tabIndex={linked ? undefined : 0}

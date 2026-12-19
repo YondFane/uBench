@@ -62,6 +62,7 @@ export function GitLinkedDiff({
     let height = 0;
     let frame = 0;
     let needsMeasurement = true;
+    let previousTables: { left: DOMRect; right: DOMRect; wrapped: boolean } | undefined;
 
     function setScroll(side: DiffSide, top: number) {
       const pane = panes[side];
@@ -105,14 +106,30 @@ export function GitLinkedDiff({
     }
 
     function measure() {
-      function rowOffsets(table: HTMLTableElement) {
-        const rect = table.getBoundingClientRect();
+      const leftRect = tables.before.getBoundingClientRect();
+      const rightRect = tables.after.getBoundingClientRect();
+      ({ width, height } = gutter.getBoundingClientRect());
+      // Only wrapping can shift rows when a column changes width without changing table height.
+      // 列宽变化而表格高度不变时，只有自动换行可能改变各行的位置。
+      const wrapped = !!panes.before.closest("[data-wrap]");
+      if (
+        previousTables &&
+        previousTables.wrapped === wrapped &&
+        previousTables.left.height === leftRect.height &&
+        previousTables.right.height === rightRect.height &&
+        (!wrapped ||
+          (previousTables.left.width === leftRect.width &&
+            previousTables.right.width === rightRect.width))
+      )
+        return;
+      previousTables = { left: leftRect, right: rightRect, wrapped };
+      function rowOffsets(table: HTMLTableElement, rect: DOMRect) {
         return [...table.rows]
           .map((row) => row.getBoundingClientRect().top - rect.top)
           .concat(rect.height);
       }
-      const left = rowOffsets(tables.before);
-      const right = rowOffsets(tables.after);
+      const left = rowOffsets(tables.before, leftRect);
+      const right = rowOffsets(tables.after, rightRect);
       const nextAnchors = layout.anchors.map(({ before, after }) => ({
         before: left[before],
         after: right[after],
@@ -121,7 +138,6 @@ export function GitLinkedDiff({
         before: [left[before[0]], left[before[1]]],
         after: [right[after[0]], right[after[1]]],
       }));
-      ({ width, height } = gutter.getBoundingClientRect());
       if (
         anchors.length &&
         nextAnchors.some((anchor, index) =>
