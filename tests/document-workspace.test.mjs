@@ -79,6 +79,13 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
   try {
     await render();
     await click("Connect");
+    const nameFilter = document.querySelector(".document-browser input[type=search]");
+    await input(nameFilter, "not-loaded");
+    assert.equal(document.querySelector(".document-names button"), null);
+    await input(nameFilter, "QA");
+    assert.equal(document.querySelector(".document-names button").textContent, "qa");
+    assert.equal(document.querySelector('input[aria-label="Collection"]').value, "");
+    assert.equal(calls.filter((call) => call.args?.request?.action === "collections").length, 1);
     await input(document.querySelector('input[aria-label="Collection"]'), "docs");
     const query = '{"filter":{"large":{"$numberLong":"9223372036854775807"}}}';
     await input(document.querySelector('textarea[aria-label="Query JSON"]'), query);
@@ -93,6 +100,7 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
       50,
     );
     await input(document.querySelector('textarea[aria-label="Query JSON"]'), '{"filter":{}}');
+    assert.match(document.querySelector(".document-pagination").textContent, /Query changed/);
     assert.equal(button("Next page").disabled, true);
     assert.equal(button("Previous page").disabled, true);
     await click("Next page");

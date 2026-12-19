@@ -102,7 +102,37 @@ test("object menus stay within the viewport and operate on lower tables outside 
     await click(triggers[39]);
     await click(document.querySelector(".database-tree-scope"));
     assert.equal(popup(), null);
+    const filter = document.querySelector('input[type="search"]');
+    const filterFor = async (value) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
+          filter,
+          value,
+        );
+        filter.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+    filter.focus();
+    await filterFor("TABLE_39");
+    assert.equal(document.querySelectorAll(".database-browser-row").length, 1);
+    await key("Enter");
+    assert.deepEqual(calls.at(-1), ["table_39", "data"]);
+    await key("Escape");
+    assert.equal(filter.value, "");
+    assert.equal(
+      document.querySelector(".database-tree-scope").getAttribute("aria-expanded"),
+      "false",
+    );
+    await filterFor("missing");
+    assert.match(document.querySelector(".database-empty").textContent, /No loaded objects/);
+    await filterFor("");
     await click(document.querySelector(".database-tree-scope"));
+    await act(async () =>
+      document
+        .querySelector(".database-browser-row")
+        .dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })),
+    );
+    assert.equal(document.activeElement.textContent, "View data");
+    await key("Escape");
     await click(document.querySelector(".database-object-menu"));
     await act(async () => root.unmount());
     assert.equal(popup(), null);

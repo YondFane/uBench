@@ -20,6 +20,7 @@ import {
   databaseError,
   isDocumentDatabase,
   databaseNames,
+  databaseObjectKey,
   databaseStatus,
   databaseSelect,
   type DatabaseObject,
@@ -52,6 +53,7 @@ interface QueryTab {
   result: DatabaseResult | null;
   offset: number;
   results: QueryResult[];
+  resultIndex: number;
   errorAt?: number;
   error?: string;
 }
@@ -70,6 +72,7 @@ const emptyQuery = (id: number, text: string): QueryTab => ({
   result: null,
   offset: 0,
   results: [],
+  resultIndex: 0,
 });
 function resultWeight(result: DatabaseResult) {
   let size = 0;
@@ -119,6 +122,11 @@ function SqlDatabaseWorkspace({
   const setSaved = (saved: string) => patchQuery(queryId, { saved });
   const [scope, setScope] = useState<"auto" | "selection" | "current" | "all">("auto");
   const [history, setHistory] = useState<QueryHistory[]>([]);
+  const [historySearch, setHistorySearch] = useState("");
+  const historyMatches = useMemo(() => {
+    const term = historySearch.trim().toLowerCase();
+    return term ? history.filter((item) => item.sql.toLowerCase().includes(term)) : history;
+  }, [history, historySearch]);
   const historyDialog = useRef<HTMLDialogElement>(null);
   const [completion, setCompletion] = useState<SQLNamespace>(Object.create(null));
   const [busy, setBusy] = useState(false);
@@ -150,6 +158,7 @@ function SqlDatabaseWorkspace({
   const [browserWidth, setBrowserWidth] = useState(220);
   const [editorRatio, setEditorRatio] = useState(35);
   const [browserOpen, setBrowserOpen] = useState(true);
+  const [expandedResults, setExpandedResults] = useState(false);
   const [showMessages, setShowMessages] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const queryPane = useRef<HTMLDivElement>(null);
@@ -163,7 +172,7 @@ function SqlDatabaseWorkspace({
   const dirty = sql !== saved;
   const executeKey = useRef((_all: boolean) => {});
   executeKey.current = (all) => {
-    if (handle && !busy && tab === "query") executeScope(all ? "all" : "auto");
+    if (handle && !busy && tab === "query" && !expandedResults) executeScope(all ? "all" : "auto");
   };
   const hasDrafts = queries.some((query) => query.sql !== query.saved) || changes.length > 0;
   const syntax = useMemo(
@@ -293,6 +302,7 @@ function SqlDatabaseWorkspace({
     }
   }
   function clearConnection() {
+    setExpandedResults(false);
     current.current = null;
     setHandle(null);
     setPending(false);
@@ -360,6 +370,13 @@ function SqlDatabaseWorkspace({
       offset: at,
       filters: nextFilters,
     });
+    if (!object || databaseObjectKey(object) !== databaseObjectKey(target)) {
+      setObjectOffset(0);
+      setFilters([]);
+      setTransactionView(false);
+    }
+    setShowMessages(false);
+    setExpandedResults(false);
     setObject(target);
     setTab("object");
     setObjectView(view);
@@ -386,6 +403,7 @@ function SqlDatabaseWorkspace({
   function generate(target: DatabaseObject) {
     const text = databaseSelect(config.kind, target);
     const apply = async () => {
+      setExpandedResults(false);
       replaceSql(text);
       setTab("query");
     };
@@ -425,14 +443,20 @@ function SqlDatabaseWorkspace({
       );
     });
   }
-  function addQuery() {
+  function addQuery(text?: string) {
     if (queries.length >= 8) {
       setError(tx("最多打开八个查询标签，请先关闭一个标签。"));
       return;
     }
     const id = nextQueryId.current++;
     queryControls.current.set(id, createRef<EditorView>());
-    setQueries((previous) => [...previous, emptyQuery(id, initialSql)]);
+    setQueries((previous) => [
+      ...previous,
+      { ...emptyQuery(id, initialSql), sql: text ?? initialSql },
+    ]);
+    setExpandedResults(false);
+    setShowMessages(false);
+    setError("");
     setQueryId(id);
     setTab("query");
   }
@@ -453,7 +477,14 @@ function SqlDatabaseWorkspace({
     if (!writable && statements.some((statement) => !statement.readonly))
       throw new Error("DB_READ_ONLY");
     const id = queryId;
-    patchQuery(id, { results: [], error: undefined, errorAt: undefined });
+    patchQuery(id, {
+      result: null,
+      executed: "",
+      offset: 0,
+      results: [],
+      error: undefined,
+      errorAt: undefined,
+    });
     setShowMessages(false);
     setQuerying(true);
     try {
@@ -478,7 +509,14 @@ function SqlDatabaseWorkspace({
                 results.reduce((size, item) => size + item.weight, 0) > 2097152
               )
                 results.shift();
-              return { ...query, results, result: value, executed: statement.sql, offset: 0 };
+              return {
+                ...query,
+                results,
+                resultIndex: results.length - 1,
+                result: value,
+                executed: statement.sql,
+                offset: 0,
+              };
             }),
           );
         } catch (reason) {
@@ -570,6 +608,7 @@ function SqlDatabaseWorkspace({
     }
   }
   function jumpToError() {
+    setExpandedResults(false);
     const view = controls.current;
     if (!view || activeQuery.errorAt === undefined) return;
     const at = Math.min(view.state.doc.length, activeQuery.errorAt);
@@ -632,12 +671,19 @@ function SqlDatabaseWorkspace({
   }
   function openObject(target: DatabaseObject, view: "data" | "columns") {
     const action = async () => {
-      acceptChanges([]);
       await browseTable(target, view, 0, []);
+      acceptChanges([]);
+      if (view === "data" || !object || databaseObjectKey(object) !== databaseObjectKey(target))
+        resetFilterInputs();
     };
     if (changesRef.current.length)
       confirmAction(action, tx("切换表将放弃尚未应用的表格修改，是否继续？"));
     else void run(action);
+  }
+  function resetFilterInputs() {
+    setFilterColumn("");
+    setFilterOperator("eq");
+    setFilterValue("");
   }
   async function previewChanges() {
     if (!object || !objectResults.data?.table || !changesRef.current.length || !writable) return;
@@ -711,11 +757,11 @@ function SqlDatabaseWorkspace({
     [],
   );
   useEffect(() => {
-    if (tab === "query") {
+    if (tab === "query" && !expandedResults) {
       controls.current?.requestMeasure();
       controls.current?.focus();
     }
-  }, [queryId, tab, controls]);
+  }, [queryId, tab, controls, expandedResults]);
   const queryDocument = (query: QueryTab): OpenFile => ({
     id: query.revision,
     directory: "database",
@@ -732,6 +778,8 @@ function SqlDatabaseWorkspace({
   });
   const visibleResult = tab === "query" ? result : objectResults[objectView];
   const visibleOffset = tab === "query" ? offset : objectOffset;
+  const pageSize = visibleResult?.rows?.length ?? 0;
+  const filterLocked = busy || !handle || changes.length > 0;
   const canPage = tab === "query" ? !!executed && !writable : objectView === "data";
   function page(at: number) {
     void run(() =>
@@ -805,10 +853,17 @@ function SqlDatabaseWorkspace({
       aria-label={tx("数据库工作台")}
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
+        if ((event.target as HTMLElement).closest("dialog")) return;
+        if (event.key === "Escape" && expandedResults && tab === "query") {
+          event.preventDefault();
+          event.stopPropagation();
+          setExpandedResults(false);
+          return;
+        }
         if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
-          if (handle && !busy && tab === "query") {
+          if (handle && !busy && tab === "query" && !expandedResults) {
             executeScope(event.shiftKey ? "all" : "auto");
           }
         }
@@ -825,12 +880,22 @@ function SqlDatabaseWorkspace({
           aria-expanded={browserOpen}
           onClick={() => setBrowserOpen((value) => !value)}
         >
+          <ToolbarIcon name="tree" />
           {tx("对象")}
         </button>
-        <span>
-          {databaseNames[config.kind]} · {config.host}:{config.port} {info}
+        <span
+          className="db-endpoint-label"
+          title={`${config.name} · ${databaseNames[config.kind]} · ${config.host}:${config.port} ${info}`}
+        >
+          <b>{config.name}</b> · {databaseNames[config.kind]} · {config.host}:{config.port}{" "}
+          {info && `· ${info}`}
         </span>
-        <span className="database-access-state">{writable ? tx("允许写入") : tx("只读")}</span>
+        <span className="db-live" data-connected={!!handle}>
+          {handle ? tx("已连接") : tx("未连接")}
+        </span>
+        <span className="database-access-state" data-write={writable}>
+          {writable ? tx("允许写入") : tx("只读")}
+        </span>
         {handle && (
           <span className="database-session-scope" title={tx("所有查询标签共享此连接及事务")}>
             {tx("共享事务")}
@@ -895,6 +960,12 @@ function SqlDatabaseWorkspace({
             <input
               type="password"
               aria-label={tx("临时密码")}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (!busy) void run(connect);
+                }
+              }}
               placeholder={config.credential_id ? tx("留空使用已保存密码") : tx("临时密码")}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -934,6 +1005,7 @@ function SqlDatabaseWorkspace({
                   aria-selected={tab === "query" && query.id === queryId}
                   disabled={busy}
                   onClick={() => {
+                    setExpandedResults(false);
                     setQueryId(query.id);
                     setTab("query");
                     setError(query.error ?? "");
@@ -956,7 +1028,7 @@ function SqlDatabaseWorkspace({
             <button
               aria-label={tx("新建查询")}
               disabled={busy || queries.length >= 8}
-              onClick={addQuery}
+              onClick={() => addQuery()}
             >
               +
             </button>
@@ -971,13 +1043,18 @@ function SqlDatabaseWorkspace({
               </button>
             )}
           </div>
-          <div className="database-query" hidden={tab !== "query"} ref={queryPane}>
+          <div
+            className="database-query"
+            hidden={tab !== "query" || expandedResults}
+            ref={queryPane}
+          >
             <div className="database-actions database-query-actions">
               <button
                 className="database-run"
                 disabled={!handle || busy}
                 onClick={() => executeScope()}
               >
+                <ToolbarIcon name="play" />
                 {tx("执行 SQL")}
               </button>
               {querying && handle && (
@@ -993,30 +1070,6 @@ function SqlDatabaseWorkspace({
                   {tx("取消查询")}
                 </button>
               )}
-              <button disabled={busy} onClick={() => void run(exportSql)}>
-                {tx("保存 SQL…")}
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  void navigator.clipboard
-                    .writeText(sql)
-                    .catch(() => setError(tx("无法复制 SQL。")));
-                }}
-              >
-                {tx("复制 SQL")}
-              </button>
-              <button
-                disabled={!dirty || busy}
-                onClick={() =>
-                  confirmAction(
-                    async () => replaceSql(saved),
-                    tx("放弃 SQL 修改？这会恢复上次保存的 SQL 内容。"),
-                  )
-                }
-              >
-                {tx("放弃 SQL 修改")}
-              </button>
               <select
                 aria-label={tx("执行范围")}
                 value={scope}
@@ -1028,21 +1081,83 @@ function SqlDatabaseWorkspace({
                 <option value="selection">{tx("选中语句")}</option>
                 <option value="all">{tx("全部语句")}</option>
               </select>
-              <button disabled={busy} onClick={formatSql}>
-                {tx("格式化 SQL")}
+              <button
+                className="db-command"
+                aria-label={tx("格式化 SQL")}
+                title={tx("格式化 SQL")}
+                disabled={busy}
+                onClick={formatSql}
+              >
+                <ToolbarIcon name="formatSql" />
+                <span>{tx("格式化 SQL")}</span>
               </button>
               <button
+                className="db-command"
+                aria-label={tx("执行计划")}
                 disabled={!handle || busy}
                 title={
                   config.kind === "oracle"
                     ? tx("Oracle 需开启编辑，并具备 PLAN_TABLE 与 DBMS_XPLAN 权限。")
-                    : undefined
+                    : tx("执行计划")
                 }
                 onClick={() => void run(explain)}
               >
-                {tx("执行计划")}
+                <ToolbarIcon name="tree" />
+                <span>{tx("执行计划")}</span>
               </button>
-              <button onClick={() => historyDialog.current?.showModal()}>{tx("查询历史")}</button>
+              <button
+                className="db-command"
+                aria-label={tx("查询历史")}
+                title={tx("查询历史")}
+                disabled={busy}
+                onClick={() => {
+                  setHistorySearch("");
+                  historyDialog.current?.showModal();
+                  historyDialog.current?.querySelector("input")?.focus();
+                }}
+              >
+                <ToolbarIcon name="history" />
+                <span>{tx("查询历史")}</span>
+              </button>
+              <button
+                className="db-command"
+                aria-label={tx("保存 SQL…")}
+                title={tx("保存 SQL…")}
+                disabled={busy}
+                onClick={() => void run(exportSql)}
+              >
+                <ToolbarIcon name="download" />
+                <span>{tx("保存 SQL…")}</span>
+              </button>
+              <button
+                className="db-command"
+                aria-label={tx("复制 SQL")}
+                title={tx("复制 SQL")}
+                disabled={busy}
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(sql)
+                    .catch(() => setError(tx("无法复制 SQL。")));
+                }}
+              >
+                <ToolbarIcon name="copy" />
+                <span>{tx("复制 SQL")}</span>
+              </button>
+              <button
+                className="db-command"
+                aria-label={tx("放弃 SQL 修改")}
+                title={tx("放弃 SQL 修改")}
+                disabled={!dirty || busy}
+                onClick={() =>
+                  confirmAction(
+                    async () => replaceSql(saved),
+                    tx("放弃 SQL 修改？这会恢复上次保存的 SQL 内容。"),
+                  )
+                }
+              >
+                <ToolbarIcon name="undo" />
+                <span>{tx("放弃 SQL 修改")}</span>
+              </button>
             </div>
             {queries.map((query) => (
               <div className="database-sql-editor" key={query.id} hidden={query.id !== queryId}>
@@ -1140,7 +1255,28 @@ function SqlDatabaseWorkspace({
             </div>
           )}
           {tab === "object" && objectView === "data" && objectResults.data?.table && (
-            <div className="database-table-filter">
+            <form
+              className="database-table-filter"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (filterLocked || !filterColumn || !object) return;
+                void run(() =>
+                  browseTable(
+                    object,
+                    "data",
+                    0,
+                    [
+                      {
+                        column: filterColumn,
+                        operator: filterOperator,
+                        value: ["null", "notnull"].includes(filterOperator) ? "" : filterValue,
+                      },
+                    ],
+                    transactionView && writable,
+                  ),
+                );
+              }}
+            >
               <strong>{tx("服务端筛选")}</strong>
               <select
                 aria-label={tx("筛选字段")}
@@ -1175,26 +1311,15 @@ function SqlDatabaseWorkspace({
                 disabled={busy || ["null", "notnull"].includes(filterOperator)}
                 onChange={(event) => setFilterValue(event.target.value)}
               />
+              <button disabled={filterLocked || !filterColumn}>{tx("应用筛选")}</button>
               <button
-                disabled={busy || !filterColumn || changes.length > 0}
+                type="button"
+                disabled={filterLocked || !filters.length}
                 onClick={() =>
-                  void run(() =>
-                    browseTable(
-                      object!,
-                      "data",
-                      0,
-                      [{ column: filterColumn, operator: filterOperator, value: filterValue }],
-                      transactionView && writable,
-                    ),
-                  )
-                }
-              >
-                {tx("应用筛选")}
-              </button>
-              <button
-                disabled={busy || !filters.length || changes.length > 0}
-                onClick={() =>
-                  void run(() => browseTable(object!, "data", 0, [], transactionView && writable))
+                  void run(async () => {
+                    await browseTable(object!, "data", 0, [], transactionView && writable);
+                    resetFilterInputs();
+                  })
                 }
               >
                 {tx("清除筛选")}
@@ -1202,22 +1327,41 @@ function SqlDatabaseWorkspace({
               {!objectResults.data.table.editable && (
                 <span>{tx("此表缺少可靠主键、包含不支持的列类型，或不支持事务；保持只读。")}</span>
               )}
-            </div>
+            </form>
           )}
           <div className="database-result-tabs" role="tablist" aria-label={tx("查询输出")}>
             <button role="tab" aria-selected={!showMessages} onClick={() => setShowMessages(false)}>
               {tx("结果")}
             </button>
+            <button role="tab" aria-selected={showMessages} onClick={() => setShowMessages(true)}>
+              {tx("消息")}
+            </button>
+            {tab === "query" && (
+              <button
+                className="db-result-toggle"
+                aria-pressed={expandedResults}
+                disabled={busy}
+                title={expandedResults ? tx("恢复编辑器") : tx("展开结果区")}
+                aria-label={expandedResults ? tx("恢复编辑器") : tx("展开结果区")}
+                onClick={() => setExpandedResults((value) => !value)}
+              >
+                <ToolbarIcon name={expandedResults ? "restore" : "maximize"} />
+              </button>
+            )}
             {tab === "query" && activeQuery.results.length > 1 && (
               <select
                 aria-label={tx("选择语句结果")}
-                value={Math.max(
-                  0,
-                  activeQuery.results.findIndex((item) => item.value === result),
-                )}
+                value={activeQuery.resultIndex}
+                disabled={busy}
                 onChange={(event) => {
-                  const item = activeQuery.results[Number(event.target.value)];
-                  patchQuery(queryId, { result: item.value, executed: item.sql, offset: 0 });
+                  const resultIndex = Number(event.target.value);
+                  const item = activeQuery.results[resultIndex];
+                  patchQuery(queryId, {
+                    resultIndex,
+                    result: item.value,
+                    executed: item.sql,
+                    offset: 0,
+                  });
                 }}
               >
                 {activeQuery.results.map((item, index) => (
@@ -1228,6 +1372,7 @@ function SqlDatabaseWorkspace({
               </select>
             )}
             <button
+              className="db-export-start"
               disabled={
                 !visibleResult?.columns?.length || busy || (tab === "object" && changes.length > 0)
               }
@@ -1242,9 +1387,6 @@ function SqlDatabaseWorkspace({
               onClick={() => void run(() => exportResults("json"))}
             >
               {tx("导出 JSON")}
-            </button>
-            <button role="tab" aria-selected={showMessages} onClick={() => setShowMessages(true)}>
-              {tx("消息")}
             </button>
           </div>
           <div className="database-grid-container" hidden={showMessages}>
@@ -1307,6 +1449,14 @@ function SqlDatabaseWorkspace({
                   })
                 : tx("就绪")}
             </span>
+            {canPage && pageSize > 0 && (
+              <span className="db-row-range">
+                {tx("第 {start}–{end} 行", {
+                  start: visibleOffset + 1,
+                  end: visibleOffset + pageSize,
+                })}
+              </span>
+            )}
             {visibleResult?.more && <span>{tx("还有更多数据")}</span>}
             {changes.length > 0 && tab === "object" && (
               <span>{tx("未应用修改：{count}", { count: changes.length })}</span>
@@ -1362,27 +1512,54 @@ function SqlDatabaseWorkspace({
       </dialog>
       <dialog ref={historyDialog} className="database-history-dialog">
         <h3>{tx("查询历史（仅本次运行）")}</h3>
-        <button onClick={() => setHistory([])}>{tx("清空历史")}</button>
-        {history.map((entry, index) => (
-          <button
-            className="database-history-entry"
-            key={`${entry.id}-${index}`}
-            onClick={() => {
-              historyDialog.current?.close();
-              const apply = async () => replaceSql(entry.sql);
-              if (dirty) confirmAction(apply, tx("替换当前 SQL？尚未保存的修改将被覆盖。"));
-              else void apply();
-            }}
-          >
-            <span>
-              {new Date(entry.id).toLocaleTimeString()} · {entry.failed ? tx("失败") : tx("成功")} ·{" "}
-              {tx("耗时：{elapsed} 毫秒", { elapsed: entry.elapsed })}
-            </span>
-            <pre>{entry.sql.slice(0, 2000)}</pre>
+        <div className="db-history-tools">
+          <input
+            type="search"
+            aria-label={tx("搜索查询历史")}
+            placeholder={tx("搜索查询历史")}
+            value={historySearch}
+            onChange={(event) => setHistorySearch(event.target.value)}
+          />
+          <button disabled={!history.length} onClick={() => setHistory([])}>
+            {tx("清空历史")}
           </button>
+          <button onClick={() => historyDialog.current?.close()}>{tx("关闭")}</button>
+        </div>
+        {historyMatches.map((entry, index) => (
+          <div className="db-history-row" key={`${entry.id}-${index}`}>
+            <button
+              className="database-history-entry"
+              title={tx("在当前查询中打开")}
+              onClick={() => {
+                historyDialog.current?.close();
+                const apply = async () => replaceSql(entry.sql);
+                if (dirty) confirmAction(apply, tx("替换当前 SQL？尚未保存的修改将被覆盖。"));
+                else void apply();
+              }}
+            >
+              <span>
+                {new Date(entry.id).toLocaleTimeString()} · {entry.failed ? tx("失败") : tx("成功")}{" "}
+                · {tx("耗时：{elapsed} 毫秒", { elapsed: entry.elapsed })}
+              </span>
+              <pre>{entry.sql.slice(0, 2000)}</pre>
+            </button>
+            <button
+              disabled={queries.length >= 8 || busy}
+              title={
+                queries.length >= 8 ? tx("最多打开八个查询标签，请先关闭一个标签。") : undefined
+              }
+              onClick={() => {
+                historyDialog.current?.close();
+                addQuery(entry.sql);
+              }}
+            >
+              {tx("在新查询中打开")}
+            </button>
+          </div>
         ))}
-        {!history.length && <p>{tx("没有查询历史")}</p>}
-        <button onClick={() => historyDialog.current?.close()}>{tx("关闭")}</button>
+        {!historyMatches.length && (
+          <p>{history.length ? tx("没有匹配的条目。") : tx("没有查询历史")}</p>
+        )}
       </dialog>
     </section>
   );

@@ -9,6 +9,7 @@ import {
 } from "../lib/document-database";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
+import { ToolbarIcon } from "./SidebarIcon";
 import { DatabaseComponents } from "./DatabaseComponents";
 
 export function DocumentWorkspace({
@@ -34,6 +35,10 @@ export function DocumentWorkspace({
   const [databases, setDatabases] = useState<string[]>([]);
   const [collection, setCollection] = useState(elastic ? config.database : "");
   const [names, setNames] = useState<string[]>([]);
+  const [nameFilter, setNameFilter] = useState("");
+  const visibleNames = names.filter((name) =>
+    name.toLowerCase().includes(nameFilter.trim().toLowerCase()),
+  );
   const [query, setQuery] = useState(() => documentQuery(config.kind));
   const [savedQuery, setSavedQuery] = useState(query);
   const [resultQuery, setResultQuery] = useState<string | null>(null);
@@ -160,6 +165,8 @@ export function DocumentWorkspace({
     current.current = null;
     setHandle(null);
     setWritable(false);
+    setNameFilter("");
+    setNames([]);
     setDocuments([]);
     setMetadata("");
     setMore(false);
@@ -197,6 +204,7 @@ export function DocumentWorkspace({
           setSelected(null);
           setDraft("");
           setDocuments([]);
+          setResultQuery(null);
           setMore(false);
           setMetadata("");
           setNotice(tx("文档操作成功，请重新执行查询查看结果。"));
@@ -210,16 +218,35 @@ export function DocumentWorkspace({
       aria-label={`${databaseNames[config.kind]} ${config.name}`}
     >
       <header className="redis-toolbar database-connection-bar">
-        <strong>{config.name}</strong>
-        <span>
-          {databaseNames[config.kind]} · {config.host}:{config.port}
+        <span
+          className="db-endpoint-label"
+          title={`${config.name} · ${databaseNames[config.kind]} · ${config.host}:${config.port}`}
+        >
+          <b>{config.name}</b> · {databaseNames[config.kind]} · {config.host}:{config.port}
+        </span>
+        <span className="db-live" data-connected={!!handle}>
+          {handle ? tx("已连接") : tx("未连接")}
         </span>
         {!handle && (
           <input
-            aria-label={tx("密码")}
+            aria-label={config.auth_mode === "api_key" ? tx("API Key") : tx("密码")}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (!busy) void run(connect);
+              }
+            }}
             type="password"
             value={password}
-            placeholder={config.credential_id ? tx("留空使用已保存密码") : tx("密码")}
+            placeholder={
+              config.auth_mode === "api_key"
+                ? config.credential_id
+                  ? tx("留空使用已保存的 API Key")
+                  : tx("API Key")
+                : config.credential_id
+                  ? tx("留空使用已保存密码")
+                  : tx("密码")
+            }
             onChange={(event) => setPassword(event.target.value)}
           />
         )}
@@ -275,6 +302,7 @@ export function DocumentWorkspace({
                 onChange={(event) => {
                   const value = event.target.value;
                   protect(() => {
+                    setNameFilter("");
                     setDatabase(value);
                     setCollection("");
                     setNames([]);
@@ -305,8 +333,22 @@ export function DocumentWorkspace({
               });
             }}
           />
+          {names.length > 0 && (
+            <label>
+              {tx("筛选已加载对象")}
+              <input
+                type="search"
+                aria-label={tx("筛选已加载对象")}
+                value={nameFilter}
+                onChange={(event) => setNameFilter(event.target.value)}
+              />
+            </label>
+          )}
           <div className="document-names">
-            {names.map((name) => (
+            {!visibleNames.length && nameFilter && (
+              <p className="database-empty">{tx("没有匹配的条目。")}</p>
+            )}
+            {visibleNames.map((name) => (
               <button
                 key={name}
                 title={name}
@@ -344,9 +386,11 @@ export function DocumentWorkspace({
               {query !== savedQuery ? " •" : ""}
             </strong>
             <button
+              className="database-run"
               disabled={!handle || !collection || busy}
               onClick={() => protect(() => void run(() => execute()))}
             >
+              <ToolbarIcon name="play" />
               {tx("执行查询")}
             </button>
             <button
@@ -389,6 +433,17 @@ export function DocumentWorkspace({
             }}
           />
           <div className="document-results" aria-label={tx("查询结果")}>
+            {!documents.length && !metadata && !notice && (
+              <p className="database-empty">
+                {!handle
+                  ? tx("连接后浏览对象")
+                  : !collection
+                    ? tx("请选择数据库和集合，或指定一个索引。")
+                    : resultQuery === query
+                      ? tx("没有返回数据")
+                      : tx("执行查询后在这里查看文档。")}
+              </p>
+            )}
             {documents.map((item, index) => (
               <button
                 className="document-result"
@@ -409,7 +464,14 @@ export function DocumentWorkspace({
             {metadata && <pre className="document-metadata">{metadata}</pre>}
           </div>
           <div className="database-actions document-pagination">
-            <span>{tx("本页 {count} 条", { count: documents.length })}</span>
+            {resultQuery !== null && query !== resultQuery && (
+              <span role="status">{tx("查询已修改，请重新执行以更新结果。")}</span>
+            )}
+            <span>
+              {documents.length
+                ? tx("第 {start}–{end} 条", { start: offset + 1, end: offset + documents.length })
+                : tx("本页 {count} 条", { count: documents.length })}
+            </span>
             <button
               disabled={!handle || busy || query !== resultQuery || offset === 0}
               onClick={() => protect(() => void run(() => execute(Math.max(0, offset - 50))))}

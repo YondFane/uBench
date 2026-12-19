@@ -11,11 +11,49 @@ import {
   databasePorts,
   parseElasticsearchAddress,
   validDatabaseConfig,
+  validDatabaseHost,
+  validDatabaseIdentifier,
   type DatabaseConfig,
   type DatabaseKind,
 } from "../lib/database";
 import { sshTargetFor, type SshConnection } from "../lib/workspace";
 import { DatabaseComponents } from "./DatabaseComponents";
+import { ToolbarIcon } from "./SidebarIcon";
+
+type Issue = { message: string; field?: keyof DatabaseConfig | "password"; components?: boolean };
+
+function newProfile(kind: DatabaseKind, id: string): DatabaseConfig {
+  return {
+    id,
+    name: "",
+    kind,
+    host: "127.0.0.1",
+    port: databasePorts[kind],
+    database: "",
+    username: "",
+    tls: true,
+    ca_file: "",
+    credential_id: null,
+  };
+}
+
+function defaultName({ kind, host, port }: DatabaseConfig) {
+  return `${databaseNames[kind]} ${host}:${port}`.slice(0, 200);
+}
+
+function testIssue(reason: unknown): Issue {
+  const code = String(reason);
+  if (code.includes("DB_COMPONENT_MISSING") || code.includes("DB_JAVA"))
+    return { message: databaseError(reason), components: true };
+  if (code.includes("DB_CA_FAILED"))
+    return { field: "ca_file", message: tx("请检查 CA 证书路径，使用不超过 1 MB 的 PEM 文件。") };
+  if (code.includes("DB_HTTP_AUTH") || /DB_SQL:(-?\d+:28|1017:)/.test(code))
+    return { field: "password", message: tx("认证失败或权限不足，请检查凭据和服务端权限。") };
+  if (code.includes("DB_CREDENTIAL")) return { field: "password", message: databaseError(reason) };
+  if (code.includes("DB_TIMEOUT") || code.includes("DB_DISCONNECTED"))
+    return { message: tx("无法连接到数据库，请检查主机、端口、TLS 和 SSH 隧道。") };
+  return { message: databaseError(reason) };
+}
 
 export function DatabaseConnectionDialog({
   connection,
@@ -35,25 +73,23 @@ export function DatabaseConnectionDialog({
   useUiLanguage();
   ssh = ssh.filter((item) => !item.temporary);
   const [config, setConfig] = useState<DatabaseConfig>(
-    connection ?? {
-      id: crypto.randomUUID(),
-      name: "",
-      kind: "mysql",
-      host: "127.0.0.1",
-      port: 3306,
-      database: "",
-      username: "",
-      tls: true,
-      ca_file: "",
-      credential_id: null,
-    },
+    () => connection ?? newProfile("mysql", crypto.randomUUID()),
   );
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(!!connection?.credential_id);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const drafts = useRef(
+    new Map<DatabaseKind, { config: DatabaseConfig; remember: boolean; password: string }>(),
+  );
+  const [pending, setPending] = useState<"test" | "save" | null>(null);
+  const busy = pending !== null;
+  const [issue, setIssue] = useState<Issue | null>(null);
+  const [elapsed, setElapsed] = useState<number | null>(null);
   const [componentsOpen, setComponentsOpen] = useState(false);
+  const components = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (componentsOpen) components.current?.scrollIntoView?.({ block: "start" });
+  }, [componentsOpen]);
+  const apiKey = config.kind === "elasticsearch" && config.auth_mode === "api_key";
   const dialog = useRef<HTMLDialogElement>(null);
   const initialField = useRef<HTMLInputElement>(null);
   const backdrop = useDialogBackdrop(() => {
@@ -63,74 +99,111 @@ export function DatabaseConnectionDialog({
     dialog.current?.showModal();
     initialField.current?.focus();
   }, []);
+  useEffect(() => {
+    if (issue?.field && !busy)
+      dialog.current?.querySelector<HTMLElement>(`[name="${issue.field}"]`)?.focus();
+  }, [issue, busy]);
+
+  function switchKind(kind: DatabaseKind) {
+    drafts.current.set(config.kind, { config, remember, password });
+    const draft = drafts.current.get(kind);
+    setConfig(draft?.config ?? newProfile(kind, config.id));
+    setPassword(draft?.password ?? "");
+    setRemember(draft?.remember ?? false);
+  }
+  function control(name: NonNullable<Issue["field"]>) {
+    const invalid = issue?.field === name;
+    return {
+      name,
+      "aria-invalid": invalid,
+      "aria-describedby": invalid ? "database-feedback" : undefined,
+    };
+  }
   const field = <K extends keyof DatabaseConfig>(key: K, value: DatabaseConfig[K]) =>
     setConfig((previous) => ({ ...previous, [key]: value }));
-  const addressError = () =>
-    tx("请输入有效的域名、IP 或 HTTP/HTTPS 根地址，不支持 URL 中的凭据、路径、查询参数或片段。");
-  const normalizeAddress = () => {
+  const invalid = (field: Issue["field"], message: string) => {
+    setIssue({ field, message });
+    return null;
+  };
+  function normalizeAddress(reportError = true) {
     if (config.kind !== "elasticsearch") return config;
     const address = parseElasticsearchAddress(config.host);
-    if (!address) {
-      setError(addressError());
-      return null;
-    }
+    if (!address && !reportError) return null;
+    if (!address)
+      return invalid(
+        "host",
+        tx(
+          "请输入有效的域名、IP 或 HTTP/HTTPS 根地址，不支持 URL 中的凭据、路径、查询参数或片段。",
+        ),
+      );
     const next = { ...config, ...address };
     setConfig(next);
     return next;
-  };
-  const value = () => {
-    const next = normalizeAddress();
-    if (!next) return null;
-    if (!Number.isInteger(next.port) || next.port < 1 || next.port > 65535) {
-      setError(tx("端口必须是 1 到 65535 之间的整数。"));
-      return null;
-    }
-    return {
-      ...next,
-      name: next.name.trim() || `${databaseNames[next.kind]} ${next.host}:${next.port}`,
+  }
+  function validatedProfile(saving: boolean) {
+    setElapsed(null);
+    setIssue(null);
+    const normalized = normalizeAddress();
+    if (!normalized) return null;
+    if (!validDatabaseHost(normalized.host) || /^[^:]+:[^:]*$/.test(normalized.host))
+      return invalid("host", tx("数据库连接配置无效。请填写域名或 IP，端口单独填写。"));
+    if (!Number.isInteger(normalized.port) || normalized.port < 1 || normalized.port > 65535)
+      return invalid("port", tx("端口必须是 1 到 65535 之间的整数。"));
+    if (normalized.kind === "oracle" && !normalized.database)
+      return invalid("database", tx("请输入 Oracle 服务名。"));
+    if (!validDatabaseIdentifier(normalized.database))
+      return invalid(
+        "database",
+        tx("仅支持英文字母、数字、下划线、点、美元符号和连字符，最多 255 个字符。"),
+      );
+    if (
+      normalized.kind === "mongodb" &&
+      normalized.auth_source !== undefined &&
+      (!normalized.auth_source || !validDatabaseIdentifier(normalized.auth_source))
+    )
+      return invalid("auth_source", tx("请填写认证数据库，默认值为 admin。"));
+    const next = {
+      ...normalized,
+      name: normalized.name.trim() || defaultName(normalized),
+      credential_id: remember ? normalized.credential_id : null,
     };
-  };
-  async function test() {
-    const next = value();
-    if (!next) return;
-    if (!validDatabaseConfig(next)) {
-      setError(tx("数据库连接配置无效。"));
-      return;
+    if (!validDatabaseConfig(next)) return invalid(undefined, tx("数据库连接配置无效。"));
+    if (!password && !next.credential_id) {
+      if (saving && remember)
+        return invalid("password", apiKey ? tx("请输入 API Key。") : tx("请输入需要保存的密码。"));
+      if (!saving && apiKey) return invalid("password", tx("请输入 API Key。"));
     }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    let handle: string | null = null;
+    return next;
+  }
+  async function test() {
+    if (busy) return;
+    const next = validatedProfile(false);
+    if (!next) return;
+    setPending("test");
+    const start = performance.now();
     try {
-      const result = await invoke<{ handle: string }>("database_connect", {
+      const { handle } = await invoke<{ handle: string }>("database_connect", {
         config: next,
         password: password || null,
       });
-      handle = result.handle;
-      setNotice(tx("数据库连接测试成功。"));
+      const duration = Math.round(performance.now() - start);
+      try {
+        await invoke("database_disconnect", { handle, discard: false });
+        setElapsed(duration);
+      } catch {
+        setIssue({ message: tx("测试连接已建立，但未能正常断开。") });
+      }
     } catch (reason) {
-      setError(databaseError(reason));
+      setIssue(testIssue(reason));
     } finally {
-      if (handle)
-        await invoke("database_disconnect", { handle, discard: false }).catch((reason) =>
-          setError(databaseError(reason)),
-        );
-      setBusy(false);
+      setPending(null);
     }
   }
   async function submit() {
-    let next = value();
+    if (busy) return;
+    let next = validatedProfile(true);
     if (!next) return;
-    if (!validDatabaseConfig(next)) {
-      setError(tx("数据库连接配置无效。"));
-      return;
-    }
-    if (remember && !password && !next.credential_id) {
-      setError(tx("请输入需要保存的密码。"));
-      return;
-    }
-    setBusy(true);
-    setError("");
+    setPending("save");
     let created: string | null = null;
     let saved = false;
     try {
@@ -142,7 +215,7 @@ export function DatabaseConnectionDialog({
         });
         if (reference !== connection?.credential_id) created = reference;
         next = { ...next, credential_id: reference };
-      } else next = { ...next, credential_id: null };
+      }
       saved = save(next, remember ? "" : password);
       if (!saved) throw new Error("DB_STORAGE");
       if (connection?.credential_id && connection.credential_id !== next.credential_id)
@@ -153,7 +226,9 @@ export function DatabaseConnectionDialog({
         report(tx("连接已保存，但旧凭据清理失败：{message}", { message: databaseError(reason) }));
         close();
       } else {
-        let message = databaseError(reason);
+        let message = String(reason).includes("DB_STORAGE")
+          ? tx("连接配置保存失败，请检查本地存储后重试。")
+          : databaseError(reason);
         if (created) {
           try {
             await invoke("database_credential", {
@@ -165,10 +240,13 @@ export function DatabaseConnectionDialog({
             message += ` ${databaseError(cleanup)}`;
           }
         }
-        setError(message);
+        setIssue({
+          message,
+          field: String(reason).includes("DB_CREDENTIAL") ? "password" : undefined,
+        });
       }
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
   return (
@@ -183,6 +261,7 @@ export function DatabaseConnectionDialog({
       aria-labelledby="database-dialog-title"
     >
       <form
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -191,188 +270,294 @@ export function DatabaseConnectionDialog({
         <DialogHeader id="database-dialog-title" close={close} disabled={busy}>
           {connection ? tx("编辑数据库连接") : tx("添加数据库连接")}
         </DialogHeader>
-        <fieldset className="connection-form-fields" disabled={busy}>
-          <div className="dialog-field-group" role="group" aria-labelledby="database-address-title">
-            <h3 id="database-address-title">{tx("连接地址")}</h3>
-            <label>
-              {tx("数据库类型")}
-              <select
-                value={config.kind}
-                onChange={(event) => {
-                  const kind = event.target.value as DatabaseKind;
-                  setConfig((previous) => ({
-                    ...previous,
-                    kind,
-                    port: databasePorts[kind],
-                    credential_id: null,
-                    auth_source: undefined,
-                    auth_mode: undefined,
-                  }));
-                }}
-              >
-                {databaseKinds.map((kind) => (
-                  <option value={kind} key={kind}>
-                    {databaseNames[kind]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {tx("名称")}
-              <input
-                ref={initialField}
-                value={config.name}
-                onChange={(event) => field("name", event.target.value)}
-                maxLength={200}
-              />
-            </label>
-            <label>
-              {tx("主机地址")}
-              <input
-                required
-                value={config.host}
-                placeholder={config.kind === "elasticsearch" ? "https://example.com" : undefined}
-                onChange={(event) => {
-                  field("host", event.target.value);
-                  setError("");
-                }}
-                onBlur={() => {
-                  if (config.kind === "elasticsearch") normalizeAddress();
-                }}
-              />
-            </label>
-            <label>
-              {tx("端口")}
-              <input
-                type="number"
-                min={1}
-                max={65535}
-                required
-                value={config.port}
-                onChange={(event) => field("port", Number(event.target.value))}
-              />
-            </label>
-            <label>
-              {config.kind === "oracle"
-                ? tx("Oracle 服务名")
-                : config.kind === "elasticsearch"
-                  ? tx("默认索引（可选）")
-                  : tx("数据库名称（可选）")}
-              <input
-                required={config.kind === "oracle"}
-                value={config.database}
-                onChange={(event) => field("database", event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="dialog-field-group" role="group" aria-labelledby="database-auth-title">
-            <h3 id="database-auth-title">{tx("身份验证")}</h3>
-            {config.kind === "mongodb" && (
-              <label>
-                {tx("认证数据库")}
-                <input
-                  value={config.auth_source ?? "admin"}
-                  onChange={(event) => field("auth_source", event.target.value)}
-                />
-              </label>
+        <div className="db-setup-body">
+          <fieldset
+            disabled={busy}
+            className="db-setup-fields"
+            onChange={() => {
+              setIssue(null);
+              setElapsed(null);
+            }}
+          >
+            <div className="db-engines" role="radiogroup" aria-labelledby="db-engine-title">
+              <h3 id="db-engine-title">{tx("数据库类型")}</h3>
+              {databaseKinds.map((kind) => (
+                <label key={kind} data-engine={kind}>
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={kind}
+                    checked={config.kind === kind}
+                    onChange={() => switchKind(kind)}
+                  />
+                  <span aria-hidden="true">
+                    {
+                      {
+                        mysql: "MY",
+                        postgresql: "PG",
+                        oracle: "OR",
+                        elasticsearch: "ES",
+                        mongodb: "MG",
+                      }[kind]
+                    }
+                  </span>
+                  {databaseNames[kind]}
+                </label>
+              ))}
+            </div>
+            <div className="db-profile">
+              <section aria-labelledby="database-address-title">
+                <h3 id="database-address-title">
+                  <ToolbarIcon name="link" />
+                  {tx("连接地址")}
+                </h3>
+                <label>
+                  {tx("名称")}
+                  <input
+                    ref={initialField}
+                    value={config.name}
+                    onChange={(event) => field("name", event.target.value)}
+                    maxLength={200}
+                    placeholder={
+                      validDatabaseHost(config.host) && config.port
+                        ? defaultName(config)
+                        : tx("留空自动命名")
+                    }
+                  />
+                </label>
+                <label>
+                  {config.kind === "oracle"
+                    ? tx("Oracle 服务名")
+                    : config.kind === "elasticsearch"
+                      ? tx("默认索引（可选）")
+                      : tx("数据库名称（可选）")}
+                  <input
+                    {...control("database")}
+                    required={config.kind === "oracle"}
+                    value={config.database}
+                    placeholder={config.kind === "oracle" ? "XEPDB1" : undefined}
+                    onChange={(event) => field("database", event.target.value)}
+                  />
+                </label>
+                <div className="db-endpoint">
+                  <label>
+                    {tx("主机地址")}
+                    <input
+                      {...control("host")}
+                      required
+                      value={config.host}
+                      spellCheck={false}
+                      placeholder={
+                        config.kind === "elasticsearch" ? "https://example.com" : "db.example.com"
+                      }
+                      onChange={(event) => field("host", event.target.value)}
+                      onBlur={() => normalizeAddress(false)}
+                    />
+                  </label>
+                  <label>
+                    {tx("端口")}
+                    <input
+                      {...control("port")}
+                      type="number"
+                      min={1}
+                      max={65535}
+                      required
+                      value={Number.isNaN(config.port) ? "" : config.port}
+                      placeholder={String(databasePorts[config.kind])}
+                      onChange={(event) => field("port", event.target.valueAsNumber)}
+                    />
+                  </label>
+                </div>
+                {config.kind === "elasticsearch" && (
+                  <p className="db-full">{tx("粘贴 HTTP/HTTPS 根地址可自动设置端口和 TLS。")}</p>
+                )}
+              </section>
+              <section aria-labelledby="database-auth-title">
+                <h3 id="database-auth-title">
+                  <ToolbarIcon name="user" />
+                  {tx("身份验证")}
+                </h3>
+                {config.kind === "elasticsearch" && (
+                  <label className={apiKey ? undefined : "db-full"}>
+                    {tx("认证方式")}
+                    <select
+                      value={config.auth_mode ?? "basic"}
+                      onChange={(event) => {
+                        const mode = event.target.value as "basic" | "api_key";
+                        const original =
+                          connection?.kind === "elasticsearch" &&
+                          (connection.auth_mode ?? "basic") === mode;
+                        setConfig({
+                          ...config,
+                          auth_mode: original ? connection.auth_mode : mode,
+                          credential_id: original ? connection.credential_id : null,
+                        });
+                        setPassword("");
+                        setRemember(original && !!connection.credential_id);
+                      }}
+                    >
+                      <option value="basic">{tx("用户名和密码")}</option>
+                      <option value="api_key">{tx("API Key")}</option>
+                    </select>
+                  </label>
+                )}
+                {!apiKey && (
+                  <label>
+                    {tx("用户名")}
+                    <input
+                      value={config.username}
+                      maxLength={512}
+                      onChange={(event) => field("username", event.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                )}
+                <label>
+                  {apiKey ? tx("API Key") : tx("密码")}
+                  <input
+                    {...control("password")}
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder={
+                      remember && config.credential_id
+                        ? apiKey
+                          ? tx("留空使用已保存的 API Key")
+                          : tx("留空使用已保存密码")
+                        : ""
+                    }
+                    autoComplete="new-password"
+                  />
+                </label>
+                {config.kind === "mongodb" && (
+                  <label>
+                    {tx("认证数据库")}
+                    <input
+                      {...control("auth_source")}
+                      value={config.auth_source ?? "admin"}
+                      onChange={(event) => field("auth_source", event.target.value)}
+                    />
+                  </label>
+                )}
+                <label className="checkbox-label db-full">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  />
+                  {apiKey ? tx("记住 API Key（系统凭据库）") : tx("记住密码（系统凭据库）")}
+                </label>
+                {remember && config.credential_id && !password && (
+                  <p className="db-full">
+                    {tx("更改连接目标、账号或安全设置后，请重新输入凭据。")}
+                  </p>
+                )}
+                {connection?.credential_id && (!remember || !config.credential_id) && (
+                  <p className="db-full">{tx("保存后将移除原来记住的凭据。")}</p>
+                )}
+              </section>
+              <section aria-labelledby="database-options-title">
+                <h3 id="database-options-title">
+                  <ToolbarIcon name="shield" />
+                  {tx("网络与安全")}
+                </h3>
+                <label className="checkbox-label db-full">
+                  <input
+                    type="checkbox"
+                    checked={config.tls}
+                    onChange={(event) => field("tls", event.target.checked)}
+                  />
+                  {tx("启用 TLS")}
+                </label>
+                <label>
+                  {tx("SSH 隧道")}
+                  <select
+                    value={config.ssh_target?.connection_id ?? ""}
+                    onChange={(event) => {
+                      const selected = ssh.find((item) => item.id === event.target.value);
+                      field(
+                        "ssh_target",
+                        selected ? sshTargetFor(selected, workspaceId) : undefined,
+                      );
+                    }}
+                  >
+                    <option value="">{tx("直连")}</option>
+                    {ssh.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {config.tls && (
+                  <label>
+                    {tx("CA 证书路径（可选）")}
+                    <input
+                      {...control("ca_file")}
+                      value={config.ca_file}
+                      placeholder={tx("使用默认信任库")}
+                      onChange={(event) => field("ca_file", event.target.value)}
+                    />
+                  </label>
+                )}
+                <p className="db-full">
+                  {config.tls
+                    ? tx("TLS 验证服务器证书和主机名。SSH 隧道由所选 SSH 服务器访问数据库地址。")
+                    : tx("TLS 已关闭，数据库客户端不会验证服务器证书。")}
+                </p>
+              </section>
+            </div>
+          </fieldset>
+          <details
+            ref={components}
+            className="db-install"
+            onToggle={(event) => {
+              setComponentsOpen(event.currentTarget.open);
+            }}
+          >
+            <summary>{tx("安装或管理连接组件")}</summary>
+            {componentsOpen && (
+              <DatabaseComponents selectedKind={config.kind} showHeading={false} />
             )}
-            {config.kind === "elasticsearch" && (
-              <label>
-                {tx("认证方式")}
-                <select
-                  value={config.auth_mode ?? "basic"}
-                  onChange={(event) =>
-                    field("auth_mode", event.target.value as "basic" | "api_key")
+          </details>
+        </div>
+        {issue ? (
+          <div className="db-feedback" role="alert" id="database-feedback">
+            <ToolbarIcon name="circleAlert" />
+            <span>{issue.message}</span>
+            {issue.components && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (components.current) {
+                    components.current.open = true;
+                    components.current.querySelector("summary")?.focus();
+                    components.current.scrollIntoView?.({ block: "start" });
                   }
-                >
-                  <option value="basic">{tx("用户名和密码")}</option>
-                  <option value="api_key">{tx("API Key")}</option>
-                </select>
-              </label>
-            )}
-            <label>
-              {tx("用户名")}
-              <input
-                value={config.username}
-                onChange={(event) => field("username", event.target.value)}
-                autoComplete="off"
-              />
-            </label>
-            <label>
-              {config.kind === "elasticsearch" && config.auth_mode === "api_key"
-                ? "API Key"
-                : tx("密码")}
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder={config.credential_id ? tx("留空使用已保存密码") : ""}
-                autoComplete="new-password"
-              />
-            </label>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(event) => setRemember(event.target.checked)}
-              />
-              {tx("记住密码（系统凭据库）")}
-            </label>
-          </div>
-          <div className="dialog-field-group" role="group" aria-labelledby="database-options-title">
-            <h3 id="database-options-title">{tx("网络与安全")}</h3>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={config.tls}
-                onChange={(event) => field("tls", event.target.checked)}
-              />
-              {tx("启用 TLS")}
-            </label>
-            {config.tls && (
-              <label>
-                {tx("CA 证书路径（可选）")}
-                <input
-                  value={config.ca_file}
-                  onChange={(event) => field("ca_file", event.target.value)}
-                />
-              </label>
-            )}
-            <label>
-              {tx("SSH 隧道")}
-              <select
-                value={config.ssh_target?.connection_id ?? ""}
-                onChange={(event) => {
-                  const selected = ssh.find((item) => item.id === event.target.value);
-                  field("ssh_target", selected ? sshTargetFor(selected, workspaceId) : undefined);
                 }}
               >
-                <option value="">{tx("直连")}</option>
-                {ssh.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>{tx("TLS 验证服务器证书和主机名。SSH 隧道由所选 SSH 服务器访问数据库地址。")}</p>
+                {tx("数据库组件")}
+              </button>
+            )}
           </div>
-        </fieldset>
-        <details onToggle={(event) => setComponentsOpen(event.currentTarget.open)}>
-          <summary>{tx("安装或管理连接组件")}</summary>
-          {componentsOpen && <DatabaseComponents selectedKind={config.kind} />}
-        </details>
-        {error && <p role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
+        ) : (
+          elapsed !== null && (
+            <div className="db-feedback" role="status">
+              <ToolbarIcon name="link" />
+              {tx("数据库连接测试成功。")} {tx("{elapsed} 毫秒", { elapsed })}
+            </div>
+          )
+        )}
         <footer>
           <button type="button" disabled={busy} onClick={() => void test()}>
-            {tx("测试连接")}
+            <ToolbarIcon name="play" />
+            {pending === "test" ? tx("正在测试连接…") : tx("测试连接")}
           </button>
           <button type="button" disabled={busy} onClick={close}>
             {tx("取消")}
           </button>
           <button className="primary" disabled={busy}>
-            {tx("保存连接")}
+            {pending === "save" ? tx("正在保存…") : tx("保存连接")}
           </button>
         </footer>
       </form>

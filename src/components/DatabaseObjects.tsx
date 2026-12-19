@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ToolbarIcon } from "./SidebarIcon";
 import { createPortal } from "react-dom";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -138,104 +139,129 @@ export const DatabaseObjects = memo(function DatabaseObjects({
       setExpanded((previous) => ({ ...previous, [key]: true }));
     });
   }
-  const renderScope = (scope: DatabaseObject) => {
+  const search = filter.trim().toLocaleLowerCase();
+  const matches = (object: DatabaseObject) => object.name.toLocaleLowerCase().includes(search);
+  const scopesWithObjects = names.map((scope) => {
     const key = databaseObjectKey(scope);
     const result = tables[key];
-    const objects = databaseObjects(result ?? {});
-    const match = (object: DatabaseObject) =>
-      object.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase());
+    const objects = databaseObjects(result ?? {}).filter(matches);
+    return { key, scope, result, objects };
+  });
+  const filtered = scopesWithObjects.filter(
+    ({ scope, objects }) => matches(scope) || objects.length,
+  );
+  const hits = search ? filtered.flatMap(({ objects }) => objects) : [];
+  function viewData(object: DatabaseObject) {
+    setSelected(databaseObjectKey(object));
+    open(object, "data");
+  }
+  const renderObject = (object: DatabaseObject) => {
+    const key = databaseObjectKey(object);
+    return (
+      <div
+        className="database-browser-row"
+        key={key}
+        data-selected={selected === key || undefined}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const trigger =
+            event.currentTarget.querySelector<HTMLButtonElement>(".database-object-menu");
+          if (disabled || !trigger) return;
+          setSelected(key);
+          setMenu({ object, trigger });
+        }}
+      >
+        <button
+          disabled={disabled}
+          title={object.name}
+          onClick={() => setSelected(key)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              viewData(object);
+            }
+          }}
+          onDoubleClick={() => viewData(object)}
+        >
+          <ToolbarIcon name={/VIEW/i.test(object.type) ? "viewTable" : "table"} />
+          {object.name}
+        </button>
+        <button
+          className="database-object-menu"
+          disabled={disabled}
+          aria-label={tx("对象操作：{name}", { name: object.name })}
+          aria-haspopup="menu"
+          aria-expanded={!!menu && databaseObjectKey(menu.object) === key}
+          onClick={(event) => {
+            setSelected(key);
+            setMenu(
+              menu?.trigger === event.currentTarget
+                ? null
+                : { object, trigger: event.currentTarget },
+            );
+          }}
+        >
+          ⋯
+        </button>
+      </div>
+    );
+  };
+  const renderScope = ({ key, scope, objects, result }: (typeof scopesWithObjects)[number]) => {
+    const searching = !!search && objects.length > 0;
+    const show = searching || !!expanded[key];
+    const groups = [
+      {
+        label: tx("表"),
+        entries: objects.filter((object) => !/VIEW/i.test(object.type) && !isSystem(object)),
+      },
+      {
+        label: tx("视图"),
+        entries: objects.filter((object) => /VIEW/i.test(object.type) && !isSystem(object)),
+      },
+    ];
+    const systemObjects = objects.filter(isSystem);
     return (
       <div key={key} className="database-object-scope">
         <button
           className="database-tree-scope"
-          disabled={disabled}
-          aria-expanded={!!expanded[key]}
+          disabled={disabled || searching}
+          aria-expanded={show}
           onClick={() => toggle(scope)}
           title={scope.name}
         >
-          <span aria-hidden="true">{expanded[key] ? "⌄" : "›"}</span>
+          <span aria-hidden="true">{show ? "⌄" : "›"}</span>
           <span>{scope.name}</span>
         </button>
-        {expanded[key] && (
+        {show && (
           <>
-            {[
-              [
-                tx("表"),
-                objects.filter((object) => !/VIEW/i.test(object.type) && !isSystem(object)),
-              ],
-              [
-                tx("视图"),
-                objects.filter((object) => /VIEW/i.test(object.type) && !isSystem(object)),
-              ],
-            ].map(([label, entries]) => (
-              <div key={String(label)} className="database-tree-group">
-                <div className="database-tree-label">{String(label)}</div>
-                {(entries as DatabaseObject[]).filter(match).map((object) => (
-                  <div
-                    className="database-browser-row"
-                    key={databaseObjectKey(object)}
-                    data-selected={selected === databaseObjectKey(object) || undefined}
-                  >
-                    <button
-                      disabled={disabled}
-                      title={object.name}
-                      onClick={() => setSelected(databaseObjectKey(object))}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          open(object, "data");
-                        }
-                      }}
-                      onDoubleClick={() => open(object, "data")}
-                    >
-                      {object.name}
-                    </button>
-                    <button
-                      className="database-object-menu"
-                      disabled={disabled}
-                      aria-label={tx("对象操作：{name}", { name: object.name })}
-                      aria-haspopup="menu"
-                      aria-expanded={
-                        !!menu && databaseObjectKey(menu.object) === databaseObjectKey(object)
-                      }
-                      onClick={(event) =>
-                        menu?.trigger === event.currentTarget
-                          ? closeMenu()
-                          : setMenu({ object, trigger: event.currentTarget })
-                      }
-                    >
-                      ⋯
-                    </button>
+            {groups.map(
+              ({ label, entries }) =>
+                entries.length > 0 && (
+                  <div key={label} className="database-tree-group">
+                    <div className="database-tree-label">
+                      {label}
+                      <span>{entries.length}</span>
+                    </div>
+                    {entries.map(renderObject)}
                   </div>
-                ))}
-              </div>
-            ))}
-            {objects.some(isSystem) && (
-              <details>
+                ),
+            )}
+            {systemObjects.length > 0 && (
+              <details key={searching ? "matches" : "system"} open={searching || undefined}>
                 <summary>{tx("系统对象")}</summary>
-                {objects
-                  .filter(isSystem)
-                  .filter(match)
-                  .map((object) => (
-                    <button
-                      className="database-tree-scope"
-                      key={databaseObjectKey(object)}
-                      disabled={disabled}
-                      onDoubleClick={() => open(object, "data")}
-                      onClick={() => setSelected(databaseObjectKey(object))}
-                    >
-                      {object.name}
-                    </button>
-                  ))}
+                {systemObjects.map(renderObject)}
               </details>
             )}
             {result?.more && <p>{tx("元数据超过 500 项，请缩小库或模式范围。")}</p>}
-            {!objects.length && <p className="database-empty">{tx("没有对象")}</p>}
+            {!objects.length && (
+              <p className="database-empty">{search ? tx("没有匹配的条目。") : tx("没有对象")}</p>
+            )}
           </>
         )}
       </div>
     );
   };
+  const systemScopes = filtered.filter(({ scope }) => isSystem(scope));
   return (
     <>
       <div className="database-object-header">
@@ -243,6 +269,8 @@ export const DatabaseObjects = memo(function DatabaseObjects({
         <button
           disabled={disabled}
           onClick={() => {
+            setSelected("");
+            setFilter("");
             setTables({});
             setExpanded({});
             refresh();
@@ -252,23 +280,51 @@ export const DatabaseObjects = memo(function DatabaseObjects({
         </button>
       </div>
       <input
+        type="search"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && filter) {
+            event.preventDefault();
+            event.stopPropagation();
+            setFilter("");
+          }
+          if (
+            event.key === "Enter" &&
+            !event.nativeEvent.isComposing &&
+            !disabled &&
+            hits.length === 1
+          ) {
+            event.preventDefault();
+            viewData(hits[0]);
+          }
+        }}
         aria-label={tx("筛选已加载对象")}
         placeholder={tx("筛选已加载对象")}
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
       />
       <div className="database-object-tree" aria-label={tx("数据库对象")}>
-        {names.filter((object) => !isSystem(object)).map(renderScope)}
-        {names.some(isSystem) && (
+        {filtered.filter(({ scope }) => !isSystem(scope)).map(renderScope)}
+        {systemScopes.length > 0 && (
           <details
-            open={system.root ?? false}
-            onToggle={(event) => setSystem({ root: event.currentTarget.open })}
+            key={search ? "search" : "root"}
+            open={!!search || (system.root ?? false)}
+            onToggle={(event) => {
+              if (!search) setSystem({ root: event.currentTarget.open });
+            }}
           >
             <summary>{tx("系统对象")}</summary>
-            {names.filter(isSystem).map(renderScope)}
+            {systemScopes.map(renderScope)}
           </details>
         )}
-        {!names.length && <p className="database-empty">{tx("连接后浏览对象")}</p>}
+        {!filtered.length && (
+          <p className="database-empty">
+            {!scopes
+              ? tx("连接后浏览对象")
+              : search
+                ? tx("没有匹配的已加载对象。请清除筛选后展开库或模式。")
+                : tx("没有对象")}
+          </p>
+        )}
         {scopes?.more && <p>{tx("元数据超过 500 项，请缩小库或模式范围。")}</p>}
       </div>
       {menu &&

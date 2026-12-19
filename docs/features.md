@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # uBench feature guide
@@ -6248,6 +6248,25 @@ click Connect.
   transactions. Connected, busy or dirty profiles cannot be edited or removed; referenced SSH
   profiles and workspaces are protected.
 
+### Create, edit and test a connection
+
+Click the plus button in **Databases**, or right-click a profile and choose **Edit database
+connection**.
+
+1. Select a database type on the left or at the top in narrow windows. Each type starts with its
+   default port. Switching back restores that type's entries, including the password. Closing the
+   dialog clears unsaved drafts.
+2. Enter the host, port and authentication details. Leave the name blank to use the previewed name.
+   Oracle requires a service name. Switching Elasticsearch authentication methods clears the
+   password or API key you typed.
+3. Check TLS, the CA certificate and the SSH tunnel. **Test connection** opens and closes a
+   temporary connection and shows how long it took to connect. Editing the form clears the result.
+   Input errors focus the affected field. If Java or a driver is missing, choose **Database
+   components** in the message to manage installation.
+4. Choose **Save connection** to save the selected type's profile. Testing does not save the
+   profile, and you can save without testing. Clearing **Remember password** excludes the stored
+   credential from tests and removes it when you save.
+
 ### Database credentials
 
 Profiles retain endpoint, database/service, username, verified TLS/PEM CA, optional system OpenSSH
@@ -6361,6 +6380,10 @@ integers; source-filtered documents cannot be replaced or deleted.
   targets or documents requires confirmation before discarding unsaved document changes. Exit guards
   cover both draft types.
 
+Use **Filter loaded objects** to narrow the list of collections or indices without changing the
+target or sending a request. The footer shows the range of loaded documents. When you edit the
+query, a reminder identifies the previous results until you run the query again.
+
 #### Document writes and connection protection
 
 Connections start read-only. Enable editing to create documents or replace/delete a selected query
@@ -6389,8 +6412,12 @@ and [MongoDB SOCKS5](https://www.mongodb.com/docs/drivers/java/sync/current/secu
 
 ### Object browsing and menus
 
-Expand catalogs/schemas to load tables and views; system objects are folded. Object filtering
-searches loaded names.
+Expand a catalog or schema to load its tables and views. The browser shows counts for each group and
+folds system objects. **Filter loaded objects** matches catalog and schema names and searches loaded
+objects even in collapsed groups. Press Enter for a single matching object or Escape to clear the
+filter. Searching does not load unopened catalogs or schemas.
+
+Right-click a table or view, or use its **⋯** button, to open the object menu.
 
 - Double-click, Enter or View data opens the current table's Data/Structure views without replacing
   SQL. Object menus open beside their table's action button, stay within the window and open upward
@@ -6411,7 +6438,13 @@ searches loaded names.
 ### SQL tabs and execution scope
 
 Up to eight SQL query tabs retain separate drafts, undo, selections and results during this run. All
-tabs explicitly share one connection and transaction.
+tabs explicitly share one connection and transaction. The header identifies the connection and
+access mode. Press Enter in the password field to connect.
+
+- The scope selector sits beside **Execute SQL**. Narrow toolbars show icons with tooltips for
+  formatting, plans, history, saving, copying and discarding edits. Starting a batch clears the
+  previous output. If a statement fails, completed results from the current batch remain available
+  while connected.
 
 - Execute SQL runs the selection or caret statement by default; the scope selector also offers
   current/selection/all. Ctrl/Cmd+Enter uses automatic scope; Ctrl/Cmd+Shift+Enter runs all.
@@ -6438,6 +6471,10 @@ retains identifier case, literals, comments and compound operators, and has its 
   50 attempts within 262,144 SQL characters in memory; restore confirms replacing an unsaved draft,
   and Clear removes history.
 
+- Search **Query history** by SQL text. Choose **Open in new query** to keep the current draft and
+  load the statement in a separate tab. Opening an entry does not execute it. Close a tab first if
+  all eight are in use.
+
 - Restart recovery is unavailable. Each SQL draft is limited to 262,144 characters; each tab retains
   up to four recent result sets within a two-million-cell-character cache budget.
 
@@ -6449,7 +6486,10 @@ retains identifier case, literals, comments and compound operators, and has its 
 ### Result-grid layout and filtering
 
 Hide/resize the object browser and resize the editor/result split with pointer or focused arrow
-keys. Toolbars scroll horizontally on narrow windows and pagination stays at the bottom.
+keys. Choose **Expand results** to hide the SQL editor. Use **Restore editor** or press Escape to
+return. Execution shortcuts are inactive while the editor is hidden. Toolbars scroll horizontally
+when needed. The footer shows the loaded row range for paged results. Paging retains the selected
+statement in a batch.
 
 - Column headers and row numbers stay fixed while scrolling, with opaque backgrounds covering the
   cells beneath them. When columns exceed the result viewport, a visible horizontal scrollbar at its
@@ -6462,9 +6502,10 @@ keys. Toolbars scroll horizontally on narrow windows and pagination stays at the
 - Double-click/Enter inspects the complete loaded value as literal text. NULL differs from empty
   text; truncated values are never fetched in full.
 
-- Filter loaded page searches only the current result, including draft overlays. Server-side
-  filtering instead issues a prepared table query; equality, comparison, literal substring and NULL
-  conditions apply before paging.
+- **Filter this page** searches the loaded rows including drafts and shows the match count. **Server
+  filter** issues a prepared table query. Press Enter in the value field to apply it. Equality,
+  comparison, literal substring and NULL conditions apply before paging. Clearing the filter resets
+  its controls. Another table opens without the previous table's conditions.
 
 - Pages use primary-key order when available and rerun the query; they do not hold a snapshot or
   count the entire table.
@@ -6560,6 +6601,22 @@ remain strings and binary is Base64.
 - Development JDKs, Cargo targets, test databases and node_modules never enter installers.
 
 ### Database validation
+
+#### Connection dialog checks
+
+Linux Chromium checks with simulated desktop commands covered Chinese and English, light and dark
+themes, narrow windows, creation from the welcome page, keyboard type selection, error focus,
+component management access and saving. Automated tests cover draft isolation, authentication
+changes, clearing test results and disconnect failures. These checks did not exercise live
+databases, SSH tunnels, system credential stores or native WebViews.
+
+#### Workbench interaction checks
+
+Linux Chromium checks with simulated desktop commands covered SQL execution, switching between data
+and structure, server filters, expanding and restoring results, opening history in another tab and
+document search. Automated tests also cover collapsed object search, editing safeguards, switching
+tables, paging within a batch and pending query edits. These interaction checks used fixtures and do
+not verify live services or native WebViews.
 
 #### Read-only table paging checks
 

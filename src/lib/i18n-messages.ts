@@ -470,6 +470,7 @@ export const messages: Record<string, string> = {
   "耗时：{elapsed} 毫秒": "Duration: {elapsed} ms",
   没有查询历史: "No query history",
   "参数：{values}": "Parameters: {values}",
+  筛选本页: "Filter this page",
   筛选本页已加载结果: "Filter loaded rows on this page",
   编辑单元格: "Edit cell",
   删除当前行: "Delete current row",
@@ -601,6 +602,32 @@ export const messages: Record<string, string> = {
     "Enter a valid host, IP address or HTTP/HTTPS root URL. URL credentials, paths, query parameters and fragments are unsupported.",
   "端口必须是 1 到 65535 之间的整数。": "Port must be an integer between 1 and 65535.",
   "数据库连接测试成功。": "Database connection test succeeded.",
+  "请检查 CA 证书路径，使用不超过 1 MB 的 PEM 文件。":
+    "Check the CA certificate path and use a PEM file up to 1 MB.",
+  "无法连接到数据库，请检查主机、端口、TLS 和 SSH 隧道。":
+    "Cannot reach the database. Check the host, port, TLS and SSH tunnel.",
+  "数据库连接配置无效。请填写域名或 IP，端口单独填写。":
+    "Invalid database connection. Enter a hostname or IP address and put the port in its own field.",
+  "请输入 Oracle 服务名。": "Enter the Oracle service name.",
+  "仅支持英文字母、数字、下划线、点、美元符号和连字符，最多 255 个字符。":
+    "Use up to 255 characters with A–Z, a–z, digits, underscores, periods, dollar signs and hyphens.",
+  "请填写认证数据库，默认值为 admin。": "Enter the authentication database. The default is admin.",
+  "请输入 API Key。": "Enter the API key.",
+  "测试连接已建立，但未能正常断开。": "Connected, but the test connection could not be closed.",
+  "连接配置保存失败，请检查本地存储后重试。":
+    "Could not save the connection. Check local storage and try again.",
+  留空自动命名: "Leave blank to name automatically",
+  "留空使用已保存的 API Key": "Leave blank to use the saved API key",
+  "记住 API Key（系统凭据库）": "Remember API key (system credential store)",
+  "保存后将移除原来记住的凭据。": "Saving will remove the previously stored credential.",
+  使用默认信任库: "Use default trust store",
+  "TLS 已关闭，数据库客户端不会验证服务器证书。":
+    "TLS is off. The database client will not verify the server certificate.",
+  "正在测试连接…": "Testing connection…",
+  "更改连接目标、账号或安全设置后，请重新输入凭据。":
+    "Re-enter your credentials after changing the target, account or security settings.",
+  "粘贴 HTTP/HTTPS 根地址可自动设置端口和 TLS。":
+    "Paste an HTTP/HTTPS root URL to set the port and TLS automatically.",
   编辑数据库连接: "Edit database connection",
   添加数据库连接: "Add database connection",
   数据库类型: "Database type",
@@ -611,6 +638,18 @@ export const messages: Record<string, string> = {
     "TLS verifies the server certificate and hostname. SSH tunnels reach the database from the selected SSH server.",
   安装或管理连接组件: "Install or manage connection components",
   数据库工作台: "Database workbench",
+  "没有匹配的已加载对象。请清除筛选后展开库或模式。":
+    "No loaded objects match. Clear the filter and expand a catalog or schema.",
+  搜索查询历史: "Search query history",
+  在新查询中打开: "Open in new query",
+  在当前查询中打开: "Open in current query",
+  展开结果区: "Expand results",
+  恢复编辑器: "Restore editor",
+  "执行查询后在这里查看文档。": "Run a query to view documents here.",
+  "查询已修改，请重新执行以更新结果。": "Query changed. Run it again to update results.",
+  "第 {start}–{end} 行": "Rows {start}–{end}",
+  "第 {start}–{end} 条": "Documents {start}–{end}",
+  "匹配 {count} / {total} 行": "{count} of {total} rows match",
   库与模式: "Catalogs and schemas",
   表与视图: "Tables and views",
   库或模式: "Catalog or schema",

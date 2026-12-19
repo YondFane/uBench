@@ -78,7 +78,11 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
         });
       if (args.request.op === "query" && failQuery) throw new Error(String(failQuery));
       if (args.request.op === "query")
-        return { columns: [{ name: "value", type: "BINARY" }], rows: [[binaryCell]] };
+        return {
+          columns: [{ name: "value", type: "BINARY" }],
+          rows: [[binaryCell]],
+          more: args.request.sql === "SELECT 2" && args.request.offset === 0,
+        };
       if (args.request.op === "browse" && args.request.view === "catalogs")
         return {
           columns: [{ name: "TABLE_CAT", type: "VARCHAR" }],
@@ -88,6 +92,7 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
         return {
           columns: [{ name: "preview", type: "VARCHAR" }],
           rows: [["table data"]],
+          table: { columns: [{ name: "preview" }], keys: [], editable: false },
           more: args.request.offset === 0,
         };
       if (args.request.op === "browse" && args.request.view === "columns")
@@ -98,7 +103,10 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
             { name: "TABLE_NAME", type: "VARCHAR" },
             { name: "TABLE_CAT", type: "VARCHAR" },
           ],
-          rows: [["qa_table", "metadata_db"]],
+          rows: [
+            ["qa_table", "metadata_db"],
+            ["other_table", "metadata_db"],
+          ],
         };
       if (args.request.op === "writable") return { writable: args.request.enabled };
       return { columns: [], rows: [], pending: false };
@@ -121,6 +129,15 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     [...document.querySelectorAll("button")].find((button) => button.textContent === text);
   const click = (text) => act(async () => button(text).click());
   try {
+    const change = async (control, value) =>
+      act(async () => {
+        const input = control.tagName === "INPUT";
+        Object.getOwnPropertyDescriptor(
+          input ? window.HTMLInputElement.prototype : window.HTMLSelectElement.prototype,
+          "value",
+        ).set.call(control, value);
+        control.dispatchEvent(new window.Event(input ? "input" : "change", { bubbles: true }));
+      });
     await render(true);
     assert.equal(document.querySelector(".database-query-menu"), null);
     for (const text of ["Copy SQL", "Discard SQL changes"])
@@ -132,6 +149,20 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
       await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     assert.ok(globalThis.databaseEditorProps, "The lazy SQL editor must finish loading");
     await click("Execute SQL");
+    const toggle = document.querySelector(".db-result-toggle");
+    await act(async () => toggle.click());
+    assert.equal(document.querySelector(".database-query").hidden, true);
+    const requestCount = calls.length;
+    await act(async () =>
+      toggle.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+      ),
+    );
+    assert.equal(calls.length, requestCount);
+    await act(async () =>
+      toggle.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    assert.equal(document.querySelector(".database-query").hidden, false);
     const reads = cellReads;
     assert.ok(reads > 0);
     await act(async () => globalThis.databaseEditorProps.change("SELECT 'draft'"));
@@ -176,6 +207,25 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
       calls.filter((call) => call.args?.request?.view === "table").at(-1).args.request.offset,
       200,
     );
+    assert.match(document.querySelector(".db-row-range").textContent, /201/);
+    const filterColumn = document.querySelector(".database-table-filter select");
+    const filterValue = document.querySelector(".database-table-filter input");
+    await change(filterColumn, "preview");
+    await change(filterValue, "draft");
+    await click("Apply filter");
+    assert.equal(
+      calls.filter((call) => call.args?.request?.view === "table").at(-1).args.request.filters[0]
+        .value,
+      "draft",
+    );
+    await act(async () => document.querySelectorAll(".database-object-menu")[1].click());
+    await click("View structure");
+    await click("Data");
+    assert.deepEqual(
+      calls.filter((call) => call.args?.request?.view === "table").at(-1).args.request.filters,
+      [],
+    );
+    assert.equal(document.querySelector(".database-table-filter input").value, "");
     await act(async () => document.querySelector('[role="tab"]').click());
     assert.equal(document.querySelector(".database-results td").textContent, originalResult);
     await act(async () => menu.click());
@@ -228,6 +278,18 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     assert.equal(globalThis.databaseEditorProps.document.text, "SET @qa_value = 1");
     assert.ok(calls.some((call) => call.command === "database_guard" && call.args.dirty));
     await render(true);
+    const executions = calls.filter((call) => call.args?.request?.op === "query").length;
+    await click("Query history");
+    const search = document.querySelector(".database-history-dialog input");
+    await change(search, "no such statement");
+    assert.equal(document.querySelector(".database-history-entry"), null);
+    await change(search, "select 1");
+    await click("Open in new query");
+    assert.equal(document.querySelectorAll(".database-query-tab").length, 2);
+    assert.equal(globalThis.databaseEditorProps.document.text, "SELECT 1");
+    assert.equal(calls.filter((call) => call.args?.request?.op === "query").length, executions);
+    await act(async () => document.querySelector('[aria-label="Close query 2"]').click());
+    assert.equal(globalThis.databaseEditorProps.document.text, "SET @qa_value = 1");
     const revision = globalThis.databaseEditorProps.document.id;
     await click("Discard SQL changes");
     await click("Confirm");
@@ -250,6 +312,22 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     assert.equal(button("Disconnect"), undefined);
     assert.match(document.querySelector('[role="alert"]').textContent, /timed out.*closed/i);
     assert.equal(globalThis.databaseEditorProps.document.text, "SELECT 1");
+    failQuery = false;
+    await click("Connect");
+    await act(async () => globalThis.databaseEditorProps.change("SELECT 1; SELECT 2"));
+    await change(document.querySelector(".database-query-actions select"), "all");
+    await click("Execute SQL");
+    const resultChoice = document.querySelector(".database-result-tabs select");
+    assert.equal(resultChoice.value, "1");
+    assert.equal(button("Next page").disabled, false);
+    await click("Next page");
+    assert.equal(resultChoice.value, "1");
+    assert.equal(
+      calls.filter((call) => call.args?.request?.op === "query").at(-1).args.request.sql,
+      "SELECT 2",
+    );
+    await change(resultChoice, "0");
+    assert.equal(button("Previous page").disabled, true);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

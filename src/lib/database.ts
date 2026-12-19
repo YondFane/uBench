@@ -66,7 +66,7 @@ export function parseElasticsearchAddress(
   }
 }
 
-function validDatabaseHost(host: unknown): host is string {
+export function validDatabaseHost(host: unknown): host is string {
   return (
     typeof host === "string" &&
     host.length <= 255 &&
@@ -74,6 +74,10 @@ function validDatabaseHost(host: unknown): host is string {
     !host.startsWith("-")
   );
 }
+export function validDatabaseIdentifier(value: string) {
+  return value.length <= 255 && /^[a-zA-Z0-9_$.-]*$/.test(value);
+}
+
 export interface DatabaseComponent {
   id: string;
   version: string;
@@ -229,14 +233,15 @@ export function validDatabaseConfig(value: unknown): value is DatabaseConfig {
     Number.isInteger(config.port) &&
     config.port > 0 &&
     config.port <= 65535 &&
-    clean(config.database, 255) &&
-    /^[a-zA-Z0-9_$.-]*$/.test(config.database) &&
+    typeof config.database === "string" &&
+    validDatabaseIdentifier(config.database) &&
     (config.kind !== "oracle" || !!config.database) &&
     clean(config.username, 512) &&
     (config.auth_source === undefined ||
       (config.kind === "mongodb" &&
-        clean(config.auth_source, 255) &&
-        /^[a-zA-Z0-9_$.-]+$/.test(config.auth_source))) &&
+        typeof config.auth_source === "string" &&
+        !!config.auth_source &&
+        validDatabaseIdentifier(config.auth_source))) &&
     (config.auth_mode === undefined ||
       (config.kind === "elasticsearch" && ["basic", "api_key"].includes(config.auth_mode))) &&
     typeof config.tls === "boolean" &&

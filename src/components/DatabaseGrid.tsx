@@ -186,7 +186,7 @@ export const DatabaseGrid = memo(function DatabaseGrid({
   }
   return (
     <>
-      <div className="database-grid-actions">
+      <div className="database-grid-actions" hidden={!columns.length}>
         <button disabled={!range} onClick={() => void copy()}>
           {tx("复制选区")}
         </button>
@@ -194,8 +194,10 @@ export const DatabaseGrid = memo(function DatabaseGrid({
           {tx("带表头复制")}
         </button>
         <input
+          disabled={!columns.length}
+          type="search"
           aria-label={tx("筛选本页已加载结果")}
-          placeholder={tx("筛选本页已加载结果")}
+          placeholder={tx("筛选本页")}
           value={filter}
           onChange={(event) => {
             setFilter(event.target.value);
@@ -205,6 +207,11 @@ export const DatabaseGrid = memo(function DatabaseGrid({
             measure();
           }}
         />
+        {filter && (
+          <span className="db-match-count" role="status">
+            {tx("匹配 {count} / {total} 行", { count: rows.length, total: entries.length })}
+          </span>
+        )}
         {editable && (
           <>
             <button
@@ -519,6 +526,9 @@ export const DatabaseGrid = memo(function DatabaseGrid({
                 ? tx("没有返回数据")
                 : tx("执行 SQL 或打开表查看数据")}
           </p>
+        )}
+        {columns.length > 0 && !rows.length && (
+          <p className="database-empty">{filter ? tx("没有匹配的条目。") : tx("没有返回数据")}</p>
         )}
       </div>
       <dialog ref={detail} className="database-value-dialog" onCancel={() => setValue(null)}>

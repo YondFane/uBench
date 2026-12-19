@@ -181,6 +181,13 @@ const toolbarPaths = {
   palette:
     "M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.2-2.4 1.5 1.5 0 0 1 1.2-2.4H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3ZM7.5 10.5h.01M11 7.5h.01M16 8.5h.01M7.5 15.5h.01",
   keyboard: "M3 6h18v12H3Zm4 4h.01m3.3 0h.01m3.3 0h.01m3.3 0h.01M8 14h8",
+  undo: "M4 9h10a6 6 0 0 1 0 12h-3M9 4 4 9l5 5",
+  formatSql: "M4 5h16M9 10h11M9 15h8M4 20h16M4 11l2 2-2 2",
+  history: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2",
+  table: "M3 4h18v16H3ZM3 9h18M3 14h18M10 9v11",
+  viewTable:
+    "M3 4h14v6M3 9h13M3 4v14h4m2-1q6-10 13 0-7 10-13 0Zm8 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z",
+  user: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
   shield: "M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Zm-3-10 2 2 4-4",
   download: "M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4",
   agent: "M9 3h6m-3 0v3M5 7h14v13H5ZM8 11v2m8-2v2m-7 4h6M2 11v5m20-5v5",
