@@ -1054,7 +1054,7 @@ fn existing_jar_step(
     java: PathBuf,
     environment: HashMap<String, String>,
 ) -> Result<Step> {
-    let jar = inside(root, &config.jar)?;
+    let jar = inside(root, &config.jar).context("JAVA_JAR_AMBIGUOUS")?;
     if !jar.is_file() || jar.extension().is_none_or(|value| value != "jar") {
         bail!("JAVA_JAR_AMBIGUOUS");
     }
@@ -1339,6 +1339,21 @@ pub async fn java_tasks(
     .map_err(|error: anyhow::Error| error.to_string())
 }
 #[tauri::command]
+pub async fn java_check_launch(
+    app: tauri::AppHandle,
+    directory: String,
+    config: ProjectConfig,
+    environment: HashMap<String, String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        build_launch(&app, &directory, &config, "run", environment).map(drop)
+    })
+    .await
+    .map_err(|_| "JAVA_OPERATION_FAILED")?
+    .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
 pub async fn java_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::sessions::Sessions>>,
@@ -1526,6 +1541,10 @@ mod tests {
             ]
         );
         assert!(step.jar_directory.is_none());
+        fs::rename(&jar, root.join("moved.jar")).unwrap();
+        let error =
+            existing_jar_step(&root, &root, &config, java.clone(), HashMap::new()).unwrap_err();
+        assert_eq!(error.to_string(), "JAVA_JAR_AMBIGUOUS");
         let escaped = ProjectConfig {
             jar: "../outside.jar".into(),
             ..config

@@ -29,6 +29,7 @@ test("database profiles round trip across workspace reads without retaining pass
       { host: "host?sslmode=disable" },
       { database: "qa;DROP TABLE x" },
       { kind: "unknown" },
+      { environment: "unprotected" },
       { port: 0 },
       { credential_id: "untrusted" },
     ]) {
@@ -42,6 +43,16 @@ test("database profiles round trip across workspace reads without retaining pass
   assert.deepEqual(readWorkspace(JSON.stringify(state)).groups[0].databaseConnections, []);
   state.groups[0].databaseConnections = [profile];
   assert.equal(canRemoveWorkspace(state, state.groups[0].id), false);
+});
+test("stored database environments are explicit and backward compatible", () => {
+  for (const environment of ["development", "test", "production"]) {
+    const state = emptyWorkspace();
+    state.groups[0].databaseConnections = [{ ...profile, environment }];
+    assert.deepEqual(readWorkspace(JSON.stringify(state)).groups[0].databaseConnections, [
+      { ...profile, environment },
+    ]);
+  }
+  assert.equal(validDatabaseConfig({ ...profile, environment: null }), false);
 });
 test("database visibility migrates independently and rejects malformed settings", () => {
   const { showDatabaseConnections, ...old } = defaults;

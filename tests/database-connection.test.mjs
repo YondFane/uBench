@@ -168,6 +168,27 @@ test("Database connection setup, validation and test feedback", async (context) 
     const field = (name) => document.querySelector(`[name="${name}"]`);
     const alert = () => document.querySelector('[role="alert"]')?.textContent;
     await context.test(
+      "Production protection survives engine switches and requires the old name to remove",
+      async () => {
+        await render("en", { name: "Customer data", environment: "production" });
+        await selectKind("mysql");
+        assert.equal(field("environment").value, "production");
+        await selectKind("elasticsearch");
+        await act(async () => {
+          field("environment").value = "test";
+          field("environment").dispatchEvent(new window.Event("change", { bubbles: true }));
+        });
+        const approval = document.querySelector(".db-environment-setting input");
+        assert.equal(button("Save connection").disabled, true);
+        await setInput(approval, "Wrong");
+        assert.equal(button("Save connection").disabled, true);
+        await setInput(approval, "Customer data");
+        assert.equal(button("Save connection").disabled, false);
+        await click("Save connection");
+        assert.equal(saved.at(-1).next.environment, "test");
+      },
+    );
+    await context.test(
       "Switching engines isolates credentials and restores drafts, including custom ports",
       async () => {
         await render("en", { credential_id: credential });
@@ -206,7 +227,7 @@ test("Database connection setup, validation and test feedback", async (context) 
         await render("en", { name: "elastic auth", credential_id: credential });
         await setInput(field("password"), "secret");
         await act(async () => {
-          const mode = document.querySelector("select");
+          const mode = field("auth_mode");
           mode.value = "api_key";
           mode.dispatchEvent(new window.Event("change", { bubbles: true }));
         });

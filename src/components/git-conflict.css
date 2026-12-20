@@ -1,0 +1,268 @@
+dialog.git-conflict-dialog {
+  --dialog-inset: 0px;
+  --merge-ours: color-mix(in srgb, #4383e2 78%, var(--ui-text));
+  --merge-theirs: color-mix(in srgb, #24ad7e 76%, var(--ui-text));
+  --merge-marker: color-mix(in srgb, #cb8e29 72%, var(--ui-text));
+  padding: 0;
+  width: min(1520px, calc(100vw - 24px));
+  height: min(900px, calc(100vh - 24px));
+  overflow: hidden;
+  font-size: 13px;
+  container-type: inline-size;
+}
+:root[data-appearance="light"] .git-conflict-dialog {
+  --merge-ours: #2559b7;
+  --merge-theirs: #147248;
+  --merge-marker: #945310;
+}
+.git-conflict-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.git-conflict-dialog > header {
+  margin: 0;
+  padding: 5px 12px;
+  flex-shrink: 0;
+  background: var(--ui-sidebar);
+}
+.git-conflict-dialog > header span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.git-conflict-dialog :is(button:not(.dialog-close), select) {
+  padding: 4px 9px;
+  font-size: 12px;
+  min-height: 27px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.git-conflict-dialog .toolbar-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.git-conflict-dialog .merge-spacer {
+  margin-inline-start: auto;
+}
+.git-conflict-dialog button[aria-pressed="true"] {
+  background: var(--ui-selected);
+  border-color: var(--ui-accent);
+}
+.git-conflict-dialog > footer,
+.merge-toolbar,
+.merge-navigation,
+.merge-confirm {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 7px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.merge-navigation,
+.merge-toolbar {
+  border-bottom: 1px solid var(--ui-border);
+  font-size: 12px;
+}
+.merge-navigation {
+  background: var(--ui-canvas);
+}
+.merge-navigation span,
+.merge-toolbar span {
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.merge-toolbar select {
+  min-width: 0;
+  max-width: 46%;
+  min-height: 30px;
+  flex: 1;
+}
+.merge-message,
+.merge-confirm {
+  padding: 7px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--ui-border);
+  max-height: 80px;
+  overflow: auto;
+}
+.merge-message {
+  color: var(--merge-theirs);
+  white-space: pre-wrap;
+}
+.merge-message[role="alert"] {
+  color: var(--dialog-danger);
+}
+.merge-workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: auto;
+}
+.merge-ancestor {
+  max-height: 27%;
+  min-height: 70px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color: var(--ui-muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.merge-ancestor > b {
+  padding: 6px 14px;
+}
+.merge-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 1fr);
+  flex: 1 0 130px;
+  min-height: 0;
+  overflow: hidden;
+}
+.merge-column {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-canvas);
+}
+.merge-column + .merge-column {
+  border-inline-start: 1px solid var(--ui-border);
+}
+.merge-heading {
+  display: flex;
+  align-items: center;
+  min-height: 43px;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 12px;
+}
+.merge-heading span {
+  color: var(--ui-muted);
+}
+.merge-column:first-child .merge-heading {
+  color: var(--merge-ours);
+  box-shadow: inset 0 2px currentColor;
+}
+.merge-column:last-child .merge-heading {
+  color: var(--merge-theirs);
+  box-shadow: inset 0 2px currentColor;
+}
+.merge-heading button {
+  color: inherit;
+}
+.merge-code {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.merge-code .cm-editor {
+  height: 100%;
+  font-size: 13px;
+}
+.merge-code .cm-editor.cm-focused {
+  outline: 1px solid var(--ui-accent);
+  outline-offset: -1px;
+}
+.merge-code .cm-scroller {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.merge-code .cm-gutters {
+  background: var(--ui-sidebar);
+}
+.merge-code .merge-code-ours {
+  background: color-mix(in srgb, var(--merge-ours) 17%, transparent);
+  box-shadow: inset 2px 0 var(--merge-ours);
+}
+.merge-code .merge-code-theirs {
+  background: color-mix(in srgb, var(--merge-theirs) 17%, transparent);
+  box-shadow: inset 2px 0 var(--merge-theirs);
+}
+.merge-code .merge-code-base {
+  background: color-mix(in srgb, var(--ui-muted) 11%, transparent);
+}
+.merge-code .merge-code-mark {
+  background: color-mix(in srgb, var(--merge-marker) 17%, transparent);
+  color: var(--merge-marker);
+}
+.merge-code .merge-code-mark span {
+  color: var(--merge-marker);
+  text-decoration: none;
+}
+.merge-blank,
+.merge-overview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  color: var(--ui-muted);
+}
+.merge-overview strong {
+  color: var(--ui-text);
+  font-size: 16px;
+}
+.merge-overview ul {
+  font-family: ui-monospace, monospace;
+  line-height: 1.65;
+  user-select: text;
+}
+.merge-confirm {
+  border-top: 1px solid var(--ui-border);
+  max-height: 32%;
+  color: var(--merge-marker);
+  background: color-mix(in srgb, currentColor 7%, var(--ui-surface));
+}
+.merge-confirm > div {
+  flex: 1;
+  min-width: 0;
+}
+.merge-confirm pre {
+  color: var(--ui-text);
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  max-height: 75px;
+  overflow: auto;
+}
+.git-conflict-dialog > footer {
+  border-top: 1px solid var(--ui-border);
+}
+.git-conflict-dialog > footer small {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.git-conflict-dialog .merge-abort {
+  color: var(--dialog-danger);
+}
+@container (max-width:780px) {
+  .git-conflict-dialog > footer small {
+    display: none;
+  }
+  .git-conflict-dialog > footer,
+  .merge-toolbar,
+  .merge-navigation {
+    padding: 5px 7px;
+    gap: 5px;
+  }
+  .merge-toolbar select {
+    max-width: 31%;
+  }
+  .merge-heading {
+    padding: 5px 7px;
+  }
+  .merge-code .cm-editor {
+    font-size: 12px;
+  }
+  .merge-panes {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1fr);
+    min-height: 160px;
+  }
+}

@@ -20,6 +20,7 @@ use tokio::{
 use utermd_local::BackgroundChild;
 
 mod document;
+mod protection;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +41,8 @@ pub struct Config {
     auth_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auth_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    environment: Option<protection::Environment>,
 }
 impl Config {
     fn validate(&self) -> Result<()> {
@@ -139,7 +142,7 @@ impl Drop for Tunnel {
 struct Connection {
     browser: Mutex<Option<(String, Arc<Connection>)>>,
     browser_lock: AsyncMutex<()>,
-    session_lock: AsyncMutex<()>,
+    session_lock: AsyncMutex<protection::Grant>,
     browser_config: Option<(Config, String, String)>,
     child: Mutex<Option<BackgroundChild>>,
     input: Option<AsyncMutex<tokio::fs::File>>,
@@ -257,6 +260,7 @@ impl Drop for Connection {
 pub struct DatabaseState {
     connections: Mutex<HashMap<String, Arc<Connection>>>,
     drafts: Mutex<HashSet<String>>,
+    audit: protection::Audit,
     opening: AtomicUsize,
 }
 impl DatabaseState {
@@ -475,7 +479,7 @@ pub async fn database_connect(
             let info = elastic.connect().await.map_err(anyhow::Error::msg)?;
             if config.identity().await? != identity { bail!("DB_CREDENTIAL_TARGET_CHANGED"); }
             let connection = Arc::new(Connection {
-                browser: Mutex::new(None), browser_lock: AsyncMutex::new(()), session_lock: AsyncMutex::new(()),
+                browser: Mutex::new(None), browser_lock: AsyncMutex::new(()), session_lock: AsyncMutex::default(),
                 browser_config: Some((config, String::new(), identity)), child: Mutex::new(None), input: None,
                 elastic: Some(elastic), cancelled: tokio::sync::Notify::new(), pending: Arc::new(Mutex::new(HashMap::new())),
                 sequence: AtomicU64::new(1), busy: AtomicBool::new(false), writable: AtomicBool::new(false),
@@ -509,7 +513,7 @@ pub async fn database_connect(
         let input = crate::ssh::pipe_file(child.take_stdin().context("DB_PROTOCOL")?);
         let output = crate::ssh::pipe_file(child.take_stdout().context("DB_PROTOCOL")?);
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
-        let connection = Arc::new(Connection { browser: Mutex::new(None), browser_lock: AsyncMutex::new(()), session_lock: AsyncMutex::new(()), browser_config: Some((config.clone(), password.clone(), identity.clone())), child: Mutex::new(Some(child)), input: Some(AsyncMutex::new(input)), elastic: None, cancelled: tokio::sync::Notify::new(), pending: pending.clone(), sequence: AtomicU64::new(1), busy: AtomicBool::new(false), writable: AtomicBool::new(false), transaction: AtomicBool::new(false), dead: AtomicBool::new(false), tunnel: Mutex::new(tunnel), reader: Mutex::new(None), temporary: Mutex::new(Some(temporary)) });
+        let connection = Arc::new(Connection { browser: Mutex::new(None), browser_lock: AsyncMutex::new(()), session_lock: AsyncMutex::default(), browser_config: Some((config.clone(), password.clone(), identity.clone())), child: Mutex::new(Some(child)), input: Some(AsyncMutex::new(input)), elastic: None, cancelled: tokio::sync::Notify::new(), pending: pending.clone(), sequence: AtomicU64::new(1), busy: AtomicBool::new(false), writable: AtomicBool::new(false), transaction: AtomicBool::new(false), dead: AtomicBool::new(false), tunnel: Mutex::new(tunnel), reader: Mutex::new(None), temporary: Mutex::new(Some(temporary)) });
         let weak = Arc::downgrade(&connection);
         let pending_reader = pending.clone();
         let reader = tokio::spawn(async move {
@@ -600,12 +604,74 @@ pub async fn database_request(
         .get(&handle)
         .cloned()
         .ok_or("DB_DISCONNECTED")?;
+    let mut grant = connection.session_lock.lock().await;
+    if connection.dead.load(Ordering::SeqCst) {
+        return Err("DB_DISCONNECTED".into());
+    }
+    let (config, _, _) = connection
+        .browser_config
+        .as_ref()
+        .ok_or("DB_INVALID_REQUEST")?;
+    if config.environment != Some(protection::Environment::Production) {
+        return dispatch(&app, &connection, request).await;
+    }
+    let state = app.state::<DatabaseState>();
+    let op = request["op"].as_str().ok_or("DB_INVALID_REQUEST")?;
+    if op == "protectionHistory" {
+        return Ok(state.audit.list(&config.id));
+    }
+    let document = ["mongodb", "elasticsearch"].contains(&config.kind.as_str());
+    let action = match op {
+        "document" if document => request["action"].as_str().ok_or("DB_INVALID_REQUEST")?,
+        "reveal" => "reveal",
+        _ if document || op == "document" => return Err("DB_INVALID_REQUEST".into()),
+        _ => op,
+    }
+    .to_owned();
+    let enabling = action == "writable" && request["enabled"] == true;
+    let writable = connection.writable.load(Ordering::SeqCst);
+    let result = async {
+        let operation = if document && action == "query" {
+            "documentQuery"
+        } else {
+            &action
+        };
+        grant.check(&config.name, operation, &request, writable)?;
+        if action == "reveal" {
+            return Ok(json!({"revealed":true}));
+        }
+        // Renew without toggling JDBC's read-only flag. Changing it would roll back a pending transaction.
+        // 续期时不切换 JDBC 的只读状态，以免回滚未提交的事务。
+        let mut value = if enabling && writable {
+            json!({"writable": true})
+        } else {
+            dispatch(&app, &connection, request).await?
+        };
+        if action == "writable" {
+            value["expiresAt"] = grant.update(value["writable"] == true).into();
+        }
+        Ok(value)
+    }
+    .await;
+    let event = match action.as_str() {
+        "writable" if enabling => "unlock",
+        "writable" => "lock",
+        _ => &action,
+    };
+    state.audit.record(&config.id, event, result.is_ok());
+    result
+}
+
+async fn dispatch(
+    app: &tauri::AppHandle,
+    connection: &Connection,
+    request: Value,
+) -> Result<Value, String> {
     let op = request["op"]
         .as_str()
         .ok_or("DB_INVALID_REQUEST")?
         .to_owned();
     let op = op.as_str();
-    let _session = connection.session_lock.lock().await;
     if connection
         .browser_config
         .as_ref()
@@ -707,8 +773,16 @@ pub async fn database_request(
         return result;
     }
     if ![
-        "query", "metadata", "writable", "commit", "rollback", "table", "preview", "apply",
+        "query",
+        "metadata",
+        "writable",
+        "commit",
+        "rollback",
+        "table",
+        "preview",
+        "apply",
         "explain",
+        "preflight",
     ]
     .contains(&op)
     {
@@ -720,12 +794,18 @@ pub async fn database_request(
     if op == "apply" && !connection.writable.load(Ordering::SeqCst) {
         return Err("DB_READ_ONLY".into());
     }
+    let previous_transaction = connection.transaction.load(Ordering::SeqCst);
     if ["query", "table", "preview", "apply", "explain"].contains(&op)
         && connection.writable.load(Ordering::SeqCst)
     {
         connection.transaction.store(true, Ordering::SeqCst);
     }
     let result = connection.send(request).await;
+    if matches!(&result, Err(code) if code.starts_with("DB_PRODUCTION_")) {
+        connection
+            .transaction
+            .store(previous_transaction, Ordering::SeqCst);
+    }
     if let Ok(value) = &result {
         if let Some(pending) = value["pending"].as_bool() {
             connection.transaction.store(pending, Ordering::SeqCst);
@@ -828,7 +908,7 @@ pub async fn database_export_sql(
     if sql.len() > 1048576 {
         return Err("DB_INPUT_LIMIT".into());
     }
-    export_text(window, sql, "query.sql", "sql").await
+    crate::files::export_text(window, sql, "query.sql", "sql", "DB_OPERATION_FAILED").await
 }
 
 #[tauri::command]
@@ -841,49 +921,18 @@ pub async fn database_export_result(
         return Err("DB_INPUT_LIMIT".into());
     }
     match format.as_str() {
-        "csv" => export_text(window, data, "results.csv", "csv").await,
-        "json" => export_text(window, data, "results.json", "json").await,
+        "csv" => {
+            crate::files::export_text(window, data, "results.csv", "csv", "DB_OPERATION_FAILED")
+                .await
+        }
+        "json" => {
+            crate::files::export_text(window, data, "results.json", "json", "DB_OPERATION_FAILED")
+                .await
+        }
         _ => Err("DB_INVALID_REQUEST".into()),
     }
 }
 
-async fn export_text(
-    window: tauri::WebviewWindow,
-    data: String,
-    name: &str,
-    extension: &str,
-) -> Result<bool, String> {
-    use std::io::Write;
-    use tauri_plugin_dialog::DialogExt;
-    let name = name.to_owned();
-    let extension = extension.to_owned();
-    tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
-        let selected = window
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_file_name(name)
-            .add_filter(extension.to_uppercase(), &[extension.as_str()])
-            .blocking_save_file();
-        let Some(selected) = selected else {
-            return Ok(false);
-        };
-        let path = selected
-            .into_path()
-            .map_err(|_| anyhow::anyhow!("DB_OPERATION_FAILED"))?;
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(path.parent().context("DB_OPERATION_FAILED")?)?;
-        temporary.write_all(data.as_bytes())?;
-        temporary.as_file().sync_all()?;
-        temporary
-            .persist(path)
-            .map_err(|_| anyhow::anyhow!("DB_OPERATION_FAILED"))?;
-        Ok(true)
-    })
-    .await
-    .map_err(|_| "DB_OPERATION_FAILED")?
-    .map_err(|_| "DB_OPERATION_FAILED".into())
-}
 #[tauri::command]
 pub async fn database_credential(
     app: tauri::AppHandle,
@@ -1024,7 +1073,7 @@ mod tests {
         Connection {
             browser: Mutex::new(None),
             browser_lock: AsyncMutex::new(()),
-            session_lock: AsyncMutex::new(()),
+            session_lock: AsyncMutex::default(),
             browser_config: None,
             child: Mutex::new(None),
             input: Some(AsyncMutex::new(tokio::fs::File::from_std(

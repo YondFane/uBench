@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDatabaseProtection } from "./DatabaseProtection";
+import { maskDatabaseJson } from "../lib/database-protection";
 import { invoke } from "@tauri-apps/api/core";
 import { databaseError, databaseNames, databaseStatus, type DatabaseConfig } from "../lib/database";
 import {
@@ -50,12 +52,35 @@ export function DocumentWorkspace({
   const [metadata, setMetadata] = useState("");
   const [writable, setWritable] = useState(false);
   const [componentsOpen, setComponentsOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState<{ text: string; action: () => void } | null>(
-    null,
-  );
+  const [confirmation, setConfirmation] = useState<{
+    text: string;
+    action: () => void;
+    write?: boolean;
+  } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const documentDirty = draft !== (selected?.value ?? "");
   const dirty = query !== savedQuery || documentDirty;
+  const protection = useDatabaseProtection({
+    config,
+    handle,
+    active,
+    busy,
+    writable,
+    run,
+    setMode: async (enabled, confirmation) => {
+      const value = await request("writable", { enabled, confirmation });
+      setWritable(enabled);
+      return value;
+    },
+  });
+  const canEdit = writable && !protection.expired && !protection.masked;
+  const visibleDocuments = useMemo(
+    () => documents.map(({ value }) => (protection.masked ? maskDatabaseJson(value) : value)),
+    [documents, protection.masked],
+  );
+  useEffect(() => {
+    if (!canEdit) setConfirmation((previous) => (previous?.write ? null : previous));
+  }, [canEdit]);
   useEffect(() => {
     if (initialPassword) setPassword(initialPassword);
   }, [initialPassword]);
@@ -110,6 +135,7 @@ export function DocumentWorkspace({
       if (!mounted.current || current.current !== requestedHandle) throw new Error("DB_CANCELLED");
       return result;
     } catch (reason) {
+      if (String(reason).includes("DB_PRODUCTION_EXPIRED")) protection.expire();
       if (
         /DB_(TIMEOUT|DISCONNECTED|WRITE_UNKNOWN)/.test(String(reason)) &&
         current.current === requestedHandle
@@ -185,12 +211,13 @@ export function DocumentWorkspace({
     setDraft("");
   }
   function write(action: "insert" | "replace" | "delete") {
-    if (!writable || !current.current || !collection) return;
+    if (!canEdit || !current.current || !collection) return;
     if (action !== "delete" && !validDocumentJson(draft)) {
       setError(databaseError("DB_DOCUMENT_QUERY"));
       return;
     }
     setConfirmation({
+      write: true,
       text: tx("此操作立即写入服务器，不支持提交或回滚。确认继续？"),
       action: () =>
         void run(async () => {
@@ -224,6 +251,7 @@ export function DocumentWorkspace({
         >
           <b>{config.name}</b> · {databaseNames[config.kind]} · {config.host}:{config.port}
         </span>
+        {protection.badge}
         <span className="db-live" data-connected={!!handle}>
           {handle ? tx("已连接") : tx("未连接")}
         </span>
@@ -260,29 +288,35 @@ export function DocumentWorkspace({
             {tx("取消查询并断开")}
           </button>
         )}
-        <label className="redis-checkbox">
-          <input
-            type="checkbox"
-            checked={writable}
-            disabled={!handle || busy}
-            onChange={(event) => {
-              const enabled = event.target.checked;
-              void run(async () => {
-                await request("writable", { enabled });
-                setWritable(enabled);
-              });
-            }}
-          />
-          {tx("允许编辑")}
-        </label>
+        {!protection.production && (
+          <label className="redis-checkbox">
+            <input
+              type="checkbox"
+              checked={writable}
+              disabled={!handle || busy}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                void run(async () => {
+                  await request("writable", { enabled });
+                  setWritable(enabled);
+                });
+              }}
+            />
+            {tx("允许编辑")}
+          </label>
+        )}
         {!elastic && (
           <button disabled={busy} onClick={() => setComponentsOpen(!componentsOpen)}>
             {tx("数据库组件")}
           </button>
         )}
       </header>
+      {protection.controls}
       {componentsOpen && <DatabaseComponents selectedKind={config.kind} />}
-      <p className="document-access-state">{tx("默认只读。文档写入立即生效，不提供 SQL 事务。")}</p>
+      <p className="document-access-state">
+        {tx("默认只读。文档写入立即生效，不提供 SQL 事务。")}
+        {writable && protection.masked && tx("显示敏感字段后可编辑文档。")}
+      </p>
       {error && (
         <p role="alert" className="redis-error">
           {error}
@@ -458,10 +492,14 @@ export function DocumentWorkspace({
                 }
               >
                 <span>{offset + index + 1}</span>
-                <pre>{item.value}</pre>
+                <pre>{visibleDocuments[index]}</pre>
               </button>
             ))}
-            {metadata && <pre className="document-metadata">{metadata}</pre>}
+            {metadata && (
+              <pre className="document-metadata">
+                {protection.masked ? maskDatabaseJson(metadata) : metadata}
+              </pre>
+            )}
           </div>
           <div className="database-actions document-pagination">
             {resultQuery !== null && query !== resultQuery && (
@@ -489,7 +527,7 @@ export function DocumentWorkspace({
               onClick={() =>
                 void run(async () => {
                   await invoke("database_export_result", {
-                    data: `[\n${documents.map((item) => item.value).join(",\n")}\n]`,
+                    data: `[\n${visibleDocuments.join(",\n")}\n]`,
                     format: "json",
                   });
                 })
@@ -498,7 +536,7 @@ export function DocumentWorkspace({
               {tx("导出本页 JSON")}
             </button>
             <button
-              disabled={!handle || busy || !writable}
+              disabled={!handle || busy || !canEdit}
               onClick={() =>
                 protect(() => {
                   setSelected(null);
@@ -520,7 +558,7 @@ export function DocumentWorkspace({
                   disabled={
                     !handle ||
                     busy ||
-                    !writable ||
+                    !canEdit ||
                     !documentDirty ||
                     (!!selected && !selected.identity)
                   }
@@ -529,7 +567,7 @@ export function DocumentWorkspace({
                   {selected ? tx("替换文档") : tx("插入文档")}
                 </button>
                 <button
-                  disabled={!handle || busy || !writable || !selected?.identity || documentDirty}
+                  disabled={!handle || busy || !canEdit || !selected?.identity || documentDirty}
                   onClick={() => write("delete")}
                 >
                   {tx("删除文档")}
@@ -548,9 +586,10 @@ export function DocumentWorkspace({
               </div>
               <textarea
                 aria-label={tx("文档 JSON")}
-                value={draft}
+                key={String(protection.masked)}
+                value={protection.masked ? maskDatabaseJson(draft) : draft}
                 maxLength={262144}
-                readOnly={!writable || busy}
+                readOnly={!canEdit || busy}
                 spellCheck={false}
                 onChange={(event) => setDraft(event.target.value)}
               />

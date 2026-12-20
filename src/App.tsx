@@ -1,5 +1,6 @@
 import { useWorktreeDiscovery } from "./lib/useWorktreeDiscovery";
 import {
+  DeveloperTools,
   DatabaseWorkspace,
   RedisWorkspace,
   GitPanel,
@@ -7,6 +8,7 @@ import {
   GitHubPanel,
   SettingsPanel,
 } from "./components/DeferredPanels";
+import type { ToolPage } from "./components/DeveloperTools";
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
 import { RunDock, RunDockTaskList } from "./components/RunDock";
@@ -213,6 +215,7 @@ export function App() {
   const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [toolPage, setToolPage] = useState<ToolPage | null>();
   const [structureOpen, setStructureOpen] = useState(false);
   const [structureCaret, setStructureCaret] = useState<{ documentId: number; offset: number }>();
   const reportStructureCaret = useCallback((documentId: number, offset: number) => {
@@ -2243,6 +2246,7 @@ export function App() {
         github: githubOpen,
       }));
   const nativeMenuBlocked = !!(
+    toolPage ||
     settingsOpen ||
     paletteOpen ||
     projectSearch ||
@@ -2752,6 +2756,16 @@ export function App() {
             }}
           >
             <ToolbarIcon name="circleAlert" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-button api-launcher"
+            title={tx("API 调试")}
+            aria-label={tx("API 调试")}
+            aria-haspopup="dialog"
+            onClick={() => setToolPage("api")}
+          >
+            <ToolbarIcon name="api" />
           </button>
         </>
       )}
@@ -4122,6 +4136,7 @@ export function App() {
               onOpen={(task) => void selectDockRun(task)}
               onRestart={(task) => void selectDockRun(task, true)}
               onStop={stopProjectRun}
+              openTools={setToolPage}
             />
           )
         }
@@ -4361,6 +4376,32 @@ export function App() {
           available={commandAvailable}
           run={runCommand}
           close={() => setPaletteOpen(false)}
+        />
+      )}
+      {toolPage !== undefined && (
+        <DeveloperTools
+          page={toolPage}
+          switchPage={setToolPage}
+          workspace={workspace}
+          runTasks={runTasks}
+          configure={(service) => {
+            setToolPage(null);
+            void openRun(service.language, service.directory);
+          }}
+          source={(directory, path, line) => {
+            setToolPage(null);
+            setGitDiffSource(null);
+            void editor.open(directory, path, line);
+          }}
+          close={() => setToolPage(null)}
+          directory={projectTitlePath ?? undefined}
+          file={
+            !gitDiffActive &&
+            editor.document?.directory === projectTitlePath &&
+            !editor.document.external
+              ? editor.document
+              : null
+          }
         />
       )}
       {projectSearch && (

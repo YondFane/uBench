@@ -82,6 +82,9 @@ pub enum Operation {
     SshSessionSnapshot,
     HostStatus,
     TaskSnapshot,
+    TaskLogTail {
+        cursors: Vec<TaskCursor>,
+    },
     OpenTask {
         spec: SessionSpec,
         task: crate::tasks::TaskInfo,
@@ -180,7 +183,34 @@ pub struct TaskSession {
     pub code: Option<u32>,
 }
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskCursor {
+    pub id: String,
+    pub generation: String,
+    pub after: Option<u64>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskLog {
+    pub id: String,
+    pub generation: String,
+    pub sequence: u64,
+    pub gap: bool,
+    pub exited: bool,
+    pub chunks: Vec<(u64, Vec<u8>)>,
+    pub error: Option<String>,
+}
+
+fn log_time() -> u64 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
+    TaskLogs(Vec<TaskLog>),
     Tasks(Vec<TaskSession>),
     TaskLaunch(crate::tasks::Launch),
     Sessions(Vec<SessionSpec>),
@@ -229,6 +259,50 @@ impl Client {
             client: self,
             stream: None,
         }
+    }
+    pub fn task_logs(&self, cursors: Vec<TaskCursor>) -> Result<Vec<TaskLog>> {
+        if cursors.is_empty() || cursors.len() > 16 {
+            bail!("JAVA_TASK_INVALID");
+        }
+        if self.supports("task-log-tail-v1") {
+            let Reply::TaskLogs(logs) = self.request(Operation::TaskLogTail { cursors })? else {
+                bail!("JAVA_TASK_INVALID");
+            };
+            return Ok(logs);
+        }
+        // Existing hosts expose the same replay through independent long polls.
+        // 旧版后台服务通过互相独立的长轮询提供相同的回放内容。
+        self.require_task_output_support()?;
+        let Reply::Tasks(tasks) = self.request(Operation::TaskSnapshot)? else {
+            bail!("JAVA_TASK_INVALID");
+        };
+        let mut logs = Vec::new();
+        for cursor in cursors {
+            if !tasks
+                .iter()
+                .any(|t| t.spec.id == cursor.id && t.generation == cursor.generation)
+            {
+                continue;
+            }
+            let frame = self
+                .output_reader()
+                .read(&cursor.id, &cursor.generation, cursor.after)?;
+            let mut bytes = frame.data.as_slice();
+            if frame.reset {
+                bytes = bytes.strip_prefix(b"\x1bc").unwrap_or(bytes);
+            }
+            let trim = bytes.len().saturating_sub(TASK_TAIL_BYTES);
+            logs.push(TaskLog {
+                id: cursor.id,
+                generation: cursor.generation,
+                sequence: frame.sequence,
+                exited: frame.exited,
+                gap: trim > 0 || frame.reset && cursor.after.is_some(),
+                error: frame.error,
+                chunks: vec![(log_time(), bytes[trim..].to_vec())],
+            });
+        }
+        Ok(logs)
     }
     pub fn require_task_support(&self) -> Result<()> {
         if self.supports("java-tasks-v1") {
@@ -584,6 +658,12 @@ impl vt100::Callbacks for TerminalReplies {
     }
 }
 
+const TASK_TAIL_BYTES: usize = 64 * 1024;
+struct Chunk {
+    sequence: u64,
+    time: u64,
+    data: Vec<u8>,
+}
 struct Output {
     notifications: crate::activity::TerminalNotifications,
     activity_events: VecDeque<crate::activity::ActivityEvent>,
@@ -593,7 +673,7 @@ struct Output {
     structured_activity: bool,
     parser: vt100::Parser<TerminalReplies>,
     sequence: u64,
-    chunks: VecDeque<(u64, Vec<u8>)>,
+    chunks: VecDeque<Chunk>,
     task_log: bool,
     task_carriage_return: bool,
     bytes: usize,
@@ -666,10 +746,14 @@ impl Output {
                     self.error = None;
                 }
                 self.bytes += data.len();
-                self.chunks.push_back((self.sequence, data));
+                self.chunks.push_back(Chunk {
+                    sequence: self.sequence,
+                    time: if self.task_log { log_time() } else { 0 },
+                    data,
+                });
                 while self.bytes > HISTORY_BYTES {
-                    if let Some((_, data)) = self.chunks.pop_front() {
-                        self.bytes -= data.len();
+                    if let Some(chunk) = self.chunks.pop_front() {
+                        self.bytes -= chunk.data.len();
                     }
                 }
             }
@@ -751,6 +835,39 @@ impl Output {
             self.sequence += 1;
         }
     }
+    // A passive tail never resizes a terminal, waits for output, or advances a reader's cursor.
+    // 被动读取日志不改变终端尺寸，不等待输出，也不推进其他读取方的游标。
+    fn tail(&self, cursor: TaskCursor) -> TaskLog {
+        let after = cursor.after.unwrap_or(0);
+        let mut gap = after > self.sequence
+            || self
+                .chunks
+                .front()
+                .is_some_and(|chunk| chunk.sequence > after.saturating_add(1));
+        let mut chunks = Vec::new();
+        let mut left = TASK_TAIL_BYTES;
+        for chunk in self.chunks.iter().rev() {
+            if after <= self.sequence && chunk.sequence <= after {
+                break;
+            }
+            if chunk.data.len() > left || chunks.len() >= 512 {
+                gap = true;
+                break;
+            }
+            left -= chunk.data.len();
+            chunks.push((chunk.time, chunk.data.clone()));
+        }
+        chunks.reverse();
+        TaskLog {
+            id: cursor.id,
+            generation: cursor.generation,
+            sequence: self.sequence,
+            gap,
+            exited: self.exited,
+            error: self.error.clone(),
+            chunks,
+        }
+    }
     fn frame(&self, after: Option<u64>) -> Frame {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -759,7 +876,7 @@ impl Output {
                 || self
                     .chunks
                     .front()
-                    .is_some_and(|(first, _)| cursor + 1 < *first)
+                    .is_some_and(|chunk| cursor + 1 < chunk.sequence)
         });
         let data = if reset {
             self.snapshot()
@@ -767,13 +884,13 @@ impl Output {
             let chunks = self
                 .chunks
                 .iter()
-                .filter(|(sequence, _)| after.is_some_and(|cursor| *sequence > cursor));
+                .filter(|chunk| after.is_some_and(|cursor| chunk.sequence > cursor));
             // Reserve once and copy whole chunks instead of growing the buffer byte by byte.
             // 一次预分配并整块复制，避免逐字节扩充缓冲区。
-            let length = chunks.clone().map(|(_, data)| data.len()).sum();
+            let length = chunks.clone().map(|chunk| chunk.data.len()).sum();
             let mut data = Vec::with_capacity(length);
-            for (_, chunk) in chunks {
-                data.extend_from_slice(chunk);
+            for chunk in chunks {
+                data.extend_from_slice(&chunk.data);
             }
             data
         };
@@ -805,8 +922,8 @@ impl Output {
             // Task pipes retain the source bytes; replay them at the current width without grid cropping.
             // 任务管道保留原始字节，按当前宽度回放，避免网格裁剪。
             let mut data = b"\x1bc".to_vec();
-            for (_, chunk) in &self.chunks {
-                data.extend_from_slice(chunk);
+            for chunk in &self.chunks {
+                data.extend_from_slice(&chunk.data);
             }
             return data;
         }
@@ -1195,6 +1312,21 @@ impl Host {
     fn dispatch(&self, operation: Operation) -> Result<Reply> {
         match operation {
             Operation::ClaimTask { id } => Ok(Reply::TaskLaunch(crate::tasks::take(&id)?)),
+            Operation::TaskLogTail { cursors } => {
+                if cursors.is_empty() || cursors.len() > 16 {
+                    bail!("JAVA_TASK_INVALID");
+                }
+                let logs = cursors
+                    .into_iter()
+                    .filter_map(|cursor| {
+                        let entry = self.entry(&cursor.id, &cursor.generation).ok()?;
+                        entry.task.as_ref()?;
+                        let log = lock(&entry.output.0).tail(cursor);
+                        Some(log)
+                    })
+                    .collect();
+                Ok(Reply::TaskLogs(logs))
+            }
             Operation::TaskSnapshot => Ok(Reply::Tasks(
                 lock(&self.sessions)
                     .values()
@@ -1294,6 +1426,7 @@ impl Host {
                         "local-host-management-v1".into(),
                         "java-tasks-v1".into(),
                         "task-pipe-output-v1".into(),
+                        "task-log-tail-v1".into(),
                     ];
                     if std::env::current_exe()?.file_stem().is_some_and(|name| {
                         name == "ubench-session-host" || name == "uterm-session-host"
@@ -2052,6 +2185,43 @@ mod tests {
         output.parser.screen_mut().set_size(24, 200);
         let frame = output.frame(None);
         assert!(String::from_utf8_lossy(&frame.data).contains("tail-marker"));
+    }
+
+    #[test]
+    fn task_tail_is_bounded_and_does_not_consume_terminal_replay() {
+        let cursor = |after| TaskCursor {
+            id: "one".into(),
+            generation: "first".into(),
+            after,
+        };
+        let mut output = Output::new(24, 80, None);
+        output.task_log = true;
+        for _ in 0..6 {
+            output.record(Event::Output {
+                sequence: 0,
+                data: vec![b'a'; crate::CHUNK_SIZE],
+            });
+        }
+        let original = output.frame(None).data;
+        let first = output.tail(cursor(None));
+        assert!(first.gap);
+        assert_eq!(
+            first.chunks.iter().map(|(_, c)| c.len()).sum::<usize>(),
+            TASK_TAIL_BYTES
+        );
+        assert!(first.chunks.iter().all(|(time, _)| *time > 0));
+        assert!(output.tail(cursor(Some(first.sequence))).chunks.is_empty());
+        assert_eq!(output.frame(None).data, original);
+        output.record(Event::Output {
+            sequence: 0,
+            data: b"done\n".to_vec(),
+        });
+        output.record(Event::Exit { code: Some(0) });
+        let last = output.tail(cursor(Some(first.sequence)));
+        assert!(!last.gap);
+        assert!(last.exited);
+        assert_eq!(last.chunks[0].1, b"done\r\n");
+        assert_eq!(output.frame(Some(first.sequence)).data, b"done\r\n");
     }
 
     #[test]

@@ -21,6 +21,7 @@ import { fileLanguage } from "../lib/file-code";
 import { GitImageDiff } from "./GitImageDiff";
 import { GitBranchReview } from "./GitBranchReview";
 import { GitChangeLabel } from "./GitChangeLabel";
+import { GitConflictLauncher } from "./GitConflictLauncher";
 import {
   GitFileMenu,
   gitCheckoutFilePath,
@@ -436,20 +437,25 @@ function GitPanelContent({
     committing ||
     branchBusy;
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const conflicts = scopedChanges.filter(
+    (change) => changeStatus(change, "working").state === "conflict",
+  ).length;
   const commitBlocked = error
     ? localizeMessage(error)
-    : snapshot?.branch === "Detached HEAD"
-      ? tx("请先切换到本地分支再提交。")
-      : [...draft.choices.values()].some(
-            ({ version, change }) =>
-              version === "working" &&
-              snapshot &&
-              dirtyFiles?.some(
-                (file) => gitFilePath(file.directory, snapshot.root, change.path) === file.path,
-              ),
-          )
-        ? tx("请先保存勾选文件中的未保存修改。")
-        : "";
+    : snapshot?.merge_in_progress || conflicts
+      ? tx("请在冲突解决窗口处理当前 Git 操作。")
+      : snapshot?.branch === "Detached HEAD"
+        ? tx("请先切换到本地分支再提交。")
+        : [...draft.choices.values()].some(
+              ({ version, change }) =>
+                version === "working" &&
+                snapshot &&
+                dirtyFiles?.some(
+                  (file) => gitFilePath(file.directory, snapshot.root, change.path) === file.path,
+                ),
+            )
+          ? tx("请先保存勾选文件中的未保存修改。")
+          : "";
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const alive = useRef(false);
@@ -1865,6 +1871,20 @@ function GitPanelContent({
                 </button>
               )}
             </div>
+          )}
+          {!comparison && (
+            <GitConflictLauncher
+              visible={!!snapshot?.merge_in_progress || conflicts > 0}
+              count={conflicts}
+              directory={directory}
+              disabled={disabled || committing || mutating || branchBusy}
+              beforeMutation={beforeMutation}
+              onBusyChange={onBusyChange}
+              onChanged={() => {
+                refresh();
+                onChanged?.();
+              }}
+            />
           )}
           {(actionError ||
             viewError ||

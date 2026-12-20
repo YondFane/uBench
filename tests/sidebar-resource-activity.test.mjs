@@ -69,6 +69,7 @@ test("sidebar activity rings follow open sessions and successful connections ins
     group.databaseConnections = ["connected", "selected"].map((id) => ({
       id,
       name: `Database ${id}`,
+      environment: id === "connected" ? "production" : "test",
       kind: "mysql",
       host: "localhost",
       port: 3306,
@@ -126,7 +127,9 @@ test("sidebar activity rings follow open sessions and successful connections ins
     const connection = (name) =>
       [...document.querySelectorAll(".row-label")]
         .find((button) => {
-          const text = button.textContent.trim().replace(/ \*$/, "");
+          const text = (button.querySelector(".sidebar-row-name") ?? button).textContent
+            .trim()
+            .replace(/ \*$/, "");
           return text === name || text === `R${name}`;
         })
         .querySelector(".sidebar-resource-icon");
@@ -152,6 +155,14 @@ test("sidebar activity rings follow open sessions and successful connections ins
     assert.equal(active(connection("Redis selected")), false);
     await navigate("Database connections");
     assert.equal(active(connection("Database connected")), true);
+    assert.equal(
+      connection("Database connected").parentElement.querySelector(".db-environment").textContent,
+      "Prod",
+    );
+    assert.equal(
+      connection("Database selected").parentElement.querySelector(".db-environment").textContent,
+      "Test",
+    );
     assert.equal(active(connection("Database selected")), false);
     assert.equal(
       connection("Database connected").parentElement.getAttribute("aria-description"),

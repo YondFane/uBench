@@ -22,6 +22,9 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
   setUiLanguage("en");
   const calls = [];
   let conflict = true;
+  let delayedReveal;
+  const productionValue =
+    '{"name":"catalog","token":"sensitive","nested":{"mobile":"private"},"n":9007199254740993}';
   const exact =
     '{"_id":{"$oid":"507f1f77bcf86cd799439011"},"large":{"$numberLong":"9223372036854775807"}}';
   mockIPC((command, args) => {
@@ -29,18 +32,21 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
     if (command === "database_connect") return { handle: "documents-qa" };
     if (command === "database_export_result") return true;
     if (command === "database_request") {
+      if (args.request.op === "reveal" && delayedReveal) return delayedReveal.promise;
       if (["databases", "collections"].includes(args.request.action)) return { names: ["qa"] };
       if (args.request.action === "query")
         return {
           documents: [
             {
-              value: exact,
+              value: config.environment ? productionValue : exact,
               identity: '{"_id":{"$oid":"507f1f77bcf86cd799439011"}}',
               version: "[3,1]",
             },
           ],
           more: true,
         };
+      if (args.request.action === "writable" && config.environment)
+        return { writable: args.request.enabled, expiresAt: Date.now() + 600000 };
       if (args.request.action === "replace" && conflict) throw new Error("DB_DOCUMENT_CONFLICT");
       return { affected: 1 };
     }
@@ -62,7 +68,14 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
   };
   const render = (active = true) =>
     act(async () =>
-      root.render(React.createElement(DocumentWorkspace, { config, active, password: "" })),
+      root.render(
+        React.createElement(DocumentWorkspace, {
+          key: config.environment,
+          config,
+          active,
+          password: "",
+        }),
+      ),
     );
   const button = (label) =>
     [...document.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -158,6 +171,60 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
     await click("Save JSON");
     assert.equal(calls.find((call) => call.command === "database_export_result").args.data, query);
     assert.ok(calls.some((call) => call.command === "database_guard" && call.args.dirty));
+    config.environment = "production";
+    await render();
+    await click("Connect");
+    await input(document.querySelector('input[aria-label="Collection"]'), "docs");
+    await click("Run query");
+    await act(async () => document.querySelector(".document-result").click());
+    const detail = () => document.querySelector('textarea[aria-label="Document JSON"]');
+    assert.doesNotMatch(detail().value, /sensitive|private/);
+    await click("Export page JSON");
+    const exported = calls.filter((call) => call.command === "database_export_result").at(-1)
+      .args.data;
+    assert.doesNotMatch(exported, /sensitive|private/);
+    assert.match(exported, /9007199254740993/);
+    await click("Allow writes");
+    assert.equal(button("Allow for 10 minutes").disabled, true);
+    await input(document.querySelector(".db-protection-dialog input"), config.name);
+    await click("Allow for 10 minutes");
+    assert.equal(
+      calls.filter((c) => c.args?.request?.action === "writable").at(-1).args.request.confirmation,
+      config.name,
+    );
+    assert.equal(detail().readOnly, true);
+    delayedReveal = Promise.withResolvers();
+    await click("Reveal sensitive fields");
+    await input(document.querySelector(".db-protection-dialog input"), config.name);
+    await click("Show for 60 seconds");
+    await render(false);
+    await render();
+    await act(async () => delayedReveal.resolve({}));
+    delayedReveal = undefined;
+    assert.equal(detail().readOnly, true);
+    assert.doesNotMatch(detail().value, /sensitive|private/);
+    await click("Reveal sensitive fields");
+    await input(document.querySelector(".db-protection-dialog input"), config.name);
+    await click("Show for 60 seconds");
+    assert.equal(detail().readOnly, false);
+    assert.equal(detail().value, productionValue);
+    const edited = productionValue.replace("catalog", "new name");
+    await input(detail(), edited);
+    await render(false);
+    await render();
+    assert.equal(detail().readOnly, true);
+    assert.doesNotMatch(detail().value, /sensitive|private/);
+    assert.equal(button("Replace document").disabled, true);
+    await click("Reveal sensitive fields");
+    await input(document.querySelector(".db-protection-dialog input"), config.name);
+    await click("Show for 60 seconds");
+    assert.equal(detail().value, edited);
+    await click("Replace document");
+    await click("Confirm");
+    const replacement = calls.filter((call) => call.args?.request?.action === "replace").at(-1)
+      .args.request;
+    assert.equal(replacement.document, edited);
+    assert.equal(replacement.original, productionValue);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

@@ -88,6 +88,7 @@ test(
           op: "connect",
           config: {
             kind: "mysql",
+            environment: client === observer ? "production" : "development",
             host,
             port,
             database,
@@ -105,7 +106,32 @@ test(
         `INSERT INTO ${quoted} VALUES (1,'first',12345678901234567890.1234,NULL),(2,'100%_literal',NULL,'original')`,
       );
       await ok(primary, { op: "commit" });
+      await ok(observer, { op: "writable", enabled: true });
+      const guardedUpdate = `UPDATE ${quoted} SET name='temporary' WHERE id=1`;
+      const unconditional = `DELETE FROM ${quoted} /* WHERE id=1 */`;
+      assert.equal(
+        (await observer.request({ op: "preflight", statements: [guardedUpdate, unconditional] }))
+          .error,
+        "DB_PRODUCTION_WHERE",
+      );
+      assert.equal(
+        (await observer.request({ op: "query", sql: unconditional })).error,
+        "DB_PRODUCTION_WHERE",
+      );
+      const ddl = `TRUNCATE TABLE ${quoted}`;
+      assert.deepEqual(
+        (await ok(observer, { op: "preflight", statements: [guardedUpdate, ddl] })).challenges,
+        ["", "TRUNCATE"],
+      );
+      assert.equal(
+        (await observer.request({ op: "query", sql: ddl, danger: "DROP" })).error,
+        "DB_PRODUCTION_CONFIRM",
+      );
+      assert.equal((await ok(observer, { op: "query", sql: guardedUpdate })).affected, 1);
+      await ok(observer, { op: "rollback" });
+      await ok(observer, { op: "writable", enabled: false });
       let snapshot = await table();
+      assert.equal(snapshot.rows[0][1], "first");
       assert.equal(snapshot.table.editable, true);
       assert.equal(snapshot.rows[0][2], "12345678901234567890.1234");
       const literal = "中文' ; DROP TABLE nope; --";

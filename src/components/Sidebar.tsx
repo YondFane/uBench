@@ -10,7 +10,11 @@ import {
 } from "../lib/run-tabs";
 import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
-import type { DatabaseConfig, DatabaseStatus } from "../lib/database";
+import {
+  databaseEnvironmentLabel,
+  type DatabaseConfig,
+  type DatabaseStatus,
+} from "../lib/database";
 import type { RedisConfig, RedisStatus } from "../lib/redis";
 import { availableAgents, shortcutLabel, workspaceNumberBinding } from "../lib/settings";
 import type { DirectoryStatus } from "../lib/useDirectoryWorkspaces";
@@ -1870,7 +1874,7 @@ export function Sidebar({
                     >
                       <button
                         className="row-label"
-                        title={`${connection.name} — ${connection.host}:${connection.port}`}
+                        title={`${databaseEnvironmentLabel(connection.environment)} · ${connection.name} — ${connection.host}:${connection.port}`}
                         aria-description={status?.connected ? tx("已连接") : undefined}
                         disabled={activityDisabled}
                         onClick={() => selectDatabase?.(connection)}
@@ -1881,6 +1885,12 @@ export function Sidebar({
                           aria-hidden="true"
                         >
                           <SidebarIcon name="sqlDatabase" />
+                        </span>
+                        <span
+                          className="db-environment"
+                          data-environment={connection.environment ?? "development"}
+                        >
+                          {databaseEnvironmentLabel(connection.environment)}
                         </span>
                         <span className="sidebar-row-name">
                           {connection.name}

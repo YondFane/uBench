@@ -1,6 +1,6 @@
-import { tx } from "./i18n";
+import { tx } from "./i18n.ts";
 import type { JavaTask } from "./java-build";
-import { projectRunRootKey } from "./useProjectRunSummary";
+import { projectRunRootKey } from "./useProjectRunSummary.ts";
 export const runLanguages = ["java", "python", "frontend"] as const;
 export type RunLanguage = (typeof runLanguages)[number];
 export interface RunTab {

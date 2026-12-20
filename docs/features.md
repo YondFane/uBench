@@ -23,6 +23,7 @@ updated: 2026-12-20
 - [Notepad](#notepad)
 - [Global agent configuration](#global-agent-configuration)
 - [Run panel and frontend scripts](#run-panel-and-frontend-scripts)
+- [API client, service groups and logs](#api-client-service-groups-and-logs)
 - [Java and Maven builds](#java-and-maven-builds)
 - [Python projects and logs](#python-projects-and-logs)
 - [Java and Python code navigation](#java-and-python-code-navigation)
@@ -1834,15 +1835,49 @@ draft. While a pull or branch update waits for the remote, you can select anothe
 success or partial failure, the originating project refreshes its branch name and Git content. A
 failure that arrives after switching projects identifies its originating checkout.
 
-A merge that encounters conflicts remains in progress. Resolve the conflicts and stage the files,
-then run `git merge --continue` in the terminal. Use `git merge --abort` to cancel the merge. Use
-**Push branch** when ready to publish the merged branch.
-
 Branch action and remote branch read errors clear after about 12 seconds. Hover over or focus the
 notice to keep reading, or choose **Close** to dismiss it. **Refresh branches** retries the remote
 read. Local repository read errors remain visible while the read is failing.
 
+#### Resolve merge conflicts visually
+
+1. Choose **Resolve conflicts** in **Changes** or **Review merge** in the branch tree. Select a
+   file. The sides show the current and incoming Git stages. The middle editor contains the complete
+   result. Show the common ancestor when needed.
+
+2. Step through the marked blocks, take either side or keep both in your chosen order. You can edit
+   the result, undo and redo. Replacing the entire file, accepting a deletion or staging an empty
+   result requires confirmation.
+
+3. Check the full result, then choose **Save and mark resolved** or press Ctrl+S on Windows or
+   Command+S on macOS. This writes and stages only the selected path. The editor refuses remaining
+   conflict markers and detects changed files or index entries. Copy your edits before reloading a
+   stale view.
+
+4. For a normal merge at the repository root, review **all** staged paths and confirm **Continue
+   merge**. Git commits them using its merge message. **Abort merge** discards the merge after
+   confirmation. Publishing is a separate **Push branch** action.
+
+Before continuing, uBench checks added lines in the staged changes, including files staged outside
+the editor. It uses the configured `conflict-marker-size`. If markers or stray code dividers remain,
+fix the listed files, stage them again and choose **Reload**. A new line of equals signs in a
+document can be a heading. Check the highlighted paths before confirming.
+
+Each version must be a regular UTF-8 text file up to 2 MiB. Git and diff3 markers, add/add and
+modify/delete conflicts are supported. In nested projects you can resolve paths inside the selected
+folder. Use the repository root to finish. For unsupported files, unrelated unstaged edits, large
+changes or another Git operation, inspect `git status` and complete the operation in a terminal.
+During a merge, Git provides `git merge --continue` and `git merge --abort`.
+
 #### Branch update and merge checks
+
+An isolated Linux desktop resolved two diff3 blocks in one file with default and four-character
+markers. The check covered cancelling an empty result, undo and redo, staging alongside a cleanly
+merged file and continuing the merge. Git confirmed both parents and the combined content. Staging
+the original conflict externally disabled **Continue merge** and preserved both HEAD and the index.
+Repository tests also cover stray dividers, document headings, abort, changed attributes, stale
+data, busy indexes, linked paths and binary files. Native Windows and macOS checks of the conflict
+editor remain open.
 
 An isolated Linux desktop with an unavailable Git remote verifies that the notice expires, appears
 again after a manual refresh, and can be closed while local branches remain available. Component
@@ -3458,6 +3493,141 @@ It checks Escape focus return, selection of the new log after launch, switching 
 list and removal after both a natural exit and Stop. The dark and narrow light views show
 highlighting alongside program-supplied ANSI colors. Native checks for this layout and highlighting
 on Windows and macOS remain pending.
+
+## API client, service groups and logs
+
+Open **API client** on the right rail of a local project. Its three tabs share a window. You can
+also open **Services** or **Logs** from the run panel.
+
+### Send and reuse a request
+
+1. Choose a method and enter an HTTP or HTTPS URL. Add query parameters and headers. For requests
+   with a body, choose JSON, plain text, URL-encoded fields or multipart fields. Select uploads
+   inside the current project.
+
+2. Use `{{baseUrl}}` or another named variable in the request. Select an environment, enter its
+   values and enable the environment’s Bearer token only for requests that need it.
+
+3. Check the destination and choose **Send**, or press Ctrl+Enter on Windows or Command+Enter on
+   macOS. Review the status, duration, headers and formatted or raw body. Cancelling stops the
+   client waiting. The server may already have processed the request.
+
+For Bearer requests, check the environment and the expanded destination’s scheme, host and port.
+Opening a favorite or history item, switching environments, changing the destination origin or
+editing the token in another tab requires a new decision. Choose **Allow token** or **Omit token**,
+then **Send**. Removing an environment leaves its tabs waiting for a new selection.
+
+Use **Import** to paste a cURL command or an `.http` file, choose a project file or read the active
+editor. OpenAPI 3 and Swagger 2 definitions in JSON or a supported YAML subset and common Spring
+Controller annotations can generate drafts. Review paths, parameters, authentication and bodies.
+Import neither runs shell commands nor sends requests. External references, scripts and generated
+framework routes need manual review.
+
+Integer IDs in query parameters, headers and JSON examples retain their digits, including values
+above `2^53`. When the YAML reader would convert a large number to an imprecise floating-point
+value, the import stops and identifies the field. Use JSON or quote the ID if the API expects a
+string.
+
+**History** keeps up to 50 recent templates in memory. The environment values and Bearer token also
+stay in memory. **Save as favorite** previews a local plain-text template. Check its name, URL and
+body for secrets before saving. Known credential fields and upload paths are cleared. Use variables
+for sensitive literals. Re-select files before sending a restored upload.
+
+| Limit                      | Value                                        |
+| -------------------------- | -------------------------------------------- |
+| Open request tabs          | 8                                            |
+| Request timeout            | 1 to 120 seconds                             |
+| Text body / multipart data | 1 MiB / 8 MiB                                |
+| Response preview           | 2 MiB, larger bodies are marked as truncated |
+| Local favorites            | 50 templates, 1 MiB total                    |
+
+The client leaves redirects for you to review. Binary bodies show a notice.
+
+### Start a group of services
+
+1. In **Services**, name a group and choose **Add service** for each local project or Worktree in
+   this workspace. Java and Python use their saved run configurations. For a frontend service,
+   select a package folder, package manager and script.
+
+2. Arrange services in launch order and select prerequisites. Optionally specify a local port and an
+   HTTP health path such as `/health`. Development and test environment overrides are kept in
+   memory. Each set belongs to the selected service, project, language, package folder, manager and
+   script. **Discard changes** restores the saved target’s values. Copying a group leaves the
+   variables blank. Re-enter them after reopening the app.
+
+3. Choose **Save and start**. Next time use **Start group**. Inspect progress for each service or
+   switch to **Logs** to see its output.
+
+Groups support up to 12 services each, with up to 40 groups per workspace. The group checks
+configuration, dependencies and port conflicts before starting. Services start sequentially, with
+prerequisites first. A port checks TCP readiness on loopback. Adding a path requires an HTTP GET
+that returns 2xx within the configured wait. Without a port, only process survival is checked.
+
+A failed check or cancellation stops the remaining steps and leaves services already started
+running. Late health responses cannot start the next service. The group checks the task and run IDs
+of earlier services during startup and again before reporting success.
+
+**Stop** walks the group in reverse dependency order. **Restart** checks each service’s launch
+configuration before stopping any process. An invalid entry point leaves the current group running.
+A service can still fail at launch after this check. Only processes started by that group with
+matching task and run IDs are stopped. Use the run panel for independently started tasks. Force stop
+requires confirmation.
+
+### Inspect aggregated logs
+
+**Logs** combines the selected workspace’s project runs by timestamp. Choose a group or service,
+then filter by local time (including the last minute), level, thread, trace ID or text. A recognized
+log timestamp takes precedence over capture time. Continuation lines can inherit context from the
+preceding diagnostic. Stack frames retain the thread, trace ID and level even when a package name
+contains `error` or `debug`. Exports use the same filter.
+
+Group runs belong to the workspace that launched them, even when another workspace includes a nested
+project. The viewer keeps up to 32 previous group run references per workspace for replay.
+Independent runs use the closest project directory. Replay history never grants permission to stop a
+process.
+
+- **Pause** stops fetching new lines. **Follow** controls scrolling. Services keep running.
+- Select a line to inspect the full retained text. **Open source** jumps to a unique match inside
+  the service root. **Open in API client** puts a detected HTTP link in a new request tab for
+  review.
+- Bookmark up to 100 lines in this session. **Clear view** keeps bookmarks and the original task
+  logs. **Export logs** writes the filtered lines as plain text. Check for sensitive data before
+  sharing.
+
+The local view retains up to 5,000 lines and about two million characters, with a 12,288-character
+limit per line. Gaps can occur when a task’s replay buffer rolls over. The viewer reports gaps and
+discarded entries. Export is limited to 8 MiB.
+
+### Checks for the API client, services and logs
+
+On an isolated Linux desktop, two local endpoints verified the Bearer authorization prompt for
+history, favorites, changed origins and deleted environments. JSON and YAML examples preserved
+`9007199254740993`.
+
+After a discarded project change, a Python service received its original variables. Separate runs
+renamed its entry script, moved a Java JAR and removed an npm script. Each restart stopped at the
+invalid configuration and both existing processes kept their run IDs. When the Python service
+returned HTTP 200 after the one-second deadline, the dependent Node.js service never started. In
+another run, Python exited while Node.js was waiting for readiness. The panel named the failed
+dependency and allowed the remaining service to stop.
+
+Filtering a group by trace ID kept the error and both stack frames. The file saved through the
+native dialog contained exactly those three lines. Switching to a workspace with a nested project
+showed no lines from that run and disabled export. Switching back restored all three.
+
+An isolated Linux desktop started a Python HTTP service and a dependent Node.js service from an npm
+script. The check filtered their logs, opened a URL as a draft, received HTTP 200 with an exact
+large integer, jumped to the Python source line, restarted the group and stopped it. Local HTTP
+fixtures cover uploads, redirects, cancellation and bounded responses. Automated checks cover
+imports, concurrent changes to favorites, edits made during script discovery, dependency cycles,
+occupied ports, late responses, dependency exits, nested workspace ownership, stack filtering,
+exports and split UTF-8 records.
+
+A desktop check paused and cleared the log view, then resumed after a service emitted 16,000 short
+lines. The view retained 5,000 lines and rendered 27 rows in the test window. After another clear
+and group stop, fresh output remained available and the cleared lines stayed hidden.
+
+Native Windows and macOS checks for these workflows remain open.
 
 ## Java and Maven builds
 
@@ -6304,6 +6474,42 @@ connection**.
    profile, and you can save without testing. Clearing **Remember password** excludes the stored
    credential from tests and removes it when you save.
 
+### Production database protection
+
+In **Add database connection** or **Edit database connection**, choose **Environment**. The sidebar
+and workbench show Dev, Test or Prod. Profiles without a label behave as Dev. Mark production
+connections explicitly. To remove the Prod label, disconnect and enter the original name. This
+setting covers SQL, MongoDB and Elasticsearch profiles.
+
+- Production connections start read-only. Choose **Allow writes** and type the connection name to
+  authorize this connection for ten minutes. The desktop checks access when each operation starts.
+  Expiry blocks new writes and commits. It does not cancel work in progress. A pending SQL
+  transaction stays open for rollback or renewal. Renewing keeps the transaction intact.
+
+- The SQL engine checks the whole requested batch before running it in write mode. Each `UPDATE` or
+  `DELETE` needs a `WHERE` in its own scope. Comments, quoted text and filters in subqueries do not
+  qualify. Type the requested verb to run `DROP` or `TRUNCATE`, including destructive `ALTER TABLE`
+  clauses. Use the transaction buttons to commit or roll back. Dynamic SQL and procedural blocks are
+  restricted. DDL can commit immediately.
+
+- Columns and JSON properties with common credential, email, phone or identity names are masked in
+  results, details, copies and result exports. **Reveal sensitive fields** requires the connection
+  name and shows original values for up to 60 seconds. Switching connections masks them again. Table
+  and document edits require both write access and visible values. Masking preserves the original
+  draft and prevents writing placeholders.
+
+- Ordinary PostgreSQL arrays such as `{orange,blue}` and log messages such as `[INFO] shipped` stay
+  visible in non-sensitive columns. If a value looks like JSON but cannot be parsed, the whole cell
+  stays masked. The result footer counts these cells. Copies and exports match the masked view.
+
+- **Activity** shows the current profile’s operation times, types and outcomes, including blocked
+  requests. Up to 256 events across production connections remain in memory until exit. Activity
+  excludes SQL text, credentials and row contents.
+
+Use least-privilege database accounts. These checks cannot detect every side effect, a condition
+matching every row, aliases hiding sensitive fields or secrets in free text. SQL drafts and the
+session’s query history can include literal values.
+
 ### Database credentials
 
 Profiles retain endpoint, database/service, username, verified TLS/PEM CA, optional system OpenSSH
@@ -6638,6 +6844,23 @@ remain strings and binary is Base64.
 - Development JDKs, Cargo targets, test databases and node_modules never enter installers.
 
 ### Database validation
+
+#### Production protection checks
+
+- An isolated Linux desktop connected to a disposable MySQL 8.4 database. The check verified
+  masking, temporary reveal, connection name checks, whole-batch rejection of a condition hidden in
+  a comment and typed `DROP` confirmation. After the full ten-minute write window, the commit
+  control was disabled. Renewal preserved the pending edit. Rollback restored both original rows,
+  verified from a separate connection. The activity list omitted statement text.
+- A disposable PostgreSQL 16.11 server verified read-only mode, rejection of unrestricted writes
+  including a writable CTE, scoped updates, typed `TRUNCATE` confirmation and rollback through the
+  bundled JDBC worker. An isolated desktop displayed PostgreSQL arrays and log text while masking
+  email, a nested phone field and incomplete JSON. All five fields matched across the system
+  clipboard and the CSV and JSON files saved through the native dialogs. Automated checks covered
+  nested document masking, clipboard and export contents, retaining the original document for
+  conflict checks and ignoring late reveal responses after switching views.
+- Native Windows and macOS checks and production protection against live Oracle, MongoDB and
+  Elasticsearch servers remain open.
 
 #### Java and MySQL checks on Linux
 

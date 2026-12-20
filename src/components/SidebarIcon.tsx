@@ -155,6 +155,11 @@ export function SessionIcon({ agent }: { agent?: SessionConfig["agent"] }) {
 }
 
 const toolbarPaths = {
+  plus: "M4 12h16M12 4v16",
+  api: "M10 6H6a3 3 0 0 0-3 3v10h11a3 3 0 0 0 3-3v-4M8 14 20 2m-7 0h7v7",
+  bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z",
+  services: "M3 4h7v6H3zM14 14h7v6h-7zM7 10v7h7M14 3v7l6-3.5z",
+  logs: "M3 4h18v16H3zM6 8l3 3-3 3m6-2h6m-6 4h4",
   frontend: "M12 2 3.34 7v10L12 22l8.66-5V7ZM9 10v5q0 2-2 1m6-2q4 3 4 0c0-2-4-1-4-3q0-3 4-1",
   folder: "M3 6h6l2 2h10v12H3ZM3 6V4h6l2 2h10v2",
   copy: "M8 8h13v13H8ZM16 8V3H3v13h5",

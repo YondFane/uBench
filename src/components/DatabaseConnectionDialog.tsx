@@ -6,6 +6,8 @@ import { useUiLanguage } from "../lib/useUiLanguage";
 import { useDialogBackdrop } from "../lib/useDialogBackdrop";
 import {
   databaseError,
+  databaseEnvironmentLabel,
+  databaseEnvironments,
   databaseKinds,
   databaseNames,
   databasePorts,
@@ -26,6 +28,7 @@ function newProfile(kind: DatabaseKind, id: string): DatabaseConfig {
   return {
     id,
     name: "",
+    environment: "development",
     kind,
     host: "127.0.0.1",
     port: databasePorts[kind],
@@ -76,6 +79,9 @@ export function DatabaseConnectionDialog({
     () => connection ?? newProfile("mysql", crypto.randomUUID()),
   );
   const [password, setPassword] = useState("");
+  const [downgrade, setDowngrade] = useState("");
+  const removingProtection =
+    connection?.environment === "production" && config.environment !== "production";
   const [remember, setRemember] = useState(!!connection?.credential_id);
   const drafts = useRef(
     new Map<DatabaseKind, { config: DatabaseConfig; remember: boolean; password: string }>(),
@@ -107,7 +113,10 @@ export function DatabaseConnectionDialog({
   function switchKind(kind: DatabaseKind) {
     drafts.current.set(config.kind, { config, remember, password });
     const draft = drafts.current.get(kind);
-    setConfig(draft?.config ?? newProfile(kind, config.id));
+    setConfig({
+      ...(draft?.config ?? newProfile(kind, config.id)),
+      environment: config.environment,
+    });
     setPassword(draft?.password ?? "");
     setRemember(draft?.remember ?? false);
   }
@@ -201,6 +210,10 @@ export function DatabaseConnectionDialog({
   }
   async function submit() {
     if (busy) return;
+    if (removingProtection && downgrade !== connection.name.trim()) {
+      setIssue({ message: tx("请输入原连接名，确认移除生产环境保护。") });
+      return;
+    }
     let next = validatedProfile(true);
     if (!next) return;
     setPending("save");
@@ -339,6 +352,38 @@ export function DatabaseConnectionDialog({
                     onChange={(event) => field("database", event.target.value)}
                   />
                 </label>
+                <div className="db-full db-environment-setting">
+                  <label>
+                    {tx("连接环境")}
+                    <select
+                      name="environment"
+                      value={config.environment ?? "development"}
+                      onChange={(event) => {
+                        field("environment", event.target.value as DatabaseConfig["environment"]);
+                        setDowngrade("");
+                      }}
+                    >
+                      {databaseEnvironments.map((environment) => (
+                        <option key={environment} value={environment}>
+                          {databaseEnvironmentLabel(environment)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {config.environment === "production" && (
+                    <p>{tx("生产库默认只读并遮盖敏感字段。写入需输入连接名，授权 10 分钟。")}</p>
+                  )}
+                  {removingProtection && (
+                    <label>
+                      {tx("输入「{name}」移除生产环境保护", { name: connection.name.trim() })}
+                      <input
+                        autoComplete="off"
+                        value={downgrade}
+                        onChange={(event) => setDowngrade(event.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
                 <div className="db-endpoint">
                   <label>
                     {tx("主机地址")}
@@ -381,6 +426,7 @@ export function DatabaseConnectionDialog({
                   <label className={apiKey ? undefined : "db-full"}>
                     {tx("认证方式")}
                     <select
+                      name="auth_mode"
                       value={config.auth_mode ?? "basic"}
                       onChange={(event) => {
                         const mode = event.target.value as "basic" | "api_key";
@@ -556,7 +602,10 @@ export function DatabaseConnectionDialog({
           <button type="button" disabled={busy} onClick={close}>
             {tx("取消")}
           </button>
-          <button className="primary" disabled={busy}>
+          <button
+            className="primary"
+            disabled={busy || (removingProtection && downgrade !== connection.name.trim())}
+          >
             {pending === "save" ? tx("正在保存…") : tx("保存连接")}
           </button>
         </footer>

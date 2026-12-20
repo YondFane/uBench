@@ -35,7 +35,7 @@ export function sqlTokens(text: string, kind: DatabaseKind): SqlToken[] {
       at = text.indexOf("\n", at);
       if (at < 0) at = text.length;
     } else if (text.startsWith("/*", at)) {
-      if (text[at + 2] === "!") fail();
+      if (text[at + 2] === "!" || text.slice(at + 2, at + 4).toUpperCase() === "M!") fail();
       type = "comment";
       at += 2;
       let depth = 1;

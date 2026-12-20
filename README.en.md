@@ -135,6 +135,10 @@ panes. Select another branch to see which commits the current checkout contains.
 Right-click a branch and choose **Merge into current branch…** to merge it into the current
 checkout.
 
+If Git reports conflicts, choose **Resolve conflicts** in Changes. Pick each side by block, edit the
+combined result, then save and stage it. Review all staged files before continuing the merge.
+[Conflict editor guide](docs/features.md#resolve-merge-conflicts-visually)
+
 Reset the current branch from a commit's menu, or review a protected force push from a local
 branch's menu.
 [Branch reset and push guide](docs/features.md#reset-a-branch-and-review-a-force-push)
@@ -154,11 +158,21 @@ Closing the panel leaves the process running.
 
 ![Running tasks panel showing the Harbor Dashboard task and its local server URL](site/media/run-tasks.png)
 
+Open **Services** in the run panel to start a group of local projects in dependency order. Use
+**Logs** to filter their output by service, level or trace ID, jump to source or open a URL as a
+draft in the **API client**. The API client also opens from the right rail and imports cURL, `.http`
+and OpenAPI requests. It uses `lossless-json` to preserve integer IDs in OpenAPI examples.
+[API, services and logs guide](docs/features.md#api-client-service-groups-and-logs)
+
 ### Remote access and data
 
 Use system OpenSSH and SFTP to work with remote shells and files. Browse Redis, run SQL queries and
 inspect Elasticsearch or MongoDB. Data tools start in read-only mode. SQL and MongoDB use Java 17+
 and the corresponding drivers. [Full feature guide](docs/features.md)
+
+Set **Environment** to **Prod** in the database connection dialog to mask common sensitive fields
+and require a time-limited write authorization.
+[Production protection guide](docs/features.md#production-database-protection)
 
 ### See the workflow
 

@@ -1,6 +1,6 @@
 import type { JavaTask } from "./java-build";
-import { tx } from "./i18n";
-import { displayLocalPath } from "./file-target";
+import { tx } from "./i18n.ts";
+import { displayLocalPath } from "./file-target.ts";
 import type { Project, Workspace, Worktree } from "./workspace";
 
 export function projectRunRootKey(path: string) {

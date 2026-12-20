@@ -1342,7 +1342,8 @@ select:focus-visible {
   height: 22px;
   overflow: visible;
 }
-.sidebar .row-label > .sidebar-resource-icon + span {
+.sidebar .row-label > .sidebar-resource-icon + span,
+.sidebar .row-label > .db-environment + .sidebar-row-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4453,6 +4454,10 @@ select:focus-visible {
     justify-content: center;
     gap: 0;
   }
+  .sidebar .row-label:has(.db-environment[data-environment="production"]) .sidebar-resource-icon {
+    color: color-mix(in srgb, #e45950 78%, var(--ui-text));
+  }
+  .sidebar .db-environment,
   .sidebar .sidebar-row-name {
     position: absolute;
     width: 1px;
@@ -6570,6 +6575,10 @@ dialog.database-dialog form {
   padding: 4px 8px;
   font-size: 13px;
 }
+.database-dialog .db-profile select {
+  padding-block: 0;
+  line-height: normal;
+}
 .db-profile input::placeholder {
   color: color-mix(in srgb, var(--ui-muted) 77%, transparent);
 }
@@ -7637,6 +7646,47 @@ button:hover:not(:disabled) > .close-icon > circle {
   border-bottom: 1px solid var(--ui-border);
   font-size: 12px;
   font-weight: 650;
+}
+.service-launchers {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.service-launchers button {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  padding: 4px 2px;
+  white-space: nowrap;
+}
+.git-conflict-launcher {
+  flex: none;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.git-conflict-launcher > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 6px;
+  padding: 6px;
+  font-size: 12px;
+  background: color-mix(in srgb, #cd8d27 12%, var(--ui-surface));
+  border-color: color-mix(in srgb, #cd8d27 50%, var(--ui-border));
+}
+.git-merge-help {
+  margin: 5px 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  line-height: 1.5;
+  max-height: 90px;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.git-merge-help summary {
+  cursor: pointer;
 }
 .run-dock-task-groups {
   min-height: 0;
@@ -10753,4 +10803,92 @@ button.git-extension-view:hover {
     font-size: 11px;
     padding: 3px;
   }
+}
+
+.db-environment-setting {
+  display: grid;
+  grid-template-columns: minmax(104px, 0.65fr) minmax(0, 1.35fr);
+  gap: 14px;
+  align-items: center;
+}
+.db-environment-setting select {
+  width: 100%;
+}
+.db-environment,
+.db-protection {
+  --protection-color: color-mix(in srgb, #e45950 78%, var(--ui-text));
+}
+.db-environment {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+.db-environment[data-environment="test"] {
+  color: color-mix(in srgb, #4387df 72%, var(--ui-text));
+}
+.db-environment[data-environment="production"] {
+  color: var(--protection-color);
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.db-protection {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--protection-color) 8%, var(--ui-surface));
+  border-block-end: 1px solid color-mix(in srgb, var(--protection-color) 42%, transparent);
+}
+.db-protection-state {
+  margin-inline-end: auto;
+  font-variant-numeric: tabular-nums;
+}
+.db-protection-dialog {
+  width: min(460px, 92vw);
+  font-size: 13px;
+}
+.db-protection-target {
+  color: var(--protection-color);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.db-typed-confirm {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.db-typed-confirm input {
+  min-width: 0;
+  width: 100%;
+}
+.db-protection-dialog button + button {
+  margin-inline-start: 6px;
+}
+.db-audit {
+  margin-block: 12px;
+  max-height: 42vh;
+  overflow: auto;
+}
+.db-audit > div {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.8fr;
+  gap: 6px;
+  padding-block: 6px;
+  border-top: 1px solid var(--ui-border);
+  font-size: 12px;
+}
+.db-audit time {
+  color: var(--ui-muted);
+}
+.db-audit b[data-success="false"] {
+  color: var(--protection-color);
 }

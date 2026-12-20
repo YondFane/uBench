@@ -38,6 +38,7 @@ public final class DatabaseBridge {
     private volatile boolean working;
     private volatile boolean writable;
     private String kind;
+    private boolean production;
     private final TablePages pages = new TablePages();
     private final String planSavepoint = "UTERM_PLAN_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -127,6 +128,7 @@ public final class DatabaseBridge {
         if (op.equals("connect")) {
             Map<String, Object> config = (Map<String, Object>) request.get("config");
             kind = text(config, "kind");
+            production = "production".equals(config.get("environment"));
             String host = text(config, "host");
             String port = config.get("port").toString();
             String database = text(config, "database");
@@ -194,11 +196,23 @@ public final class DatabaseBridge {
             return Map.of("version", connection.getMetaData().getDatabaseProductVersion(), "protocol", 1);
         }
         if (connection == null || connection.isClosed()) throw new IllegalArgumentException("DB_DISCONNECTED");
+        if (op.equals("preflight") && production) {
+            if (!writable) throw new IllegalArgumentException("DB_READ_ONLY");
+            if (!(request.get("statements") instanceof List<?> batch) || batch.isEmpty() || batch.size() > 100)
+                throw new IllegalArgumentException("DB_INPUT_LIMIT");
+            List<String> challenges = new ArrayList<>();
+            for (Object statement : batch) {
+                if (!(statement instanceof String sql)) throw new IllegalArgumentException("DB_INVALID_REQUEST");
+                challenges.add(Sql.production(Sql.tokens(sql.trim(), kind), kind));
+            }
+            return Map.of("challenges", challenges);
+        }
         if (op.equals("writable")) {
             connection.rollback();
             pages.clear();
-            writable = Boolean.TRUE.equals(request.get("enabled"));
-            connection.setReadOnly(!writable);
+            boolean enable = Boolean.TRUE.equals(request.get("enabled"));
+            connection.setReadOnly(!enable);
+            writable = enable;
             return Map.of("writable", writable);
         }
         if (op.equals("commit") || op.equals("rollback")) {
@@ -285,6 +299,11 @@ public final class DatabaseBridge {
         if (!explain) {
             boolean readOnly = Sql.readOnly(command, kind);
             if (!writable && !readOnly) throw new IllegalArgumentException("DB_READ_ONLY");
+            if (production && writable) {
+                String required = Sql.production(command, kind);
+                if (!required.isEmpty() && !required.equals(request.get("danger")))
+                    throw new IllegalArgumentException("DB_PRODUCTION_CONFIRM");
+            }
         }
         if (!writable && kind.equals("oracle")) try (Statement s = connection.createStatement()) {
             s.execute("SET TRANSACTION READ ONLY");

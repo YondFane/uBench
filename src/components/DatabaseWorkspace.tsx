@@ -1,5 +1,7 @@
 import { createRef, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DatabaseGrid } from "./DatabaseGrid";
+import { useDatabaseProtection } from "./DatabaseProtection";
+import { maskDatabaseResult } from "../lib/database-protection";
 import { DocumentWorkspace } from "./DocumentWorkspace";
 import { ToolbarIcon } from "./SidebarIcon";
 import { DatabaseObjects } from "./DatabaseObjects";
@@ -166,6 +168,30 @@ function SqlDatabaseWorkspace({
   const [confirmationText, setConfirmationText] = useState("");
   const [confirmationSql, setConfirmationSql] = useState("");
   const [confirmationLabel, setConfirmationLabel] = useState("");
+  const [challenge, setChallenge] = useState("");
+  const [typed, setTyped] = useState("");
+  const [requiresReveal, setRequiresReveal] = useState(false);
+  const protection = useDatabaseProtection({
+    config,
+    handle,
+    active,
+    busy,
+    pending,
+    writable,
+    run,
+    setMode: async (enabled, confirmation) => {
+      const value = await request({ op: "writable", enabled, confirmation });
+      setWritable(enabled);
+      return value;
+    },
+  });
+  const gridWritable = writable && !protection.expired && !protection.masked;
+  useEffect(() => {
+    if (requiresReveal && !gridWritable) {
+      setConfirm(null);
+      setConfirmationSql("");
+    }
+  }, [requiresReveal, gridWritable]);
   const [editor, setEditor] = useState<typeof import("./FileEditor") | null>(null);
   const controls = queryControls.current.get(queryId)!;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -252,7 +278,12 @@ function SqlDatabaseWorkspace({
     message?: string,
     preview = "",
     label = tx("确认"),
+    required = "",
+    unmasked = false,
   ) {
+    setRequiresReveal(unmasked);
+    setChallenge(required);
+    setTyped("");
     setConfirmationSql(preview);
     setConfirmationLabel(label);
     setConfirmationText(
@@ -281,14 +312,19 @@ function SqlDatabaseWorkspace({
   async function request(value: Record<string, unknown>): Promise<DatabaseResult> {
     if (!current.current) throw new Error("DB_DISCONNECTED");
     const requestedHandle = current.current;
+    const transaction =
+      writable && ["query", "table", "preview", "apply", "explain"].includes(String(value.op));
     try {
       const result = await invoke<DatabaseResult>("database_request", {
         handle: requestedHandle,
         request: value,
       });
       if (!mounted.current || current.current !== requestedHandle) throw new Error("DB_CANCELLED");
+      if (transaction) setPending(result.pending ?? true);
       return result;
     } catch (reason) {
+      if (String(reason).includes("DB_PRODUCTION_EXPIRED")) protection.expire();
+      if (transaction && !String(reason).includes("DB_PRODUCTION_")) setPending(true);
       if (/DB_(TIMEOUT|DISCONNECTED|WRITE_UNKNOWN)/.test(String(reason))) {
         try {
           await invoke("database_disconnect", { handle: requestedHandle, discard: true });
@@ -346,7 +382,6 @@ function SqlDatabaseWorkspace({
   async function query(at = 0, text = sql) {
     setQuerying(true);
     try {
-      if (writable) setPending(true);
       const value = await request({ op: "query", sql: text, offset: at });
       patchQuery(queryId, { result: value, executed: text, offset: at });
     } finally {
@@ -360,7 +395,6 @@ function SqlDatabaseWorkspace({
     nextFilters: DatabaseFilter[] = filters,
     ownTransaction = false,
   ) {
-    if (ownTransaction && writable && view === "data") setPending(true);
     const value = await request({
       op: ownTransaction && view === "data" ? "table" : "browse",
       view: view === "data" ? "table" : view,
@@ -383,7 +417,6 @@ function SqlDatabaseWorkspace({
     if (view === "data") {
       setFilters(nextFilters);
       setTransactionView(ownTransaction);
-      if (ownTransaction && writable) setPending(true);
     }
     setObjectResults((previous) => ({
       ...(object &&
@@ -472,7 +505,7 @@ function SqlDatabaseWorkspace({
     if (target.sql !== target.saved) confirmAction(close, tx("关闭此查询标签并放弃未保存的 SQL？"));
     else void close();
   }
-  async function executeStatements(statements: SqlStatement[]) {
+  async function executeStatements(statements: SqlStatement[], challenges?: string[]) {
     if (!statements.length) throw new Error("DB_SQL_EMPTY");
     if (!writable && statements.some((statement) => !statement.readonly))
       throw new Error("DB_READ_ONLY");
@@ -488,15 +521,18 @@ function SqlDatabaseWorkspace({
     setShowMessages(false);
     setQuerying(true);
     try {
-      for (const statement of statements) {
+      for (const [index, statement] of statements.entries()) {
         const executionSql: string = JSON.parse(JSON.stringify(statement.sql));
         const start = performance.now();
         let failed = false;
         try {
-          if (writable) setPending(true);
-          const value = await request({ op: "query", sql: executionSql, offset: 0 });
+          const value = await request({
+            op: "query",
+            sql: executionSql,
+            offset: 0,
+            ...(challenges?.[index] ? { danger: challenges[index] } : {}),
+          });
           const weight = resultWeight(value);
-          if (value.pending !== undefined) setPending(value.pending);
           setQueries((previous) =>
             previous.map((query) => {
               if (query.id !== id) return query;
@@ -574,16 +610,33 @@ function SqlDatabaseWorkspace({
         setError(tx("没有可执行的 SQL，请选择语句或输入查询。"));
         return;
       }
-      const action = () => executeStatements(statements);
-      if (writable)
+      if (!writable) {
+        void run(() => executeStatements(statements));
+        return;
+      }
+      const review = (challenges?: string[]) => {
+        const required = [...new Set(challenges?.filter(Boolean))].join(" + ");
         confirmAction(
-          action,
+          () => executeStatements(statements, challenges),
           tx("确认执行 {count} 条 SQL？所有查询标签共享此连接及事务，DDL 可能自动提交。", {
             count: statements.length,
           }),
           statements.map((statement) => statement.sql).join(";\n\n"),
+          tx("确认"),
+          required,
         );
-      else void run(action);
+      };
+      if (protection.production) {
+        void run(async () => {
+          const { challenges } = await request({
+            op: "preflight",
+            statements: statements.map(({ sql }) => sql),
+          });
+          if (!challenges || challenges.length !== statements.length)
+            throw Error("DB_PRODUCTION_UNSUPPORTED");
+          review(challenges);
+        });
+      } else review();
     } catch (reason) {
       setError(databaseError(reason));
     }
@@ -625,7 +678,7 @@ function SqlDatabaseWorkspace({
     setChanges(next);
   }
   function changeCell(row: number, column: number, value: string | null) {
-    if (!objectResults.data || !writable || busy) return;
+    if (!objectResults.data || !gridWritable || busy) return;
     acceptChanges(
       databaseChangeCell(
         objectResults.data,
@@ -639,7 +692,7 @@ function SqlDatabaseWorkspace({
   }
   function removeRow(row: number) {
     const result = objectResults.data;
-    if (!result || !writable || busy) return;
+    if (!result || !gridWritable || busy) return;
     const entry = databaseDraftRows(result, changesRef.current)[row];
     if (!entry) return;
     if (entry.change?.kind === "insert")
@@ -686,7 +739,8 @@ function SqlDatabaseWorkspace({
     setFilterValue("");
   }
   async function previewChanges() {
-    if (!object || !objectResults.data?.table || !changesRef.current.length || !writable) return;
+    if (!object || !objectResults.data?.table || !changesRef.current.length || !gridWritable)
+      return;
     const payload = {
       catalog: object.catalog,
       schema: object.schema,
@@ -696,7 +750,6 @@ function SqlDatabaseWorkspace({
       offset: objectOffset,
       filters,
     };
-    setPending(true);
     const preview = await request({ op: "preview", ...payload });
     confirmAction(
       async () => {
@@ -709,6 +762,8 @@ function SqlDatabaseWorkspace({
       tx("将这些修改应用到当前事务？应用后仍需显式提交；冲突会保留草稿，不会自动重试。"),
       databasePreview(preview),
       tx("应用到事务"),
+      "",
+      true,
     );
   }
   async function exportResults(format: "csv" | "json") {
@@ -725,10 +780,8 @@ function SqlDatabaseWorkspace({
       selection?.to,
     );
     if (statements.length !== 1 || !statements[0].readonly) throw new Error("DB_READ_ONLY");
-    if (writable) setPending(true);
     const value = await request({ op: "explain", sql: statements[0].sql });
     patchQuery(queryId, { result: value, executed: "", offset: 0, results: [] });
-    if (value.pending !== undefined) setPending(value.pending);
     setShowMessages(false);
   }
   async function settleTransaction(operation: "commit" | "rollback") {
@@ -776,7 +829,14 @@ function SqlDatabaseWorkspace({
     notice: null,
     jump: 0,
   });
-  const visibleResult = tab === "query" ? result : objectResults[objectView];
+  const rawResult = tab === "query" ? result : objectResults[objectView];
+  const { visibleResult, maskedCells } = useMemo(() => {
+    let maskedCells = 0;
+    const visibleResult = protection.masked
+      ? maskDatabaseResult(rawResult, () => maskedCells++)
+      : rawResult;
+    return { visibleResult, maskedCells };
+  }, [protection.masked, rawResult]);
   const visibleOffset = tab === "query" ? offset : objectOffset;
   const pageSize = visibleResult?.rows?.length ?? 0;
   const filterLocked = busy || !handle || changes.length > 0;
@@ -893,9 +953,12 @@ function SqlDatabaseWorkspace({
         <span className="db-live" data-connected={!!handle}>
           {handle ? tx("已连接") : tx("未连接")}
         </span>
-        <span className="database-access-state" data-write={writable}>
-          {writable ? tx("允许写入") : tx("只读")}
-        </span>
+        {protection.badge}
+        {!protection.production && (
+          <span className="database-access-state" data-write={writable}>
+            {writable ? tx("允许写入") : tx("只读")}
+          </span>
+        )}
         {handle && (
           <span className="database-session-scope" title={tx("所有查询标签共享此连接及事务")}>
             {tx("共享事务")}
@@ -903,21 +966,23 @@ function SqlDatabaseWorkspace({
         )}
         {handle ? (
           <>
-            <label>
-              <input
-                type="checkbox"
-                checked={writable}
-                disabled={!handle || busy || pending || (writable && changes.length > 0)}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  void run(async () => {
-                    await request({ op: "writable", enabled });
-                    setWritable(enabled);
-                  });
-                }}
-              />
-              {tx("允许编辑")}
-            </label>
+            {!protection.production && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={writable}
+                  disabled={!handle || busy || pending || (writable && changes.length > 0)}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    void run(async () => {
+                      await request({ op: "writable", enabled });
+                      setWritable(enabled);
+                    });
+                  }}
+                />
+                {tx("允许编辑")}
+              </label>
+            )}
             {pending && (
               <span role="status" title={tx("事务待处理；DDL 可能自动提交。")}>
                 {tx("事务已开启")}
@@ -926,7 +991,7 @@ function SqlDatabaseWorkspace({
             {writable && (
               <>
                 <button
-                  disabled={!pending || busy}
+                  disabled={!pending || busy || protection.expired}
                   onClick={() => confirmAction(() => settleTransaction("commit"))}
                 >
                   {tx("提交事务")}
@@ -976,6 +1041,7 @@ function SqlDatabaseWorkspace({
           </>
         )}
       </header>
+      {protection.controls}
       {error && (
         <p role="alert" className="redis-error">
           {error}
@@ -1234,7 +1300,7 @@ function SqlDatabaseWorkspace({
               {objectResults.data?.table?.editable && (writable || changes.length > 0) && (
                 <>
                   <button
-                    disabled={!handle || !writable || busy || !changes.length}
+                    disabled={!handle || !gridWritable || busy || !changes.length}
                     onClick={() => void run(previewChanges)}
                   >
                     {tx("预览表格修改")}
@@ -1324,6 +1390,9 @@ function SqlDatabaseWorkspace({
               >
                 {tx("清除筛选")}
               </button>
+              {writable && protection.masked && objectResults.data.table.editable && (
+                <span>{tx("显示敏感字段后可编辑表格和查看修改草稿。")}</span>
+              )}
               {!objectResults.data.table.editable && (
                 <span>{tx("此表缺少可靠主键、包含不支持的列类型，或不支持事务；保持只读。")}</span>
               )}
@@ -1391,13 +1460,18 @@ function SqlDatabaseWorkspace({
           </div>
           <div className="database-grid-container" hidden={showMessages}>
             <DatabaseGrid
+              key={String(protection.masked)}
               result={visibleResult}
               report={setError}
-              changes={tab === "object" && objectView === "data" ? changes : undefined}
+              changes={
+                !protection.masked && tab === "object" && objectView === "data"
+                  ? changes
+                  : undefined
+              }
               editable={
                 tab === "object" &&
                 objectView === "data" &&
-                writable &&
+                gridWritable &&
                 !!objectResults.data?.table?.editable
               }
               busy={busy}
@@ -1458,6 +1532,11 @@ function SqlDatabaseWorkspace({
               </span>
             )}
             {visibleResult?.more && <span>{tx("还有更多数据")}</span>}
+            {maskedCells > 0 && (
+              <span role="status">
+                {tx("无法解析，已整格遮盖 {count} 项", { count: maskedCells })}
+              </span>
+            )}
             {changes.length > 0 && tab === "object" && (
               <span>{tx("未应用修改：{count}", { count: changes.length })}</span>
             )}
@@ -1498,9 +1577,23 @@ function SqlDatabaseWorkspace({
         }}
       >
         <p>{confirmationText}</p>
-        {confirmationSql && <pre className="database-sql-preview">{confirmationSql}</pre>}
+        {confirmationSql && (!requiresReveal || gridWritable) && (
+          <pre className="database-sql-preview">{confirmationSql}</pre>
+        )}
+        {challenge && (
+          <label className="db-typed-confirm">
+            {tx("此操作可能无法回滚。输入「{command}」确认执行", { command: challenge })}
+            <input
+              autoComplete="off"
+              spellCheck={false}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </label>
+        )}
         <button onClick={() => setConfirm(null)}>{tx("取消")}</button>
         <button
+          disabled={typed !== challenge || (requiresReveal && !gridWritable)}
           onClick={() => {
             const action = confirm;
             setConfirm(null);

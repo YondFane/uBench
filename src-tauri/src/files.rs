@@ -16,7 +16,7 @@ use tauri::Manager;
 
 pub(crate) const TEXT_LIMIT: usize = 2 * 1024 * 1024;
 const PREVIEW_LIMIT: usize = 8 * 1024 * 1024;
-static WRITES: Mutex<()> = Mutex::new(());
+pub(crate) static WRITES: Mutex<()> = Mutex::new(());
 #[derive(Default)]
 pub struct EditorGuard(pub AtomicBool);
 
@@ -804,6 +804,41 @@ pub async fn files_search(
     .map_err(|error| error.to_string())?
 }
 
+pub(crate) async fn export_text(
+    window: tauri::WebviewWindow,
+    data: String,
+    name: &str,
+    extension: &str,
+    failure: &'static str,
+) -> Result<bool, String> {
+    use anyhow::{Context, Result};
+    use tauri_plugin_dialog::DialogExt;
+    let name = name.to_owned();
+    let extension = extension.to_owned();
+    tauri::async_runtime::spawn_blocking(move || -> Result<bool> {
+        let selected = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_file_name(name)
+            .add_filter(extension.to_uppercase(), &[extension.as_str()])
+            .blocking_save_file();
+        let Some(selected) = selected else {
+            return Ok(false);
+        };
+        let path = selected.into_path().map_err(|_| anyhow::anyhow!(failure))?;
+        let mut temporary = tempfile::NamedTempFile::new_in(path.parent().context(failure)?)?;
+        temporary.write_all(data.as_bytes())?;
+        temporary.as_file().sync_all()?;
+        temporary
+            .persist(path)
+            .map_err(|_| anyhow::anyhow!(failure))?;
+        Ok(true)
+    })
+    .await
+    .map_err(|_| failure)?
+    .map_err(|_| failure.into())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

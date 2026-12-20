@@ -690,6 +690,15 @@ pub async fn python_tasks(
     .await
 }
 #[tauri::command]
+pub async fn python_check_launch(
+    directory: String,
+    config: RunConfig,
+    environment: HashMap<String, String>,
+) -> Result<(), String> {
+    blocking(move || build_launch(&root(&directory)?, &config, environment).map(drop)).await
+}
+
+#[tauri::command]
 pub async fn python_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, Arc<crate::sessions::Sessions>>,
@@ -783,6 +792,26 @@ mod tests {
         let root = temp.path().canonicalize().unwrap();
         fs::write(root.join("main 中文 & %.py"), "print('ok')").unwrap();
         (temp, root)
+    }
+
+    #[tokio::test]
+    async fn restart_check_reopens_the_saved_script_before_stopping_any_task() {
+        let (_temp, root) = fixture();
+        let path = root.join("settings/configuration.json");
+        let original = configuration(&path, &root).unwrap();
+        let target = "main 中文 & %.py";
+        let config = RunConfig {
+            target: target.to_owned(),
+            ..RunConfig::default()
+        };
+        save_configuration(&path, &root, &original.revision, config).unwrap();
+        fs::rename(root.join(target), root.join("renamed.py")).unwrap();
+        let saved = configuration(&path, &root).unwrap();
+        assert!(saved.configured);
+        let error = python_check_launch(display_path(&root), saved.project, HashMap::new())
+            .await
+            .unwrap_err();
+        assert!(error.contains("PYTHON_TARGET_INVALID"), "{error}");
     }
 
     #[test]

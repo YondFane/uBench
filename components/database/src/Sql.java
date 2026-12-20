@@ -27,7 +27,7 @@ final class Sql {
                 continue;
             }
             if (sql.startsWith("/*", at)) {
-                if (sql.startsWith("/*!", at)) fail();
+                if (sql.startsWith("/*!", at) || sql.regionMatches(true, at, "/*M!", 0, 4)) fail();
                 at += 2;
                 int comment = 1;
                 while (at < sql.length() && comment > 0) {
@@ -105,6 +105,43 @@ final class Sql {
             if (kind.equals("mysql") && token.quoted() && (token.text().contains("\\'") || token.text().contains("\\\""))) return false;
         }
         return true;
+    }
+
+    // Require a predicate in the same scope as each mutation, including writable CTEs.
+    // 每个修改操作都必须在同一层级包含筛选条件，包括可写的公共表表达式。
+    static String production(List<Token> tokens, String kind) {
+        String first = tokens.get(0).text().toUpperCase(Locale.ROOT);
+        if (!Set.of("SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "ALTER", "CREATE", "DROP", "TRUNCATE").contains(first))
+            throw new IllegalArgumentException("DB_PRODUCTION_UNSUPPORTED");
+        boolean[] unfiltered = new boolean[257];
+        int depth = 0;
+        String challenge = first.equals("DROP") || first.equals("TRUNCATE") ? first : "";
+        String previous = "";
+        for (Token token : tokens) {
+            String word = token.word() ? token.text().toUpperCase(Locale.ROOT) : "";
+            if (kind.equals("mysql") && token.quoted() && (token.text().contains("\\'") || token.text().contains("\\\"")))
+                throw new IllegalArgumentException("DB_PRODUCTION_UNSUPPORTED");
+            if (token.text().equals("(")) depth++;
+            if (token.text().equals(")")) {
+                if (unfiltered[depth]) throw new IllegalArgumentException("DB_PRODUCTION_WHERE");
+                depth--;
+            }
+            if (first.equals("ALTER") && (word.equals("DROP") || word.equals("TRUNCATE"))) challenge = word;
+            if (word.equals("OUTFILE") || word.equals("DUMPFILE") || word.equals("EXECUTE")
+                    || word.equals("PROCEDURE") || word.equals("TRIGGER") || word.equals("FUNCTION")
+                    || word.equals("EVENT") || word.equals("PACKAGE"))
+                throw new IllegalArgumentException("DB_PRODUCTION_UNSUPPORTED");
+            if (!first.equals("CREATE") && !first.equals("ALTER")) {
+                if (word.equals("DELETE") || word.equals("UPDATE") && !previous.equals("FOR")) {
+                    if (unfiltered[depth]) throw new IllegalArgumentException("DB_PRODUCTION_WHERE");
+                    unfiltered[depth] = true;
+                }
+                if (word.equals("WHERE")) unfiltered[depth] = false;
+            }
+            previous = word;
+        }
+        if (unfiltered[0]) throw new IllegalArgumentException("DB_PRODUCTION_WHERE");
+        return challenge;
     }
 
     private static void fail() { throw new IllegalArgumentException("DB_SQL_UNSUPPORTED"); }

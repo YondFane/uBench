@@ -4,6 +4,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager};
 mod agent_install;
 mod agents;
+mod api;
 mod control;
 mod database;
 mod database_components;
@@ -25,6 +26,7 @@ mod projects;
 mod python;
 mod redis;
 mod redis_credentials;
+mod services;
 mod sessions;
 mod ssh;
 mod ssh_auth;
@@ -424,6 +426,7 @@ fn main() {
             builder.build()
         })
         .manage(std::sync::Arc::new(sessions::Sessions::default()))
+        .manage(api::Requests::default())
         .manage(files::EditorGuard::default())
         .manage(notes::NotesGuard::default())
         .manage(global_agent_config::AgentConfigState::default())
@@ -450,18 +453,28 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(windows)]
             windows_system_menu,
+            api::api_send,
+            api::api_cancel,
+            api::api_select_file,
+            api::api_openapi_yaml,
             sessions::project_run_summary,
             sessions::project_run_list,
             frontend::frontend_project,
             frontend::project_run_capabilities,
             frontend::frontend_start,
+            frontend::frontend_check_launch,
             frontend::project_task_list,
+            services::service_probe,
+            services::service_logs,
+            services::service_export,
+            services::service_source,
             python::python_configuration,
             python::python_save_configuration,
             python::python_detect_interpreters,
             python::python_project,
             python::python_select_path,
             python::python_start,
+            python::python_check_launch,
             python::python_tasks,
             python::python_stop,
             java::java_configuration,
@@ -472,6 +485,7 @@ fn main() {
             java::java_project,
             java::java_tasks,
             java::java_start,
+            java::java_check_launch,
             java::java_stop,
             java_components::java_components,
             java_components::navigation_components,
@@ -591,6 +605,10 @@ fn main() {
             git::git_branch_action,
             git::git_switch_branch,
             git::git_snapshot,
+            git::conflict::git_conflicts,
+            git::conflict::git_conflict_file,
+            git::conflict::git_conflict_resolve,
+            git::conflict::git_merge_finish,
             git::review::git_branch_review,
             git::review::git_review_commits,
             git::review::git_review_image,

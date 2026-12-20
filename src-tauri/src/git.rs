@@ -8,6 +8,7 @@ const LIMIT: usize = 2 * 1024 * 1024;
 
 pub(crate) mod blame;
 pub(crate) mod commit;
+pub(crate) mod conflict;
 pub(crate) mod history_query;
 pub(crate) mod review;
 pub(crate) mod rewrite;
@@ -175,6 +176,7 @@ fn status(bytes: &[u8]) -> Result<Vec<Change>, String> {
 #[derive(Serialize)]
 pub struct Snapshot {
     root: String,
+    merge_in_progress: bool,
     branch: String,
     head: Option<String>,
     references: Vec<String>,
@@ -251,6 +253,11 @@ fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String>
     .map(String::from)
     .collect();
     Ok(Snapshot {
+        merge_in_progress: if Path::new(&root).join(".git").is_dir() {
+            Path::new(&root).join(".git/MERGE_HEAD").is_file()
+        } else {
+            merge_in_progress(&root)?
+        },
         head: revision(&root, "HEAD").ok(),
         root,
         branch: if branch.is_empty() {

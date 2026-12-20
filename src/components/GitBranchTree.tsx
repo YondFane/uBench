@@ -14,6 +14,7 @@ import { gitReadError } from "../lib/git-snapshot";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { GitForcePushDialog, type PushSource } from "./GitRewriteDialog";
 import { ToolbarIcon } from "./SidebarIcon";
+import { GitConflictLauncher } from "./GitConflictLauncher";
 import {
   mergeRemoteReferences,
   referenceTree,
@@ -920,12 +921,24 @@ export function GitBranchTree({
           {busy ? tx("正在执行 Git 操作…") : result}
         </p>
       )}
+      <GitConflictLauncher
+        visible={!!catalog?.merge_in_progress}
+        directory={directory}
+        disabled={disabled || busy}
+        beforeMutation={beforeMutation}
+        onBusyChange={onBusyChange}
+        onChanged={() => {
+          setRevision((value) => value + 1);
+          onChanged?.();
+        }}
+      />
       {catalog?.merge_in_progress && (
-        <p role="status" className="inspector-message">
+        <details className="git-merge-help">
+          <summary>{tx("合并进行中 · 终端命令")}</summary>
           {tx(
             "合并进行中。解决冲突并暂存文件后运行 git merge --continue，或运行 git merge --abort 取消。",
           )}
-        </p>
+        </details>
       )}
       {menu &&
         createPortal(

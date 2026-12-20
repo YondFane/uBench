@@ -94,7 +94,12 @@ test("connection context menus target their row, retain edit guards and dismiss 
       );
     const row = (name) =>
       [...document.querySelectorAll(".row-label")]
-        .find((button) => button.textContent.replace(/^R/, "").replace(/ \*$/, "") === name)
+        .find(
+          (button) =>
+            (button.querySelector(".sidebar-row-name") ?? button).textContent
+              .replace(/^R(?=Redis)/, "")
+              .replace(/ \*$/, "") === name,
+        )
         .closest(".sidebar-row");
     const popup = () => document.querySelector('[role="menu"]');
     const items = () => [...document.querySelectorAll('[role="menuitem"]')];

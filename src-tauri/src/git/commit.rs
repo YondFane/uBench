@@ -35,10 +35,10 @@ pub struct CommitResult {
     index_error: Option<String>,
 }
 
-struct IndexLock(PathBuf);
+pub(super) struct IndexLock(PathBuf);
 
 impl IndexLock {
-    fn acquire(index: &Path) -> Result<Self, String> {
+    pub(super) fn acquire(index: &Path) -> Result<Self, String> {
         let mut name = index.as_os_str().to_os_string();
         name.push(".lock");
         let path = PathBuf::from(name);
@@ -73,7 +73,7 @@ struct PendingIndex {
 static PENDING: LazyLock<Mutex<BTreeMap<PathBuf, PendingIndex>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
-fn fingerprint(path: &Path) -> Result<Option<[u8; 32]>, String> {
+pub(super) fn fingerprint(path: &Path) -> Result<Option<[u8; 32]>, String> {
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -91,7 +91,7 @@ fn fingerprint(path: &Path) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(hash.finalize().into()))
 }
 
-fn git_path(repository: &str, key: &str) -> Result<PathBuf, String> {
+pub(super) fn git_path(repository: &str, key: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(text(run(
         repository,
         &["rev-parse", "--path-format=absolute", "--git-path", key],
@@ -268,7 +268,7 @@ fn index_entries(
     Ok(entries)
 }
 
-fn update_index(
+pub(super) fn update_index(
     repository: &str,
     index: &Path,
     paths: &BTreeSet<&str>,

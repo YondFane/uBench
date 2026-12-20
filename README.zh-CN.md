@@ -105,6 +105,9 @@ Worktree 可以保留自己的会话。终端支持分屏，重新打开应用�
 
 右键点击分支并选择「合入到当前分支…」，即可将其合入当前检出。
 
+遇到冲突时，在「变更」中点击「解决冲突」。逐块选择版本，编辑合并结果后保存并暂存。继续合并前请核对全部暂存文件。
+[冲突编辑器指南](docs/features.zh-CN.md#可视化解决合并冲突)
+
 在提交右键菜单重置当前分支，或在本地分支右键菜单检查带保护的强制推送。[分支重置与推送指南](docs/features.zh-CN.md#重置分支与检查强制推送)
 
 ![Git 历史左侧是分支，中间是提交记录，右侧是所选提交的文件](site/media/git-history.png)
@@ -119,10 +122,18 @@ Boot 或 JAR，使用 Python 解释器或虚拟环境，也可启动 npm、pnpm�
 
 ![运行列表与 Harbor Dashboard 的前端日志，日志中显示本地服务链接](site/media/run-tasks.png)
 
+在运行面板打开「服务组」，按依赖顺序一键启动多个本地项目。在「聚合日志」中按服务、级别或 trace
+ID 筛选，可跳转源码或将链接转为「API 调试」的请求草稿。右侧工具栏也能直接打开「API 调试」，支持导入 cURL、`.http`
+和 OpenAPI 请求。导入 OpenAPI 样例时，`lossless-json` 会保留整数 ID 的精度。
+[API 调试、服务组与聚合日志指南](docs/features.zh-CN.md#api-调试服务组与聚合日志)
+
 ### 远程连接与数据
 
 使用系统 OpenSSH 和 SFTP 打开远程终端与文件。支持浏览 Redis、运行 SQL 查询，以及查看 Elasticsearch 和 MongoDB 数据。数据工具默认只读。SQL 与 MongoDB 需要 Java
 17+ 和对应驱动。 [完整功能指南](docs/features.zh-CN.md)
+
+在数据库连接对话框将「连接环境」设为「生产」，可遮盖常见敏感字段，写入前需要限时授权。
+[生产环境保护指南](docs/features.zh-CN.md#数据库生产环境保护)
 
 ### 看看工作流程
 

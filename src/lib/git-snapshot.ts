@@ -12,6 +12,7 @@ export interface GitSelectionChange extends GitChange {
 }
 
 export interface GitSnapshot {
+  merge_in_progress?: boolean;
   stats?: Record<"working" | "staged", Record<string, [number, number]>>;
   root: string;
   branch: string;
@@ -46,6 +47,7 @@ export function sameGitSnapshot(previous: GitSnapshot | null, next: GitSnapshot)
     previous.root !== next.root ||
     previous.branch !== next.branch ||
     previous.head !== next.head ||
+    previous.merge_in_progress !== next.merge_in_progress ||
     previous.truncated !== next.truncated ||
     JSON.stringify(previous.stats) !== JSON.stringify(next.stats) ||
     previous.references.length !== next.references.length

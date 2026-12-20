@@ -27,7 +27,13 @@ export function databaseDependencies(kind?: DatabaseKind): string[] {
     ? ["runtime", "mongodb", "mongodb-core", "mongodb-bson"]
     : ["runtime", kind];
 }
+export const databaseEnvironments = ["development", "test", "production"] as const;
+export type DatabaseEnvironment = (typeof databaseEnvironments)[number];
+export function databaseEnvironmentLabel(value: DatabaseEnvironment = "development") {
+  return value === "production" ? tx("生产") : value === "test" ? tx("测试") : tx("开发");
+}
 export interface DatabaseConfig {
+  environment?: DatabaseEnvironment;
   id: string;
   name: string;
   kind: DatabaseKind;
@@ -97,6 +103,8 @@ export interface DatabaseResult {
   rows?: (string | null | { binary: string; truncated: boolean })[][];
   more?: boolean;
   affected?: number;
+  challenges?: string[];
+  expiresAt?: number;
   elapsed?: number;
   pending?: boolean;
   partial?: [number, number][];
@@ -223,10 +231,12 @@ export function validDatabaseConfig(value: unknown): value is DatabaseConfig {
         "credential_id",
         "auth_source",
         "auth_mode",
+        "environment",
       ].includes(key),
     ) &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(config.id) &&
     databaseKinds.includes(config.kind) &&
+    (config.environment === undefined || databaseEnvironments.includes(config.environment)) &&
     clean(config.name, 200) &&
     !!config.name.trim() &&
     validDatabaseHost(config.host) &&
@@ -255,6 +265,13 @@ export function validDatabaseConfig(value: unknown): value is DatabaseConfig {
 /** Maps backend codes without exposing credential-bearing diagnostics. 映射后端错误码，不显示可能含凭据的诊断信息。 */
 export function databaseError(reason: unknown): string {
   const code = String(reason);
+  if (code.includes("DB_PRODUCTION_WHERE"))
+    return tx("生产库禁止缺少同层 WHERE 条件的 UPDATE 或 DELETE。本批 SQL 未执行。");
+  if (code.includes("DB_PRODUCTION_EXPIRED"))
+    return tx("生产库写入授权已过期。请重新授权或回滚未提交的事务。");
+  if (code.includes("DB_PRODUCTION_CONFIRM")) return tx("确认内容不匹配，已阻止生产库操作。");
+  if (code.includes("DB_PRODUCTION_UNSUPPORTED"))
+    return tx("生产库限制此类语句。请使用常规查询、带条件的修改语句或事务按钮。");
   if (code.includes("DB_DOCUMENT_QUERY"))
     return tx("查询必须是受支持的 JSON 对象，请检查操作和字段。");
   if (code.includes("DB_DOCUMENT_TARGET")) return tx("请选择数据库和集合，或指定一个索引。");

@@ -73,6 +73,10 @@ export function deferPanel<P extends object>(load: () => Promise<ComponentType<P
   };
 }
 
+export const DeveloperTools = deferPanel(
+  () => import("./DeveloperTools").then((m) => m.DeveloperTools),
+  "DeveloperTools",
+);
 export const DatabaseWorkspace = deferPanel(
   () => import("./DatabaseWorkspace").then((m) => m.DatabaseWorkspace),
   "DatabaseWorkspace",

@@ -11,6 +11,7 @@ export interface DocumentResult {
   more?: boolean;
   metadata?: string;
   affected?: number;
+  expiresAt?: number;
 }
 export const documentQuery = (kind: DatabaseKind) =>
   kind === "elasticsearch"

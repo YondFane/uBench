@@ -157,6 +157,7 @@ export function RunDockTaskList({
   tasks,
   workspace,
   activeTask,
+  openTools,
   onOpen,
   onRestart,
   onStop,
@@ -166,6 +167,7 @@ export function RunDockTaskList({
   tasks: JavaTask[];
   workspace: Workspace | null;
   activeTask?: string;
+  openTools?: (page: "services" | "logs") => void;
   onOpen: (task: JavaTask) => void;
   onRestart: (task: JavaTask) => void;
   onStop: (task: JavaTask) => Promise<void>;
@@ -234,6 +236,16 @@ export function RunDockTaskList({
           <ToolbarIcon name="stop" />
         </button>
       </div>
+      {openTools && (
+        <div className="service-launchers">
+          <button type="button" onClick={() => openTools("services")} aria-haspopup="dialog">
+            {tx("服务组")}
+          </button>
+          <button type="button" onClick={() => openTools("logs")} aria-haspopup="dialog">
+            {tx("聚合日志")}
+          </button>
+        </div>
+      )}
       <div className="run-dock-task-groups">
         {groups.length === 0 && <p>{tx("暂无运行项目")}</p>}
         {groups.map(({ path, label, tasks }) => (

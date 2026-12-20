@@ -1,9 +1,9 @@
 {
   "protocol": 1,
   "engine": {
-    "version": "1.2.1",
-    "sha256": "51f1462baac02ae723d28eeed74321eb8039e186ed0918330521d619edb00a93",
-    "size": 38382
+    "version": "1.2.2",
+    "sha256": "dda11263f143949fb3d70909939090d58297aec0b7b0e68a8c95847405996265",
+    "size": 39292
   },
   "drivers": {
     "mysql": {
