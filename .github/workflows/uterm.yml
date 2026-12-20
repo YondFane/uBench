@@ -10,7 +10,40 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ubench-checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.22.0
+      - name: Locate pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-11-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ runner.arch }}-11-
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm docs:check
+      - run: pnpm check
+      - run: pnpm format:check
+      - run: pnpm i18n:check
+
   build:
     strategy:
       fail-fast: false
@@ -50,10 +83,11 @@ jobs:
             crates/ubenchd-local -> target
           cache-bin: false
       - run: pnpm install --frozen-lockfile
-      - name: Check formatting
-        run: pnpm format:check
       - run: cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked
-      - run: pnpm docs:check
       - run: pnpm test
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - run: node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle -- --locked
+      - name: Build the desktop app
+        shell: bash
+        run: |
+          node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle \
+            --config '{"build":{"beforeBuildCommand":"pnpm exec vite build"}}' -- --locked

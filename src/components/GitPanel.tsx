@@ -1730,6 +1730,7 @@ function GitPanelContent({
   return (
     <aside
       className={comparison ? "git-panel git-comparison-view" : "git-panel"}
+      data-branch-tree={(!changesOnly && !comparison) || undefined}
       data-diff-focused={(!!selection && diffFocused && !expanded) || undefined}
       aria-label={tx("Git 面板")}
       onKeyDownCapture={diffShortcut}

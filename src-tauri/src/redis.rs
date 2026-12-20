@@ -508,7 +508,7 @@ impl Connection {
                     }
                 };
                 let mut entries = Vec::new();
-                for (key, values) in keys.iter().zip(metadata.chunks_exact(2)) {
+                for (key, values) in keys.iter().zip(metadata.as_chunks::<2>().0) {
                     entries.push(serde_json::json!({"key": blob(key,4096), "kind": redis::from_redis_value::<String>(values[0].clone())?, "ttl": redis::from_redis_value::<i64>(values[1].clone())?}));
                 }
                 Ok(serde_json::json!({"cursor":next,"entries":entries}))
@@ -777,7 +777,7 @@ impl Connection {
                 if !exists {
                     bail!("REDIS_KEY_MISSING");
                 }
-                let mut command = match action.as_str() {
+                let command = match action.as_str() {
                     "delete" => {
                         let mut cmd = redis::cmd("UNLINK");
                         cmd.arg(&key);
@@ -811,7 +811,7 @@ impl Connection {
                     }
                     _ => bail!("REDIS_COMMAND_BLOCKED"),
                 };
-                let value = self.query(&mut wire, &mut command, true).await?;
+                let value = self.query(&mut wire, &command, true).await?;
                 if action == "rename" && redis::from_redis_value::<i64>(value)? == 0 {
                     bail!("REDIS_NAME_EXISTS");
                 }
@@ -1186,10 +1186,11 @@ impl CollectionChange {
         if self.action != "delete" && self.value.is_none() {
             bail!("REDIS_INPUT_LIMIT");
         }
-        if self.kind == "zset" && self.action != "delete" {
-            if !self.score.as_deref().is_some_and(valid_score) {
-                bail!("REDIS_INVALID_SCORE");
-            }
+        if self.kind == "zset"
+            && self.action != "delete"
+            && !self.score.as_deref().is_some_and(valid_score)
+        {
+            bail!("REDIS_INVALID_SCORE");
         }
         let decode = |value: Option<&str>| -> Result<Vec<u8>> {
             let value = value.unwrap_or("");

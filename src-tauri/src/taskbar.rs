@@ -193,7 +193,7 @@ fn menu_text(value: &str) -> String {
         .replace('&', "&&")
 }
 
-fn state_label<'a>(state: TaskState, labels: &'a Labels) -> &'a str {
+fn state_label(state: TaskState, labels: &Labels) -> &str {
     match state {
         TaskState::Working => &labels.working,
         TaskState::Waiting => &labels.needs_you,
@@ -725,15 +725,24 @@ mod tests {
                 let image = icon(status, light);
                 assert_eq!((image.width(), image.height()), (32, 32));
                 assert_eq!(image.rgba()[3], 0);
-                assert!(image.rgba().chunks_exact(4).any(|pixel| pixel[3] == 255));
+                assert!(image
+                    .rgba()
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] == 255));
                 #[cfg(target_os = "macos")]
                 assert!(image
                     .rgba()
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|pixel| pixel[..3] == [0; 3]));
                 image
                     .rgba()
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|pixel| pixel[3] >= 128)
                     .collect::<Vec<_>>()
             })
@@ -772,7 +781,9 @@ mod tests {
                 let has_opaque_color = |rgb| {
                     image
                         .rgba()
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .any(|pixel| pixel[3] == 255 && pixel[..3] == rgb)
                 };
                 assert!(has_opaque_color(ink));

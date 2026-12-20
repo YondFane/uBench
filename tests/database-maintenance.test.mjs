@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { resolve, delimiter } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -30,7 +31,7 @@ test(
           "-cp",
           [
             resolve("components/database/engine.jar"),
-            resolve("components/database/target/mysql.jar"),
+            process.env.UTERM_MYSQL_DRIVER || resolve("components/database/target/mysql.jar"),
           ].join(delimiter),
           "DatabaseBridge",
         ],
@@ -45,7 +46,9 @@ test(
         pending.delete(value.id);
       });
       return {
+        ready: once(child, "spawn"),
         async request(value) {
+          if (!child.pid || !child.stdin.writable) throw Error("Database worker unavailable");
           return await new Promise((resolve, reject) => {
             const sequence = ++id;
             const timer = setTimeout(() => {
@@ -73,12 +76,13 @@ test(
     const extra = "`" + database + "`.`" + name + "_extra`";
     const ok = async (worker, request) => {
       const reply = await worker.request(request);
-      assert.equal(reply.error, null, JSON.stringify(request));
+      assert.equal(reply.error, null, request.op);
       return reply.result;
     };
     const query = (sql) => ok(primary, { op: "query", sql });
     const table = () => ok(primary, { op: "table", ...target });
     try {
+      await Promise.all([primary.ready, observer.ready]);
       for (const client of [primary, observer])
         await ok(client, {
           op: "connect",

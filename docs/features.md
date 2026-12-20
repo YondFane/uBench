@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # uBench feature guide
@@ -1420,12 +1420,15 @@ Connected, busy or dirty profiles cannot be edited or removed.
 
 #### Redis connection and write checks
 
+- Linux tests with temporary Redis servers covered authenticated connections, TTL, concurrent edits,
+  binary values, collection operations, TLS trust and server name checks. Run
+  `pnpm test:services redis` to repeat them.
+
 - On a temporary Redis server, command statistics confirmed a single `LRANGE` for the last 200
   members of a 10,000-member list. Tests also cover stale pages, expired keys, duplicate values and
   binary data.
 
-- Validation: all six Redis-specific backend tests pass on macOS, including four opt-in real Redis
-  tests executed by `pnpm test:redis`. They cover authentication, binary values, DB isolation, SCAN,
+- On macOS, `pnpm test:redis` covered authentication, binary values, DB isolation, SCAN,
   collections, permissions, TTL retention, conflicting concurrent saves, name collisions,
   large-value limits, trusted/untrusted TLS and incorrect certificate names.
 
@@ -1437,8 +1440,8 @@ Connected, busy or dirty profiles cannot be edited or removed.
 - Isolated native QA (`sh.uterm.desktop.qa.redis`) with loopback Redis 8.8 and OpenSSH verifies
   direct/TLS/SSH connections, Keychain save/read, Chinese String editing, Hash-field editing,
   conflict retention, draft discard/reload, the exit guard and tunnel cleanup. Windows
-  runtime/Credential Manager, Linux server runtime, Redis 6/7, external cloud services and
-  credentialed ProxyJump remain unverified.
+  runtime/Credential Manager, Linux desktop end-to-end checks, Redis 6/7, external cloud services
+  and credentialed ProxyJump remain unverified.
 
 #### Binary-preview checks
 
@@ -2350,10 +2353,11 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
-With 300 or more displayed diff lines, dragging the sidebar, inspector or bottom panel previews the
-new panel size while the code keeps its current layout. Dragging the divider between code columns
-previews its position. Release the pointer to reflow the code. A large file can take a moment to
-wrap at the new width.
+With 300 or more displayed diff lines, dragging the sidebar or inspector moves a guide. Release the
+pointer to apply the width. Canceling a drag restores the original width. The bottom panel previews
+its height and the code divider previews its position. In a wrapped linked diff, browsers that
+support deferred layout measure rows as they approach the viewport. The scrollbar may adjust as a
+result. A selection spanning multiple lines within one code column copies as plain text.
 
 Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar or
 Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and change
@@ -2377,8 +2381,16 @@ remains resizable in central display mode.
 
 - In Linux Chromium, a simulated 2,000-line TypeScript comparison was resized using the sidebar,
   inspector, bottom Git panel and diff divider. None of those drags measured individual text or
-  table rows during pointer movement. Tests cover cancellation, horizontal scroll limits and
-  remeasurement after font and wrapping changes. Native Windows and macOS timing is unverified.
+  table rows during pointer movement. Tests cover release, cancellation and lost pointer capture on
+  both sides, horizontal scroll limits and remeasurement after font and wrapping changes. A Linux
+  Tauri window preserved the last row at 1,100 and 760 pixels. A 1,967-line selection copied to the
+  system clipboard without missing lines.
+
+- [Native desktop checks](https://github.com/YondFane/uBench/actions/runs/50608130848) use optimized
+  instrumented builds on Windows Server 2025 x64 and macOS 15 ARM64. Each run compares generated
+  80-line and 2,000-line TypeScript files. The checks measure movement and the first two frames
+  after release separately. They check linked scrolling, selection and font changes. System
+  clipboard and high-DPI acceptance on those platforms remain manual.
 
 - Linux Chromium with simulated Git responses verified extension groups, TypeScript, Java and SQL
   highlighting, all three diff layouts in dark and light themes, and narrow headers in Chinese and
@@ -5973,8 +5985,8 @@ publication; native platform acceptance remains as recorded below.
 
 - `.editorconfig` aligns editor defaults with the formatters: UTF-8, LF, two-space indentation, four
   spaces for Rust/Java and CRLF for Windows batch files; Markdown keeps intentional trailing spaces.
-  PR/branch CI and stable-release builds run the complete `pnpm format:check` on macOS and Windows
-  after frozen dependency installation and before tests/desktop compilation.
+  Shared Linux jobs run `pnpm format:check` after installing locked dependencies for pull requests,
+  branch checks and stable releases. Windows and macOS retain platform tests and desktop builds.
 
 - Windows validation passes the full formatting check, workflow/Markdown formatting and ten existing
   packaging/release-helper regressions. Workflow parsing verifies the unconditional check order and
@@ -6626,6 +6638,14 @@ remain strings and binary is Base64.
 - Development JDKs, Cargo targets, test databases and node_modules never enter installers.
 
 ### Database validation
+
+#### Java and MySQL checks on Linux
+
+The bundled worker passed composite-key pagination, SQL guard and JSON checks with JDK 21. A
+disposable MySQL 8.4 database verified direct and authenticated SOCKS connections. Independent
+sessions confirmed that pending edits stay private, committed edits become visible, stale edits fail
+and a failed batch rolls back to its savepoint. The fixture used a generated database and
+credentials. These checks do not cover other database engines.
 
 #### Connection dialog checks
 

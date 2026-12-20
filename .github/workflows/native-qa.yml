@@ -1,0 +1,82 @@
+name: Native diff resize QA
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 4 * * 1"
+  push:
+    branches: ["qa/native-diff-*"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            rust: aarch64-apple-darwin
+          - os: windows-latest
+            rust: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.22.0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-${{ matrix.os }}-${{ runner.arch }}
+          workspaces: |
+            src-tauri -> target
+            crates/ubenchd-local -> target
+          cache-bin: false
+          save-if: false
+      - name: Run the isolated desktop app with a local Git sample
+        run: python3 qa/native/run.py '${{ matrix.rust }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diff-qa-${{ matrix.os }}
+          path: qa-results/
+          if-no-files-found: error
+
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/ubenchd-local -> target
+          cache-bin: false
+      - name: Check command diagnostics and host responsiveness
+        run: |
+          set -euo pipefail
+          host=(cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked --lib)
+          "${host[@]}" cli_probe_reports_launch_and_early_exit_separately -- --nocapture
+          for mode in focused parallel; do
+            for round in {1..10}; do
+              echo "Host check $mode $round"
+              if [[ "$mode" == focused ]]; then
+                "${host[@]}" slow_agent_startup_keeps_host_requests_responsive -- --nocapture
+              else
+                "${host[@]}" -- --test-threads=4
+              fi
+            done
+          done

@@ -120,7 +120,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const headerWidth = () => shell().style.getPropertyValue("--sidebar-header-width");
     const expandedHeaderWidth = headerWidth();
     const add = header.querySelector(".sidebar-add");
-    const width = () => Number.parseFloat(shell().style.getPropertyValue("--sidebar-width"));
+    const width = () => Number.parseFloat(shell().style.gridTemplateColumns);
     const click = (selector) => act(async () => document.querySelector(selector).click());
     const rail = (name) => `.sidebar-rail-button[aria-label="${name}"]`;
     const checkCategory = (name, expanded) => {

@@ -212,6 +212,10 @@ releases. Follow [AGENTS.md](AGENTS.md) and the [documentation writing rules](do
 when contributing. Use the project's Prettier/rustfmt and run `pnpm format` and `pnpm format:check`
 before committing.
 
+The development guide covers `pnpm test:services java`, `pnpm test:services mysql`,
+`pnpm test:services redis`, `pnpm check:clippy` and `pnpm report:bundle`. The native startup and
+resize workflow uses the probes in `qa/native/` on disposable Windows and macOS runners.
+
 The repository skills cover [commits and pushes](.agents/skills/ubench-commit/SKILL.md) and
 [stable releases](.agents/skills/ubench-release/SKILL.md).
 

@@ -25,11 +25,16 @@ test("large diffs preview panel drags and reuse row positions and column widths 
   let rowReads = 0,
     textReads = 0,
     width = 400,
+    paneHeight = 300,
     height = 6400;
   const { prototype } = window.HTMLElement;
   prototype.setPointerCapture = () => {};
   prototype.getBoundingClientRect = function () {
-    if (this.tagName === "TR") rowReads++;
+    if (this.tagName === "TR") {
+      rowReads++;
+      const row = Number(this.dataset.testRow ?? 0);
+      return new window.DOMRect(0, row * 20 + (row ? height - 6400 : 0), width, 20);
+    }
     if (this.tagName === "CODE") {
       textReads++;
       return new window.DOMRect(0, 0, this.textContent.length * 10, 20);
@@ -44,6 +49,7 @@ test("large diffs preview panel drags and reuse row positions and column widths 
       return 800;
     },
   });
+  window.SVGElement.prototype.getBoundingClientRect = () => new window.DOMRect(0, 0, 0, paneHeight);
   const server = await createTestServer();
   const { GitDiffContent } = await server.ssrLoadModule("/src/components/GitDiffContent.tsx");
   const { parseGitDiff, linkedDiffLayout } = await server.ssrLoadModule("/src/lib/git-diff.ts");
@@ -132,6 +138,55 @@ test("large diffs preview panel drags and reuse row positions and column widths 
     width = 260;
     await resize();
     assert.ok(rowReads >= 640);
+    const panes = [...view.querySelectorAll(".git-linked-pane")];
+    for (const pane of panes) {
+      pane.querySelectorAll("tr").forEach((row, index) => {
+        row.dataset.testRow = String(index);
+      });
+      Object.defineProperty(pane, "clientHeight", { get: () => paneHeight });
+    }
+    const selected = panes[0].querySelectorAll(".git-diff-text");
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.setStartBefore(selected[2]);
+    range.setEndAfter(selected[280]);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // jsdom does not serialize visual line breaks in table selections.
+    // jsdom 不会将表格选区的视觉换行序列化。
+    const text = Array.from(selected)
+      .slice(2, 281)
+      .map((line) => line.textContent)
+      .join("\n");
+    selection.toString = () => text;
+    const copy = new window.Event("copy", { bubbles: true, cancelable: true });
+    const clipboard = new Map();
+    Object.defineProperty(copy, "clipboardData", {
+      value: { setData: (key, value) => clipboard.set(key, value) },
+    });
+    selected[2].dispatchEvent(copy);
+    assert.equal(clipboard.get("text/plain"), text);
+    assert.equal(copy.defaultPrevented, true);
+    selection.removeAllRanges();
+
+    height = 6400;
+    await resize();
+    const scroll = async (top) =>
+      act(async () => {
+        panes[0].scrollTop = top;
+        panes[0].dispatchEvent(new window.Event("scroll"));
+      });
+    await scroll(405);
+    height += 90;
+    await resize();
+    assert.equal(panes[0].scrollTop, 495);
+    await scroll(height - 300);
+    paneHeight = 200;
+    height += 180;
+    await resize();
+    // jsdom does not clamp scrollTop to the viewport.
+    // jsdom 不会将 scrollTop 限制在视口范围内。
+    for (const pane of panes) assert.ok(pane.scrollTop >= height - paneHeight);
   } finally {
     await act(async () => root.unmount());
     assert.equal(observers.size, 0);

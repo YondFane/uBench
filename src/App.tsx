@@ -55,19 +55,13 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { sessionSyncErrorMessage } from "./lib/session-sync";
 import type { CSSProperties } from "react";
-import {
-  defaultInspectorRatio,
-  hasInspectorContent,
-  inspectorLayout,
-  inspectorDragLayout,
-} from "./lib/inspector-layout";
+import { hasInspectorContent } from "./lib/inspector-layout";
 import { CommandPalette } from "./components/CommandPalette";
 import { useUpdates } from "./lib/useUpdates";
 import { BreakReminder } from "./components/BreakReminder";
@@ -170,9 +164,9 @@ import type {
   SshTarget,
 } from "./lib/workspace";
 
-import { sidebarLayout, workspaceBarSize } from "./lib/sidebar-layout";
+import { workspaceBarSize, workspaceColumns } from "./lib/sidebar-layout";
+import { usePanelResize } from "./components/usePanelResize";
 
-const defaultSidebarWidth = 248;
 type UnlockRequest = { status: "confirm_unlock"; token: string; path: string; orca: boolean };
 type WorktreeDeletion =
   | UnlockRequest
@@ -278,18 +272,7 @@ export function App() {
     }
     setActiveRun((previous) => (previous?.key === key ? null : previous));
   }
-  const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(defaultSidebarWidth);
-  const sidebarDrag = useRef<{
-    x: number;
-    width: number;
-    restoreWidth: number;
-    wasVisible: boolean;
-    nextWidth: number;
-    expanded: boolean;
-    collapse?: boolean;
-  } | null>(null);
   const [inspectorCollapseHint, setInspectorCollapseHint] = useState(false);
-  const [resizingSidebar, setResizingSidebar] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const [gitPreview, setGitPreview] = useState(false);
   const [gitDockOpen, setGitDockOpen] = useState(false);
@@ -312,288 +295,6 @@ export function App() {
   const [gitDiffTarget, setGitDiffTarget] = useState<HTMLDivElement | null>(null);
   const shellElement = useRef<HTMLDivElement>(null);
   const toolbarElement = useRef<HTMLElement>(null);
-  const [shellWidth, setShellWidth] = useState(window.innerWidth);
-  const [inspectorRatio, setInspectorRatio] = useState(defaultInspectorRatio);
-  const [resizingInspector, setResizingInspector] = useState(false);
-  const inspectorDrag = useRef<{
-    x: number;
-    width: number;
-    ratio: number;
-    collapse?: boolean;
-  } | null>(null);
-  const panelPreview = useRef<(() => void) | null>(null);
-  const panelFrame = useRef<number | undefined>(undefined);
-  useLayoutEffect(() => {
-    // Preserve the live preview when task activity causes an unrelated render.
-    // 任务活动触发无关渲染时，保留拖动中的实时预览。
-    panelPreview.current?.();
-  });
-  useEffect(
-    () => () => {
-      if (panelFrame.current !== undefined) window.cancelAnimationFrame(panelFrame.current);
-    },
-    [],
-  );
-  useLayoutEffect(() => {
-    const shell = shellElement.current;
-    const toolbar = toolbarElement.current;
-    if (!shell || !toolbar) return;
-    const updateToolbarHeight = () => {
-      shell.style.setProperty(
-        "--workspace-header-height",
-        `${toolbar.getBoundingClientRect().height}px`,
-      );
-    };
-    updateToolbarHeight();
-    const observer = new ResizeObserver(() => {
-      setShellWidth(shell.clientWidth);
-      updateToolbarHeight();
-    });
-    observer.observe(shell);
-    observer.observe(toolbar);
-    return () => observer.disconnect();
-  }, []);
-  const sidebarSize = sidebarLayout(shellWidth, requestedSidebarWidth);
-  const sidebarWidth = sidebarVisible ? sidebarSize.width : sidebarSize.minimum;
-  function applyPanelLayout(width: number, ratio: number) {
-    const shell = shellElement.current;
-    if (!shell) return;
-    const inspector = inspectorLayout(shellWidth - width - workspaceBarSize, ratio, gitOpen);
-    shell.style.setProperty("--sidebar-width", `${width}px`);
-    shell.style.setProperty("--inspector-width", `${inspector.width}px`);
-    shell
-      .querySelector(".sidebar-resizer")
-      ?.setAttribute("aria-valuenow", String(Math.round(width)));
-    const separator = shell.querySelector(".inspector-resizer");
-    separator?.setAttribute("aria-valuenow", String(Math.round(inspector.ratio * 100)));
-    separator?.setAttribute(
-      "aria-valuemin",
-      String(Math.round((inspector.minimum / inspector.available) * 100)),
-    );
-    separator?.setAttribute(
-      "aria-valuemax",
-      String(Math.round((inspector.maximum / inspector.available) * 100)),
-    );
-  }
-  function previewPanelLayout(
-    width: number,
-    ratio: number,
-    panel: "sidebar" | "inspector",
-    collapse: boolean,
-  ) {
-    // Move the dividers once per frame without rendering every session on each pointer event.
-    // 每帧仅移动一次分隔条，避免每次指针事件都重新渲染所有会话。
-    panelPreview.current = () => {
-      applyPanelLayout(width, ratio);
-      shellElement.current?.toggleAttribute(`data-${panel}-snap`, collapse);
-    };
-    if (panelFrame.current !== undefined) return;
-    panelFrame.current = window.requestAnimationFrame(() => {
-      panelFrame.current = undefined;
-      panelPreview.current?.();
-    });
-  }
-  function clearPanelPreview() {
-    if (panelFrame.current !== undefined) window.cancelAnimationFrame(panelFrame.current);
-    panelFrame.current = undefined;
-    panelPreview.current = null;
-    // Restore React's committed values before handing layout ownership back to it.
-    // 交回布局控制权前，先恢复 React 已提交的值。
-    applyPanelLayout(sidebarWidth, inspectorRatio);
-    shellElement.current?.removeAttribute("data-sidebar-snap");
-    shellElement.current?.removeAttribute("data-inspector-snap");
-  }
-  function moveSidebarDivider(clientX: number) {
-    const drag = sidebarDrag.current;
-    if (!drag) return;
-    const next = sidebarLayout(shellWidth, drag.width + clientX - drag.x);
-    drag.collapse = next.hidden;
-    drag.nextWidth = next.width;
-    if (!next.hidden && !drag.expanded) {
-      drag.expanded = true;
-      setSidebarVisible(true);
-    }
-    previewPanelLayout(next.width, inspectorRatio, "sidebar", next.hidden);
-  }
-  function cancelSidebarResize() {
-    const drag = sidebarDrag.current;
-    if (!drag) return;
-    clearPanelPreview();
-    setRequestedSidebarWidth(drag.restoreWidth);
-    setSidebarVisible(drag.wasVisible);
-    sidebarDrag.current = null;
-    setResizingSidebar(false);
-  }
-  function moveInspectorDivider(clientX: number) {
-    const drag = inspectorDrag.current;
-    if (!drag) return;
-    const next = inspectorDragLayout(
-      inspectorSize.available,
-      drag.width - (clientX - drag.x),
-      gitOpen,
-    );
-    drag.collapse = next.hidden;
-    drag.ratio = next.ratio;
-    previewPanelLayout(sidebarWidth, next.ratio, "inspector", next.hidden);
-  }
-  function cancelInspectorResize() {
-    const drag = inspectorDrag.current;
-    if (!drag) return;
-    clearPanelPreview();
-    setInspectorRatio(drag.ratio);
-    inspectorDrag.current = null;
-    setResizingInspector(false);
-  }
-  function resizeSidebar(width: number) {
-    if (sidebarDrag.current) {
-      clearPanelPreview();
-      sidebarDrag.current = null;
-      setResizingSidebar(false);
-    }
-    const next = sidebarLayout(shellWidth, width);
-    if (next.hidden) {
-      setSidebarVisible(false);
-    } else {
-      setRequestedSidebarWidth(next.width);
-      setSidebarVisible(true);
-    }
-  }
-  const sidebarResizeHandle = (
-    <div
-      className="sidebar-resizer"
-      role="separator"
-      tabIndex={0}
-      aria-label={tx("调整左侧栏宽度")}
-      aria-orientation="vertical"
-      aria-valuemin={sidebarSize.minimum}
-      aria-valuemax={Math.round(sidebarSize.maximum)}
-      aria-valuenow={Math.round(sidebarWidth)}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        sidebarDrag.current = {
-          x: event.clientX,
-          width: sidebarWidth,
-          restoreWidth: sidebarSize.width,
-          wasVisible: sidebarVisible,
-          nextWidth: sidebarSize.width,
-          expanded: sidebarVisible,
-        };
-        setResizingSidebar(true);
-      }}
-      onPointerMove={(event) => {
-        moveSidebarDivider(event.clientX);
-      }}
-      onPointerUp={(event) => {
-        if (!sidebarDrag.current) return;
-        moveSidebarDivider(event.clientX);
-        const drag = sidebarDrag.current;
-        clearPanelPreview();
-        if (drag.collapse) {
-          setRequestedSidebarWidth(drag.restoreWidth);
-          setSidebarVisible(false);
-        } else setRequestedSidebarWidth(drag.nextWidth);
-        sidebarDrag.current = null;
-        setResizingSidebar(false);
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          event.currentTarget.releasePointerCapture(event.pointerId);
-      }}
-      onLostPointerCapture={cancelSidebarResize}
-      onPointerCancel={cancelSidebarResize}
-      onDoubleClick={() => resizeSidebar(defaultSidebarWidth)}
-      onKeyDown={(event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
-        event.preventDefault();
-        resizeSidebar(
-          event.key === "Home"
-            ? sidebarSize.collapseWidth
-            : event.key === "End"
-              ? sidebarSize.maximum
-              : event.key === "Enter"
-                ? defaultSidebarWidth
-                : !sidebarVisible && event.key === "ArrowRight"
-                  ? sidebarSize.collapseWidth + 24
-                  : (sidebarDrag.current?.nextWidth ?? sidebarWidth) +
-                    (event.key === "ArrowLeft" ? -24 : 24),
-        );
-      }}
-    />
-  );
-  const inspectorSize = inspectorLayout(
-    shellWidth - sidebarWidth - workspaceBarSize,
-    inspectorRatio,
-    gitOpen,
-  );
-  const resizeHandle = (
-    <div
-      className="inspector-resizer"
-      role="separator"
-      aria-label={tx("调整工具面板宽度")}
-      aria-orientation="vertical"
-      tabIndex={0}
-      aria-valuemin={Math.round((inspectorSize.minimum / inspectorSize.available) * 100)}
-      aria-valuemax={Math.round((inspectorSize.maximum / inspectorSize.available) * 100)}
-      aria-valuenow={Math.round(inspectorSize.ratio * 100)}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        inspectorDrag.current = {
-          x: event.clientX,
-          width: inspectorSize.width,
-          ratio: inspectorSize.ratio,
-        };
-        setResizingInspector(true);
-      }}
-      onPointerMove={(event) => {
-        moveInspectorDivider(event.clientX);
-      }}
-      onPointerUp={(event) => {
-        if (!inspectorDrag.current) return;
-        moveInspectorDivider(event.clientX);
-        const drag = inspectorDrag.current;
-        clearPanelPreview();
-        if (drag.collapse) {
-          setInspectorRatio(drag.width / inspectorSize.available);
-          if (inspectorVisible) {
-            toggleInspector();
-            setInspectorCollapseHint(true);
-          }
-        } else setInspectorRatio(drag.ratio);
-        inspectorDrag.current = null;
-        setResizingInspector(false);
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          event.currentTarget.releasePointerCapture(event.pointerId);
-      }}
-      onLostPointerCapture={cancelInspectorResize}
-      onDoubleClick={() => {
-        cancelInspectorResize();
-        setInspectorRatio(defaultInspectorRatio);
-      }}
-      onPointerCancel={cancelInspectorResize}
-      onKeyDown={(event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
-        event.preventDefault();
-        const currentSize = inspectorDrag.current
-          ? inspectorLayout(inspectorSize.available, inspectorDrag.current.ratio, gitOpen)
-          : inspectorSize;
-        cancelInspectorResize();
-        const width =
-          event.key === "Home"
-            ? inspectorSize.minimum
-            : event.key === "End"
-              ? inspectorSize.maximum
-              : event.key === "Enter"
-                ? inspectorSize.available * defaultInspectorRatio
-                : currentSize.width + (event.key === "ArrowLeft" ? 16 : -16);
-        setInspectorRatio(
-          inspectorLayout(inspectorSize.available, width / inspectorSize.available, gitOpen).ratio,
-        );
-      }}
-    />
-  );
-
   const transfers = useSyncExternalStore(subscribeTransfers, transferSnapshot);
   const redisStatuses = useSyncExternalStore(subscribeRedis, redisSnapshot);
   const databaseStatuses = useSyncExternalStore(subscribeDatabase, databaseSnapshot);
@@ -3071,15 +2772,39 @@ export function App() {
     binding(settings, "search", runtime?.platform === "macos"),
     runtime?.platform === "macos",
   );
-  const sidebarHeaderWidth =
-    sidebarLayout(shellWidth, defaultSidebarWidth).width - workspaceBarSize;
+  const {
+    sidebarWidth,
+    sidebarHeaderWidth,
+    inspectorWidth,
+    resizingSidebar,
+    resizingInspector,
+    sidebarResizeHandle,
+    resizeHandle,
+    resizeGuide,
+  } = usePanelResize({
+    shellElement,
+    toolbarElement,
+    gitOpen,
+    sidebarVisible,
+    setSidebarVisible,
+    inspectorVisible,
+    showToolRail,
+    onCollapseInspector: () => {
+      if (!inspectorVisible) return;
+      toggleInspector();
+      setInspectorCollapseHint(true);
+    },
+  });
   return (
     <div
       ref={shellElement}
       style={
         {
-          "--inspector-width": `${inspectorSize.width}px`,
-          "--sidebar-width": `${agentConfig.active ? sidebarSize.minimum : sidebarWidth}px`,
+          gridTemplateColumns: workspaceColumns(
+            agentConfig.active ? workspaceBarSize : sidebarWidth,
+            inspectorVisible ? inspectorWidth : null,
+            showToolRail,
+          ),
           "--sidebar-header-width": `${sidebarHeaderWidth}px`,
           "--workspace-bar-size": `${workspaceBarSize}px`,
         } as CSSProperties
@@ -3095,6 +2820,7 @@ export function App() {
       data-expanded-inspector={(inspectorVisible && gitWorkingDiffActive) || undefined}
       className={`app-shell${runtime?.platform === "macos" ? " platform-macos" : ""}${inspectorVisible ? " with-inspector" : ""}${inspectorVisible && (activeSsh ? sshFilesOpen : filesOpen || directoryOpen) ? " with-files" : ""}`}
     >
+      {resizeGuide}
       <BreakReminder />
       {agentConfig.exitPrompt && (
         <Suspense>

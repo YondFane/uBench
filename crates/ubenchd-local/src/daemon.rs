@@ -1800,22 +1800,17 @@ mod tests {
             .join(uuid::Uuid::new_v4().to_string());
         let directory = root.join("host");
         std::fs::create_dir_all(&directory).unwrap();
-        let ready = root.join("ready");
         #[cfg(windows)]
         let program = {
             let path = root.join("codex.cmd");
-            std::fs::write(&path, "@echo off\r\nif \"%1\"==\"--help\" (\r\n echo ready>\"%~dp0ready\"\r\n ping -n 6 127.0.0.1 >nul\r\n)\r\nexit /b 0\r\n").unwrap();
+            std::fs::write(&path, "@exit /b 0\r\n").unwrap();
             path
         };
         #[cfg(unix)]
         let program = {
             use std::os::unix::fs::PermissionsExt;
             let path = root.join("codex");
-            std::fs::write(
-                &path,
-                "#!/bin/sh\nif [ \"$1\" = --help ]; then\n : > \"${0%/*}/ready\"\n sleep 5\nfi\n",
-            )
-            .unwrap();
+            std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
             path
         };
@@ -1840,7 +1835,18 @@ mod tests {
         });
         let starting = host.clone();
         let work = root.clone();
+        let (started, ready) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let start = Instant::now();
         let task = std::thread::spawn(move || {
+            crate::activity_bridge::PAUSE_PROBE.with(|slot| {
+                slot.replace(Some(Box::new(move || {
+                    started.send(()).unwrap();
+                    paused
+                        .recv_timeout(Duration::from_secs(10))
+                        .expect("resume probe");
+                })));
+            });
             starting.open_session(
                 SessionSpec {
                     id: "slow".into(),
@@ -1856,11 +1862,14 @@ mod tests {
                 None,
             )
         });
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !ready.exists() {
-            assert!(Instant::now() < deadline, "CLI probe did not start");
-            std::thread::sleep(Duration::from_millis(10));
+        if let Err(error) = ready.recv_timeout(Duration::from_secs(10)) {
+            panic!(
+                "session did not reach probe after {:?}: {error}",
+                start.elapsed()
+            );
         }
+        eprintln!("session reached probe after {:?}", start.elapsed());
+        let status_start = Instant::now();
         let reading = host.clone();
         let (sent, received) = mpsc::channel();
         let reader = std::thread::spawn(move || {
@@ -1868,6 +1877,8 @@ mod tests {
                 .unwrap();
         });
         let responsive = received.recv_timeout(Duration::from_secs(1));
+        let elapsed = status_start.elapsed();
+        resume.send(()).unwrap();
         let entry = task.join().unwrap().unwrap();
         host.dispatch(Operation::Close {
             id: "slow".into(),
@@ -1875,7 +1886,8 @@ mod tests {
         })
         .unwrap();
         reader.join().unwrap();
-        assert_eq!(responsive.ok(), Some(true));
+        let _ = std::fs::remove_dir_all(root);
+        assert_eq!(responsive, Ok(true), "HostStatus after {elapsed:?}");
     }
 
     #[test]

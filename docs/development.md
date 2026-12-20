@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # uBench development guide
@@ -63,9 +63,11 @@ verify them. The check covers frontend source, tests, scripts, website files, ro
 JSON/TypeScript/HTML, desktop JSON configuration and Rust sources under both Cargo manifests. Format
 changed Markdown separately as described in the [documentation writing rules](writing-rules.md).
 
-The PR/branch workflow runs `pnpm format:check` on its macOS and Windows jobs. The stable-release
-workflow runs it in the shared Linux checks job. Both install dependencies with the frozen lockfile
-first. A formatting failure blocks the corresponding workflow.
+Pull requests to `release` and pushes to that branch run shared Linux checks for documentation,
+types, formatting and localization. Windows and macOS still run the JavaScript and Rust suites and
+build the desktop app. A new push to the same pull request cancels its older run. Branch builds and
+stable releases run independently. The stable-release workflow also checks formatting on Linux after
+installing locked dependencies.
 
 ### CI dependency caches
 
@@ -218,16 +220,47 @@ tests using development-only `jsdom`; desktop APIs and canvas renderers are mock
 For an isolated settings preview, run `pnpm dev --port 1422` and open `/tests/i18n-preview.html`. It
 uses mock desktop data and separate browser-origin settings, not live sessions.
 
-Run Redis integration tests separately with `pnpm test:redis`; they require TLS-enabled
-`redis-server` and `openssl` on PATH. Tests start temporary loopback servers and do not access
-existing databases.
+### Service tests
 
-Ordinary `pnpm test:backend` marks four real-server tests ignored and runs the Redis-independent
-budget/timeout tests; complete validation requires both commands. The app does not require these
-test programs.
+The Java and MySQL checks use the checked-in JDBC worker. The database and Redis workflow runs them
+for relevant changes to `release` and pull requests, on a weekly schedule and on manual dispatch. A
+missing dependency or skipped required probe fails the job.
+
+- `pnpm test:services java` checks composite-key pagination, SQL guards and JSON with a JDK on PATH.
+  CI uses JDK 21.
+- `pnpm test:services mysql` requires Docker, curl and Java. It verifies the catalogued driver, runs
+  a pinned MySQL 8.4 image on a random loopback port with a fresh database and credentials, then
+  removes the container and volumes. It checks direct and authenticated SOCKS connections,
+  isolation, rollback, savepoints, stale edits and commits. The runner supplies its own connection
+  settings.
+- `pnpm test:services redis` runs the opt-in local server suite with a TLS-enabled `redis-server`
+  and `openssl` on PATH. The servers use temporary loopback ports. `pnpm test:backend` covers the
+  offline checks and skips the live service suite. `pnpm test:redis` runs both sets of Redis checks.
+- `pnpm check:clippy` checks both workspaces against per-file and per-lint limits on Linux with Rust
+  1.99.1 and Clippy. Inspect any new diagnostic before changing a limit.
 
 The Redis client disables default optional features, TLS reuses rustls/ring, and credential access
 uses native system APIs.
+
+### Native resize and startup checks
+
+Once the workflow is on the default branch, run **Native diff resize QA** manually in Actions or use
+the weekly run. A `qa/native-diff-*` branch push also starts it. Use disposable hosted runners. The
+probe controls the pointer and builds an instrumented copy with a separate application identifier.
+The production entry points remain unchanged.
+
+Windows x64 and macOS ARM64 each use a generated Git repository, 80 and 2,000 changed TypeScript
+lines, linked and side-by-side comparisons, and wrapped linked views. Each group warms up in both
+directions and measures ten 60-pixel drags. Check `observations.jsonl` and `summary.md` in the job
+artifacts. Frame gaps cover movement. Release time ends at the second animation frame. Startup spans
+process launch to a visible, enabled Git button and two frames, using one fresh profile and four
+restarts. The probe also checks the final row after narrowing the viewport, the selection across
+1,967 lines and the linked position after resizing the font. The Windows host job repeats the
+response check in isolation and in the parallel suite.
+
+Run `pnpm report:bundle` for the entry chunk's bytes, gzip size, imports and pre-minification module
+lengths. Use native measurements alongside manual checks of selection, scrolling, focus and high-DPI
+displays.
 
 ## Packaging and releases
 
@@ -295,6 +328,7 @@ See [`ubench-commit`](../.agents/skills/ubench-commit/SKILL.md) for commits and 
 | `src-tauri/src/`         | Desktop commands and OS integration                                             |
 | `crates/ubenchd-local/`  | Local PTYs, replay and Agent hooks                                              |
 | `components/database/`   | Bundled JDBC worker source/JAR and pinned component catalog                     |
+| `qa/native/`             | Native pointer and startup probes for disposable CI runners                     |
 | `tests/`                 | Frontend and build-helper tests                                                 |
 | `scripts/`, `packaging/` | Build, release and documentation tools                                          |
 | `.github/workflows/`     | CI and releases                                                                 |

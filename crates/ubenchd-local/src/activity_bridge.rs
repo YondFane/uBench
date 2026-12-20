@@ -42,7 +42,37 @@ fn port() -> Result<u16> {
         .port())
 }
 
+#[cfg(test)]
+std::thread_local! {
+    // Only pause the session opener under test, even when other probes run in parallel.
+    // 即使有其他探针并行运行，也只暂停被测的会话启动线程。
+    pub(crate) static PAUSE_PROBE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn cli_help(program: &Path) -> Result<Option<String>> {
+    #[cfg(test)]
+    PAUSE_PROBE.with(|slot| {
+        if let Some(pause) = slot.take() {
+            pause();
+        }
+    });
+    Ok(match probe_help(program, Duration::from_secs(2))? {
+        HelpProbe::Output(output) => Some(output),
+        HelpProbe::Exited(status) => {
+            debug_assert!(!status.success());
+            None
+        }
+        HelpProbe::Timeout => None,
+    })
+}
+
+enum HelpProbe {
+    Output(String),
+    Exited(std::process::ExitStatus),
+    Timeout,
+}
+
+fn probe_help(program: &Path, timeout: Duration) -> Result<HelpProbe> {
     let (output, writer) = pipe()?;
     let mut command = crate::process::background_command(program, &["--help".into()]);
     command
@@ -58,18 +88,19 @@ fn cli_help(program: &Path) -> Result<Option<String>> {
             let _ = send.send(String::from_utf8_lossy(&bytes).into_owned());
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
-                return Ok(None);
+                return Ok(HelpProbe::Exited(status));
             }
             return Ok(receive
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .ok());
+                .map(HelpProbe::Output)
+                .unwrap_or(HelpProbe::Timeout));
         }
         if Instant::now() >= deadline {
-            return Ok(None);
+            return Ok(HelpProbe::Timeout);
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -778,6 +809,52 @@ impl OpenCodeState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_probe_reports_launch_and_early_exit_separately() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        #[cfg(windows)]
+        let programs = [
+            (
+                "ready.cmd",
+                "@echo off\r\nif \"%1\"==\"--help\" echo ready\r\nexit /b 0\r\n",
+            ),
+            ("failed.cmd", "@exit /b 7\r\n"),
+        ];
+        #[cfg(unix)]
+        let programs = [
+            ("ready", "#!/bin/sh\n[ \"$1\" = --help ] && echo ready\n"),
+            ("failed", "#!/bin/sh\nexit 7\n"),
+        ];
+        for (index, (file, script)) in programs.into_iter().enumerate() {
+            let path = root.join(file);
+            std::fs::write(&path, script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let start = Instant::now();
+            let outcome = match probe_help(&path, Duration::from_secs(10)) {
+                Err(error) => panic!(
+                    "probe launch or I/O error after {:?}: {:?}",
+                    start.elapsed(),
+                    error.downcast_ref::<std::io::Error>().map(|e| e.kind())
+                ),
+                Ok(HelpProbe::Timeout) => "timeout",
+                Ok(HelpProbe::Exited(status)) => {
+                    eprintln!("probe exited early ({status}) after {:?}", start.elapsed());
+                    "exited"
+                }
+                Ok(HelpProbe::Output(output)) if output.trim() == "ready" => "ready",
+                Ok(HelpProbe::Output(_)) => "missing marker",
+            };
+            eprintln!("probe {outcome} after {:?}", start.elapsed());
+            assert_eq!(outcome, ["ready", "exited"][index]);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn opencode_sse_authenticates_filters_children_and_keeps_failures_distinct() {

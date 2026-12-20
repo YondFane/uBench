@@ -121,7 +121,7 @@ fn parse(source: &str) -> Vec<MainClass> {
                         let boot = declaration
                             .windows(2)
                             .any(|pair| pair == ["@", "SpringBootApplication"])
-                            || declaration.iter().any(|v| *v == "SpringBootApplication")
+                            || declaration.contains(&"SpringBootApplication")
                                 && declaration.contains(&"@");
                         class = Some((
                             if package.is_empty() {

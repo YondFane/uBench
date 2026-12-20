@@ -156,7 +156,7 @@ for (const tunnel of [false, true])
           "-cp",
           [
             resolve("components/database/engine.jar"),
-            resolve("components/database/target/mysql.jar"),
+            process.env.UTERM_MYSQL_DRIVER || resolve("components/database/target/mysql.jar"),
           ].join(delimiter),
           "DatabaseBridge",
         ],
@@ -184,6 +184,7 @@ for (const tunnel of [false, true])
           child.stdin.write(JSON.stringify({ ...value, id }) + "\n");
         });
       try {
+        await once(child, "spawn");
         const connected = await request({
           op: "connect",
           config: {

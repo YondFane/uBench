@@ -1559,8 +1559,12 @@ select:focus-visible {
 .app-shell.with-inspector {
   grid-template-columns: 248px minmax(200px, 1fr) minmax(300px, 36vw);
 }
-.git-panel {
+/* WebKit restyles the descendants of a resized query container. Limit the query to panels with a branch tree.
+   WebKit 会在查询容器变宽或变窄时重新计算后代样式，仅带分支树的面板需要此查询。 */
+.git-panel[data-branch-tree] {
   container-type: inline-size;
+}
+.git-panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3590,18 +3594,6 @@ select:focus-visible {
   background: #8883;
 }
 
-/* Keep live grid dimensions local to the shell, except for the sidebar's dock clearance.
-   拖动时网格尺寸只在外壳内生效，侧栏仅继承需要为底部面板预留的高度。 */
-@property --sidebar-width {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 248px;
-}
-@property --inspector-width {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 300px;
-}
 @property --run-dock-requested-height {
   syntax: "*";
   inherits: false;
@@ -3612,11 +3604,7 @@ select:focus-visible {
   initial-value: 0px;
 }
 .app-shell.with-inspector {
-  grid-template-columns: var(--sidebar-width) minmax(320px, 1fr) var(--inspector-width);
   overflow-x: auto;
-}
-.app-shell.sidebar-hidden.with-inspector {
-  grid-template-columns: minmax(320px, 1fr) var(--inspector-width);
 }
 .app-shell.with-inspector > :is(.file-panel, .git-panel) {
   position: relative;
@@ -3693,12 +3681,17 @@ select:focus-visible {
   max-width: 100%;
 }
 .git-diff {
+  min-width: 0;
+}
+/* Only the toolbar depends on this query. Its content box excludes 8px padding on each side.
+   只有工具栏依赖此查询。内容区域不含左右各 8 像素内边距。 */
+.git-diff > header {
   container: git-diff / inline-size;
 }
 .git-diff-compact-action svg {
   display: none;
 }
-@container git-diff (max-width: 540px) {
+@container git-diff (max-width: 524px) {
   .git-diff-actions {
     gap: 2px;
   }
@@ -3855,6 +3848,12 @@ select:focus-visible {
   font: inherit;
   white-space: pre;
   transform: translateX(var(--git-diff-offset, 0px));
+}
+/* Keep text selectable. Offscreen code uses its last measured height until it needs wrapping.
+   保留原生文本选择。屏外代码沿用上次测得的高度，接近视口时再换行。 */
+.git-linked-diff[data-large][data-wrap] .git-diff-line {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1.6em;
 }
 .git-diff-scroll[data-wrap] .git-diff-text {
   width: auto;
@@ -4148,7 +4147,6 @@ select:focus-visible {
 /* UI chrome uses independent tokens so terminal ANSI themes remain readable.
    界面使用独立颜色变量，避免终端 ANSI 主题影响控件可读性。 */
 .app-shell {
-  grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr);
   color: var(--ui-text);
 }
 .app-shell > main {
@@ -4302,6 +4300,15 @@ select:focus-visible {
     padding-left: 4px;
     padding-right: 4px;
   }
+}
+.panel-resize-guide {
+  position: fixed;
+  left: -1px;
+  z-index: 100;
+  width: 2px;
+  background: var(--ui-accent);
+  pointer-events: none;
+  will-change: transform;
 }
 .sidebar-resizer {
   position: absolute;
@@ -7470,13 +7477,7 @@ button:hover:not(:disabled) > .close-icon > circle {
 
 .app-shell[data-tool-rail] {
   --run-dock-height: 0px;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--workspace-bar-size);
   grid-template-rows: auto minmax(0, 1fr) var(--run-dock-height);
-}
-.app-shell[data-tool-rail].with-inspector {
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width) var(
-      --workspace-bar-size
-    );
 }
 .app-shell[data-tool-rail] > .sidebar,
 .app-shell[data-tool-rail] > .sidebar > :is(.sidebar-main, .sidebar-resizer) {
@@ -10295,8 +10296,6 @@ button.git-extension-view:hover {
 .git-diff-frame {
   /* Limit inheritance in WebViews without @property support.
      在不支持 @property 的 WebView 中也限制变量继承。 */
-  --sidebar-width: initial;
-  --inspector-width: initial;
   --run-dock-height: initial;
   --run-dock-requested-height: initial;
   --workspace-header-height: initial;

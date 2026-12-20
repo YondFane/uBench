@@ -430,6 +430,16 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     const sourceDocument = globalThis.paneEditor.document;
     const sourceTab = () => document.querySelector(`#workspace-file-${sourceDocument.id}`);
     const sourceEditor = document.querySelector(".editor-test");
+    const pointer = (node, type, clientX) =>
+      act(async () =>
+        node.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX })),
+      );
+    sourceEditor.focus();
+    const sideHandle = document.querySelector(".sidebar-resizer");
+    await pointer(sideHandle, "pointerdown", 250);
+    await pointer(sideHandle, "pointermove", 270);
+    await pointer(sideHandle, "pointerup", 270);
+    assert.equal(document.activeElement, sourceEditor);
     assert.equal(sourceDocument.line, 4);
     assert.equal(sourceEditor.value, "unsaved draft");
     assert.equal(sourceTab().getAttribute("aria-selected"), "true");
@@ -460,10 +470,6 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await render();
     await act(async () => prefs.reset());
     await act(async () => setUiLanguage("en"));
-    const pointer = (node, type, clientX) =>
-      act(async () =>
-        node.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX })),
-      );
     const paint = () =>
       act(async () => {
         const pending = [...frames.values()];
@@ -471,36 +477,80 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         pending.forEach((callback) => callback(0));
       });
     const retainedTerminal = document.querySelector(".terminal-test");
+    const track = (selector) => {
+      const columns = shell().style.gridTemplateColumns.split(") ");
+      return selector === ".sidebar-resizer" ? columns[0].split(" ")[0] : columns[1].split(" ")[0];
+    };
+    for (const [selector, delta] of [
+      [".sidebar-resizer", 50],
+      [".inspector-resizer", -50],
+    ]) {
+      const el = document.querySelector(selector);
+      const width = () => track(selector);
+      const initial = width();
+      for (const action of ["pointercancel", "lostpointercapture"]) {
+        await pointer(el, "pointerdown", 600);
+        await pointer(el, "pointermove", 600 + delta);
+        await paint();
+        assert.notEqual(width(), initial);
+        await pointer(el, action, 600 + delta);
+        await paint();
+        assert.equal(width(), initial);
+      }
+      const large = document.createElement("div");
+      large.className = "git-diff-scroll";
+      large.dataset.large = "true";
+      Object.defineProperty(large, "clientWidth", { value: 550 });
+      shell().append(large);
+      const guide = document.querySelector(".panel-resize-guide");
+      for (const action of ["pointercancel", "lostpointercapture", "pointerup"]) {
+        await pointer(el, "pointerdown", 600);
+        await pointer(el, "pointermove", 600 + delta);
+        await paint();
+        assert.equal(width(), initial);
+        assert.equal(guide.hidden, false);
+        assert.match(guide.style.transform, /translate3d/);
+        await pointer(el, action, 600 + delta);
+        assert.equal(guide.hidden, true);
+        assert.equal(width() === initial, action !== "pointerup");
+        assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
+        assert.equal(shell().hasAttribute("data-sidebar-snap"), false);
+        assert.equal(shell().hasAttribute("data-inspector-snap"), false);
+      }
+      large.remove();
+      await act(async () =>
+        el.dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true })),
+      );
+    }
     let activity = 0;
     const headerWidth = shell().style.getPropertyValue("--sidebar-header-width");
     for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
       const node = document.querySelector(selector);
-      const property = selector === ".sidebar-resizer" ? "--sidebar-width" : "--inspector-width";
-      const initialWidth = shell().style.getPropertyValue(property);
+      const initialWidth = track(selector);
       const direction = selector === ".sidebar-resizer" ? -1 : 1;
       await pointer(node, "pointerdown", 600);
       const renders = globalThis.paneRenders;
       for (let index = 0; index < 60; index++) {
         await pointer(node, "pointermove", 600 + direction * (10 + index));
         assert.equal(frames.size, 1, "moves share one pending animation frame");
-        if (index === 0) assert.equal(shell().style.getPropertyValue(property), initialWidth);
+        if (index === 0) assert.equal(track(selector), initialWidth);
         if (index % 6 === 5) await paint();
       }
-      assert.notEqual(shell().style.getPropertyValue(property), initialWidth);
+      assert.notEqual(track(selector), initialWidth);
       assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
       assert.equal(globalThis.paneRenders, renders, "pointer moves must not render sessions");
-      const preview = shell().style.getPropertyValue(property);
+      const preview = track(selector);
       await act(async () =>
         globalThis.paneActivity("agent-session", activity++ % 2 ? "waiting" : "working", true),
       );
       assert.ok(globalThis.paneRenders > renders, "task activity still updates sessions");
-      assert.equal(shell().style.getPropertyValue(property), preview);
+      assert.equal(track(selector), preview);
       await pointer(node, "pointerup", 600 + direction * 75);
-      const committed = shell().style.getPropertyValue(property);
+      const committed = track(selector);
       assert.notEqual(committed, preview, "release commits the final pointer position");
       assert.equal(frames.size, 0, "release cancels the pending frame");
       await paint();
-      assert.equal(shell().style.getPropertyValue(property), committed);
+      assert.equal(track(selector), committed);
       assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
       assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
       assert.equal(
@@ -510,7 +560,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
             ? parseFloat(committed)
             : (parseFloat(committed) /
                 (window.innerWidth -
-                  parseFloat(shell().style.getPropertyValue("--sidebar-width")) -
+                  parseFloat(track(".sidebar-resizer")) -
                   parseFloat(shell().style.getPropertyValue("--workspace-bar-size")))) *
                 100,
         ),
@@ -548,12 +598,12 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     await pointer(divider, "pointercancel", 760);
     assert.equal(document.querySelector(".sidebar-main").hidden, true);
-    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "42px");
+    assert.equal(track(".sidebar-resizer"), "42px");
     assert.equal(frames.size, 0);
     await pointer(divider, "pointerdown", 600);
     await pointer(divider, "pointermove", 760);
     await pointer(divider, "pointerup", 770);
-    assert.equal(shell().style.getPropertyValue("--sidebar-width"), "212px");
+    assert.equal(track(".sidebar-resizer"), "212px");
     assert.equal(document.querySelector(".sidebar-main").hidden, false);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const inspectorHint = () => inspectorRail().querySelector("[data-collapse-hint]");
@@ -645,16 +695,14 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(calls.includes("file_save"));
     if (!document.querySelector(".inspector-resizer")) await clickInspector();
     divider = document.querySelector(".inspector-resizer");
-    const startingWidth = parseFloat(shell().style.getPropertyValue("--inspector-width"));
+    const startingWidth = parseFloat(track(".inspector-resizer"));
     for (const key of ["ArrowLeft", "ArrowRight"]) {
       await act(async () =>
         divider.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true })),
       );
       assert.ok(
         Math.abs(
-          parseFloat(shell().style.getPropertyValue("--inspector-width")) -
-            startingWidth -
-            (key === "ArrowLeft" ? 16 : 0),
+          parseFloat(track(".inspector-resizer")) - startingWidth - (key === "ArrowLeft" ? 16 : 0),
         ) < 0.001,
       );
     }

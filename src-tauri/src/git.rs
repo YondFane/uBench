@@ -1137,12 +1137,12 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
     }
     let reference = reference.unwrap_or("HEAD");
     if reference == "HEAD" && run(directory, &["rev-parse", "--verify", "HEAD"]).is_err() {
-        snapshot(&directory)?;
+        snapshot(directory)?;
         return Ok(vec![]);
     }
     let oid = revision(directory, reference)?;
     let output = run(
-        &directory,
+        directory,
         &[
             "log",
             "-100",
@@ -1172,7 +1172,9 @@ fn parse_history_page(output: &[u8]) -> Result<Vec<(Commit, String)>, String> {
     let raw = String::from_utf8_lossy(output);
     let fields: Vec<_> = raw.split('\0').collect();
     Ok(fields
-        .chunks_exact(7)
+        .as_chunks::<7>()
+        .0
+        .iter()
         .map(|parts| {
             (
                 Commit {
@@ -1381,7 +1383,7 @@ fn references(directory: &str) -> Result<References, String> {
         remote: None,
         branch: None,
     }];
-    for parts in raw.split('\0').collect::<Vec<_>>().chunks_exact(7) {
+    for parts in raw.split('\0').collect::<Vec<_>>().as_chunks::<7>().0 {
         let full_name = parts[0].trim_start_matches('\n');
         if !parts[6].is_empty() {
             continue;
@@ -1889,7 +1891,9 @@ fn working_comparison(directory: &str, reference: &str) -> Result<Vec<Change>, S
     let raw = std::str::from_utf8(&output).map_err(|_| "Git 路径包含无法显示的字符。")?;
     let parts: Vec<_> = raw.split('\0').filter(|part| !part.is_empty()).collect();
     let mut changes: Vec<_> = parts
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|parts| Change {
             path: parts[1].into(),
             original: None,

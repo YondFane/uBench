@@ -62,6 +62,7 @@ export function GitLinkedDiff({
     let height = 0;
     let frame = 0;
     let needsMeasurement = true;
+    let previousOffsets: Record<DiffSide, number[]> | undefined;
     let previousTables: { left: DOMRect; right: DOMRect; wrapped: boolean } | undefined;
 
     function setScroll(side: DiffSide, top: number) {
@@ -108,7 +109,9 @@ export function GitLinkedDiff({
     function measure() {
       const leftRect = tables.before.getBoundingClientRect();
       const rightRect = tables.after.getBoundingClientRect();
+      const previousHeight = height;
       ({ width, height } = gutter.getBoundingClientRect());
+      if (previousTables && (!leftRect.width || !rightRect.width)) return;
       // Only wrapping can shift rows when a column changes width without changing table height.
       // 列宽变化而表格高度不变时，只有自动换行可能改变各行的位置。
       const wrapped = !!panes.before.closest("[data-wrap]");
@@ -124,9 +127,12 @@ export function GitLinkedDiff({
         return;
       previousTables = { left: leftRect, right: rightRect, wrapped };
       function rowOffsets(table: HTMLTableElement, rect: DOMRect) {
-        return [...table.rows]
-          .map((row) => row.getBoundingClientRect().top - rect.top)
-          .concat(rect.height);
+        const offsets: number[] = [];
+        for (const row of table.querySelectorAll("tr")) {
+          offsets.push(row.getBoundingClientRect().top - rect.top);
+        }
+        offsets.push(rect.height);
+        return offsets;
       }
       const left = rowOffsets(tables.before, leftRect);
       const right = rowOffsets(tables.after, rightRect);
@@ -138,25 +144,34 @@ export function GitLinkedDiff({
         before: [left[before[0]], left[before[1]]],
         after: [right[after[0]], right[after[1]]],
       }));
-      if (
-        anchors.length &&
-        nextAnchors.some((anchor, index) =>
-          sides.some((side) => anchor[side] !== anchors[index][side]),
-        )
-      ) {
-        // Preserve the source pane's position within the same context interval after reflow.
-        // 重排后保留源代码列在同一上下文区间中的位置。
-        const reflow = nextAnchors.map((anchor, index) => ({
-          before: anchors[index][source],
-          after: anchor[source],
-        }));
-        setScroll(source, linkedScrollOffset(reflow, "before", sourceTop));
+      const offsets = { before: left, after: right };
+      if (previousOffsets) {
+        // Check the previous viewport before the toolbar and final rows wrap to a different height.
+        // 工具栏和屏尾代码换行后高度会变化，按之前的视口判断是否已滚到底部。
+        const previous = previousOffsets[source];
+        const next = offsets[source];
+        const follower = source === "before" ? "after" : "before";
+        if (sourceTop > 0 && sourceTop + previousHeight >= previous[previous.length - 1] - 1) {
+          for (const side of sides) setScroll(side, offsets[side][offsets[side].length - 1]);
+        } else {
+          // Anchor the source row even within a long block without context lines.
+          // 即使长改动块中没有上下文行，也按来源行保持滚动位置。
+          let row = 0;
+          let end = previous.length - 1;
+          while (row + 1 < end) {
+            const mid = (row + end) >>> 1;
+            if (previous[mid] <= sourceTop) row = mid;
+            else end = mid;
+          }
+          if (previous[end] > previous[row]) {
+            const fraction = (sourceTop - previous[row]) / (previous[end] - previous[row]);
+            setScroll(source, next[row] + fraction * (next[end] - next[row]));
+          }
+          setScroll(follower, linkedScrollOffset(nextAnchors, source, panes[source].scrollTop));
+        }
         sourceTop = panes[source].scrollTop;
-        setScroll(
-          source === "before" ? "after" : "before",
-          linkedScrollOffset(nextAnchors, source, sourceTop),
-        );
       }
+      previousOffsets = offsets;
       anchors = nextAnchors;
     }
 
@@ -254,6 +269,24 @@ export function GitLinkedDiff({
           data-side={side}
           tabIndex={0}
           role="region"
+          onCopy={(event) => {
+            // WebKit may drop the last selected row when copying across deferred lines.
+            // WebKit 跨延迟排版的行复制时可能漏掉选区末行。
+            const pane = event.currentTarget;
+            if (!wrap || !pane.closest("[data-large]")) return;
+            const selection = window.getSelection();
+            if (
+              !selection ||
+              selection.isCollapsed ||
+              !pane.contains(selection.anchorNode) ||
+              !pane.contains(selection.focusNode)
+            )
+              return;
+            const text = selection.toString();
+            if (!text.includes("\n")) return;
+            event.clipboardData.setData("text/plain", text);
+            event.preventDefault();
+          }}
           aria-label={paneLabels[side]}
           ref={side === "before" ? beforeRef : afterRef}
         >

@@ -10,6 +10,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "check:clippy": "node scripts/check-clippy.mjs",
+    "report:bundle": "node scripts/bundle-report.mjs",
     "check": "tsc --noEmit",
     "i18n:check": "node --experimental-strip-types scripts/i18n-check.mjs",
     "build": "pnpm check && vite build",
@@ -27,6 +29,7 @@
     "test:host": "cargo test --manifest-path crates/ubenchd-local/Cargo.toml --locked",
     "database:build": "node scripts/database-component.mjs",
     "test:database": "pnpm database:build && node --experimental-strip-types --test tests/database-bridge.test.mjs",
+    "test:services": "node scripts/test-services.mjs",
     "test:redis": "cargo test --manifest-path src-tauri/Cargo.toml --locked redis::tests -- --include-ignored",
     "test:backend": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
     "docs:sync": "node scripts/docs-index.mjs",

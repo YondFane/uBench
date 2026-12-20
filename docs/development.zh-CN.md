@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # uBench 开发指南
@@ -58,8 +58,8 @@ Vite 和 TypeScript 监听模式会跳过 `src-tauri/`、`crates/` 和本地 `.q
 应用仓库格式化工具，再运行 `pnpm format:check`
 验证。检查覆盖前端源码、测试、脚本、官网、根目录 JSON／TypeScript／HTML、桌面 JSON 配置及两个 Cargo 清单对应的源码。修改的 Markdown 按[文档编写规范](writing-rules.md)单独格式化。
 
-PR／分支工作流在 macOS 和 Windows 任务中运行
-`pnpm format:check`。稳定版工作流在 Linux 公共检查任务中运行该命令。两种工作流都先按锁文件安装依赖，格式检查失败会阻止对应流程。
+针对 `release`
+的拉取请求和该分支的推送统一在 Linux 检查文档、类型、格式及国际化。Windows 和 macOS 仍执行 JavaScript、Rust 测试并构建桌面应用。同一拉取请求的新推送会取消旧任务，分支构建和稳定版发布独立运行。稳定版流程也在 Linux 上按锁文件安装依赖后检查格式。
 
 ### CI 依赖缓存
 
@@ -184,13 +184,36 @@ pnpm desktop:check
 独立设置预览可运行 `pnpm dev --port 1422`，然后打开
 `/tests/i18n-preview.html`；它使用模拟桌面数据和独立浏览器来源设置，不连接真实会话。
 
-Redis 集成测试单独运行 `pnpm test:redis`，需要 PATH 中有支持 TLS 的 `redis-server` 和
-`openssl`。它启动临时回环服务，不访问已有数据库。
+### 专项服务测试
 
-普通 `pnpm test:backend`
-将四项真实服务测试标为忽略，并运行不依赖 Redis 的协议预算/超时测试；完整验证需要同时运行两个命令。运行应用本身不需要这些测试程序。
+Java 和 MySQL 检查使用仓库内置的 JDBC 进程。数据库与 Redis 工作流在 `release`
+相关文件变动、拉取请求、每周定时或手动触发时执行。缺少依赖或跳过必要探针会使任务失败。
+
+- `pnpm test:services java` 使用 PATH 中的 JDK 验证复合键分页、SQL 防护和 JSON。CI 使用 JDK 21。
+- `pnpm test:services mysql`
+  需要 Docker、curl 和 Java。命令校验组件目录中的驱动，在随机回环端口启动固定镜像的 MySQL
+  8.4，使用新建数据库和随机凭据，结束后移除容器及数据卷。检查覆盖直连、认证 SOCKS 代理、隔离、回滚、保存点、过期修改及提交。运行器自行提供连接配置。
+- `pnpm test:services redis` 使用 PATH 中支持 TLS 的 `redis-server` 和
+  `openssl`，在临时回环端口运行真实服务专项。`pnpm test:backend`
+  覆盖离线测试，跳过真实服务测试。`pnpm test:redis` 同时执行两类 Redis 检查。
+- `pnpm check:clippy` 在 Linux 使用 Rust
+  1.99.1 和 Clippy，按文件及规则检查两个工作区的警告上限。调整上限前须核对新增诊断。
 
 Redis 客户端关闭默认可选功能，TLS 复用现有 rustls/ring，凭据访问使用系统原生 API。
+
+### 原生拖动与启动检查
+
+工作流进入默认分支后，可在 Actions 中手动运行 **Native diff resize QA** 或查看每周任务。推送
+`qa/native-diff-*`
+分支也会触发检查。请使用一次性托管运行器。探针会控制鼠标，在独立副本中使用单独的应用标识构建，正式入口文件保持原样。
+
+Windows x64 与 macOS
+ARM64 使用生成的 Git 仓库，覆盖 80 行及 2,000 行 TypeScript 修改、连线对比、左右对比和连线换行。每组正反各预热一次，再测十次 60 像素拖动。任务产物包含
+`observations.jsonl` 和
+`summary.md`。帧间隔只统计移动阶段，松手耗时计算至第二个动画帧。启动耗时从创建进程算到 Git 按钮可见、可用并经过两帧，使用一个全新配置目录并重启四次。探针还检查缩小视口后的末行、跨 1,967 行的选区和字号变化后的联动位置。Windows 主机任务分别独立和并行重复执行响应测试。
+
+运行 `pnpm report:bundle`
+查看入口包字节数、gzip 大小、导入关系和压缩前的模块长度。原生计时之外仍需人工检查选区、滚动、焦点和高分屏。
 
 ## 打包与发布
 
@@ -245,6 +268,7 @@ Linux 公共检查和各平台打包任务使用经核验的同一个标签提�
 | `src-tauri/src/`         | 桌面命令和系统集成                        |
 | `crates/ubenchd-local/`  | 本地 PTY、输出回放和 Agent hooks          |
 | `components/database/`   | 内置 JDBC 进程源码/JAR 与固定组件下载目录 |
+| `qa/native/`             | 一次性 CI 运行器使用的原生指针与启动探针  |
 | `tests/`                 | 前端和构建工具测试                        |
 | `scripts/`、`packaging/` | 构建、发布和文档工具                      |
 | `.github/workflows/`     | CI 与发布                                 |
