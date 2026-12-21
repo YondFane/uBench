@@ -1,4 +1,4 @@
-import type { DatabaseKind } from "./database";
+import type { DatabaseKind, DatabaseResult } from "./database";
 
 export interface SqlToken {
   from: number;
@@ -186,6 +186,86 @@ export function sqlExecution(
       statements.find((statement) => statement.from >= from) ??
       statements.at(-1),
   ].filter((statement): statement is SqlStatement => !!statement);
+}
+
+export type QueryTable = { catalog: string; schema: string; name: string };
+
+function identifier(token: SqlToken | undefined, kind: DatabaseKind) {
+  if (!token) return;
+  const quote = kind === "mysql" ? "`" : '"';
+  if (token.kind === "quoted" && token.text.startsWith(quote))
+    return token.text.slice(1, -1).replaceAll(quote + quote, quote);
+  if (token.kind !== "word") return;
+  if (kind === "postgresql") return token.text.toLowerCase();
+  if (kind === "oracle") return token.text.toUpperCase();
+  return token.text;
+}
+
+// Only resolve a direct outer FROM. CTEs, derived tables and functions may shadow real tables.
+// 只识别外层 FROM 直接引用的表，避免将同名的公用表表达式、派生表或函数误认为真实表。
+function queryTable(sql: string, kind: DatabaseKind, database: string): QueryTable | undefined {
+  const tokens = sqlTokens(sql, kind).filter((t) => t.kind !== "comment");
+  if (tokens[0]?.text.toUpperCase() !== "SELECT") return;
+  let depth = 0;
+  for (let i = 1; i < tokens.length; i++) {
+    const word = tokens[i].text.toUpperCase();
+    if (word === "(") depth++;
+    if (word === ")") depth--;
+    if (depth || word !== "FROM") continue;
+    if (tokens[i - 1].text.toUpperCase() === "DISTINCT") continue;
+    if (["ONLY", "LATERAL"].includes(tokens[i + 1]?.text.toUpperCase())) return;
+    const first = identifier(tokens[i + 1], kind);
+    if (!first) return;
+    const qualified = tokens[i + 2]?.text === ".";
+    const name = qualified ? identifier(tokens[i + 3], kind) : first;
+    const next = tokens[i + (qualified ? 4 : 2)];
+    if (!name || [".", "(", "@"].includes(next?.text)) return;
+    return {
+      catalog: kind === "mysql" ? (qualified ? first : database) : "",
+      schema: kind !== "mysql" && qualified ? first : "",
+      name,
+    };
+  }
+}
+
+export function sqlGenerationContext(
+  text: string,
+  kind: DatabaseKind,
+  database: string,
+  selection?: { from: number; to: number },
+) {
+  const { from = 0, to = from } = selection ?? {};
+  try {
+    const statements = sqlExecution(text, kind, from === to ? "current" : "selection", from, to);
+    if (statements.length !== 1) return;
+    const sql = statements[0].sql;
+    return { sql, table: queryTable(sql, kind, database) };
+  } catch {
+    // An unfinished draft can still open the prompt without guessing its table.
+    // 草稿尚未写完时仍可打开提示框，不猜测表名。
+    return;
+  }
+}
+
+export function queryTableColumns(metadata: DatabaseResult, table: QueryTable) {
+  const headers = metadata.columns?.map((c) => c.name.toUpperCase()) ?? [];
+  const nameAt = headers.indexOf("COLUMN_NAME");
+  const typeAt = headers.indexOf("TYPE_NAME");
+  const match = [
+    ["TABLE_CAT", table.catalog],
+    ["TABLE_SCHEM", table.schema],
+    ["TABLE_NAME", table.name],
+  ].map(([key, value]) => ({ index: headers.indexOf(key), value }));
+  const columns: { name: string; type?: string }[] = [];
+  for (const row of metadata.rows ?? []) {
+    if (match.some(({ index, value }) => value && index >= 0 && row[index] !== value)) continue;
+    const name = row[nameAt];
+    const type = row[typeAt];
+    if (typeof name === "string" && name)
+      columns.push({ name, ...(typeof type === "string" && type ? { type } : {}) });
+    if (columns.length === 150) break;
+  }
+  return columns;
 }
 
 export function formatDatabaseSql(text: string, kind: DatabaseKind): string {

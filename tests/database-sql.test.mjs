@@ -4,6 +4,8 @@ import {
   sqlTokens,
   sqlStatements,
   sqlExecution,
+  sqlGenerationContext,
+  queryTableColumns,
   formatDatabaseSql,
 } from "../src/lib/database-sql.ts";
 
@@ -25,6 +27,72 @@ test("SQL execution respects dialect strings, comments and statement boundaries"
   assert.throws(() => sqlStatements("SELECT $$unfinished", "postgresql"), /DB_SQL_UNSUPPORTED/);
   assert.throws(() => sqlStatements("BEGIN SELECT 1; END;", "oracle"), /DB_SQL_UNSUPPORTED/);
   assert.throws(() => sqlStatements("SELECT 1;".repeat(101), "mysql"), /DB_INPUT_LIMIT/);
+});
+
+test("query generation uses the current or selected statement and respects identifier quoting", () => {
+  const first = "SELECT 'FROM fake' FROM `ai_resource`./* next */`tb_resources` AS r";
+  const second = "SELECT EXTRACT(YEAR FROM d) FROM `events``log`";
+  const sql = first + "; " + second + ";";
+  assert.deepEqual(
+    sqlGenerationContext(sql, "mysql", "home", { from: sql.length, to: sql.length })?.table,
+    { catalog: "home", schema: "", name: "events`log" },
+  );
+  assert.deepEqual(
+    sqlGenerationContext(sql, "mysql", "home", { from: 0, to: first.length })?.table,
+    { catalog: "ai_resource", schema: "", name: "tb_resources" },
+  );
+  assert.equal(sqlGenerationContext(sql, "mysql", "home", { from: 0, to: sql.length }), undefined);
+  assert.equal(
+    sqlGenerationContext("SELECT a IS DISTINCT FROM b FROM sales.orders", "postgresql", "app")
+      ?.table?.name,
+    "orders",
+  );
+  assert.deepEqual(
+    sqlGenerationContext('SELECT $$FROM ignored$$ FROM Sales."Sales""Data"', "postgresql", "app")
+      ?.table,
+    { catalog: "", schema: "sales", name: 'Sales"Data' },
+  );
+  assert.deepEqual(
+    sqlGenerationContext("SELECT (SELECT 1 FROM other) FROM hr.employees", "oracle", "service")
+      ?.table,
+    { catalog: "", schema: "HR", name: "EMPLOYEES" },
+  );
+});
+
+test("query generation never treats literals, comments, derived tables or incomplete SQL as tables", () => {
+  for (const sql of [
+    "SELECT 'FROM secrets' /* FROM fake */",
+    "SELECT 1 -- FROM hidden",
+    "SELECT * FROM 'sensitive'",
+    'SELECT * FROM "a string"',
+    "SELECT * FROM (SELECT * FROM hidden) AS t",
+    "SELECT * FROM func(1)",
+    "SELECT * FROM a.b.c",
+    "WITH x AS (SELECT 1) SELECT * FROM x",
+    "SELECT * FROM `unfinished",
+    "SELECT * FROM catalog.",
+    "DELETE FROM unrelated",
+  ])
+    assert.equal(sqlGenerationContext(sql, "mysql", "home")?.table, undefined, sql);
+});
+
+test("column metadata excludes other tables, schemas, defaults and non-text cells, and stays bounded", () => {
+  const columns = ["column_name", "TYPE_NAME", "TABLE_SCHEM", "TABLE_NAME", "REMARKS"].map(
+    (name) => ({ name, type: "VARCHAR" }),
+  );
+  const rows = [
+    ["unrelated", "text", "other", "users", "private"],
+    ["unrelated", "text", "app", "users2", "private"],
+    [{ binary: "hidden" }, "text", "app", "users", "private"],
+    ...Array.from({ length: 151 }, (_, i) => ["col" + i, "int", "app", "users", "private"]),
+  ];
+  const fields = queryTableColumns(
+    { columns, rows },
+    { catalog: "", schema: "app", name: "users" },
+  );
+  assert.equal(fields.length, 150);
+  assert.deepEqual(fields[0], { name: "col0", type: "int" });
+  assert.deepEqual(fields.at(-1), { name: "col149", type: "int" });
 });
 
 test("read-only SQL classification accepts comments and safe CTEs and rejects writing CTEs and assignments", () => {

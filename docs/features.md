@@ -7224,10 +7224,26 @@ statement in a batch.
 
 ### Generate and analyze queries
 
-Select a database object, open **Generate query**, review the structure to share and describe the
-query. Check the returned statement before inserting it in a new query tab. This action accepts a
-single SQL statement classified as read-only. Review and run it manually. For document databases,
-confirm the generated JSON to replace the query draft.
+In the SQL editor, place the cursor in a `SELECT` statement or select one complete statement. You
+can also use **Generate SELECT** in a table's menu. Click **Generate query** without running the
+SQL.
+
+- Check the database, table and fields in the preview. For example,
+  `SELECT * FROM ai_resource.tb_resources` identifies `tb_resources` in `ai_resource`. The preview
+  uses the first table named directly in the outer `FROM` clause. It excludes the SQL text, row
+  values and column defaults.
+
+- When connected, uBench uses matching table metadata or reads up to 150 column names and types for
+  the preview. Specify the MySQL database if the connection has no default, or the schema for
+  PostgreSQL and Oracle. If metadata is unavailable, matching result columns can still appear.
+
+- For a common table expression, a derived table or a selection spanning several statements, add any
+  missing structure in the preview. Changing tabs during a lookup discards that preview.
+
+Describe the query, review the context and confirm sending. Check the returned statement before
+selecting **Insert in new query tab**. This action accepts a single SQL statement classified as
+read-only. Run it manually. For document databases, confirm the generated JSON to replace the query
+draft.
 
 **Analyze query** prepares the structure and SQL with some literals replaced. Check identifiers,
 comments and other sensitive content before sending. Generation and analysis leave database
@@ -7362,6 +7378,15 @@ and structure, server filters, expanding and restoring results, opening history 
 document search. Automated tests also cover collapsed object search, editing safeguards, switching
 tables, paging within a batch and pending query edits. These interaction checks used fixtures and do
 not verify live services or native WebViews.
+
+#### Query generation checks
+
+An isolated Linux desktop connected to MySQL 8.4.13 showed the database, table and field types for
+an unexecuted query and for the second statement under the cursor. The preview excluded row values,
+column defaults and filter literals. No prompt was sent. Automated tests cover same-name tables in
+different databases, failed and delayed metadata requests, and PostgreSQL and Oracle identifier
+quoting. Native checks for this preview on Windows and macOS and live PostgreSQL and Oracle checks
+remain pending.
 
 #### Read-only table paging checks
 

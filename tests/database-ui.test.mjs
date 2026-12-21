@@ -62,6 +62,7 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
   let failQuery = false;
   let suspend = false;
   let rejectPending;
+  let finishMetadata;
   let cellReads = 0;
   const binaryCell = {
     get binary() {
@@ -102,8 +103,25 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
           table: { columns: [{ name: "preview" }], keys: [], editable: false },
           more: args.request.offset === 0,
         };
-      if (args.request.op === "browse" && args.request.view === "columns")
+      if (args.request.op === "browse" && args.request.view === "columns") {
+        if (args.request.table === "restricted") throw new Error("DB_SQL:1142:42000");
+        if (args.request.table === "slow_table")
+          return new Promise((resolve) => {
+            finishMetadata = resolve;
+          });
+        if (args.request.table === "tb_resources")
+          return {
+            columns: ["TABLE_CAT", "TABLE_NAME", "COLUMN_NAME", "TYPE_NAME", "COLUMN_DEF"].map(
+              (name) => ({ name, type: "VARCHAR" }),
+            ),
+            rows: [
+              ["ai_resource", "tb_resources", "resource_id", "BIGINT", "private-default"],
+              ["ai_resource", "tb_resources", "title", "VARCHAR", null],
+              ["other_db", "tb_resources", "unrelated", "VARCHAR", null],
+            ],
+          };
         return { columns: [{ name: "COLUMN_NAME", type: "VARCHAR" }], rows: [["id"]] };
+      }
       if (args.request.op === "browse" && args.request.view === "tables")
         return {
           columns: [
@@ -249,6 +267,77 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     assert.equal(databaseDetail().columns, undefined);
     await act(async () =>
       globalThis.databaseEditorProps.change(
+        "SELECT * FROM `ai_resource`.`tb_resources` WHERE title='private-title'",
+      ),
+    );
+    const beforeGeneration = calls.length;
+    await click("Generate query");
+    const generated = asked.at(-1).source;
+    assert.equal(generated.title, "MySQL · ai_resource.tb_resources");
+    const context = JSON.parse(generated.text);
+    assert.equal(context.database, "ai_resource");
+    assert.equal(context.table, "tb_resources");
+    assert.deepEqual(context.columns, [
+      { name: "resource_id", type: "BIGINT" },
+      { name: "title", type: "VARCHAR" },
+    ]);
+    assert.doesNotMatch(generated.text, /other_table|preview|table data|private-|unrelated|SELECT/);
+    assert.deepEqual(
+      calls
+        .slice(beforeGeneration)
+        .filter(({ command }) => command === "database_request")
+        .map(({ args }) => args.request),
+      [
+        {
+          op: "browse",
+          view: "columns",
+          catalog: "ai_resource",
+          schema: "",
+          table: "tb_resources",
+        },
+      ],
+    );
+    assert.equal(databaseDetail().table, undefined);
+    await act(async () =>
+      globalThis.databaseEditorProps.change("SELECT * FROM metadata_db.other_table"),
+    );
+    const beforeCache = calls.length;
+    await click("Generate query");
+    assert.deepEqual(JSON.parse(asked.at(-1).source.text).columns, [
+      { name: "preview", type: "VARCHAR" },
+    ]);
+    assert.equal(
+      calls.slice(beforeCache).some(({ command }) => command === "database_request"),
+      false,
+    );
+    assert.doesNotMatch(asked.at(-1).source.text, /table data/);
+    await act(async () =>
+      globalThis.databaseEditorProps.change("SELECT * FROM other_db.other_table"),
+    );
+    await click("Generate query");
+    assert.equal(JSON.parse(asked.at(-1).source.text).database, "other_db");
+    assert.doesNotMatch(asked.at(-1).source.text, /preview|table data/);
+    await act(async () =>
+      globalThis.databaseEditorProps.change("SELECT * FROM metadata_db.restricted"),
+    );
+    await click("Generate query");
+    assert.equal(JSON.parse(asked.at(-1).source.text).table, "restricted");
+    assert.doesNotMatch(asked.at(-1).source.text, /DB_SQL|1142|columns|preview/);
+    assert.match(document.querySelector('[role="alert"]').textContent, /1142/);
+    await act(async () =>
+      globalThis.databaseEditorProps.change("SELECT * FROM metadata_db.slow_table"),
+    );
+    const beforeSwitch = asked.length;
+    await click("Generate query");
+    assert.ok(finishMetadata);
+    await act(async () =>
+      document.querySelector('.database-view-tabs [title="metadata_db.other_table"]').click(),
+    );
+    await act(async () => finishMetadata({ columns: [], rows: [] }));
+    assert.equal(asked.length, beforeSwitch, "A delayed lookup must not open on the object tab");
+    await act(async () => document.querySelector('[role="tab"]').click());
+    await act(async () =>
+      globalThis.databaseEditorProps.change(
         "SELECT value FROM audit_events WHERE name='customer' AND id=321",
       ),
     );
@@ -263,7 +352,14 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     );
     assert.equal(databaseDetail().table, undefined);
     assert.equal(databaseDetail().columns[0].name, "value");
+    await click("Generate query");
+    const executedContext = JSON.parse(asked.at(-1).source.text);
+    assert.equal(executedContext.table, "audit_events");
+    assert.equal(executedContext.columns[0].name, "value");
+    assert.doesNotMatch(asked.at(-1).source.text, /customer|321|binaryCell|other_table/);
     await act(async () => globalThis.databaseEditorProps.change("SELECT 'draft'"));
+    await click("Generate query");
+    assert.doesNotMatch(asked.at(-1).source.text, /table|columns|preview|audit_events|draft|value/);
     await click("Analyze query");
     assert.doesNotMatch(asked.at(-1).source.text, /columns|duration|rowsShown|other_table|preview/);
     assert.equal(databaseDetail().columns, undefined);
@@ -278,6 +374,11 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
       globalThis.databaseEditorProps.document.text,
       "SELECT * FROM `metadata_db`.`qa_table`",
     );
+    await click("Generate query");
+    const fromMenu = JSON.parse(asked.at(-1).source.text);
+    assert.equal(fromMenu.database, "metadata_db");
+    assert.equal(fromMenu.table, "qa_table");
+    assert.deepEqual(fromMenu.columns, [{ name: "id" }]);
     const checkbox = [...document.querySelectorAll('input[type="checkbox"]')][0];
     assert.equal(checkbox.checked, false);
     await act(async () => checkbox.click());
