@@ -106,7 +106,11 @@ export interface Task extends Seed {
   approved: string;
   merging?: string;
 }
+export type CheckoutProgress =
+  | { stage: "checking" | "verifying" | "recovering" }
+  | { stage: "checkout"; percent: number | null };
 export interface GitReview {
+  recovered?: boolean;
   proposal?: Proposal;
   integratedHead?: string;
   checkout: {
@@ -130,7 +134,14 @@ export interface GitReview {
 }
 export type GitAction =
   | { action: "review"; id: string | null }
-  | { action: "create"; id: string; branch: string; base: string; sourceBranch: string }
+  | {
+      action: "create";
+      retry: boolean;
+      id: string;
+      branch: string;
+      base: string;
+      sourceBranch: string;
+    }
   | { action: "commit"; id: string; token: string; message: string }
   | { action: "rollback" | "restore"; id: string; token: string }
   | { action: "prepare"; id: string; token: string; expected: string; resolutions: string[] }
@@ -276,7 +287,11 @@ export type Snapshot = { data: string | null; revision: string };
 export interface Transport {
   read: (directory: string) => Promise<Snapshot>;
   save: (directory: string, revision: string, data: string) => Promise<string>;
-  git: (directory: string, operation: GitAction) => Promise<GitReview>;
+  git: (
+    directory: string,
+    operation: GitAction,
+    progress?: (update: CheckoutProgress) => void,
+  ) => Promise<GitReview>;
   run: (job: Job, onFrame: (frame: Frame) => void) => Promise<Outcome>;
   cancel: (id: string) => Promise<void>;
 }

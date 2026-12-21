@@ -1026,3 +1026,112 @@ test("stale target, reloaded history and post-merge failures cannot show a new a
   assert.equal(post.store.task(post.id).phase, "integrated");
   assert.equal(post.store.task(post.id).result.status, "regression");
 });
+
+test("a timed-out checkout retries the same identity and clears transient progress", async () => {
+  const { store, api, jobs, git } = await fixture();
+  const task = store.draft(seed());
+  const launch = (startAt = start) => {
+    const current = store.task(task.id);
+    return store.launch(current.id, store.prompt(current, false, current), false, startAt);
+  };
+  const original = api.git;
+  const ready = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  let stale;
+  api.git = async (dir, op, report) => {
+    assert.equal(op.retry, false);
+    stale = report;
+    report({ stage: "checkout", percent: 37 });
+    ready.resolve();
+    await release.promise;
+    throw Error("Git 检出超时。已保留现场，请重试以检查并恢复工作目录。");
+  };
+  const failed = launch();
+  await ready.promise;
+  assert.deepEqual(store.getLive()[0].checkout, { stage: "checkout", percent: 37 });
+  assert.equal(store.getLive()[0].task, task.id);
+  release.resolve();
+  await assert.rejects(failed, /Git 检出超时/);
+  assert.equal(store.task(task.id).phase, "failed");
+  assert.equal(store.task(task.id).path, "");
+  assert.equal(store.getLive().length, 0);
+  assert.equal(jobs.length, 0);
+  await store.flush();
+  await store.load(true);
+  await assert.rejects(launch({ ...start, token: "moved" }), /起始提交已改变/);
+  assert.equal(store.task(task.id).base, start.token);
+  api.git = async (dir, op, report) => {
+    assert.equal(op.retry, true);
+    assert.equal(op.id, task.id);
+    assert.equal(op.branch, task.branch);
+    report({ stage: "recovering" });
+    stale({ stage: "checkout", percent: 95 });
+    assert.equal(store.getLive()[0].checkout.stage, "recovering");
+    return { ...(await original(dir, op)), recovered: true, head: start.token, tip: start.token };
+  };
+  assert.equal((await launch()).success, true);
+  assert.equal(jobs.length, 1);
+  assert.equal(git.length, 1);
+  assert.ok(store.task(task.id).steps.some((s) => s.note.includes("已恢复独立工作目录")));
+  assert.equal(store.getLive().length, 0);
+});
+
+test("recovery shows existing work without running the agent or overwriting files", async () => {
+  const { store, api, jobs } = await fixture();
+  const task = store.draft(seed());
+  const original = api.git;
+  const launch = () => {
+    const current = store.task(task.id);
+    return store.launch(
+      current.id,
+      store.prompt(current, false, current),
+      false,
+      start,
+      1800,
+      "plan",
+    );
+  };
+  api.git = async () => {
+    throw Error("timeout");
+  };
+  await assert.rejects(launch(), /timeout/);
+  api.git = async (dir, op) => ({
+    ...(await original(dir, op)),
+    recovered: true,
+    pending: [{ path: "report.md" }],
+  });
+  assert.equal((await launch()).success, false);
+  const recovered = store.task(task.id);
+  assert.equal(recovered.phase, "review");
+  assert.equal(recovered.path, "/app/.test/" + task.id);
+  assert.match(recovered.steps.at(-1).note, /已保留工作目录中的改动/);
+  assert.equal(jobs.length, 0);
+  await store.flush();
+  await store.load(true);
+  assert.equal(store.task(task.id).path, recovered.path);
+});
+
+test("pausing Git checkout cancels the right job and leaves a retryable task", async () => {
+  const started = Promise.withResolvers(),
+    done = Promise.withResolvers();
+  const { store, jobs } = await fixture({
+    async git(dir, op) {
+      started.resolve(op);
+      await done.promise;
+      throw Error("已取消任务。");
+    },
+    async cancel(id) {
+      assert.equal(id, (await started.promise).id);
+      done.resolve();
+    },
+  });
+  const task = store.draft(seed());
+  const running = store.launch(task.id, store.prompt(task, false), false, start);
+  await started.promise;
+  await store.pause(task.id);
+  assert.equal((await running).cancelled, true);
+  assert.equal(store.task(task.id).phase, "paused");
+  assert.equal(store.task(task.id).base, start.token);
+  assert.equal(store.getLive().length, 0);
+  assert.equal(jobs.length, 0);
+});

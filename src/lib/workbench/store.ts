@@ -16,6 +16,7 @@ import type {
   Advice,
   Book,
   Command,
+  CheckoutProgress,
   Frame,
   GitAction,
   GitReview,
@@ -45,6 +46,7 @@ type RunState = {
   start: number;
   frames: Frame[];
   stopping: boolean;
+  checkout?: CheckoutProgress;
 };
 export type ReviewOperation = Exclude<
   GitAction,
@@ -505,6 +507,50 @@ export class ProjectStore {
       this.stream(this.live.filter((r) => r.id !== id));
     }
   }
+  private async createCheckout(
+    task: Task,
+    start: { token: string; branch: string },
+    preparation: AbortController,
+  ) {
+    const id = task.id;
+    const initial: RunState = {
+      id,
+      task: id,
+      label: tx("正在创建独立工作目录。"),
+      start: currentTime(),
+      frames: [],
+      stopping: false,
+      checkout: { stage: "checking" },
+    };
+    this.stream([initial, ...this.live]);
+    const update = (values: Partial<RunState>) => {
+      if (this.preparing.get(id) !== preparation || !this.controllers.has(id)) return;
+      this.stream(this.live.map((r) => (r.id === id ? { ...r, ...values } : r)));
+    };
+    this.controllers.set(id, async () => {
+      preparation.abort();
+      update({ stopping: true });
+      this.step(id, "stopping", tx("正在停止进程，保留工作目录。"));
+      await this.api.cancel(id);
+    });
+    try {
+      return await this.api.git(
+        this.directory,
+        {
+          action: "create",
+          id,
+          branch: task.branch,
+          base: start.token,
+          sourceBranch: start.branch,
+          retry: !!task.base && !!task.target,
+        },
+        (checkout) => update({ checkout }),
+      );
+    } finally {
+      this.controllers.delete(id);
+      this.stream(this.live.filter((r) => r.id !== id));
+    }
+  }
   async inspectTask(task: Task) {
     const snapshot = await this.api.git(this.directory, { action: "review", id: task.id });
     const saved = snapshot.checkout;
@@ -549,8 +595,11 @@ export class ProjectStore {
     this.held.add(id);
     const preparation = new AbortController();
     this.preparing.set(id, preparation);
-    const stopped = (): Outcome => {
-      this.step(id, "paused", tx("已暂停，未启动 Agent。"));
+    const stopped = (
+      phase: "paused" | "review" = "paused",
+      note = tx("已暂停，未启动 Agent。"),
+    ): Outcome => {
+      this.step(id, phase, note);
       return {
         success: false,
         cancelled: true,
@@ -566,35 +615,45 @@ export class ProjectStore {
       await this.requireSaved();
       if (preparation.signal.aborted) return stopped();
       if (!task.path) {
+        if (
+          (task.base && task.base !== start.token) ||
+          (task.target && task.target !== start.branch)
+        )
+          throw Error(tx("项目分支或起始提交已改变。请核对原分支和提交，或新建任务。"));
         this.step(id, "creating", tx("正在创建独立工作目录。"), {
           base: start.token,
           target: start.branch,
         });
         await this.requireSaved();
         if (preparation.signal.aborted) return stopped();
-        const reviewed = await this.api.git(this.directory, {
-          action: "create",
-          id,
-          branch: task.branch,
-          base: start.token,
-          sourceBranch: start.branch,
-        });
+        const reviewed = await this.createCheckout(task, start, preparation);
+        const tree = reviewed.checkout;
         if (
-          !reviewed.checkout ||
-          reviewed.checkout.sourceBranch !== start.branch ||
-          reviewed.checkout.base !== start.token
+          !tree ||
+          !tree.path ||
+          tree.id !== id ||
+          tree.branch !== task.branch ||
+          tree.sourceBranch !== start.branch ||
+          tree.base !== start.token ||
+          reviewed.base !== tree.base ||
+          reviewed.branch !== task.branch ||
+          reviewed.detached ||
+          reviewed.merge ||
+          reviewed.integration?.pending
         )
           throw Error(tx("任务工作目录已失效，无法执行此操作。"));
         this.step(
           id,
           preparation.signal.aborted ? "stopping" : "running",
-          tx("已创建独立工作目录。"),
-          {
-            path: reviewed.checkout.path,
-            target: reviewed.checkout.sourceBranch,
-            base: reviewed.base,
-          },
+          reviewed.recovered ? tx("已恢复独立工作目录。") : tx("已创建独立工作目录。"),
+          { path: tree.path, target: tree.sourceBranch, base: tree.base },
         );
+        if (reviewed.recovered && !unchanged(reviewed)) {
+          return stopped(
+            "review",
+            tx("已保留工作目录中的改动。请先查看开发结果，再决定是否继续。"),
+          );
+        }
       } else {
         const snapshot = await this.inspectTask(task);
         if (snapshot.token !== start.token || snapshot.branch !== start.branch)
@@ -671,6 +730,7 @@ export class ProjectStore {
         this.tell(this.reviewMessage?.() || tx("任务已结束，请审查变更。"));
       return outcome;
     } catch (err) {
+      if (preparation.signal.aborted) return stopped();
       this.step(id, "failed", failure(err));
       this.showError(err);
       throw err;

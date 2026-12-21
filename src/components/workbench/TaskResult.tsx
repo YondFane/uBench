@@ -125,7 +125,9 @@ export function TaskResult({ task, view }: { task: Task; view: View }) {
       <div className="wb-result-text">
         {result?.summary ||
           task.summary ||
-          (!task.path ? task.goal : tx("Agent 没有输出，请检查命令行配置。"))}
+          (!task.path || (task.phase === "review" && !task.result)
+            ? task.goal
+            : tx("Agent 没有输出，请检查命令行配置。"))}
       </div>
       {task.plan && (
         <details>

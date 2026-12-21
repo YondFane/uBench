@@ -124,7 +124,8 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         debug: true,
         chat_directory: "/test",
       };
-    if (command === "local_session_list") return { sessions: [], closed: [] };
+    if (command === "local_session_list" || command === "ssh_session_list")
+      return { sessions: [], closed: [] };
     if (command === "project_worktrees") return [];
     if (command === "update_status") return { enabled: false, version: "", downloaded: false };
     if (command === "git_branches") return { current: "main", local: ["main"] };

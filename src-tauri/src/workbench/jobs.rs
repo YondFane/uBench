@@ -194,7 +194,7 @@ pub(crate) struct Outcome {
     pub(crate) success: bool,
     code: Option<i32>,
     cancelled: bool,
-    timed_out: bool,
+    pub(crate) timed_out: bool,
     truncated: bool,
     elapsed_ms: u64,
     pub(crate) stdout: String,

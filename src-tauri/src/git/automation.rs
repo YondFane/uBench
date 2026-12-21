@@ -6,13 +6,15 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 mod preview;
+mod worktree;
+use crate::workbench::jobs::Jobs;
 
 const STALE: &str = "任务目录或分支已改变。请刷新后重新检查。";
 const DIRTY: &str = "工作目录存在未提交的变更，请先创建检查点或在 Git 中处理。";
 const INVALID: &str = "任务工作目录已失效，无法执行此操作。";
 const TOO_LARGE: &str = "变更超出任务审查范围。请在 Git 面板中逐项处理。";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Checkout {
     id: String,
@@ -27,6 +29,7 @@ pub(crate) struct Checkout {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Review {
     pub(crate) checkout: Option<Checkout>,
+    recovered: bool,
     branch: String,
     head: String,
     base: String,
@@ -65,13 +68,7 @@ fn integration(dir: &str, tip: &str) -> Result<Integration> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub(crate) enum Operation {
-    Create {
-        id: String,
-        branch: String,
-        #[serde(rename = "sourceBranch")]
-        source_branch: String,
-        base: String,
-    },
+    Create(worktree::Request),
     Review {
         id: Option<String>,
     },
@@ -191,77 +188,6 @@ pub(crate) fn job_directory(folder: &Path, dir: &str, key: &str) -> Result<PathB
         return Err(STALE.into());
     }
     Ok(PathBuf::from(tree.path))
-}
-
-fn create(
-    folder: &Path,
-    dir: &str,
-    key: &str,
-    name: &str,
-    base: &str,
-    source_branch: &str,
-) -> Result<Checkout> {
-    let record = file_for(folder, key)?;
-    let location = folder.join("checkouts").join(key);
-    let source = check_root(dir)?;
-    super::rewrite::ensure_idle(dir)?;
-    if source_branch.is_empty()
-        || branch(dir)? != source_branch
-        || base != revision(dir, "HEAD")?
-        || location.exists()
-        || record.exists()
-    {
-        return Err(STALE.into());
-    }
-    if !name.starts_with("ai/") || name.len() > 120 || name.contains('@') {
-        return Err("任务分支必须以 ai/ 开头，且不超过 120 字节。".into());
-    }
-    run(dir, &["check-ref-format", &format!("refs/heads/{name}")])?;
-    let tree = Checkout {
-        id: key.into(),
-        path: as_str(&location)?.into(),
-        branch: name.into(),
-        base: base.into(),
-        source_branch: source_branch.to_owned(),
-        source,
-    };
-    let record_dir = record.parent().ok_or(INVALID)?;
-    let work_dir = location.parent().ok_or(INVALID)?;
-    for parent in [record_dir, work_dir] {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        if crate::files::unsafe_copy_entry(&parent.symlink_metadata().map_err(|e| e.to_string())?)
-            || parent
-                .canonicalize()
-                .map_err(|e| e.to_string())?
-                .starts_with(&tree.source)
-        {
-            return Err(INVALID.into());
-        }
-    }
-    let mut file = tempfile::NamedTempFile::new_in(record_dir).map_err(|e| e.to_string())?;
-    file.write_all(&serde_json::to_vec(&tree).map_err(|e| e.to_string())?)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|e| e.to_string())?;
-    if branch(dir)? != source_branch || revision(dir, "HEAD")? != base {
-        return Err(STALE.into());
-    }
-    run(
-        dir,
-        &[
-            "worktree",
-            "add",
-            "--no-track",
-            "-b",
-            name,
-            "--",
-            &tree.path,
-            base,
-        ],
-    )?;
-    file.persist_noclobber(record)
-        .map_err(|e| format!("{} · {}", tree.path, e))?;
-    verify_location(folder, &tree, dir)?;
-    Ok(tree)
 }
 
 fn fingerprint(
@@ -426,6 +352,7 @@ pub(crate) fn review(folder: &Path, dir: &str, key: Option<&str>) -> Result<Revi
         None
     };
     Ok(Review {
+        recovered: false,
         proposal: None,
         integrated_head: None,
         integration,
@@ -471,17 +398,39 @@ fn checked(
     Ok((tree, state))
 }
 
-fn perform(folder: &Path, dir: &str, operation: Operation) -> Result<Review> {
-    let key = match operation {
-        Operation::Create {
-            id,
-            branch,
-            base,
-            source_branch,
-        } => {
-            create(folder, dir, &id, &branch, &base, &source_branch)?;
-            id
+fn perform(
+    folder: &Path,
+    dir: &str,
+    operation: Operation,
+    jobs: &Jobs,
+    progress: impl Fn(worktree::Progress),
+) -> Result<Review> {
+    if let Operation::Create(request) = operation {
+        let ticket = jobs.reserve(&request.id, Some(&request.id))?;
+        return worktree::start(
+            folder,
+            dir,
+            request,
+            &ticket,
+            progress,
+            worktree::CHECKOUT_TIMEOUT,
+        );
+    }
+    let _ticket = match &operation {
+        Operation::Review { .. } => None,
+        Operation::Create(_) => unreachable!(),
+        Operation::Commit { id, .. }
+        | Operation::Prepare { id, .. }
+        | Operation::Accept { id, .. }
+        | Operation::Rollback { id, .. }
+        | Operation::Restore { id, .. }
+        | Operation::Integrate { id, .. } => {
+            Some(jobs.reserve(&uuid::Uuid::new_v4().to_string(), Some(id))?)
         }
+    };
+    let _guard = BRANCH_OPERATION.lock().map_err(|e| e.to_string())?;
+    let key = match operation {
+        Operation::Create(_) => unreachable!(),
         Operation::Review { id } => return review(folder, dir, id.as_deref()),
         Operation::Prepare {
             id,
@@ -605,23 +554,17 @@ pub async fn workbench_git(
     state: tauri::State<'_, crate::workbench::jobs::Jobs>,
     directory: String,
     operation: Operation,
+    webview: tauri::Webview,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<Review> {
-    let ticket = match &operation {
-        Operation::Review { .. } => None,
-        Operation::Commit { id, .. }
-        | Operation::Prepare { id, .. }
-        | Operation::Accept { id, .. }
-        | Operation::Create { id, .. }
-        | Operation::Rollback { id, .. }
-        | Operation::Restore { id, .. }
-        | Operation::Integrate { id, .. } => {
-            Some(state.reserve(&uuid::Uuid::new_v4().to_string(), Some(id))?)
-        }
-    };
+    let jobs = state.inner().clone();
+    let progress = progress.map(|id| id.channel_on(webview));
     background(move || {
-        let _ticket = ticket;
-        let _guard = BRANCH_OPERATION.lock().map_err(|e| e.to_string())?;
-        perform(&storage(&app)?, &directory, operation)
+        perform(&storage(&app)?, &directory, operation, &jobs, |update| {
+            if let Some(channel) = &progress {
+                let _ = channel.send(update);
+            }
+        })
     })
     .await
 }
@@ -660,16 +603,22 @@ mod tests {
             }
         }
         fn op(&self, op: Operation) -> Result<Review> {
-            perform(&self.folder, &self.dir, op)
+            perform(&self.folder, &self.dir, op, &Jobs::default(), |_| {})
         }
-        fn create(&self) -> Review {
-            self.op(Operation::Create {
+        fn request(&self, retry: bool) -> worktree::Request {
+            worktree::Request {
+                retry,
                 id: self.key.clone(),
                 branch: "ai/test-1".into(),
                 source_branch: "main".into(),
                 base: self.base.clone(),
-            })
-            .unwrap()
+            }
+        }
+        fn create(&self) -> Review {
+            self.op(Operation::Create(self.request(false))).unwrap()
+        }
+        fn retry(&self) -> Result<Review> {
+            self.op(Operation::Create(self.request(true)))
         }
         fn read(&self) -> Review {
             self.op(Operation::Review {
@@ -913,6 +862,131 @@ mod tests {
     }
 
     #[test]
+    fn retry_recovers_only_the_verified_worktree_and_preserves_local_changes() {
+        let f = Fixture::new();
+        let initial = f.create();
+        assert!(!initial.recovered);
+        let tree = initial.checkout.unwrap();
+        let path = Path::new(&tree.path);
+        let record = file_for(&f.folder, &tree.id).unwrap();
+        let original = fs::read(&record).unwrap();
+        fs::write(path.join("readme"), "staged").unwrap();
+        run(&tree.path, &["add", "readme"]).unwrap();
+        fs::write(path.join("readme"), "unstaged").unwrap();
+        fs::write(path.join("report.md"), "draft").unwrap();
+        assert!(f.op(Operation::Create(f.request(false))).is_err());
+        let before = f.read();
+        let bound = f.retry().unwrap();
+        assert!(bound.recovered);
+        assert_eq!(bound.token, before.token);
+        assert_eq!(fs::read(&record).unwrap(), original);
+        fs::remove_file(&record).unwrap();
+        let orphan = f.retry().unwrap();
+        assert!(orphan.recovered);
+        assert_eq!(orphan.checkout, Some(tree.clone()));
+        assert_eq!(orphan.token, before.token);
+        assert_eq!(fs::read_to_string(path.join("report.md")).unwrap(), "draft");
+        assert_eq!(fs::read_to_string(path.join("readme")).unwrap(), "unstaged");
+        assert_eq!(
+            text(run(&tree.path, &["show", ":readme"]).unwrap()),
+            "staged"
+        );
+        assert_eq!(fs::read(&record).unwrap(), original);
+        assert_eq!(revision(&f.dir, "HEAD").unwrap(), f.base);
+        assert!(run(&f.dir, &["status", "--porcelain"]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn retry_rejects_foreign_locked_and_changed_checkouts_without_rebinding() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        let record = file_for(&f.folder, &tree.id).unwrap();
+        let other = Fixture::new();
+        let mut bad = tree.clone();
+        bad.source = PathBuf::from(&other.dir);
+        let bytes = serde_json::to_vec(&bad).unwrap();
+        fs::write(&record, &bytes).unwrap();
+        assert!(f.retry().is_err());
+        assert_eq!(fs::read(&record).unwrap(), bytes);
+        fs::remove_file(&record).unwrap();
+        let admin = text(run(&tree.path, &["rev-parse", "--absolute-git-dir"]).unwrap());
+        let lock = Path::new(&admin).join("index.lock");
+        fs::write(&lock, "busy").unwrap();
+        assert!(f.retry().unwrap_err().contains("被锁定"));
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "busy");
+        fs::remove_file(lock).unwrap();
+        run(&tree.path, &["switch", "-c", "ai/other"]).unwrap();
+        assert!(f.retry().unwrap_err().contains("任务分支"));
+        run(&tree.path, &["switch", &tree.branch]).unwrap();
+        run(&tree.path, &["commit", "--allow-empty", "-m", "later"]).unwrap();
+        assert!(f.retry().unwrap_err().contains("任务分支"));
+        assert!(!record.exists());
+        assert_eq!(
+            text(run(&tree.path, &["log", "-1", "--format=%s"]).unwrap()),
+            "later"
+        );
+    }
+
+    #[test]
+    fn retry_leaves_incomplete_directories_and_branch_collisions_intact() {
+        let f = Fixture::new();
+        run(&f.dir, &["branch", "ai/test-1"]).unwrap();
+        assert!(f.retry().unwrap_err().contains("任务分支已存在"));
+        let root = f.folder.join("checkouts").join(&f.key);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("original.md"), "keep").unwrap();
+        assert!(f.retry().unwrap_err().contains("不完整"));
+        assert_eq!(
+            fs::read_to_string(root.join("original.md")).unwrap(),
+            "keep"
+        );
+        assert!(!file_for(&f.folder, &f.key).unwrap().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checkout_timeout_leaves_a_recoverable_worktree_without_repeating_hooks() {
+        use std::{cell::RefCell, os::unix::fs::PermissionsExt, time::Duration};
+        let f = Fixture::new();
+        let hook = Path::new(&f.dir).join(".git/hooks/post-checkout");
+        fs::write(&hook,"#!/bin/sh\necho once >> report.md\nprintf 'Updating files:  45%% (9/20)\\r' >&2\nexec sleep 15\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let updates = RefCell::new(Vec::new());
+        let jobs = Jobs::default();
+        let failure = worktree::start(
+            &f.folder,
+            &f.dir,
+            f.request(false),
+            &jobs.reserve(&f.key, Some(&f.key)).unwrap(),
+            |s| updates.borrow_mut().push(s),
+            Duration::from_secs(2),
+        )
+        .unwrap_err();
+        assert!(failure.contains("Git 检出超时"));
+        assert!(!file_for(&f.folder, &f.key).unwrap().exists());
+        assert!(updates
+            .borrow()
+            .contains(&worktree::Progress::Checkout { percent: Some(45) }));
+        let recovered = perform(
+            &f.folder,
+            &f.dir,
+            Operation::Create(f.request(true)),
+            &jobs,
+            |s| updates.borrow_mut().push(s),
+        )
+        .unwrap();
+        let progress = updates.into_inner();
+        assert!(progress.contains(&worktree::Progress::Recovering));
+        assert_eq!(progress.last(), Some(&worktree::Progress::Verifying));
+        assert!(recovered.recovered);
+        assert_eq!(
+            fs::read_to_string(Path::new(&recovered.checkout.unwrap().path).join("report.md"))
+                .unwrap(),
+            "once\n"
+        );
+    }
+
+    #[test]
     fn create_checks_the_source_branch_even_when_head_is_unchanged() {
         let f = Fixture::new();
         run(&f.dir, &["switch", "-c", "other"]).unwrap();
@@ -1097,15 +1171,24 @@ mod tests {
     #[test]
     fn refuses_wrong_repository_moved_tip_changed_branch_and_invalid_task_ids() {
         let f = Fixture::new();
-        assert!(create(&f.folder, &f.dir, "../relative", "ai/a", &f.base, "main").is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "main", &f.base, "main").is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "ai/a", "HEAD", "main").is_err());
+        let create = |id: &str, name: &str, base: &str| {
+            f.op(Operation::Create(worktree::Request {
+                id: id.into(),
+                branch: name.into(),
+                source_branch: "main".into(),
+                base: base.into(),
+                retry: true,
+            }))
+        };
+        assert!(create("../relative", "ai/a", &f.base).is_err());
+        assert!(create(&f.key, "main", &f.base).is_err());
+        assert!(create(&f.key, "ai/a", "HEAD").is_err());
         let tree = f.create().checkout.unwrap();
         let other = Fixture::new();
         assert!(checkout(&f.folder, &other.dir, &tree.id).is_err());
         run(&tree.path, &["switch", "-c", "different"]).unwrap();
         assert!(review(&f.folder, &f.dir, Some(&f.key)).is_err());
         assert!(job_directory(&f.folder, &f.dir, &tree.id).is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "ai/b", &f.base, "main").is_err());
+        assert!(create(&f.key, "ai/b", &f.base).is_err());
     }
 }

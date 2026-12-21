@@ -1,4 +1,25 @@
 export const workbenchMessages = {
+  修复并重试: "Recover and retry",
+  正在检出项目文件: "Checking out project files",
+  正在验证工作目录: "Verifying the worktree",
+  正在检查已有工作目录: "Checking the existing worktree",
+  正在核对起始分支: "Checking the starting branch",
+  "已保留工作目录中的改动。请先查看开发结果，再决定是否继续。":
+    "Existing changes were kept. Review the results before continuing.",
+  "已恢复独立工作目录。": "Existing task worktree recovered.",
+  "任务分支已存在，但找不到对应的工作目录。请检查分支或新建任务。":
+    "The task branch already exists without a matching worktree. Inspect the branch or create a new task.",
+  "Git 检出失败，请检查任务目录后重试。": "Git checkout failed. Check the task worktree and retry.",
+  "任务分支或提交与创建记录不符。请检查任务分支后重试。":
+    "The task branch or commit differs from the creation record. Check the task branch before retrying.",
+  "任务目录不完整或仍被锁定。已保留文件，请检查 Git 工作目录后重试。":
+    "The worktree is incomplete or still locked. Files were kept. Inspect the Git worktree before retrying.",
+  "已存在其他任务目录或绑定记录。未覆盖文件，请检查后新建任务。":
+    "The existing worktree or binding does not match this task. Files were kept. Inspect the worktree before starting a new task.",
+  "项目分支或起始提交已改变。请核对原分支和提交，或新建任务。":
+    "The project branch or starting commit changed. Check the original branch and commit, or start a new task.",
+  "Git 检出超时。已保留现场，请重试以检查并恢复工作目录。":
+    "Git checkout timed out. Retry to check and recover the worktree. Existing files were kept.",
   待处理: "Needs attention",
   合入后回归: "Post-merge",
   回归未通过: "Post-merge check failed",

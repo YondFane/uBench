@@ -88,6 +88,28 @@ function useEditTask() {
       },
     });
 }
+function CheckoutStatus({ task }: { task: Task }) {
+  const run = useLive().find((r) => r.task === task.id && r.checkout);
+  const state = run?.checkout;
+  if (!run || !state || run.stopping) return null;
+  const label =
+    state.stage === "checking"
+      ? tx("正在核对起始分支")
+      : state.stage === "recovering"
+        ? tx("正在检查已有工作目录")
+        : state.stage === "verifying"
+          ? tx("正在验证工作目录")
+          : tx("正在检出项目文件");
+  const percent = state.stage === "checkout" ? state.percent : null;
+  return (
+    <div className="wb-checkout" data-stage={state.stage}>
+      <span role="status">{label}</span>
+      {percent !== null && <strong>{percent}%</strong>}
+      <Elapsed start={run.start} />
+      <progress aria-label={label} max={100} value={percent ?? undefined} />
+    </div>
+  );
+}
 function LiveOutput({ task }: { task: Task }) {
   const run = useLive().find((r) => r.task === task.id);
   const text =
@@ -178,7 +200,9 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
   const ready =
     !!view.snapshot && view.snapshot.token === task.result?.token && store.proposal(task);
   const manual =
-    flow.options.mode === "manual" || task.phase === "paused" || task.phase === "rolledBack";
+    flow.options.mode === "manual" ||
+    (task.phase === "paused" && !!task.path) ||
+    task.phase === "rolledBack";
   const finish = async () => {
     if (saving || !resultOnly || !view.snapshot) return;
     save(true);
@@ -308,6 +332,7 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
           <span className="wb-fill" />
           {!completed && <Meter task={task} />}
         </div>
+        <CheckoutStatus task={task} />
         {tab === "result" ? (
           <TaskResult task={task} view={view} />
         ) : tab === "steps" ? (
@@ -401,7 +426,7 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
             disabled={flow.pending}
             onClick={() => void flow.start(task, task)}
           >
-            {tx("开始开发")}
+            {task.base ? tx("修复并重试") : tx("开始开发")}
           </Btn>
         )}
         {editable && !manual && task.result ? (
@@ -952,6 +977,7 @@ export function Parallel() {
                     <Icon name="open" size={13} />
                   </button>
                   <Meter task={t} />
+                  <CheckoutStatus task={t} />
                   <LiveOutput task={t} />
                   <div className="wb-row wb-wrap">
                     <Btn tone="bare" icon="terminal" onClick={() => setFocus(t.id)}>

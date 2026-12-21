@@ -173,6 +173,19 @@ Changes and editor drafts in the original directory stay there. Attached text go
 only. The repository needs an initial commit and a checked-out local branch. Interactive terminals
 and Agent sessions remain available independently.
 
+Task details show the current stage and elapsed time for each worktree setup attempt. When Git
+reports a checkout percentage, it also appears here. Git checkout has its own five-minute limit,
+independent of the Agent and check timeouts in Advanced settings.
+
+If setup times out or stops, choose **Recover and retry** on the original task. The app checks the
+project, task branch, starting commit and Git worktree registration. It reuses a complete, clean
+checkout. If it finds changes or commits, inspect the files under **Results** before continuing.
+Recovery keeps existing files and branches intact and never merges automatically.
+
+If the worktree is incomplete, locked or inconsistent with the task, run `git worktree list` in the
+original project and inspect the corresponding directory for changes. Keep the directory and branch
+while you verify the starting point. To start from another branch or commit, create a new task.
+
 **Parallel development** assigns independent goals to Agents in batches of up to four working
 directories. Inspect task relationships, output and overlapping files. Choose the integration order
 in **Change review**. The overlap check compares paths. Git can still report merge conflicts.
@@ -363,6 +376,11 @@ the file yourself.
   grouped projects, restored collapsed groups after search and switched between a project and a Git
   Worktree in another workspace across both modes. Unit tests covered duplicate names and paths.
   This picker still needs native Windows and macOS validation.
+- Linux x64 desktop tests in Chinese and English used a Git hook that waited 22 seconds before
+  failing. Retrying kept the original task, branch and untracked Markdown file and opened the result
+  for review without running the Agent. A separate Git test used a two-second deadline to trigger a
+  timeout. Tests covered staged and unstaged changes, locks and mismatched bindings. Native Windows
+  and macOS recovery remain unverified.
 - Linux x64 desktop tests with a simulated CLI and temporary Git repositories covered starting saved
   plans, revising in the same checkout, inspecting diffs, merging locally, checking the result and
   completing analysis without file changes. Runs used Chinese and English. A simulated text conflict
