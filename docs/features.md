@@ -52,11 +52,15 @@ Select the **uBench** logo or **All features** in the footer to open any of 20 d
 eight AI pages. In Development, manage projects, sessions, connections and personal tools on the
 left. Open files, search and source control on the right.
 
-Use the top bar to switch between Development and AI. In Development, the 34 px bottom bar shows
-task counts and shortcuts to the terminal, project runs, service groups, logs and Git branches. On
-the right, assign a task, diagnose an issue, review changes, run checks or open the release center.
-In AI mode, use the bottom bar to return to the previous development page. Both modes keep All
-features and the page arrows available. Hover over an icon to see its action in a narrow window.
+In the top bar, select the terminal icon for Development or the sparkle for AI. The active icon
+turns blue for Development or purple for AI. Hover over either icon to see its name and the
+shortcut. A purple dot on the sparkle indicates running tasks. Hover over it to see the count.
+
+In Development, the 34 px bottom bar shows task counts and shortcuts to the terminal, project runs,
+service groups, logs and Git branches. On the right, assign a task, diagnose an issue, review
+changes, run checks or open the release center. In AI mode, use the bottom bar to return to the
+previous development page. Both modes keep All features and the page arrows available. Hover over an
+icon to see its action in a narrow window.
 
 | Action                                     | Windows        | macOS          |
 | ------------------------------------------ | -------------- | -------------- |
@@ -6187,17 +6191,20 @@ the window.
 #### Validation and limits
 
 - The isolated Linux desktop app measures a 42 px top bar and a 34 px bottom bar in both modes.
-  Checks cover the ten development and AI shortcuts, window drag area and button hit targets.
-  Simulated macOS and Windows layouts check space for the window controls. Native verification on
-  both systems remains pending.
+  Checks cover the ten development and AI shortcuts, window drag area and button hit targets. With
+  three simulated Agents running, the AI icon showed a dot and its tooltip reported three tasks.
+  Pausing all three cleared the dot and count without resizing the switch. Simulated macOS and
+  Windows layouts check space for the window controls. Native verification on both systems remains
+  pending.
 
 - Selecting Git branches in the bottom bar opens the Git dock directly above it. The Linux desktop
   check verifies that the two edges meet. The frontend suite passed 586 tests with 11 skipped. The
   production frontend and Linux debug desktop builds passed.
 
 - Interaction tests cover sidebar resizing and collapse, path copying, file drops and switching
-  modes. Chromium with simulated desktop commands checks English and Simplified Chinese layouts from
-  640 to 1920 px, including long names and concurrent status indicators.
+  modes. In Chromium with simulated desktop commands, the switch stayed at 70 × 32 px in both modes
+  across 11 window widths from 640 to 1920 px. Checks covered English and Simplified Chinese, light
+  and dark themes, long names, click targets, keyboard switching and tooltip text.
 
 - An isolated Linux desktop run in a 1100 px window verified that the rail stays 42 px wide and that
   navigation and run buttons retain their size during drag previews, collapse, reopening and

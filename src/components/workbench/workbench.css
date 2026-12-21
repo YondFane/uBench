@@ -186,11 +186,23 @@
   border: 1px solid var(--wb-line);
 }
 .wb-switch > button {
-  gap: 7px;
-  border: 1px solid transparent;
+  position: relative;
+  width: 32px;
   height: 26px;
-  padding: 0 10px;
-  font-size: 12px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.wb-switch > button[data-running]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wb-purple);
+  box-shadow: 0 0 0 1px var(--wb-canvas);
 }
 .wb-switch > button:first-child[aria-pressed="true"],
 .wb-launch > button[aria-pressed="true"] {
@@ -203,7 +215,6 @@
   color: var(--wb-purple);
   border-color: var(--wb-active-line);
 }
-.wb-switch b,
 .wb-nav-list b,
 .wb-launch b {
   padding: 1px 6px;
@@ -212,9 +223,6 @@
   font-weight: 600;
   line-height: 16px;
   background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.wb-switch b {
-  color: var(--wb-purple);
 }
 .wb-sep {
   width: 1px;
@@ -925,9 +933,6 @@
   .wb-top .wb-brand .wb-icon {
     display: none;
   }
-  .wb-switch > button {
-    padding-inline: 9px;
-  }
   .wb-top.wb-panel > .wb-find {
     min-width: 32px;
     width: 32px;
@@ -947,9 +952,6 @@
   }
 }
 @media (max-width: 1200px) {
-  .wb-top .wb-switch > button > span {
-    display: none;
-  }
   .wb-brand b,
   .wb-sep {
     display: none;
@@ -990,16 +992,12 @@
   .wb-top .wb-history {
     display: none;
   }
-  .wb-switch > button {
-    padding-inline: 6px;
-  }
   .wb-top .wb-avatar {
     margin-left: 2px;
   }
 }
 @media (max-width: 900px) {
   .wb-top .wb-avatar,
-  .wb-top .wb-switch b,
   .wb-foot kbd {
     display: none;
   }
