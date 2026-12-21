@@ -140,6 +140,7 @@ async function main(options) {
       tasks,
       integration: tasks,
       smart,
+      checkout,
       codex: installedCli,
       opencode: installedCli,
       parallel,
@@ -314,6 +315,34 @@ async function savedTask(options, phase) {
   );
   await record({ phase, branch: task.branch, hasWorktree: !!task.path });
   return task;
+}
+async function checkout(options) {
+  await ai("tasks");
+  const compose = ".wb-page-tasks .wb-compose";
+  await input(compose + " select", "codex");
+  await input(compose + " textarea", "QA_ANALYSIS_ONLY Inspect project and produce a report");
+  await press("开始开发", compose);
+  await press("授权并开始开发");
+  const stage = await wait('.wb-checkout[data-stage="checkout"]');
+  const elapsed = stage.querySelector(".wb-mono").textContent;
+  await wait(() => stage.querySelector(".wb-mono").textContent !== elapsed);
+  await shot("30-checkout-progress");
+  await wait(".wb-error-text", (el) => el.innerText.includes("QA_CHECKOUT_INTERRUPTED"), 35000);
+  const failed = (await book(options)).tasks[0];
+  check(failed.phase === "failed" && !failed.path, "Expected an interrupted checkout");
+  await shot("31-checkout-failed");
+  await press("修复并重试", ".wb-task-info");
+  await wait(".wb-result-file", (el) => el.innerText.includes("recover.md"));
+  const resumed = await savedTask(options, "review");
+  check(
+    resumed.id === failed.id &&
+      resumed.branch === failed.branch &&
+      resumed.path &&
+      !resumed.plan &&
+      !resumed.summary,
+    "Unexpected retry or automatic agent launch",
+  );
+  await shot("32-checkout-recovered");
 }
 async function smart(options) {
   await ai("tasks");

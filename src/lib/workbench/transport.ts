@@ -1,6 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { tx } from "../i18n.ts";
-import type { Frame, Transport, Outcome, Snapshot, GitReview } from "./types.ts";
+import type { Frame, Transport, Outcome, Snapshot, GitReview, CheckoutProgress } from "./types.ts";
 
 const storageKey = (dir: string) => "ubench-v2-dev:" + dir;
 function browserRead(dir: string): Snapshot {
@@ -20,8 +20,9 @@ export const transport: Transport = {
     localStorage.setItem(storageKey(directory), JSON.stringify({ revision: next, data }));
     return next;
   },
-  async git(directory, operation) {
-    return invoke<GitReview>("workbench_git", { directory, operation });
+  async git(directory, operation, update) {
+    const progress = update ? new Channel<CheckoutProgress>(update) : null;
+    return invoke<GitReview>("workbench_git", { directory, operation, progress });
   },
   async run(job, report) {
     const output = new Channel<Frame>();

@@ -538,6 +538,7 @@ def run(args):
                 not in (
                     "tasks",
                     "smart",
+                    "checkout",
                     "integration",
                     "relaunch",
                     "conflicts",
@@ -555,6 +556,15 @@ def run(args):
             project(folder, "web", False),
         ],
     }
+    if args.suite == "checkout":
+        # Fail after the old deadline and leave a local document in the new checkout.
+        # 在原超时期限之后模拟失败，并在新工作目录中保留本地文档。
+        hook = Path(settings["projects"][0]) / ".git/hooks/post-checkout"
+        hook.write_text(
+            "#!/bin/sh\nsleep 22\necho retained > recover.md\n"
+            "echo QA_CHECKOUT_INTERRUPTED >&2\nexit 1\n"
+        )
+        hook.chmod(0o755)
     if args.suite == "signatures":
         signed_updates(settings)
     if args.suite == "services":
@@ -666,6 +676,11 @@ def run(args):
         assert (
             folder / "remote" / "qa-document.txt"
         ).read_text() == "verified qa workspace over SFTP\n"
+    if args.suite == "checkout":
+        documents = list((folder / "data").glob("*/workbench-v2/checkouts/*/recover.md"))
+        assert len(documents) == 1 and documents[0].read_text() == "retained\n"
+        assert not (project_root / "recover.md").exists()
+        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
     if args.suite == "smart":
         assert (project_root / "revision.txt").read_text().strip() == "feedback incorporated"
     if args.suite in ("tasks", "smart", "integration"):
