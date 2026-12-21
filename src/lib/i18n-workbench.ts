@@ -1119,6 +1119,11 @@ export const workbenchMessages = {
   发布工作流已配置: "Release workflow configured",
   "远程记录不完整，无法确认目标版本或检查状态。请在 GitHub 核对。":
     "Remote records are incomplete. Check the target version and build status on GitHub.",
+  磁盘可用: "Disk free",
+  "AI 运行中 {n}": "AI running {n}",
+  "待处理 {n}": "Pending {n}",
+  验收: "Check",
+  发布: "Ship",
   工作区资源: "Workspace resources",
   磁盘: "Disk",
   "CPU 和内存为整机占用，磁盘按当前目录所在卷计算。":

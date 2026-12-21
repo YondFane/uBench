@@ -582,6 +582,19 @@ export function SettingsPanel({
               >
                 <h3 id="settings-interface-options">{tx("界面设置")}</h3>
                 <label>
+                  {t("工具栏样式")}
+                  <select
+                    aria-label={t("工具栏样式")}
+                    value={settings.toolbarStyle}
+                    onChange={(event) =>
+                      change({ toolbarStyle: event.target.value === "icons" ? "icons" : "labels" })
+                    }
+                  >
+                    <option value="labels">{t("图标 + 文字")}</option>
+                    <option value="icons">{t("纯图标")}</option>
+                  </select>
+                </label>
+                <label>
                   {t("图标高亮")}
                   <select
                     value={settings.activeIconColor ? "custom" : "theme"}

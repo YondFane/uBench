@@ -32,11 +32,8 @@ export function ProjectRunButton({
   const button = useRef<HTMLButtonElement>(null);
   const open = !!position;
   const { refresh } = runTasks;
-  const tasks = open
-    ? runTasks.tasks
-        .filter((task) => task.running && isProjectLaunch(task))
-        .sort((a, b) => b.task.created - a.task.created)
-    : [];
+  const launches = runTasks.tasks.filter((task) => task.running && isProjectLaunch(task));
+  const tasks = open ? launches.sort((a, b) => b.task.created - a.task.created) : [];
   useEffect(() => {
     if (!open) return;
     refresh();
@@ -68,8 +65,7 @@ export function ProjectRunButton({
       <button
         ref={button}
         type="button"
-        className="toolbar-icon-button"
-        data-caption={title}
+        className="wb-project-run"
         data-running={running || undefined}
         aria-label={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
         title={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
@@ -97,6 +93,8 @@ export function ProjectRunButton({
         }}
       >
         <ToolbarIcon name="play" running={running} />
+        <span>{title}</span>
+        {launches.length > 0 && <b>{launches.length}</b>}
       </button>
       {position &&
         createPortal(

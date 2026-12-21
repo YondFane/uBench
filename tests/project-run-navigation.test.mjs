@@ -200,8 +200,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     return null;
   });
   const root = createRoot(document.getElementById("root"));
-  const button = () =>
-    document.querySelector(".sidebar-rail-footer .toolbar-icon-play").closest("button");
+  const button = () => document.querySelector(".wb-launch .toolbar-icon-play").closest("button");
   const panel = () => document.querySelector("[data-run-panel]:not([hidden])");
   const settlePanel = async () => {
     for (let attempt = 0; attempt < 50 && !panel(); attempt++)
@@ -279,13 +278,14 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
         "Files",
         "Project search",
         "Git",
-        "Git branches",
         "GitHub",
         "Working directory",
         "API client",
         "Assign task",
         "AI diagnosis",
         "AI review",
+        "Acceptance checks",
+        "Releases",
       ],
     );
     assert.equal(document.querySelectorAll(".sidebar-top-actions button").length, 1);
@@ -547,7 +547,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     assert.equal(heading(), null);
     assert.equal(document.querySelector(".wb-project").title, "/two");
     assert.ok(document.querySelector(".project-search-trigger"));
-    assert.ok(document.querySelector(".sidebar-rail-footer"));
+    assert.ok(button());
     assert.ok(document.querySelector(".app-shell > .inspector-switcher"));
     assert.equal(dock().hidden, false);
     assert.equal(panel(), runPanel);

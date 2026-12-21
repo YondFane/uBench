@@ -352,7 +352,6 @@
   font-variant-numeric: tabular-nums;
 }
 .wb-foot > button,
-.wb-pager > button,
 .wb-launch > button {
   gap: 5px;
   border-radius: 5px;
@@ -368,16 +367,42 @@
   container: launch / inline-size;
   padding: 0 8px;
   margin: 0 4px;
-  border-inline: 1px solid var(--wb-line);
+  border-inline-start: 1px solid var(--wb-line);
   color: var(--wb-secondary);
 }
 .wb-launch > button {
   border: 1px solid transparent;
   font-size: 12px;
+  flex: none;
 }
-.wb-launch > button.wb-btn[data-tone="bare"] {
+.wb-project-run .toolbar-icon {
+  width: 15px;
+  height: 15px;
+}
+.wb-foot .wb-running {
   color: var(--wb-purple);
-  min-height: 27px;
+}
+.wb-readings {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  cursor: default;
+}
+.wb-readings > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: clamp(6px, 0.85vw, 14px);
+}
+.wb-readings > span + span {
+  border-inline-start: 1px solid var(--wb-line);
+}
+.wb-readings .wb-icon {
+  display: none;
+}
+.wb-metric-name {
+  color: var(--wb-muted);
 }
 .wb-foot :is(.wb-origin, .wb-foot-branch, .wb-switch-back) {
   max-width: 14vw;
@@ -418,17 +443,6 @@
   border-radius: 50%;
   flex: none;
   background: var(--wb-green);
-}
-.wb-pager {
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
-  font: 11px var(--wb-mono);
-  gap: 3px;
-}
-.wb-pager > button {
-  font-size: 18px;
-  width: 25px;
 }
 .wb-nav {
   display: flex;
@@ -616,7 +630,10 @@
   border-width: 0;
 }
 .wb-rail-ai {
+  flex: none;
   margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--wb-line);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -624,61 +641,6 @@
 }
 .wb-develop .app-shell > .inspector-switcher .wb-rail-ai > button {
   color: var(--wb-purple);
-}
-.wb-quick {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 12px 0 0;
-  margin-top: auto;
-}
-.sidebar .wb-quick button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  min-width: 0;
-  padding: 6px 10px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-muted);
-}
-.sidebar .wb-quick .wb-tasks-shortcut {
-  display: block;
-  padding: 11px;
-  background: color-mix(in srgb, var(--wb-purple) 9%, var(--ui-sidebar));
-  color: var(--wb-purple);
-  border-color: color-mix(in srgb, var(--wb-purple) 11%, var(--ui-sidebar));
-}
-.sidebar .wb-quick button:hover:not(:disabled) {
-  background: var(--ui-hover);
-}
-.wb-quick .wb-icon:last-child {
-  margin-left: auto;
-}
-.wb-quick button > span,
-.wb-quick button small {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.wb-quick button small {
-  justify-content: space-between;
-  color: var(--ui-muted);
-  margin-top: 9px;
-  font-size: 11px;
-  flex-wrap: wrap;
-}
-.wb-quick button small > span:first-child {
-  color: var(--ui-text);
-}
-.wb-quick .wb-tasks-shortcut:disabled {
-  opacity: 0.65;
 }
 :root[data-interface-theme="workbench"] .app-shell > main:not([data-terminal-background]) {
   background: var(--ui-canvas);
@@ -730,20 +692,7 @@
 :root[data-interface-theme="workbench"] .app-shell .developer-tools button {
   font-weight: 500;
 }
-@container sidebar (max-width:155px) {
-  .wb-quick small {
-    display: none;
-  }
-  .wb-quick .wb-icon:last-child {
-    display: none;
-  }
-}
-@container sidebar (max-width:102px) {
-  .wb-quick {
-    display: none;
-  }
-}
-:root[lang="zh-Hans"]
+:root[data-toolbar-style="labels"]
   .wb-develop
   .app-shell
   :is(.sidebar-rail, .inspector-switcher)
@@ -752,7 +701,7 @@
   padding-block: 2px;
   gap: 4px;
 }
-:root[lang="zh-Hans"]
+:root[data-toolbar-style="labels"]
   .wb-develop
   .app-shell
   :is(.sidebar-rail, .inspector-switcher)
@@ -761,19 +710,23 @@
   font-size: 10px;
   line-height: 13px;
   letter-spacing: -0.2px;
-  max-width: 38px;
+  max-width: 37px;
   white-space: nowrap;
 }
 @media (max-height: 580px) {
-  .wb-quick {
-    padding: 4px 0;
+  .wb-develop .app-shell > .inspector-switcher,
+  .wb-rail-ai {
+    gap: 1px;
+    padding-block: 2px;
   }
-  .wb-quick > button:not(:first-child),
-  .wb-quick button small {
-    display: none;
-  }
-  .wb-develop .app-shell :is(.sidebar-rail, .inspector-switcher) button[data-caption] {
-    height: 29px;
+  :root[data-toolbar-style]
+    .wb-develop
+    .app-shell
+    :is(.sidebar-rail, .inspector-switcher)
+    button[data-caption] {
+    height: clamp(32px, calc((100vh - 100px) / 11), 38px);
+    padding-block: 1px;
+    gap: 1px;
   }
 }
 
@@ -829,24 +782,43 @@
   }
 }
 
-@container launch (max-width: 1030px) {
-  .wb-launch:lang(en) > .wb-btn > span {
+/* Keep numeric values and task counts visible when button labels collapse.
+   工具栏收起文字时，保留资源数值和任务计数。 */
+:root[data-toolbar-style="icons"] .wb-launch > button > span,
+:root[data-toolbar-style="icons"] .wb-foot :is(.wb-running, .wb-waiting, .wb-record-stop) > span,
+:root[data-toolbar-style="icons"] .wb-metric-name {
+  display: none;
+}
+:root[data-toolbar-style="icons"] .wb-foot :is(.wb-running, .wb-waiting) b,
+:root[data-toolbar-style="icons"] .wb-readings .wb-icon {
+  display: inline;
+}
+@container launch (max-width: 920px) {
+  .wb-foot .wb-launch > button {
+    padding-inline: 5px;
+  }
+  .wb-readings > span {
+    padding-inline: 6px;
+  }
+  .wb-metric-name {
     display: none;
   }
-}
-@container launch (max-width: 790px) {
-  .wb-launch > .wb-btn > span,
-  .wb-launch:lang(en) > button > span {
-    display: none;
+  .wb-readings .wb-icon {
+    display: inline;
   }
 }
-@container launch (max-width: 600px) {
+@container launch (max-width: 820px) {
   .wb-launch > button > span {
     display: none;
   }
-  .wb-foot .wb-launch > button {
-    padding-inline: 5px;
-    min-width: 29px;
+}
+@container launch (max-width: 540px) {
+  .wb-readings .wb-total {
+    display: none;
+  }
+  .wb-readings > span {
+    gap: 3px;
+    padding-inline: 4px;
   }
 }
 @media (max-width: 1520px) {
@@ -900,7 +872,7 @@
   }
 }
 @media (max-width: 1140px) {
-  .wb-foot :is(.wb-all, .wb-running, .wb-waiting, .wb-record-stop) > span {
+  .wb-foot :is(.wb-running, .wb-waiting, .wb-record-stop) > span {
     display: none;
   }
   .wb-foot :is(.wb-running, .wb-waiting) b {
@@ -978,7 +950,6 @@
   }
 }
 @media (max-width: 760px) {
-  .wb-foot .wb-pager span,
   .wb-foot .wb-origin span {
     display: none;
   }

@@ -45,6 +45,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     root.lang = activeLanguage(settings.language);
     const interfaceLight = isLightInterfaceTheme(settings.interfaceTheme, light);
+    root.dataset.toolbarStyle = settings.toolbarStyle;
     root.dataset.appearance = interfaceLight ? "light" : "dark";
     root.dataset.interfaceTheme = settings.interfaceTheme;
     const palette = interfacePalette(settings.interfaceTheme, light);

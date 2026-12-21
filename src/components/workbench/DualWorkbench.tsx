@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useEffect,
@@ -9,6 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { ResourceReadings } from "./ResourceReadings";
 import { ToolbarIcon } from "../SidebarIcon";
 import { tx } from "../../lib/i18n";
 import { displayLocalPath } from "../../lib/file-target";
@@ -228,7 +230,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
         !e.shiftKey &&
         (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
         e.target instanceof HTMLElement &&
-        (e.target === document.body || e.target === work.current || e.target.closest(".wb-pager"))
+        (e.target === document.body || e.target === work.current)
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -539,85 +541,42 @@ function AiSidebar() {
 }
 
 function LaunchBar() {
-  const { host, go, assign, diagnose, read } = useDesk();
-  const active = host.current;
+  const { host, go } = useDesk();
   const pages = ["terminal", "run", "services", "logs", "branches"] as const;
   return (
     <div className="wb-launch">
-      {pages.map((p) => (
-        <button
-          key={p}
-          type="button"
-          aria-pressed={active === p}
-          onClick={() => go(p)}
-          title={pageName(p)}
-          aria-label={pageName(p)}
-        >
-          <Icon name={p} size={15} />
-          <span>
-            {p === "branches" ? tx("Git 分支") : p === "terminal" ? tx("终端") : pageName(p)}
-          </span>
-          {p === "run" && host.running > 0 && <b>{host.running}</b>}
-        </button>
-      ))}
-      <span className="wb-fill" />
-      <Btn
-        tone="bare"
-        icon="sparkle"
-        aria-label={tx("派任务")}
-        title={tx("派任务")}
-        onClick={() => assign(read())}
-      >
-        <span>{tx("派任务")}</span>
-      </Btn>
-      <Btn
-        tone="bare"
-        icon="diagnosis"
-        aria-label={tx("AI 排障")}
-        title={tx("AI 排障")}
-        onClick={() => diagnose()}
-      >
-        <span>{tx("排障")}</span>
-      </Btn>
-      <Btn
-        tone="bare"
-        icon="review"
-        aria-label={tx("AI 审查")}
-        title={tx("AI 审查")}
-        onClick={() => go("review", null)}
-      >
-        <span>{tx("审查")}</span>
-      </Btn>
-      <Btn
-        tone="bare"
-        icon="checks"
-        aria-label={pageName("checks")}
-        title={pageName("checks")}
-        onClick={() => go("checks", null)}
-      >
-        <span>{pageName("checks")}</span>
-      </Btn>
-      <Btn
-        tone="bare"
-        icon="delivery"
-        aria-label={pageName("delivery")}
-        title={pageName("delivery")}
-        onClick={() => go("delivery")}
-      >
-        <span>{pageName("delivery")}</span>
-      </Btn>
+      {pages.map((p) => {
+        if (p === "run" && host.runButton) return <Fragment key={p}>{host.runButton}</Fragment>;
+        const history = p === "branches";
+        const label = history ? tx("Git 分支") : p === "terminal" ? tx("终端") : pageName(p);
+        return (
+          <button
+            key={p}
+            type="button"
+            className={history ? "git-history-launcher" : undefined}
+            aria-controls={history ? "workspace-run-dock" : undefined}
+            aria-pressed={history ? !!host.closeHistory : host.current === p}
+            onClick={() => (history && host.closeHistory ? host.closeHistory() : go(p))}
+            title={pageName(p)}
+            aria-label={label}
+          >
+            <Icon name={p} size={15} />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+      <ResourceReadings key={host.directory} directory={host.directory} />
     </div>
   );
 }
 function Foot() {
-  const { host, edit, guide, go, page, back, store } = useDesk();
+  const { host, edit, go, back, store } = useDesk();
   const dragCount = useSyncExternalStore(listenDrags, recording);
   const { book, saving } = useSyncExternalStore(store.subscribe, store.get);
   const running = book.tasks.filter(isBusy).length;
   const waiting = book.tasks.filter((t) =>
     ["review", "failed", "passed", "paused"].includes(t.phase),
   ).length;
-  const index = allPages.indexOf(host.active ? page : host.current);
   return (
     <footer className="wb-foot wb-panel">
       <button
@@ -636,27 +595,31 @@ function Foot() {
           {host.branch}
         </button>
       )}
-      <button
-        type="button"
-        className="wb-running"
-        onClick={() => go("tasks")}
-        title={tx("运行中 {n}", { n: running })}
-        aria-label={tx("运行中 {n}", { n: running })}
-      >
-        <Icon name="clock" size={13} />
-        <span>{tx("运行中 {n}", { n: running })}</span>
-        <b aria-hidden="true">{running}</b>
-      </button>
+      {host.active ? <span className="wb-fill" /> : <LaunchBar />}
+      {running > 0 && (
+        <button
+          type="button"
+          className="wb-running"
+          onClick={() => go("tasks")}
+          title={tx("AI 运行中 {n}", { n: running })}
+          aria-label={tx("AI 运行中 {n}", { n: running })}
+        >
+          <Icon name="sparkle" size={14} />
+          <span>{tx("AI 运行中 {n}", { n: running })}</span>
+          <b aria-hidden="true">{running}</b>
+        </button>
+      )}
       {waiting > 0 && (
         <button
           type="button"
           className="wb-waiting"
-          title={tx("{n} 个待处理", { n: waiting })}
-          aria-label={tx("{n} 个待处理", { n: waiting })}
+          title={tx("待处理 {n}", { n: waiting })}
+          aria-label={tx("待处理 {n}", { n: waiting })}
           onClick={() => edit({ kind: "notifications" })}
         >
-          <span>{tx("{n} 个待处理", { n: waiting })}</span>
-          <b aria-hidden="true">! {waiting}</b>
+          <Icon name="bell" size={14} />
+          <span>{tx("待处理 {n}", { n: waiting })}</span>
+          <b aria-hidden="true">{waiting}</b>
         </button>
       )}
       {dragCount >= 0 && (
@@ -676,52 +639,18 @@ function Foot() {
           {tx("正在保存…")}
         </span>
       )}
-      {host.active ? (
-        <>
-          <span className="wb-fill" />
-          <button
-            type="button"
-            className="wb-switch-back"
-            onClick={back}
-            title={tx("返回 {name}", { name: host.label || pageName(host.current) })}
-          >
-            <Icon name="back" size={14} />
-            {tx("返回 {name}", { name: host.label || pageName(host.current) })}
-            <kbd>{host.mac ? "⌥ A" : "Alt A"}</kbd>
-          </button>
-        </>
-      ) : (
-        <LaunchBar />
+      {host.active && (
+        <button
+          type="button"
+          className="wb-switch-back"
+          onClick={back}
+          title={tx("返回 {name}", { name: host.label || pageName(host.current) })}
+        >
+          <Icon name="back" size={14} />
+          {tx("返回 {name}", { name: host.label || pageName(host.current) })}
+          <kbd>{host.mac ? "⌥ A" : "Alt A"}</kbd>
+        </button>
       )}
-      <button
-        type="button"
-        className="wb-all"
-        onClick={guide}
-        title={tx("全部功能")}
-        aria-label={tx("全部功能")}
-      >
-        <Icon name="workspace" size={14} />
-        <span>{tx("全部功能")}</span>
-      </button>
-      <div className="wb-pager">
-        <button
-          type="button"
-          aria-label={tx("上一个功能")}
-          onClick={() => go(allPages[(index + allPages.length - 1) % allPages.length])}
-        >
-          ‹
-        </button>
-        <span>
-          {String(index + 1).padStart(2, "0")} / {allPages.length}
-        </span>
-        <button
-          type="button"
-          aria-label={tx("下一个功能")}
-          onClick={() => go(allPages[(index + 1) % allPages.length])}
-        >
-          ›
-        </button>
-      </div>
     </footer>
   );
 }

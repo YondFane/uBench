@@ -10,8 +10,7 @@ import {
 } from "./components/DeferredPanels";
 import type { SessionControls } from "./components/TerminalView";
 import { WorkspaceOverview } from "./components/workbench/WorkspaceOverview";
-import { RailHandoff, TaskSummary } from "./components/workbench/Shortcuts";
-import { Icon as WorkbenchIcon } from "./components/workbench/Icons";
+import { RailHandoff } from "./components/workbench/Shortcuts";
 import { DualWorkbench } from "./components/workbench/DualWorkbench";
 import type { DevPage, Attachment } from "./lib/workbench/types";
 import type { Host } from "./components/workbench/Bridge";
@@ -302,7 +301,8 @@ export function App() {
     );
     if (focusedPanel?.contains(document.activeElement)) {
       shellElement.current
-        ?.querySelector<HTMLButtonElement>('.sidebar-rail-footer button[aria-pressed="true"]')
+        ?.closest(".dual-workbench")
+        ?.querySelector<HTMLButtonElement>(".wb-project-run")
         ?.focus();
     }
     setActiveRun((previous) => (previous?.key === key ? null : previous));
@@ -2612,7 +2612,10 @@ export function App() {
   }
   function closeGitDock() {
     if (shellElement.current?.querySelector(".git-history-dock")?.contains(document.activeElement))
-      shellElement.current.querySelector<HTMLButtonElement>(".git-history-launcher")?.focus();
+      shellElement.current
+        .closest(".dual-workbench")
+        ?.querySelector<HTMLButtonElement>(".git-history-launcher")
+        ?.focus();
     setGitDockOpen(false);
   }
   function openGitComparison(request: GitComparison) {
@@ -2889,22 +2892,6 @@ export function App() {
             <ToolbarIcon name="commit" />
           </button>
           <button
-            type="button"
-            className="toolbar-icon-button"
-            title={tx("Git 分支")}
-            aria-label={tx("Git 分支")}
-            data-caption={tx("分支")}
-            disabled={!selectedRunDirectory}
-            onClick={() => {
-              leaveTools();
-              if (gitDockVisible && !toolPage) setGitDockOpen(false);
-              else
-                void openDeveloper("branches").catch((reason) => setError(localizeMessage(reason)));
-            }}
-          >
-            <WorkbenchIcon name="branches" />
-          </button>
-          <button
             className="toolbar-icon-button"
             data-caption={tx("托管")}
             aria-label="GitHub"
@@ -2926,7 +2913,7 @@ export function App() {
           </button>
           <button
             className="toolbar-icon-button"
-            data-caption={tx("目录")}
+            data-caption={getUiLanguage() === "en" ? "Folder" : tx("目录")}
             aria-label={tx("工作目录")}
             title={tx("工作目录")}
             aria-pressed={!toolPage && directoryOpen}
@@ -3349,7 +3336,29 @@ export function App() {
     customKey: (event) => !!shortcutCommand(settings, event, macos),
     attachment: benchAttachment,
     busy: editor.transitioning || !!editor.pending || gitBusy || !!menu || !runtime,
-    running: runTasks.tasks.filter((task) => task.running).length,
+    closeHistory: gitDockVisible && !toolPage ? closeGitDock : undefined,
+    runButton: showProjectTools && runtime && selectedRunDirectory && (
+      <ProjectRunButton
+        title={tx("项目运行")}
+        runTasks={runTasks}
+        disabled={!entryLanguage}
+        disabledReason={tx("没有可用的运行类型")}
+        running={runLanguages.some((language) => !!latestRunTasks[language])}
+        pressed={!toolPage && !usageDockVisible && !!activeRunTab}
+        onClick={() => {
+          leaveTools();
+          if (!toolPage && activeRunTab && !usageDockVisible) void closeRun(activeRunTab.key);
+          else if (entryLanguage) {
+            setPanePage("run");
+            openProjectRun(entryLanguage);
+          }
+        }}
+        onSelect={(task) => {
+          leaveTools();
+          revealProjectRun(taskLanguage(task), task);
+        }}
+      />
+    ),
     workspacePicker: <div className="workspace-sidebar-toolbar" ref={setSidebarHeaderHost} />,
     viewTitle: agentConfig.active
       ? tx("全局配置")
@@ -3459,17 +3468,6 @@ export function App() {
               <span>{tx("项目搜索")}</span>
             </button>
           )}
-          <button
-            type="button"
-            className="toolbar-icon-button"
-            aria-label="Agent"
-            title="Agent"
-            disabled={!runtime}
-            aria-haspopup="dialog"
-            onClick={() => setAgentOpen(true)}
-          >
-            <ToolbarIcon name="agent" />
-          </button>
         </div>
       </>
     ),
@@ -3757,63 +3755,26 @@ export function App() {
               "",
           })
         }
-        workbenchActions={<TaskSummary />}
+        onManageAgents={runtime ? () => setAgentOpen(true) : undefined}
         runActions={
           showProjectTools &&
-          runtime && (
-            <>
-              {selected && fileDirectory && (
-                <button
-                  type="button"
-                  className="toolbar-icon-button git-history-launcher"
-                  data-caption={tx("历史")}
-                  title={tx("Git 历史")}
-                  aria-label={tx("Git 历史")}
-                  aria-controls="workspace-run-dock"
-                  aria-pressed={gitDockVisible}
-                  onClick={() => {
-                    if (gitDockVisible) closeGitDock();
-                    else {
-                      setSuspendedUsage(usages?.id);
-                      setActiveRun(null);
-                      setRunDockExpanded(false);
-                      setGitDockOpen(true);
-                    }
-                  }}
-                >
-                  <ToolbarIcon name="git" />
-                </button>
-              )}
-              {usages && !usageDockVisible && (
-                <button
-                  type="button"
-                  className="toolbar-icon-button usage-dock-launcher"
-                  data-caption={tx("用法")}
-                  title={tx("显示用法结果")}
-                  aria-label={tx("显示用法结果")}
-                  aria-controls="workspace-run-dock"
-                  onClick={() => {
-                    setSuspendedUsage(undefined);
-                    setCollapsedUsage(undefined);
-                  }}
-                >
-                  <ToolbarIcon name="outline" />
-                </button>
-              )}
-              <ProjectRunButton
-                title={tx("运行")}
-                runTasks={runTasks}
-                disabled={!entryLanguage}
-                disabledReason={tx("没有可用的运行类型")}
-                running={runLanguages.some((language) => !!latestRunTasks[language])}
-                pressed={!usageDockVisible && !!activeRunTab}
-                onClick={() => {
-                  if (activeRunTab && !usageDockVisible) void closeRun(activeRunTab.key);
-                  else if (entryLanguage) openProjectRun(entryLanguage);
-                }}
-                onSelect={(task) => revealProjectRun(taskLanguage(task), task)}
-              />
-            </>
+          runtime &&
+          usages &&
+          !usageDockVisible && (
+            <button
+              type="button"
+              className="toolbar-icon-button usage-dock-launcher"
+              data-caption={tx("用法")}
+              title={tx("显示用法结果")}
+              aria-label={tx("显示用法结果")}
+              aria-controls="workspace-run-dock"
+              onClick={() => {
+                setSuspendedUsage(undefined);
+                setCollapsedUsage(undefined);
+              }}
+            >
+              <ToolbarIcon name="outline" />
+            </button>
           )
         }
         agentStates={agentStates}

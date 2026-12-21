@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareSamples, readingFor, taskTime, usagePercent } from "../src/lib/task-usage.ts";
+import {
+  capacityReading,
+  compareSamples,
+  readingFor,
+  taskTime,
+  usagePercent,
+} from "../src/lib/task-usage.ts";
 
 const sample = (time, cpuMs, overrides = {}) => ({
   time,
@@ -41,4 +47,15 @@ test("system usage needs monotonic CPU deltas, physical memory and disk use abso
   assert.equal(usagePercent([0, 0]), null);
   assert.equal(usagePercent(null), null);
   assert.equal(usagePercent([10, 20], [10, 10]), 0);
+});
+
+test("footer reports memory used and disk available in GB, with unknown distinct from zero", () => {
+  const gb = 1024 ** 3;
+  assert.deepEqual(capacityReading([21.1 * gb, 32 * gb]), { value: 21.1, total: 32 });
+  assert.deepEqual(capacityReading([491.5 * gb, 512 * gb], true), { value: 20.5, total: 512 });
+  assert.deepEqual(capacityReading([gb, gb], true), { value: 0, total: 1 });
+  for (const pair of [null, [0, 0], [-1, 1], [3, 2], [2, Infinity]]) {
+    assert.equal(capacityReading(pair), null);
+    assert.equal(capacityReading(pair, true), null);
+  }
 });

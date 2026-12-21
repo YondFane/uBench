@@ -49,9 +49,8 @@ If the Dock icon stays red after an update,
 2. **Open a session.** Start a terminal, or enable an installed Agent CLI in **Settings → Agent**.
    Right-click a session and choose **Group with …** to work in split panes. Each Agent CLI uses its
    own authentication.
-3. **Run and review.** Open **Java build and run**, **Python run** or **Frontend run** from the
-   bottom of the left rail. Review output below the editor and inspect changes in **Git** on the
-   right.
+3. **Run and review.** Choose **Run project** in the bottom bar, then select Java, Python or
+   Frontend. Review output below the editor and inspect changes in **Git** on the right.
 
 4. **Switch workbenches.** Click **AI workbench** or press Alt+A on Windows or Option+A on macOS.
    Press the shortcut again to return to your terminal or editor with drafts intact. Use the
@@ -67,8 +66,12 @@ Session** terminates the selected process.
 
 Hover over the project or Worktree title for its full path and right-click it to copy the path. The
 main toolbar extends to the window’s right edge, above the editor, tool panel and right-hand tool
-rail. It is 42 px high, matching the width of both side rails. Agent and Settings are at its right
-end.
+rail. It is 42 px high, matching the width of both side rails. Open Agent management from the
+left rail and Settings from the top right.
+
+**Settings → Appearance → Toolbar style** switches both side rails and the bottom bar between
+**Icons and text** and **Icons only**. The bottom bar keeps CPU usage, memory in use, free disk
+space and active task counts visible in either style.
 
 Drag the divider below the toolbar to resize the left list. The workspace controls and project title
 stay in place. In the left rail, a thin line marks the start of the tool group at **SSH
