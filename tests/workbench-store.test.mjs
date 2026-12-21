@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ProjectStore } from "../src/lib/workbench/store.ts";
+import { matchesReview } from "../src/lib/workbench/reports.ts";
 import { taskSeed } from "../src/lib/workbench/context.ts";
 import { readBook, emptyBook } from "../src/lib/workbench/book.ts";
 
+const start = { token: "base", branch: "release" };
 const outcome = (changes = {}) => ({
   success: true,
   timedOut: false,
@@ -74,7 +76,7 @@ const seed = (goal = "Fix order tests") => taskSeed("codex", "files", goal, "src
 const check = { kind: "check", program: "node", arguments: ["--test"] };
 const runTask = async (store) => {
   const task = store.draft(seed());
-  await store.launch(task.id, store.prompt(task, false), false, "base");
+  await store.launch(task.id, store.prompt(task, false), false, start);
   return task.id;
 };
 
@@ -135,9 +137,9 @@ test("execution uses the reviewed prompt only, refreshes its snapshot and requir
   const id = draft.id;
   assert.doesNotMatch(draft.goal, /private-data/);
   const prompt = store.prompt(draft, false);
-  await assert.rejects(store.launch(id, prompt + "changed", false, "base"));
+  await assert.rejects(store.launch(id, prompt + "changed", false, start));
   assert.equal(jobs.length + git.length, 0);
-  await store.launch(id, prompt, false, "base");
+  await store.launch(id, prompt, false, start);
   const task = store.task(id);
   assert.equal(task.phase, "review");
   assert.equal(task.target, "release");
@@ -172,8 +174,27 @@ test("successful checks do not pass a checkout changed during verification", asy
   });
   const report = await store.check(id, check, "node --test", "test", 20);
   assert.equal(report.outcome.success, true);
-  assert.equal(report.token, "before");
+  assert.equal(report.token, undefined);
+  assert.equal(matchesReview(store.get().book.reports[0], id, "before"), false);
   assert.equal(store.task(id).phase, "review");
+});
+test("local checks only bind a verified unchanged revision and retain non-Git reports", async () => {
+  const { store, git, api } = await fixture();
+  const run = () => store.check(null, check, "node --test", "linux", 30);
+  const stable = await run();
+  assert.equal(matchesReview(stable, null, "token-1"), true);
+  assert.equal(matchesReview(stable, null, "other"), false);
+  assert.equal(git.filter((g) => g.action === "review" && g.id === null).length, 2);
+  const read = api.git;
+  let calls = 0;
+  api.git = async (...args) => ({ ...(await read(...args)), token: ++calls === 1 ? "A" : "B" });
+  assert.equal(matchesReview(await run(), null, "A"), false);
+  api.git = async () => {
+    throw Error("no repository");
+  };
+  const plain = await run();
+  assert.equal(plain.outcome.success, true);
+  assert.equal(plain.token, undefined);
 });
 test("a rejected save never starts a CLI or creates a checkout", async () => {
   const { store, jobs, git } = await fixture({
@@ -182,10 +203,7 @@ test("a rejected save never starts a CLI or creates a checkout", async () => {
     },
   });
   const task = store.draft(seed());
-  await assert.rejects(
-    store.launch(task.id, store.prompt(task, false), false, "base"),
-    /read only/,
-  );
+  await assert.rejects(store.launch(task.id, store.prompt(task, false), false, start), /read only/);
   assert.equal(jobs.length + git.length, 0);
   assert.ok(store.get().dirty);
 });
@@ -204,9 +222,9 @@ test("one active job per task, pause and resume keep the existing checkout", asy
   const task = store.draft(seed()),
     id = task.id;
   const prompt = store.prompt(task, false);
-  const started = store.launch(id, prompt, false, "base");
+  const started = store.launch(id, prompt, false, start);
   const current = await running.promise;
-  await assert.rejects(store.launch(id, prompt, false, "base"));
+  await assert.rejects(store.launch(id, prompt, false, start));
   await assert.rejects(store.check(id, check, "node --test", "linux", 60));
   assert.equal(store.revise(id, seed()), false);
   assert.equal(store.getLive()[0].id, current.id);
@@ -221,7 +239,10 @@ test("one active job per task, pause and resume keep the existing checkout", asy
     assert.match(job.command.prompt, /partial/);
     return outcome();
   };
-  await store.launch(id, store.prompt(paused, false, paused.summary), false, "token-1");
+  await store.launch(id, store.prompt(paused, false, paused), false, {
+    token: "token-1",
+    branch: store.task(id).branch,
+  });
   assert.equal(store.task(id).path, paused.path);
   assert.equal(git.filter((c) => c.action === "create").length, 1);
 });
@@ -276,7 +297,7 @@ test("pause during checkout keeps the new directory without launching an agent",
     return git(dir, op);
   };
   const task = store.draft(seed());
-  const started = store.launch(task.id, store.prompt(task, false), false, "base");
+  const started = store.launch(task.id, store.prompt(task, false), false, start);
   await prepared.promise;
   await store.pause(task.id);
   assert.equal(store.task(task.id).phase, "stopping");
@@ -360,7 +381,7 @@ test("revoking memory while creating a checkout invalidates the approved prompt"
   }));
   const preview = store.prompt(task, true);
   assert.match(preview, /policy/);
-  await assert.rejects(store.launch(task.id, preview, true, "base"));
+  await assert.rejects(store.launch(task.id, preview, true, start));
   assert.equal(jobs.length, 0);
   assert.equal(store.task(task.id).phase, "failed");
 });
@@ -451,10 +472,7 @@ test("CLI prompt echoes and diagnostic output do not become a task's next prompt
   const id = await runTask(store);
   const task = store.task(id);
   assert.equal(task.summary, "Verified the fix.");
-  assert.doesNotMatch(
-    store.prompt(task, false, task.summary),
-    /session identifier|internal details/,
-  );
+  assert.doesNotMatch(store.prompt(task, false, task), /session identifier|internal details/);
   const failed = await fixture({
     run: async ({ command }) =>
       outcome({
@@ -486,7 +504,10 @@ test("reopening a task and running checks reject a mismatched checkout before sp
     };
     const task = store.task(id);
     await assert.rejects(
-      store.launch(id, store.prompt(task, false, task.summary), false, "token-1"),
+      store.launch(id, store.prompt(task, false, task), false, {
+        token: "token-1",
+        branch: store.task(id).branch,
+      }),
     );
     await assert.rejects(store.check(id, check, "node --test", "test", 20));
     assert.equal(jobs.length, 1);
@@ -527,7 +548,7 @@ test("recovery persists the paused state once without running a command", async 
 test("editing a task keeps its current checkout, lineage, and execution records", async () => {
   const { store } = await fixture();
   const task = store.draft({ ...seed(), group: "batch", parent: "parent" });
-  await store.launch(task.id, store.prompt(task, false), false, "base");
+  await store.launch(task.id, store.prompt(task, false), false, start);
   const current = store.task(task.id);
   const stale = {
     ...current,
@@ -574,4 +595,253 @@ test("editing a task keeps its current checkout, lineage, and execution records"
   assert.throws(() => store.draft({ ...seed(), context: "a".repeat(24001) }), /24000|24,000/);
   assert.deepEqual(store.task(task.id), result);
   assert.equal(store.get().book.tasks.length, 1);
+});
+
+const sharedNote = {
+  id: "private-rule",
+  title: "project",
+  body: "AUDIT-ONLY-FOR-CODEX",
+  version: 1,
+  at: 1,
+  shared: true,
+  category: "rule",
+  source: "tasks",
+  agents: ["codex"],
+};
+
+test("successful and failed prompt echoes, revoked memories and agent changes cannot leak into continuations", async () => {
+  for (const success of [true, false]) {
+    const { store, api, data, git } = await fixture();
+    store.change((b) => ({ ...b, memories: [sharedNote] }));
+    const task = store.draft(seed());
+    const preview = store.prompt(task, true);
+    assert.ok(preview.includes(sharedNote.body));
+    api.run = async ({ command }) =>
+      outcome({
+        success,
+        stdout: command.prompt.replaceAll("\n", "\r\n") + "\nlocal result",
+        stderr: command.prompt,
+      });
+    await store.launch(task.id, preview, true, start);
+    assert.equal(git[0].sourceBranch, "release");
+    await store.flush();
+    const previous = readBook(data.get("/app").data).tasks[0];
+    assert.equal(previous.summary, "local result");
+    assert.match(store.prompt(previous, true, previous), /local result/);
+    assert.doesNotMatch(store.prompt(previous, false, previous), /local result|AUDIT-ONLY/);
+    const other = { ...previous, agent: "alt" };
+    assert.doesNotMatch(store.prompt(other, true, previous), /local result|AUDIT-ONLY/);
+    assert.doesNotMatch(
+      store.prompt(previous, true, { ...previous, summarySource: undefined }),
+      /local result/,
+    );
+    store.change((b) => ({ ...b, memories: [{ ...sharedNote, version: 2, body: "changed" }] }));
+    assert.doesNotMatch(store.prompt(previous, true, previous), /local result|AUDIT-ONLY/);
+    store.change((b) => ({ ...b, memories: [{ ...sharedNote, shared: false }] }));
+    assert.doesNotMatch(store.prompt(previous, true, previous), /local result|AUDIT-ONLY/);
+    assert(store.revise(task.id, other));
+    api.run = async ({ command }) => {
+      assert.equal(command.agent, "alt");
+      assert.doesNotMatch(command.prompt, /local result|AUDIT-ONLY/);
+      return outcome({ stdout: "partial output", truncated: true });
+    };
+    await store.launch(task.id, store.prompt(other, false, previous), false, {
+      token: "token-1",
+      branch: task.branch,
+    });
+    const ended = store.task(task.id);
+    assert.doesNotMatch(store.prompt(ended, false, ended), /partial output/);
+  }
+});
+
+test("UTF-8 prompt limit is checked before worktree creation, including shared memory", async () => {
+  const { store, git, jobs } = await fixture();
+  const draft = store.draft(taskSeed("codex", "files", "目".repeat(12000), "参".repeat(24000)));
+  store.change((b) => ({ ...b, memories: [{ ...sharedNote, body: "研".repeat(11500) }] }));
+  const preview = store.prompt(draft, true);
+  assert(Buffer.byteLength(preview) > 128 * 1024);
+  await assert.rejects(store.launch(draft.id, preview, true, start), /128 KiB/);
+  assert.equal(store.task(draft.id).phase, "draft");
+  assert.equal(git.length, 0);
+  assert.equal(jobs.length, 0);
+  await store.launch(draft.id, store.prompt(draft, false), false, start);
+  assert.equal(jobs.length, 1);
+});
+
+const limit = 12 * 1024 * 1024;
+function padBook(book, bytes) {
+  const tasks = book.tasks.slice();
+  const size = Buffer.byteLength(JSON.stringify(book));
+  tasks[0] = { ...tasks[0], summary: tasks[0].summary + "x".repeat(bytes - size) };
+  return { ...book, tasks };
+}
+
+test("UTF-8 book budget accepts the exact limit and rejects a one-byte overflow before mutation", async () => {
+  const { store, api, jobs, writes, git } = await fixture();
+  const draft = store.draft(seed());
+  const tasks = Array.from({ length: 83 }, (_, i) => ({
+    ...draft,
+    phase: "done",
+    id: "task-" + i,
+    branch: "ai/sample-" + i,
+    path: "/fixture/wt/" + i,
+    goal: "修".repeat(12000),
+    context: "文".repeat(24000),
+    summary: "图".repeat(14000),
+  }));
+  const book = { ...emptyBook(), tasks };
+  assert.equal(
+    store.change(() => padBook(book, limit - 1)),
+    true,
+  );
+  assert.equal(await store.flush(), true);
+  assert.equal(
+    store.change(() => padBook(book, limit)),
+    true,
+  );
+  assert.equal(await store.flush(), true);
+  const before = store.get().book;
+  const saved = writes.length;
+  assert.equal(
+    store.change(() => padBook(book, limit + 1)),
+    false,
+  );
+  assert.equal(
+    store.change((b) => ({ ...b, tasks: [...tasks, { ...tasks[2], id: "task-83" }] })),
+    false,
+  );
+  assert.equal(store.get().book, before);
+  assert.match(store.get().notice, /12 MiB/);
+  assert.equal(store.get().dirty, false);
+  assert.throws(() => store.drafts([seed("first"), seed("second")], true), /12 MiB/);
+  await assert.rejects(store.check(null, check, "node --test", "linux", 60), /12 MiB/);
+  assert.equal(git.length + jobs.length, 0);
+  assert.equal(writes.length, saved);
+  const backup = [];
+  assert.ok(
+    await store.archive("task-0", async (raw) => {
+      backup.push(JSON.parse(raw));
+      return true;
+    }),
+  );
+  assert.deepEqual(backup[0].task, JSON.parse(JSON.stringify(before.tasks[0])));
+  assert.equal(git.length, 0);
+  const reopened = new ProjectStore("/app", api);
+  await reopened.load();
+  assert.equal(reopened.get().book.tasks.length, 82);
+  assert.ok((await reopened.check(null, check, "node --test", "linux", 60)).outcome.success);
+  assert.equal(await reopened.flush(), true);
+});
+
+test("archive waits for an export and a successful revision-checked save, preserving unrelated data", async () => {
+  const { store, api, git } = await fixture();
+  const id = await runTask(store);
+  await assert.rejects(store.archive(id, async () => true));
+  const checkResult = await store.check(id, check, "node --test", "linux", 60);
+  await store.act({ action: "finish", id, token: "token-1" });
+  const local = await store.check(null, check, "node --test", "linux", 60);
+  await store.flush();
+  const original = store.task(id);
+  const saved = git.length;
+  assert.equal(await store.archive(id, async () => false), false);
+  await assert.rejects(
+    store.archive(id, async () => {
+      throw Error("disk full");
+    }),
+    /disk full/,
+  );
+  await assert.rejects(
+    store.archive(id, async () => {
+      store.draft(seed("another"));
+      return true;
+    }),
+  );
+  assert.equal(store.task(id), original);
+  assert.equal(await store.flush(), true);
+  const save = api.save;
+  api.save = async () => {
+    throw Error("another window");
+  };
+  await assert.rejects(
+    store.archive(id, async () => true),
+    /another window/,
+  );
+  assert.equal(store.task(id), original);
+  const writing = Promise.withResolvers(),
+    complete = Promise.withResolvers();
+  api.save = async (...args) => {
+    writing.resolve();
+    await complete.promise;
+    return save.apply(api, args);
+  };
+  const pending = store.archive(id, async () => true);
+  await writing.promise;
+  const recent = store.draft(seed("during save"));
+  complete.resolve();
+  await assert.rejects(pending);
+  assert.ok(await store.flush());
+  const records = readBook((await api.read("/app")).data);
+  assert.ok(records.tasks.some((t) => t.id === id));
+  assert.ok(records.tasks.some((t) => t.id === recent.id));
+  api.save = save;
+  let snapshot;
+  assert.equal(
+    await store.archive(id, async (raw) => {
+      snapshot = JSON.parse(raw);
+      return true;
+    }),
+    true,
+  );
+  assert.equal(snapshot.task.path, original.path);
+  assert.deepEqual(
+    snapshot.reports.map((r) => r.id),
+    [checkResult.id],
+  );
+  assert.deepEqual(
+    store.get().book.reports.map((r) => r.id),
+    [local.id],
+  );
+  assert.deepEqual(
+    store.get().book.tasks.map((t) => t.goal),
+    ["during save", "another"],
+  );
+  assert.equal(git.length, saved);
+});
+
+test("parallel outputs reserve their own bytes while capacity blocks extra drafts and launches", async () => {
+  const started = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  let count = 0;
+  const { store, git, api } = await fixture({
+    async run() {
+      if (++count === 2) started.resolve();
+      await release.promise;
+      return outcome({ stdout: "\x01".repeat(14000) });
+    },
+  });
+  const [one, two, three] = store.drafts([seed("one"), seed("two"), seed("three")]);
+  const filler = { ...one, id: "padding", phase: "done", path: "/fixture" };
+  assert.ok(
+    store.change((book) =>
+      padBook({ ...book, tasks: [filler, ...book.tasks] }, limit - 315 * 1024),
+    ),
+  );
+  const launch = (task) => store.launch(task.id, store.prompt(task, false), false, start);
+  const both = Promise.all([launch(one), launch(two)]);
+  await started.promise;
+  await assert.rejects(launch(three), /12 MiB/);
+  assert.throws(() => store.drafts([seed("文".repeat(12000)), seed()]), /12 MiB/);
+  assert.equal(store.get().book.tasks.length, 4);
+  assert.equal(git.filter((op) => op.action === "create").length, 2);
+  release.resolve();
+  await both;
+  assert.equal(await store.flush(), true);
+  const reopened = new ProjectStore("/app", api);
+  await reopened.load();
+  for (const task of [one, two]) {
+    assert.equal(reopened.task(task.id).summary.length, 14000);
+    assert.equal(reopened.task(task.id).phase, "review");
+  }
+  assert.equal(reopened.task(three.id).phase, "draft");
+  assert.ok(Buffer.byteLength(JSON.stringify(reopened.get().book)) <= limit);
 });

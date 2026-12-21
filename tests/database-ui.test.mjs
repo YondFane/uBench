@@ -36,6 +36,12 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
       },
     ],
   });
+  const { DeskContext, ResourceContext } = await server.ssrLoadModule(
+    "/src/components/workbench/Bridge.tsx",
+  );
+  const asked = [];
+  const resources = new Map();
+  const databaseDetail = () => resources.get("database").detail();
   const { DatabaseWorkspace } = await server.ssrLoadModule("/src/components/DatabaseWorkspace.tsx");
   const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
   const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");
@@ -76,10 +82,11 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
         return new Promise((resolve, reject) => {
           rejectPending = reject;
         });
-      if (args.request.op === "query" && failQuery) throw new Error(String(failQuery));
+      if (["query", "explain"].includes(args.request.op) && failQuery)
+        throw new Error(String(failQuery));
       if (args.request.op === "query")
         return {
-          columns: [{ name: "value", type: "BINARY" }],
+          columns: [{ name: args.request.sql === "SELECT 2" ? "second" : "value", type: "BINARY" }],
           rows: [[binaryCell]],
           more: args.request.sql === "SELECT 2" && args.request.offset === 0,
         };
@@ -121,7 +128,15 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
         React.createElement(
           SettingsProvider,
           null,
-          React.createElement(DatabaseWorkspace, { config, active, password: "" }),
+          React.createElement(
+            DeskContext.Provider,
+            { value: { host: { active: false }, ask: (v) => asked.push(v) } },
+            React.createElement(
+              ResourceContext.Provider,
+              { value: resources },
+              React.createElement(DatabaseWorkspace, { config, active, password: "" }),
+            ),
+          ),
         ),
       ),
     );
@@ -226,8 +241,32 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
       [],
     );
     assert.equal(document.querySelector(".database-table-filter input").value, "");
+    assert.equal(databaseDetail().table, "other_table");
+    assert.equal(databaseDetail().columns[0].name, "preview");
+    assert.doesNotMatch(resources.get("database").attachment().text, /table data/);
     await act(async () => document.querySelector('[role="tab"]').click());
     assert.equal(document.querySelector(".database-results td").textContent, originalResult);
+    assert.equal(databaseDetail().columns, undefined);
+    await act(async () =>
+      globalThis.databaseEditorProps.change(
+        "SELECT value FROM audit_events WHERE name='customer' AND id=321",
+      ),
+    );
+    await click("Execute SQL");
+    await click("Analyze query");
+    const analyzed = asked.at(-1).source.text;
+    assert.match(analyzed, /SELECT value FROM audit_events/);
+    assert.match(analyzed, /"name": "value"/);
+    assert.doesNotMatch(
+      analyzed,
+      /other_table|preview|metadata_db|table data|customer|321|binaryCell/,
+    );
+    assert.equal(databaseDetail().table, undefined);
+    assert.equal(databaseDetail().columns[0].name, "value");
+    await act(async () => globalThis.databaseEditorProps.change("SELECT 'draft'"));
+    await click("Analyze query");
+    assert.doesNotMatch(asked.at(-1).source.text, /columns|duration|rowsShown|other_table|preview/);
+    assert.equal(databaseDetail().columns, undefined);
     await act(async () => menu.click());
     await click("Generate SELECT");
     await click("Cancel");
@@ -250,6 +289,9 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     failQuery = "DB_SQL:1064:42000";
     await click("Confirm");
     assert.match(document.querySelector('[role="alert"]').textContent, /1064/);
+    assert.equal(databaseDetail().columns, undefined);
+    await click("Analyze query");
+    assert.doesNotMatch(asked.at(-1).source.text, /columns|duration|rowsShown|other_table|preview/);
     assert.equal(globalThis.databaseEditorProps.document.text, "SET @qa_value = 1");
     assert.equal(button("Commit transaction").disabled, false);
     assert.equal(checkbox.disabled, true);
@@ -313,21 +355,39 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
     assert.match(document.querySelector('[role="alert"]').textContent, /timed out.*closed/i);
     assert.equal(globalThis.databaseEditorProps.document.text, "SELECT 1");
     failQuery = false;
+    assert.equal(resources.has("database"), false);
     await click("Connect");
+    assert.equal(databaseDetail().columns, undefined);
     await act(async () => globalThis.databaseEditorProps.change("SELECT 1; SELECT 2"));
     await change(document.querySelector(".database-query-actions select"), "all");
     await click("Execute SQL");
     const resultChoice = document.querySelector(".database-result-tabs select");
     assert.equal(resultChoice.value, "1");
+    assert.equal(databaseDetail().columns[0].name, "second");
     assert.equal(button("Next page").disabled, false);
     await click("Next page");
     assert.equal(resultChoice.value, "1");
+    assert.equal(databaseDetail().columns[0].name, "second");
     assert.equal(
       calls.filter((call) => call.args?.request?.op === "query").at(-1).args.request.sql,
       "SELECT 2",
     );
     await change(resultChoice, "0");
+    assert.equal(databaseDetail().columns[0].name, "value");
     assert.equal(button("Previous page").disabled, true);
+    await change(resultChoice, "1");
+    failQuery = "DB_SQL:1064:42000";
+    await click("Next page");
+    assert.equal(databaseDetail().columns, undefined);
+    await click("Analyze query");
+    assert.doesNotMatch(asked.at(-1).source.text, /columns|duration|rowsShown/);
+    failQuery = false;
+    await act(async () => globalThis.databaseEditorProps.change("SELECT 1"));
+    await click("Execute SQL");
+    assert.equal(databaseDetail().columns[0].name, "value");
+    failQuery = "DB_SQL:1064:42000";
+    await click("Explain plan");
+    assert.equal(databaseDetail().columns, undefined);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

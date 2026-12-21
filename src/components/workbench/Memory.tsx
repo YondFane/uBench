@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { tx } from "../../lib/i18n";
-import { sharedContext } from "../../lib/workbench/context";
-import type { Memory } from "../../lib/workbench/types";
+import { scopedContext } from "../../lib/workbench/context";
+import type { Memory, SummarySource } from "../../lib/workbench/types";
 import { useBook, useDesk } from "./Bridge";
 import {
   Agent,
@@ -11,6 +11,7 @@ import {
   Empty,
   Head,
   Picker,
+  phaseName,
   Sheet,
   time,
   useActions,
@@ -24,7 +25,7 @@ export default function MemoryPage() {
   const [filter, setFilter] = useState<"all" | "pending" | "confirmed">("all");
   const [query, setQuery] = useState("");
   const [selected, select] = useState("");
-  const [handoff, setHandoff] = useState("");
+  const [handoff, setHandoff] = useState<{ text: string; scope: SummarySource }>();
   const [preview, setPreview] = useState(false);
   const [remove, setRemove] = useState(false);
   const rows = memories.filter(
@@ -33,12 +34,14 @@ export default function MemoryPage() {
       (item.title + " " + item.body).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const current = rows.find((m) => m.id === selected) ?? rows[0];
-  const rules = sharedContext(memories, agent);
+  const rules = scopedContext(memories, agent);
   const all = memories.map((m) => `## ${m.title}\n\n${m.body}`).join("\n\n");
   const recent = tasks
     .slice(0, 5)
     .map((t) =>
-      [t.branch, t.goal.split("\n")[0], t.steps.at(-1)?.note, t.summary.slice(-500)]
+      // A failed launcher can echo private input in its error note.
+      // 启动器的失败备注可能回显受限输入，交接时只附带任务状态。
+      [t.branch, t.goal.split("\n")[0], phaseName(t.phase), rules.summaryOf(t).slice(-500)]
         .filter(Boolean)
         .join("\n"),
     )
@@ -48,7 +51,7 @@ export default function MemoryPage() {
     .slice(0, 6)
     .map(
       (r) =>
-        `- ${r.label} · ${r.outcome.success ? tx("验收通过") : tx("未通过")} · ${time(r.at, true)}`,
+        `- ${r.label} · ${!r.token ? tx("未绑定版本") : r.outcome.success ? tx("验收通过") : tx("未通过")} · ${time(r.at, true)}`,
     )
     .join("\n");
   const summary = [
@@ -84,7 +87,7 @@ export default function MemoryPage() {
         <Btn icon="notes" onClick={() => go("notes")}>
           {tx("记事本")}
         </Btn>
-        <Btn icon="sparkle" onClick={() => setHandoff(summary)}>
+        <Btn icon="sparkle" onClick={() => setHandoff({ text: summary, scope: rules.source })}>
           {tx("生成交接摘要")}
         </Btn>
         <Btn icon="plus" tone="primary" onClick={create}>
@@ -311,32 +314,33 @@ export default function MemoryPage() {
           <pre className="wb-output">{rules.text || tx("没有可用的上下文。")}</pre>
         </Sheet>
       )}
-      {handoff !== "" && (
+      {handoff && (
         <Sheet
           title={tx("交接摘要")}
           wide
-          close={() => setHandoff("")}
+          close={() => setHandoff(undefined)}
           footer={
             <>
-              <Btn icon="copy" onClick={() => void copy(handoff)}>
+              <Btn icon="copy" onClick={() => void copy(handoff.text)}>
                 {tx("复制")}
               </Btn>
-              <Btn icon="download" onClick={() => void exportFile("handoff", handoff)}>
+              <Btn icon="download" onClick={() => void exportFile("handoff", handoff.text)}>
                 {tx("导出")}
               </Btn>
               <span className="wb-fill" />
               <Btn
                 icon="sparkle"
                 onClick={() => {
-                  const text = handoff;
-                  setHandoff("");
+                  const { text } = handoff;
+                  setHandoff(undefined);
                   ask({
                     title: tx("交接摘要"),
                     source: { page: "memory", title: host.project, text },
                     instruction: tx(
                       "将资料整理为项目交接摘要，分为当前目标、已完成、验收和待确认问题。",
                     ),
-                    apply: setHandoff,
+                    scope: handoff.scope,
+                    apply: (text) => setHandoff({ ...handoff, text }),
                   });
                 }}
               >
@@ -346,8 +350,8 @@ export default function MemoryPage() {
                 tone="primary"
                 icon="memory"
                 onClick={() => {
-                  const text = handoff;
-                  setHandoff("");
+                  const { text } = handoff;
+                  setHandoff(undefined);
                   remember({
                     title: tx("交接摘要") + " · " + time(Date.now(), true),
                     text,
@@ -363,8 +367,8 @@ export default function MemoryPage() {
           <textarea
             className="wb-mono"
             rows={15}
-            value={handoff}
-            onChange={(e) => setHandoff(e.target.value || " ")}
+            value={handoff.text}
+            onChange={(e) => setHandoff({ ...handoff, text: e.target.value })}
           />
         </Sheet>
       )}

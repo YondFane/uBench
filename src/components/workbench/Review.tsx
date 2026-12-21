@@ -141,6 +141,10 @@ function CodeDiff({ diff, change }: { diff: Diff; change: GitChange }) {
     </section>
   );
 }
+function changeLine(change: GitChange) {
+  const path = change.original ? `${change.original} → ${change.path}` : change.path;
+  return `${change.index}${change.working}   ${path}`;
+}
 function readDiff(root: string, snapshot: GitReview, change: GitChange) {
   const untracked = change.index === "?";
   return invoke<Diff>("git_diff", {
@@ -316,11 +320,7 @@ function Approval({
         <p>{tx("确认已检查文件与验收结果。此操作只记录人工审批，后续变动将使审批失效。")}</p>
       )}
       {action === "finish" && <p>{tx("结束任务，不合入当前项目。独立工作目录和分支均会保留。")}</p>}
-      {!!changes.length && (
-        <pre className="wb-output">
-          {changes.map((c) => c.index + c.working + "   " + c.path).join("\n")}
-        </pre>
-      )}
+      {!!changes.length && <pre className="wb-output">{changes.map(changeLine).join("\n")}</pre>}
       {error && (
         <div role="alert" className="wb-error-text">
           {error}
@@ -367,6 +367,7 @@ export default function Review() {
     setError("");
     put(undefined);
     setDiff(undefined);
+    setDiffError("");
     if (task && !task.path) {
       setLoading(false);
       setError(tx("任务还没有工作目录，请先执行任务。"));
@@ -418,14 +419,9 @@ export default function Review() {
   };
   const review = () => {
     if (!snapshot || !diff || !change) return;
-    const text = [
-      task?.goal ?? "",
-      files
-        .slice(0, 80)
-        .map((c) => c.path)
-        .join("\n"),
-      diff.text,
-    ].join("\n\n");
+    const text = [task?.goal ?? "", files.slice(0, 80).map(changeLine).join("\n"), diff.text].join(
+      "\n\n",
+    );
     ask({
       title: tx("AI 审查"),
       instruction: tx(
@@ -520,6 +516,10 @@ export default function Review() {
                         key={c.path}
                         aria-pressed={change === c}
                         onClick={() => {
+                          if (change === c) {
+                            if (diffError) refresh((n) => n + 1);
+                            return;
+                          }
                           setDiff(undefined);
                           choose(c.path);
                         }}

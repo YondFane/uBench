@@ -123,7 +123,7 @@ export function GitLinkedDiff({
   ref?: Ref<GitLinkedDiffHandle>;
   layout: LinkedDiffLayout;
   wrap: boolean;
-  renderLine: (line: DiffLine, side: DiffSide, index: number) => ReactNode;
+  renderLine: (line: DiffLine, side: DiffSide, index: number, fixed: boolean) => ReactNode;
   onActiveBlock?: (index: number) => void;
 }) {
   const paneLabels = { before: tx("修改前"), after: tx("修改后") };
@@ -441,7 +441,7 @@ export function GitLinkedDiff({
               layout.rows[side],
               batched(side) && (wrap ? "wrapped" : true),
               isDiffCodeLine,
-              (line, index) => renderLine(line, side, index),
+              (line, index) => renderLine(line, side, index, !wrap && batched(side)),
             )}
           </table>
         </div>

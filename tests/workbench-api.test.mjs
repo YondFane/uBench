@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { requestExport } from "../src/lib/api-export.ts";
-import { blankRequest, field, prepareRequest, localReplayTarget } from "../src/lib/api-request.ts";
+import {
+  blankRequest,
+  field,
+  prepareRequest,
+  missingVariables,
+  localReplayTarget,
+} from "../src/lib/api-request.ts";
 import { importCurl, importHttp } from "../src/lib/api-import.ts";
 
 test("API export preserves literal arguments and never includes known request credentials", () => {
@@ -125,4 +131,95 @@ test("only an exact local read can be replayed from diagnosis", () => {
     ),
     undefined,
   );
+});
+
+test("exported credentials keep only whole variable references in URLs, fields, headers and JSON", () => {
+  const url = "https://example.invalid/order";
+  const keys = ["authKey", "scope", "token", "password", "user"];
+  const env = { variables: keys.map((k) => field(k, "sample-" + k)), token: "" };
+  for (const inline of [true, false]) {
+    const draft = {
+      ...blankRequest(inline ? url + "?token={{authKey}}&scope={{scope}}" : url),
+      params: inline ? [] : [field("token", "{{ authKey }}"), field("scope", "{{scope}}")],
+      method: "POST",
+      kind: "json",
+      headers: [field("Authorization", "Bearer {{token}}")],
+      text: '{"password":"{{password}}","name":"{{user}}","id":9223372036854775807,"token":"remove-me","key":"{{name}}remove-mixed","secret":"{{remove:forged}}"}',
+    };
+    for (const format of ["http", "curl", "powershell"]) {
+      const out = requestExport(
+        [{ draft }],
+        format === "http" ? "http" : "curl",
+        format === "powershell",
+      );
+      assert.doesNotMatch(out, /remove|sample-/);
+      const loaded = format === "http" ? importHttp(out)[0].draft : importCurl(out).draft;
+      assert.deepEqual(missingVariables(loaded, []), keys);
+      const actual = prepareRequest(loaded, env);
+      assert.equal(actual.url, url + "?token=sample-authKey&scope=sample-scope");
+      assert.match(actual.body.text, /9223372036854775807/);
+      assert.equal(JSON.parse(actual.body.text).password, "sample-password");
+      assert.equal(
+        actual.headers.find(([key]) => key === "Authorization")[1],
+        "Bearer sample-token",
+      );
+    }
+  }
+  for (const invalid of [
+    "literal",
+    "{{name}}literal",
+    "{{literal:bad}}",
+    "{{99literal}}",
+    "literal{{name}}",
+  ]) {
+    const draft = {
+      ...blankRequest(url + "?token=" + invalid),
+      headers: [field("Authorization", invalid)],
+      params: [field("api-key", invalid), field("pwd", invalid), field("access_key", invalid)],
+    };
+    for (const format of ["http", "curl"])
+      assert.doesNotMatch(requestExport([{ draft }], format), /literal/);
+  }
+});
+
+test(".http preserves body bytes and multipart boundaries between requests", () => {
+  const base = { ...blankRequest("https://example.invalid"), method: "POST", kind: "text" };
+  const json = '{"id":9223372036854775807, "password":"{{pwd}}"}  \r\n';
+  const rawJson = requestExport([{ draft: { ...base, kind: "json", text: json } }], "http");
+  assert.equal(importHttp(rawJson)[0].draft.text, json);
+  const text = "\r\n账单   \r\n\r\n";
+  const last = "  \n@literal   \r\n";
+  const source = requestExport(
+    [
+      { draft: { ...base, text } },
+      {
+        draft: {
+          ...base,
+          kind: "multipart",
+          headers: [field("Content-Type", "multipart/form-data; boundary=wrong")],
+          fields: [
+            field("title", "项目  "),
+            field("note", "@literal"),
+            { ...field("file", "local.pdf"), file: true, directory: "/private" },
+          ],
+        },
+      },
+      { draft: { ...base, text: last } },
+    ],
+    "http",
+  );
+  assert.doesNotMatch(source, /wrong|private|local\.pdf/);
+  const items = importHttp(source);
+  assert.equal(items.length, 3);
+  assert.equal(items[0].draft.text, text);
+  assert.equal(items[2].draft.text, last);
+  for (const input of [source, source.replaceAll("\r\n", "\n")]) {
+    const request = prepareRequest(importHttp(input)[1].draft, { variables: [], token: "" });
+    const boundary = request.headers[0][1].split("boundary=")[1];
+    assert.ok(boundary);
+    assert.equal(
+      request.body.text,
+      `--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\n项目  \r\n--${boundary}\r\nContent-Disposition: form-data; name="note"\r\n\r\n@literal\r\n--${boundary}--`,
+    );
+  }
 });

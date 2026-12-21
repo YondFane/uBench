@@ -41,7 +41,13 @@ function unique(items: { id: string }[]) {
   );
 }
 function validTask(t: Task) {
+  const source = t.summarySource;
   return (
+    (source === undefined ||
+      (!!source &&
+        typeof source.agent === "string" &&
+        unique(source.memories) &&
+        source.memories.every((m) => Number.isSafeInteger(m.version)))) &&
     strings(
       t.goal,
       t.agent,

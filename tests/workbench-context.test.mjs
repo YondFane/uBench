@@ -261,3 +261,14 @@ test("terminal links use recent output and do not send URL secrets to the API cl
   assert.equal(terminalAddress("https://example.test/#secret"), "https://example.test/");
   assert.equal(terminalAddress("https://example.test/\norders"), "");
 });
+
+test("final prompt budget is measured in bytes across languages", async () => {
+  const { checkedPrompt } = await import("../src/lib/workbench/context.ts");
+  for (const unit of ["A", "汉", "📁"]) {
+    const bytes = 128 * 1024;
+    const cost = Buffer.byteLength(unit);
+    const exact = unit.repeat(Math.floor(bytes / cost)) + "a".repeat(bytes % cost);
+    assert.equal(checkedPrompt(exact), exact);
+    assert.throws(() => checkedPrompt(exact + "b"), /128 KiB/);
+  }
+});

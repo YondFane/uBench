@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # uBench development guide
@@ -296,8 +296,9 @@ outputs in `.qa-workbench.local/` can be removed when the tests are complete.
   key and sample packages to check the signature, version, file contents and visible failure states.
 - Use `hosting`, `delivery`, `publish`, `tag` and `dispatch` for hosted repository and release
   flows. The test build routes GitHub requests exclusively to the local fixture. Check the captured
-  request in `offline-post.json` for the last three scenarios. No remote release or CI run takes
-  place.
+  request in `offline-post.json` for the last three scenarios. The `dispatch` fixture then simulates
+  a failed run. After a new confirmation, the retry in `offline-retry.json` must match the original
+  request. No remote release or CI run takes place.
 - For `dragging`, compare `linked`, `wrap`, `split` and `unified` with 40, 2,000, 4,000 or 8,000
   lines. Use `--varied` to mix short and long lines with Chinese comments. The 8,000-line
   replacement checks the 10,000-line patch limit and visible truncation warning. Inspect frame and

@@ -238,15 +238,20 @@ test("content font changes retain editor state and all Git diff modes, including
     await act(async () => moveDivider("pointerdown", 300));
     await act(async () => moveDivider("pointermove", 420));
     assert.equal(divider.getAttribute("aria-valuenow"), "70");
-    assert.equal(sideDiff.style.getPropertyValue("--git-diff-split"), "70");
+    assert.equal(divider.style.translate, "120px");
+    const column = sideDiff.querySelector(".git-diff-split-before");
+    assert.equal(column.style.width, "50%");
     await act(async () => moveDivider("pointercancel", 420));
     assert.equal(divider.getAttribute("aria-valuenow"), "50");
+    assert.equal(divider.style.translate, "");
+    assert.equal(column.style.width, "50%");
     await act(async () =>
       divider.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
       ),
     );
     assert.equal(divider.getAttribute("aria-valuenow"), "53");
+    assert.equal(column.style.width, "53%");
     const fileHeader = () => target.querySelector('[aria-label="Git file header"]');
     assert.equal(fileHeader().getAttribute("aria-pressed"), "false");
     assert.equal(target.querySelector(".diff-meta"), null);
@@ -286,7 +291,10 @@ test("content font changes retain editor state and all Git diff modes, including
     const wrapButton = () => target.querySelector('[aria-label="Word wrap"]');
     assert.equal(wrapButton().getAttribute("aria-pressed"), "false");
     assert.equal(diffDivider().getAttribute("aria-valuenow"), "53");
-    assert.equal(linked.style.getPropertyValue("--git-diff-split"), "53");
+    assert.equal(
+      linked.style.gridTemplateColumns,
+      "minmax(0, 53fr) var(--git-diff-band-width) minmax(0, 47fr)",
+    );
     assert.equal(linked.querySelectorAll(".diff-empty").length, 0);
     const before = linked.querySelector('.git-linked-pane[data-side="before"]');
     const after = linked.querySelector('.git-linked-pane[data-side="after"]');

@@ -334,11 +334,13 @@ pub(super) fn task_checkpoint(
     directory: &str,
     branch: &str,
     head: &str,
-    changes: Vec<Change>,
+    review: &super::automation::Review,
     message: &str,
 ) -> Result<(), String> {
-    let choices: Vec<_> = changes
-        .into_iter()
+    let choices: Vec<_> = review
+        .pending
+        .iter()
+        .cloned()
         .map(|change| {
             let version = if change.working == " " {
                 Version::Staged
@@ -348,7 +350,14 @@ pub(super) fn task_checkpoint(
             CommitSelection { change, version }
         })
         .collect();
-    let result = commit(directory, branch, Some(head), &choices, message)?;
+    let result = commit_selected(
+        directory,
+        branch,
+        Some(head),
+        &choices,
+        message,
+        Some(review),
+    )?;
     match result.index_error {
         Some(error) => Err(format!("{} · {}", result.oid, error)),
         None => Ok(()),
@@ -361,6 +370,17 @@ fn commit(
     head: Option<&str>,
     choices: &[CommitSelection],
     message: &str,
+) -> Result<CommitResult, String> {
+    commit_selected(directory, branch, head, choices, message, None)
+}
+
+fn commit_selected(
+    directory: &str,
+    branch: &str,
+    head: Option<&str>,
+    choices: &[CommitSelection],
+    message: &str,
+    review: Option<&super::automation::Review>,
 ) -> Result<CommitResult, String> {
     if choices.is_empty()
         || choices.len() > 2000
@@ -406,6 +426,11 @@ fn commit(
     let scratch = tempfile::tempdir_in(index.parent().ok_or(INDEX_CHANGED)?)
         .map_err(|error| error.to_string())?;
     let git_dir = scratch.path();
+    let approved = git_dir.join("approved");
+    if let Some(review) = review {
+        fs::create_dir(&approved).map_err(|error| error.to_string())?;
+        review.verify_pending(&repository, &current, Some(&approved))?;
+    }
     let candidate_index = git_dir.join("index");
     fs::create_dir(git_dir.join("refs")).map_err(|error| error.to_string())?;
     fs::write(
@@ -422,6 +447,9 @@ fn commit(
             .env("GIT_COMMON_DIR", &common)
             .env("GIT_WORK_TREE", &repository)
             .env("GIT_INDEX_FILE", &candidate_index);
+        if review.is_some() && arguments.first() == Some(&"add") {
+            cmd.current_dir(&approved).env("GIT_WORK_TREE", &approved);
+        }
         run_command_with_input(cmd, input)
     };
 
@@ -502,12 +530,11 @@ fn commit(
     if fingerprint(&index)? != original {
         return Err(INDEX_CHANGED.into());
     }
-    selected_paths(
-        choices,
-        &status_for_commit(&repository)?,
-        &canonical,
-        &selected,
-    )?;
+    let latest = status_for_commit(&repository)?;
+    selected_paths(choices, &latest, &canonical, &selected)?;
+    if let Some(review) = review {
+        review.verify_pending(&repository, &latest, None)?;
+    }
     let subject = text(isolated(&["show", "-s", "--format=%s", &oid], None)?);
     let zero = "0".repeat(oid_length);
     let update = run(

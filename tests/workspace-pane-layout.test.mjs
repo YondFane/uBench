@@ -515,10 +515,9 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         await pointer(el, "pointermove", 600 + delta);
         await paint();
         assert.equal(width(), initial);
-        assert.equal(guide.hidden, false);
-        assert.match(guide.style.transform, /translate3d/);
+        assert.match(guide.style.transform, /translate3d.+scaleY/);
         await pointer(el, action, 600 + delta);
-        assert.equal(guide.hidden, true);
+        assert.equal(guide.style.transform, "");
         assert.equal(width() === initial, action !== "pointerup");
         assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
         assert.equal(shell().hasAttribute("data-sidebar-snap"), false);

@@ -3,7 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { displayLocalPath } from "../lib/file-target";
 import { tx } from "../lib/i18n";
-import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
+import { beginPanelGuide, capturePanel, type PanelGuide } from "../lib/workbench/panel-check";
 import type { JavaTask } from "../lib/java-build";
 import {
   isProjectLaunch,
@@ -51,16 +51,16 @@ export function RunDock({
     y: number;
     height: number;
     previous: string;
-    preview: boolean;
+    guide: PanelGuide | null;
     maximum: number;
   } | null>(null);
 
+  useEffect(() => () => drag.current?.guide?.close(), []);
   function finishDrag(cancel: boolean) {
     if (!drag.current) return;
-    if (cancel && !drag.current.preview)
+    if (cancel && !drag.current.guide)
       shell.current?.style.setProperty(requestedHeight, drag.current.previous);
-    divider.current?.style.removeProperty("transform");
-    divider.current?.removeAttribute("data-preview");
+    drag.current.guide?.close();
     drag.current = null;
     shell.current?.removeAttribute("data-resizing-run-dock");
   }
@@ -118,30 +118,26 @@ export function RunDock({
             event.preventDefault();
             capturePanel(event.currentTarget, event.nativeEvent);
             const root = shell.current;
-            const preview = needsPanelGuide(root);
             drag.current = {
               pointer: event.pointerId,
-              preview,
               maximum: Math.max(156, root.clientHeight - 144),
               y: event.clientY,
               height: dock.current.offsetHeight,
               previous: shell.current.style.getPropertyValue(requestedHeight),
+              guide: beginPanelGuide(event.currentTarget),
             };
-            // The guide leaves the layout unchanged. Avoid freezing and remeasuring the entire diff.
-            // 参考线移动不会改变布局，无须冻结并重新测量整个对比区域。
-            if (preview) event.currentTarget.setAttribute("data-preview", "");
-            else shell.current.setAttribute("data-resizing-run-dock", "");
+            if (!drag.current.guide) root.setAttribute("data-resizing-run-dock", "");
           }}
           onPointerMove={(event) => {
             const start = drag.current;
             if (!start || start.pointer !== event.pointerId) return;
             const height = start.height + start.y - event.clientY;
-            if (start.preview) {
+            if (start.guide) {
               const next = Math.min(
                 start.maximum,
                 Math.max(Math.min(156, window.innerHeight * 0.4), height),
               );
-              event.currentTarget.style.transform = `translate3d(0,${start.height - next}px,0)`;
+              start.guide.move(start.height - next);
             } else resize(height);
           }}
           onPointerUp={(event) => {

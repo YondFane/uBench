@@ -6,7 +6,7 @@ import {
 } from "../lib/inspector-layout";
 import { sidebarLayout, workspaceBarSize, workspaceColumns } from "../lib/sidebar-layout";
 import { tx } from "../lib/i18n";
-import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
+import { beginPanelGuide, capturePanel, type PanelGuide } from "../lib/workbench/panel-check";
 
 const defaultSidebarWidth = 248;
 
@@ -31,7 +31,9 @@ export function usePanelResize({
   showToolRail: boolean;
   onCollapseInspector: () => void;
 }) {
-  const [requestedSidebarWidth, setRequestedSidebarWidth] = useState(defaultSidebarWidth);
+  // Width changes only affect the grid and separator attributes. Keep visibility in React.
+  // 仅宽度变化时只更新网格与分隔条属性，面板的显示和隐藏仍由 React 管理。
+  const requestedSidebarWidth = useRef(defaultSidebarWidth);
   const sidebarDrag = useRef<{
     pointerId: number;
     x: number;
@@ -44,7 +46,7 @@ export function usePanelResize({
   } | null>(null);
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [shellWidth, setShellWidth] = useState(window.innerWidth);
-  const [inspectorRatio, setInspectorRatio] = useState(defaultRatio);
+  const inspectorRatio = useRef(defaultRatio);
   const [resizingInspector, setResizingInspector] = useState(false);
   const inspectorDrag = useRef<{
     pointerId: number;
@@ -85,23 +87,28 @@ export function usePanelResize({
     observer.observe(toolbar);
     return () => observer.disconnect();
   }, []);
-  const sidebarSize = sidebarLayout(shellWidth, requestedSidebarWidth);
-  const sidebarWidth = sidebarVisible ? sidebarSize.width : sidebarSize.minimum;
-  const guide = useRef<HTMLDivElement>(null);
-  const guideStart = useRef<number | null>(null);
-
-  function beginPreview(handle: HTMLElement) {
-    // A moving grid can invalidate every highlighted token in WebKit. Move a separate guide instead.
-    // WebKit 调整网格时可能重新计算所有高亮标记，大型对比仅移动独立参考线。
-    const root = shellElement.current;
-    const large = needsPanelGuide(root);
-    const line = guide.current;
-    if (!large || !line) return;
-    const rect = handle.getBoundingClientRect();
-    guideStart.current = rect.left + rect.width / 2;
-    line.style.top = rect.top + "px";
-    line.style.height = rect.height + "px";
+  function dimensions() {
+    const sidebarSize = sidebarLayout(shellWidth, requestedSidebarWidth.current);
+    const sidebarWidth = sidebarVisible ? sidebarSize.width : sidebarSize.minimum;
+    const inspectorSize = inspectorLayout(
+      shellWidth - sidebarWidth - workspaceBarSize,
+      inspectorRatio.current,
+      gitOpen,
+    );
+    return { sidebarSize, sidebarWidth, inspectorSize };
   }
+  const { sidebarSize, sidebarWidth, inspectorSize } = dimensions();
+  function setRequestedSidebarWidth(width: number) {
+    requestedSidebarWidth.current = width;
+    applyPanelLayout(dimensions().sidebarWidth, inspectorRatio.current);
+  }
+  function setInspectorRatio(ratio: number) {
+    inspectorRatio.current = ratio;
+    applyPanelLayout(dimensions().sidebarWidth, ratio);
+  }
+  const sidebarHandle = useRef<HTMLDivElement>(null);
+  const inspectorHandle = useRef<HTMLDivElement>(null);
+  const guide = useRef<PanelGuide | null>(null);
 
   function applyPanelLayout(width: number, ratio: number) {
     const shell = shellElement.current;
@@ -112,10 +119,8 @@ export function usePanelResize({
       inspectorVisible ? inspector.width : null,
       showToolRail,
     );
-    shell
-      .querySelector(".sidebar-resizer")
-      ?.setAttribute("aria-valuenow", String(Math.round(width)));
-    const separator = shell.querySelector(".inspector-resizer");
+    sidebarHandle.current?.setAttribute("aria-valuenow", String(Math.round(width)));
+    const separator = inspectorHandle.current;
     separator?.setAttribute("aria-valuenow", String(Math.round(inspector.ratio * 100)));
     separator?.setAttribute(
       "aria-valuemin",
@@ -132,21 +137,25 @@ export function usePanelResize({
     panel: "sidebar" | "inspector",
     collapse: boolean,
   ) {
-    // Move the dividers once per frame without rendering every session on each pointer event.
-    // 每帧仅移动一次分隔条，避免每次指针事件都重新渲染所有会话。
+    // Let the compositor move the guide immediately. Batch changes to the actual grid once per frame.
+    // 让合成器立即移动参考线，实际网格的尺寸变化则每帧只更新一次。
     panelPreview.current = () => {
-      if (guideStart.current !== null && guide.current) {
+      if (guide.current) {
+        const { sidebarWidth, inspectorSize } = dimensions();
         const delta =
           panel === "sidebar"
             ? width - sidebarWidth
             : inspectorSize.width - inspectorSize.available * ratio;
-        guide.current.style.transform = `translate3d(${guideStart.current + delta}px,0,0)`;
-        guide.current.hidden = false;
+        guide.current.move(delta);
       } else {
         applyPanelLayout(width, ratio);
       }
       shellElement.current?.toggleAttribute(`data-${panel}-snap`, collapse);
     };
+    if (guide.current) {
+      panelPreview.current();
+      return;
+    }
     if (panelFrame.current !== undefined) return;
     panelFrame.current = window.requestAnimationFrame(() => {
       panelFrame.current = undefined;
@@ -157,11 +166,9 @@ export function usePanelResize({
     if (panelFrame.current !== undefined) window.cancelAnimationFrame(panelFrame.current);
     panelFrame.current = undefined;
     panelPreview.current = null;
-    if (guide.current) guide.current.hidden = true;
-    // Restore React's committed values before handing layout ownership back to it.
-    // 交回布局控制权前，先恢复 React 已提交的值。
-    if (guideStart.current === null) applyPanelLayout(sidebarWidth, inspectorRatio);
-    guideStart.current = null;
+    guide.current?.close();
+    if (guide.current === null) applyPanelLayout(dimensions().sidebarWidth, inspectorRatio.current);
+    guide.current = null;
     shellElement.current?.removeAttribute("data-sidebar-snap");
     shellElement.current?.removeAttribute("data-inspector-snap");
   }
@@ -171,11 +178,11 @@ export function usePanelResize({
     const next = sidebarLayout(shellWidth, drag.width + clientX - drag.x);
     drag.collapse = next.hidden;
     drag.nextWidth = next.width;
-    if (!next.hidden && !drag.expanded && guideStart.current === null) {
+    if (!next.hidden && !drag.expanded && guide.current === null) {
       drag.expanded = true;
       setSidebarVisible(true);
     }
-    previewPanelLayout(next.width, inspectorRatio, "sidebar", next.hidden);
+    previewPanelLayout(next.width, inspectorRatio.current, "sidebar", next.hidden);
   }
   function cancelSidebarResize() {
     const drag = sidebarDrag.current;
@@ -188,6 +195,7 @@ export function usePanelResize({
   function moveInspectorDivider(clientX: number) {
     const drag = inspectorDrag.current;
     if (!drag) return;
+    const { sidebarWidth, inspectorSize } = dimensions();
     const next = inspectorDragLayout(
       inspectorSize.available,
       drag.width - (clientX - drag.x),
@@ -220,6 +228,7 @@ export function usePanelResize({
   }
   const sidebarResizeHandle = (
     <div
+      ref={sidebarHandle}
       className="sidebar-resizer"
       role="separator"
       tabIndex={0}
@@ -233,7 +242,8 @@ export function usePanelResize({
         event.preventDefault();
         if (sidebarDrag.current || inspectorDrag.current) return;
         capturePanel(event.currentTarget, event.nativeEvent);
-        beginPreview(event.currentTarget);
+        guide.current = beginPanelGuide(event.currentTarget);
+        const { sidebarWidth, sidebarSize } = dimensions();
         sidebarDrag.current = {
           pointerId: event.pointerId,
           x: event.clientX,
@@ -243,7 +253,7 @@ export function usePanelResize({
           nextWidth: sidebarSize.width,
           expanded: sidebarVisible,
         };
-        if (guideStart.current === null) setResizingSidebar(true);
+        if (guide.current === null) setResizingSidebar(true);
       }}
       onPointerMove={(event) => {
         if (sidebarDrag.current?.pointerId !== event.pointerId) return;
@@ -285,19 +295,15 @@ export function usePanelResize({
                 ? defaultSidebarWidth
                 : !sidebarVisible && event.key === "ArrowRight"
                   ? sidebarSize.collapseWidth + 24
-                  : (sidebarDrag.current?.nextWidth ?? sidebarWidth) +
+                  : (sidebarDrag.current?.nextWidth ?? dimensions().sidebarWidth) +
                     (event.key === "ArrowLeft" ? -24 : 24),
         );
       }}
     />
   );
-  const inspectorSize = inspectorLayout(
-    shellWidth - sidebarWidth - workspaceBarSize,
-    inspectorRatio,
-    gitOpen,
-  );
   const resizeHandle = (
     <div
+      ref={inspectorHandle}
       className="inspector-resizer"
       role="separator"
       aria-label={tx("调整工具面板宽度")}
@@ -311,14 +317,15 @@ export function usePanelResize({
         event.preventDefault();
         if (sidebarDrag.current || inspectorDrag.current) return;
         capturePanel(event.currentTarget, event.nativeEvent);
-        beginPreview(event.currentTarget);
+        guide.current = beginPanelGuide(event.currentTarget);
+        const { inspectorSize } = dimensions();
         inspectorDrag.current = {
           pointerId: event.pointerId,
           x: event.clientX,
           width: inspectorSize.width,
           ratio: inspectorSize.ratio,
         };
-        if (guideStart.current === null) setResizingInspector(true);
+        if (guide.current === null) setResizingInspector(true);
       }}
       onPointerMove={(event) => {
         if (inspectorDrag.current?.pointerId !== event.pointerId) return;
@@ -330,7 +337,7 @@ export function usePanelResize({
         const drag = inspectorDrag.current;
         clearPanelPreview();
         if (drag.collapse) {
-          setInspectorRatio(drag.width / inspectorSize.available);
+          setInspectorRatio(drag.width / dimensions().inspectorSize.available);
           onCollapseInspector();
         } else setInspectorRatio(drag.ratio);
         inspectorDrag.current = null;
@@ -351,6 +358,7 @@ export function usePanelResize({
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
         event.preventDefault();
+        const { inspectorSize } = dimensions();
         const currentSize = inspectorDrag.current
           ? inspectorLayout(inspectorSize.available, inspectorDrag.current.ratio, gitOpen)
           : inspectorSize;
@@ -378,6 +386,6 @@ export function usePanelResize({
     resizingInspector,
     sidebarResizeHandle,
     resizeHandle,
-    resizeGuide: <div className="panel-resize-guide" aria-hidden="true" ref={guide} hidden />,
+    resizeGuide: <div className="panel-resize-guide" aria-hidden="true" />,
   };
 }

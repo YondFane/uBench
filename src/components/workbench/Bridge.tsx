@@ -17,6 +17,7 @@ import type {
   Memory,
   Page,
   Seed,
+  SummarySource,
   Task,
 } from "../../lib/workbench/types";
 import type { Project } from "../../lib/workspace";
@@ -98,6 +99,7 @@ export interface AskRequest {
   apply?: (result: string) => void;
   action?: string;
   plain?: boolean;
+  scope?: SummarySource;
 }
 export type Editor =
   | { kind: "ask"; request: AskRequest }

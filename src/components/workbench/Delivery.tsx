@@ -40,6 +40,8 @@ type Remote = {
   canPublish: boolean;
   history: { tag: string; url: string; date: string | null; draft: boolean }[];
   workflows: {
+    id: number;
+    event: string;
     name: string;
     url: string;
     branch: string;
@@ -52,6 +54,22 @@ type Remote = {
   assets: Artifact[];
 };
 type Result = { candidate: Candidate; remote: Remote | null };
+type Receipt = { mode: Remote["mode"]; lastRun: number; run?: number; uncertain: boolean };
+const releaseKey = ({ repo, tag, head }: Candidate) => JSON.stringify([repo, tag, head]);
+function releaseRun(
+  candidate: Candidate,
+  remote: Remote | null | undefined,
+  mode?: Remote["mode"],
+) {
+  if (mode !== "tag" && mode !== "dispatch") return;
+  return remote?.workflows.find(
+    (run) =>
+      run.release &&
+      (mode === "tag"
+        ? run.event === "push" && run.branch === candidate.tag
+        : run.event === "workflow_dispatch" && run.branch === candidate.branch),
+  );
+}
 function github(url?: string) {
   if (!url || !url.startsWith("https://github.com/")) throw Error(tx("无效的 GitHub 链接。"));
   return invoke("open_external", { url });
@@ -89,7 +107,7 @@ export default function Delivery() {
   const [dialog, setDialog] = useState<Dialog>();
   const [confirmation, setConfirmation] = useState("");
   const [artifact, select] = useState<Artifact>();
-  const [submitted, setSubmitted] = useState("");
+  const [requests, setRequests] = useState(() => new Map<string, Receipt>());
   const [path, setPath] = useState("");
   const [key, setKey] = useState("");
   const [verified, setVerified] = useState<Artifact[]>([]);
@@ -123,7 +141,18 @@ export default function Delivery() {
         directory,
         operation: { action: online ? "remote" : "inspect" },
       });
-      if (id === ticket.current) setData(result);
+      if (id !== ticket.current) return;
+      setData(result);
+      // Pin the first new run. A delayed reply or a later unrelated run cannot unlock it.
+      // 绑定首次出现的新运行，旧响应或后续无关运行均不能解锁重试。
+      const key = releaseKey(result.candidate);
+      setRequests((old) => {
+        const receipt = old.get(key);
+        if (!receipt || receipt.run !== undefined) return old;
+        const run = releaseRun(result.candidate, result.remote, receipt.mode);
+        if (!run || !Number.isSafeInteger(run.id) || run.id <= receipt.lastRun) return old;
+        return new Map(old).set(key, { ...receipt, run: run.id, uncertain: false });
+      });
     } catch (err) {
       if (id === ticket.current) {
         setError(redact(localizeMessage(err)));
@@ -206,28 +235,77 @@ export default function Delivery() {
     });
   };
   const target = value.repo + "@" + value.tag;
+  const requestKey = releaseKey(value);
+  const receipt = requests.get(requestKey);
+  const latest = releaseRun(value, remote, receipt?.mode);
+  const failed =
+    !!latest &&
+    latest.id === receipt?.run &&
+    latest.status === "completed" &&
+    ["failure", "timed_out", "cancelled", "startup_failure", "action_required"].includes(
+      latest.conclusion ?? "",
+    );
+  const locked =
+    !!receipt &&
+    !(
+      failed &&
+      remote?.mode === "dispatch" &&
+      remote.canPublish &&
+      !remote.published &&
+      !remote.busy
+    );
   const canPublish =
-    !!remote?.canPublish && !!value.repo && submitted !== target && !unsaved && !pending;
+    !!remote?.canPublish &&
+    !remote.busy &&
+    !remote.published &&
+    !!value.repo &&
+    !locked &&
+    !unsaved &&
+    !pending;
   const publish = async () => {
     if (!canPublish || confirmation !== target || !remote) return;
+    setConfirmation("");
     setPending(true);
     setError("");
     try {
-      await invoke("workbench_delivery", {
-        directory,
-        operation: {
-          action: "publish",
-          head: value.head,
-          repository: value.repo,
-          mode: remote.mode,
-          confirmation,
+      const result = await invoke<{ submitted: boolean; lastRun: number; error?: string }>(
+        "workbench_delivery",
+        {
+          directory,
+          operation: {
+            action: "publish",
+            head: value.head,
+            repository: value.repo,
+            mode: remote.mode,
+            confirmation,
+          },
         },
-      });
-      setSubmitted(target);
+      );
+      const lastRun = Math.max(
+        result.lastRun ?? 0,
+        receipt?.lastRun ?? 0,
+        ...remote.workflows
+          .filter((run) => run.release && Number.isSafeInteger(run.id))
+          .map((run) => run.id),
+      );
+      setRequests((old) =>
+        new Map(old).set(requestKey, { mode: remote.mode, lastRun, uncertain: !result.submitted }),
+      );
+      if (!result.submitted) {
+        setError(
+          redact(
+            localizeMessage(
+              result.error || tx("无法确认发布请求是否送达。请先在 GitHub 核对运行记录。"),
+            ),
+          ),
+        );
+        return;
+      }
       close();
       store.tell(tx("发布请求已提交。请刷新远程状态核对结果。"));
       await inspect(true);
     } catch (err) {
+      setData((old) => (old ? { ...old, remote: null } : old));
       setError(redact(localizeMessage(err)));
     } finally {
       setPending(false);
@@ -253,7 +331,12 @@ export default function Delivery() {
     [tx("版本检查"), "file", value.versionOk && value.notesOk, "versionsCheck"],
     [tx("自动回归"), "checks", remote?.ci, "ci"],
     [tx("本地验签"), "shield", local.length ? true : undefined, "verify"],
-    [tx("人工确认"), "review", submitted === target || remote?.published || undefined, "publish"],
+    [
+      tx("人工确认"),
+      "review",
+      (locked && !receipt?.uncertain) || remote?.published || undefined,
+      "publish",
+    ],
     [tx("正式发布"), "delivery", remote?.published, "versions"],
   ];
   const link = (url?: string) => {
@@ -300,8 +383,10 @@ export default function Delivery() {
                 ? tx("已发布")
                 : remote?.busy
                   ? tx("构建中")
-                  : submitted === target
-                    ? tx("已提交请求")
+                  : locked
+                    ? receipt?.uncertain
+                      ? tx("待核对")
+                      : tx("已提交请求")
                     : canPublish
                       ? tx("待确认")
                       : tx("待检查")}
@@ -724,8 +809,10 @@ export default function Delivery() {
             <div className="wb-success">{tx("该标签已有正式发布记录。")}</div>
           ) : !canPublish ? (
             <div className="wb-caution">
-              {submitted === target
-                ? tx("发布请求已提交。请刷新远程状态核对结果。")
+              {locked
+                ? receipt?.uncertain
+                  ? tx("无法确认发布请求是否送达。请先在 GitHub 核对运行记录。")
+                  : tx("发布请求已提交。请刷新远程状态核对结果。")
                 : tx("请完成检查并刷新远程状态。未通过时无法提交发布请求。")}
             </div>
           ) : (

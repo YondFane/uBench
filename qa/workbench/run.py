@@ -701,6 +701,8 @@ def run(args):
         assert not subprocess.check_output(["git", "tag"], cwd=project_root).strip()
     if args.suite in ("publish", "tag", "dispatch"):
         payload = json.loads((folder / "offline-post.json").read_text())
+        if args.suite == "dispatch":
+            assert json.loads((folder / "offline-retry.json").read_text()) == payload
         head = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=project_root, text=True
         ).strip()

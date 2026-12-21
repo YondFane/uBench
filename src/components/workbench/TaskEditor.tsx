@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../../lib/i18n";
 import {
   attachmentText,
+  checkedPrompt,
   newBranch,
   prepareSeed,
   redact,
@@ -123,6 +124,8 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
           selectedOnly: true,
         });
         if (!result.head) throw Error(tx("请先在仓库创建初始提交。"));
+        if (!result.branch || result.branch === "Detached HEAD")
+          throw Error(tx("请先切换到本地分支，再创建任务工作目录。"));
         if (result.merge_in_progress) throw Error(tx("请先解决合并冲突。"));
         token = result.head;
         branch = result.branch;
@@ -132,7 +135,7 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
         branch,
         token,
         dirty,
-        prompts: plans.map((s) => store.prompt(s, memory, existing?.summary)),
+        prompts: plans.map((s) => checkedPrompt(store.prompt(s, memory, existing))),
       });
     } catch (err) {
       setError(localizeMessage(err));
@@ -158,13 +161,16 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
     setPending(true);
     try {
       const group = seeds.length > 1 ? crypto.randomUUID() : seed.group;
-      const jobs: Task[] = seeds.map(prepareSeed).map((s) => {
-        if (existing) {
-          if (!store.revise(existing.id, s)) throw Error(tx("请检查任务和 Agent 状态。"));
-          return store.task(existing.id);
-        }
-        return store.draft({ ...s, group });
-      });
+      let jobs: Task[];
+      if (existing) {
+        if (!store.revise(existing.id, seeds[0], start))
+          throw Error(tx("请检查任务和 Agent 状态。"));
+        jobs = [store.task(existing.id)];
+      } else
+        jobs = store.drafts(
+          seeds.map((s) => ({ ...s, group })),
+          start,
+        );
       go(parallel || jobs.length > 1 ? "parallel" : "tasks", jobs[0].id);
       if (start && preview) {
         const off = store.subscribe(() => {
@@ -175,7 +181,13 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
         });
         void Promise.allSettled(
           jobs.map((job, i) =>
-            store.launch(job.id, preview.prompts[i], memory, preview.token, timeout * 60),
+            store.launch(
+              job.id,
+              preview.prompts[i],
+              memory,
+              { token: preview.token, branch: preview.branch },
+              timeout * 60,
+            ),
           ),
         ).then((results) => {
           off();
@@ -190,16 +202,16 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
       setPending(false);
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
-      approved &&
       preview &&
-      preview.prompts.some(
-        (p, i) => p !== store.prompt(prepareSeed(seeds[i]), memory, existing?.summary),
-      )
-    )
+      preview.prompts.some((p, i) => p !== store.prompt(prepareSeed(seeds[i]), memory, existing))
+    ) {
+      setPreview(null);
       setApproved(false);
-  }, [memories, approved, preview, store, seeds, existing, memory]);
+      setError(tx("上下文已改变。请重新确认。"));
+    }
+  }, [memories, preview, store, seeds, existing, memory]);
   return (
     <Sheet
       title={
@@ -494,7 +506,7 @@ export function ResumeJobs({ tasks, close }: { tasks: Task[]; close: () => void 
           task,
           token: snapshot.token,
           head: snapshot.head,
-          prompt: store.prompt(task, false, task.summary),
+          prompt: checkedPrompt(store.prompt(task, false, task)),
           dirty: snapshot.pending.length,
         };
       }),
@@ -527,7 +539,7 @@ export function ResumeJobs({ tasks, close }: { tasks: Task[]; close: () => void 
     close();
     void Promise.allSettled(
       plans.map(({ task, prompt, token }) =>
-        store.launch(task.id, prompt, false, token, timeout * 60),
+        store.launch(task.id, prompt, false, { token, branch: task.branch }, timeout * 60),
       ),
     ).then((results) => {
       host.changed();

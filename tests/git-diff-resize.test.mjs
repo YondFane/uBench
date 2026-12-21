@@ -94,6 +94,7 @@ test("large diffs preview panel drags and reuse row positions and column widths 
     await resize();
     const view = shell.querySelector(".git-diff-scroll");
     const bar = shell.querySelector(".git-diff-horizontal");
+    assert.ok(view.querySelector("td.git-diff-line > .git-diff-code"));
     assert.equal(bar.max, "200");
     assert.equal(view.querySelectorAll("tbody[data-segment]").length, 14);
     assert.match(
@@ -175,6 +176,8 @@ test("large diffs preview panel drags and reuse row positions and column widths 
     await render(true);
     await resize();
     assert.equal(bar.hidden, true);
+    assert.ok(view.querySelector("td > div.git-diff-line > .git-diff-code"));
+    assert.equal(view.querySelector("td.git-diff-line"), null);
     rowReads = 0;
     await resize();
     assert.equal(rowReads, 0);
@@ -308,11 +311,80 @@ test("large diffs preview panel drags and reuse row positions and column widths 
     assert.equal(empty.length, 300);
     assert.ok([...empty].every((cell) => cell.dataset.side === "after" && !cell.firstChild));
     const splitHandle = view.querySelector(".git-diff-divider");
+    const [sampled, offscreen] = view.querySelectorAll("tbody[data-segment]");
+    const skip = (section, skipped) =>
+      section.dispatchEvent(
+        Object.assign(new window.Event("contentvisibilityautostatechange"), { skipped }),
+      );
+    skip(sampled, true);
+    skip(offscreen, true);
+    assert.equal(sampled.hasAttribute("data-skipped"), false);
+    assert.equal(offscreen.hasAttribute("data-skipped"), true);
+    skip(offscreen, false);
+    assert.equal(offscreen.hasAttribute("data-skipped"), false);
+    skip(offscreen, true);
     assert.equal(splitHandle.style.getPropertyValue("--git-divider-height"), paneHeight + "px");
     paneHeight += 150;
     await resize();
     assert.equal(splitHandle.style.getPropertyValue("--git-divider-height"), paneHeight + "px");
     assert.equal(view.style.getPropertyValue("--git-divider-height"), "");
+    const { needsPanelGuide } = await server.ssrLoadModule("/src/lib/workbench/panel-check.ts");
+    for (const count of [300, 40]) {
+      const lines = removed.slice(0, count);
+      await act(async () =>
+        root.render(
+          React.createElement(GitDiffContent, {
+            ...props,
+            lines,
+            layout: linkedDiffLayout(lines),
+            linked: false,
+            sideBySide: true,
+            wrap: false,
+          }),
+        ),
+      );
+      const handle = view.querySelector(".git-diff-divider");
+      assert.equal(!!view.querySelector("td.git-diff-line > .git-diff-code"), count === 300);
+      if (count === 300) {
+        assert.equal(view.querySelectorAll("tbody[data-skipped]").length, 0);
+        assert.equal(view.querySelectorAll("tbody[data-segment]")[1], offscreen);
+      }
+      const column = view.querySelector(".git-diff-split-before");
+      const ratio = split.current;
+      assert.equal(needsPanelGuide(shell), true);
+      const move = (type, x) =>
+        act(async () => {
+          const e = new window.MouseEvent(type, { bubbles: true, clientX: x });
+          Object.defineProperty(e, "pointerId", { value: 4 });
+          handle.dispatchEvent(e);
+        });
+      await move("pointerdown", 400);
+      await move("pointermove", 320);
+      assert.equal(split.current, ratio);
+      assert.equal(handle.style.translate, "-80px");
+      assert.equal(column.style.width, ratio + "%");
+      await move("pointerup", 320);
+      assert.equal(handle.style.translate, "");
+      assert.equal(split.current, ratio - 10);
+      assert.equal(view.style.getPropertyValue("--git-diff-split"), "");
+      assert.equal(column.style.width, split.current + "%");
+      if (count === 300)
+        assert.equal(
+          view.querySelector(".git-diff-table").style.gridTemplateColumns,
+          split.current + "% minmax(0, 1fr)",
+        );
+      await act(async () =>
+        handle.dispatchEvent(
+          new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+        ),
+      );
+      assert.equal(split.current, ratio - 7);
+      assert.equal(handle.getAttribute("aria-valuenow"), String(split.current));
+      await act(async () =>
+        handle.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })),
+      );
+      assert.equal(split.current, 50);
+    }
   } finally {
     await act(async () => root.unmount());
     assert.equal(observers.size, 0);
@@ -419,6 +491,148 @@ test("offscreen diff rows remain selectable and syntax updates wait for a live s
     await act(async () => root.unmount());
     assert.equal(observers.size, 0);
     delete globalThis.IntersectionObserver;
+    await server.close();
+    window.close();
+  }
+});
+
+test("panel guides keep repeated mouse, keyboard, cancel and collapse changes in sync", async () => {
+  const dom = new JSDOM("<main></main>", { pretendToBeVisual: true });
+  const { window } = dom;
+  for (const key of ["window", "document", "navigator", "HTMLElement", "Node"])
+    Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  const { prototype } = window.HTMLElement;
+  prototype.setPointerCapture = () => {};
+  prototype.hasPointerCapture = () => false;
+  Object.defineProperty(prototype, "clientWidth", { get: () => 800 });
+  const server = await createTestServer();
+  const { usePanelResize } = await server.ssrLoadModule("/src/components/usePanelResize.tsx");
+  const { GitHistoryLayout } = await server.ssrLoadModule("/src/components/GitHistoryLayout.tsx");
+  const { workspaceColumns } = await server.ssrLoadModule("/src/lib/sidebar-layout.ts");
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.querySelector("main"));
+  const h = React.createElement;
+  let renders = 0;
+  function Workspace() {
+    renders++;
+    const shellElement = React.useRef(null),
+      toolbarElement = React.useRef(null);
+    const [sidebarVisible, setSidebarVisible] = React.useState(true);
+    const panels = usePanelResize({
+      shellElement,
+      toolbarElement,
+      sidebarVisible,
+      setSidebarVisible,
+      inspectorVisible: true,
+      showToolRail: true,
+      gitOpen: true,
+      onCollapseInspector: () => {},
+      defaultRatio: 0.25,
+    });
+    return h(
+      "div",
+      {
+        className: "app-shell",
+        ref: shellElement,
+        style: {
+          gridTemplateColumns: workspaceColumns(panels.sidebarWidth, panels.inspectorWidth, true),
+        },
+      },
+      h("header", { ref: toolbarElement }),
+      panels.resizeGuide,
+      panels.sidebarResizeHandle,
+      h("div", { className: "git-diff-scroll" }),
+      panels.resizeHandle,
+      h(GitHistoryLayout, { branches: "Branches", history: "History", details: "Details" }),
+    );
+  }
+  const render = () => act(async () => root.render(h(Workspace)));
+  const pointer = (target, type, x) =>
+    act(async () => {
+      const event = new window.MouseEvent(type, { bubbles: true, clientX: x });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      target.dispatchEvent(event);
+      if (type === "pointermove")
+        await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+  const press = (target, key) =>
+    act(async () =>
+      target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key })),
+    );
+  try {
+    await render();
+    const shell = document.querySelector(".app-shell");
+    const sidebar = shell.querySelector(".sidebar-resizer"),
+      inspector = shell.querySelector(".inspector-resizer");
+    const guide = shell.querySelector(".panel-resize-guide");
+    const dock = shell.querySelector(".git-history-dock-body");
+    dock.getBoundingClientRect = () => ({ width: 810 });
+    for (const [index, column] of [...dock.querySelectorAll(".git-dock-column")].entries()) {
+      column.getBoundingClientRect = () => ({ width: [176, 384, 240][index] });
+    }
+    const history = dock.querySelector(".git-dock-divider");
+    history.getBoundingClientRect = () => ({ left: 176, top: 40, width: 6, height: 260 });
+    const initialColumns = dock.style.gridTemplateColumns;
+    for (const end of ["pointercancel", "lostpointercapture", "pointerup"]) {
+      await pointer(history, "pointerdown", 200);
+      await pointer(history, "pointermove", 224);
+      assert.equal(dock.hasAttribute("data-resizing"), false);
+      assert.equal(history.style.transform, "");
+      assert.equal(guide.style.transform, "translate3d(202px,40px,0) scaleY(130)");
+      assert.equal(dock.style.gridTemplateColumns, initialColumns);
+      await pointer(history, end, 224);
+      assert.equal(guide.style.transform, "");
+      assert.equal(history.hasAttribute("data-dragging"), false);
+      assert.equal(history.style.transform, "");
+      assert.equal(dock.style.gridTemplateColumns === initialColumns, end !== "pointerup");
+    }
+    assert.match(dock.style.gridTemplateColumns, /200fr/);
+    await press(history, "ArrowLeft");
+    assert.match(dock.style.gridTemplateColumns, /152fr/);
+    const move = async (target, delta, cancel = false) => {
+      const initial = shell.style.gridTemplateColumns;
+      await pointer(target, "pointerdown", 300);
+      await pointer(target, "pointermove", 300 + delta);
+      assert.match(guide.style.transform, /translate3d.+scaleY/);
+      assert.equal(shell.style.gridTemplateColumns, initial);
+      await pointer(target, cancel ? "pointercancel" : "pointerup", 300 + delta);
+      assert.equal(guide.style.transform, "");
+      if (cancel) assert.equal(shell.style.gridTemplateColumns, initial);
+    };
+    await move(sidebar, 18);
+    await move(sidebar, 15);
+    await move(inspector, -20);
+    await move(inspector, -16, true);
+    const columns = () =>
+      shell.style.gridTemplateColumns.replace(
+        /[\d.]+px/g,
+        (value) => Number.parseFloat(value).toFixed(2) + "px",
+      );
+    const expected = workspaceColumns(
+      281,
+      (window.innerWidth - 281 - 42) * 0.25 + 20,
+      true,
+    ).replace(/[\d.]+px/g, (value) => Number.parseFloat(value).toFixed(2) + "px");
+    assert.equal(columns(), expected);
+    assert.equal(renders, 1);
+    await render();
+    assert.equal(columns(), expected);
+    await press(inspector, "ArrowLeft");
+    await press(inspector, "ArrowRight");
+    assert.equal(columns(), expected);
+    await press(sidebar, "ArrowLeft");
+    assert.equal(sidebar.getAttribute("aria-valuenow"), "257");
+    await move(sidebar, -240);
+    assert.equal(sidebar.getAttribute("aria-valuenow"), "42");
+    await press(sidebar, "Enter");
+    assert.equal(sidebar.getAttribute("aria-valuenow"), "248");
+  } finally {
+    await act(async () => root.unmount());
     await server.close();
     window.close();
   }

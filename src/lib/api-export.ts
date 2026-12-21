@@ -1,12 +1,21 @@
 import { tx } from "./i18n.ts";
-import { methods, savedDraft, type ApiDraft, type Field } from "./api-request.ts";
-import { redact } from "./workbench/context.ts";
+import {
+  methods,
+  savedDraft,
+  variableReference,
+  type ApiDraft,
+  type Field,
+} from "./api-request.ts";
+import { redact, redactContent } from "./workbench/context.ts";
 
 type Format = "curl" | "http";
 type Request = { draft: ApiDraft; name?: string };
 const enabled = (field: Field) => field.enabled && !field.file && !!field.key.trim();
 const encode = (text: string) =>
-  encodeURIComponent(text).replace(/%7B%7B([\w.-]+)%7D%7D/gi, "{{$1}}");
+  encodeURIComponent(text.replace(/\{\{\s*([a-zA-Z_][\w.-]*)\s*\}\}/g, "{{$1}}")).replace(
+    /%7B%7B([\w.-]+)%7D%7D/gi,
+    "{{$1}}",
+  );
 const pairs = (fields: Field[]) =>
   fields
     .filter(enabled)
@@ -14,13 +23,35 @@ const pairs = (fields: Field[]) =>
     .join("&");
 const invalid = () => Error(tx("请检查请求地址、请求头和正文，移除换行注入或脚本指令。"));
 
+function templateUrl(url: string) {
+  const index = url.indexOf("?");
+  if (index < 0) return redact(url);
+  // Preserve entire variable references, never a credential mixed with literal text.
+  // 仅保留完整的变量引用，不能保留夹杂明文的凭据。
+  return (
+    redact(url.slice(0, index)) +
+    "?" +
+    url
+      .slice(index + 1)
+      .split("&")
+      .map((pair) => {
+        const equals = pair.indexOf("=");
+        if (equals > 0 && variableReference(pair.slice(equals + 1)))
+          return redact(pair.slice(0, equals)) + pair.slice(equals);
+        return redact("?" + pair).slice(1);
+      })
+      .join("&")
+  );
+}
+
 function template(request: Request, format: Format, windows: boolean) {
   const draft = savedDraft(request.draft);
   if (!methods.includes(draft.method)) throw Error("API_METHOD");
   if (!draft.url || /[\s\0]/.test(draft.url) || !/^(https?:\/\/|\{\{[\w.-]+\}\})/i.test(draft.url))
     throw Error("API_URL");
   const params = pairs(draft.params);
-  const url = redact(draft.url) + (params ? (draft.url.includes("?") ? "&" : "?") + params : "");
+  const url =
+    templateUrl(draft.url) + (params ? (draft.url.includes("?") ? "&" : "?") + params : "");
   const headers = draft.headers.filter(enabled).map(({ key, value }) => {
     if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(key.trim()) || /[\r\n\0]/.test(value)) throw invalid();
     return key.trim() + ": " + redact(value);
@@ -35,8 +66,12 @@ function template(request: Request, format: Format, windows: boolean) {
     content = pairs(draft.fields);
   } else if (draft.kind === "json" || draft.kind === "text") {
     contentType(draft.kind === "json" ? "application/json" : "text/plain");
-    content = redact(draft.text);
+    content = redactContent(draft.text, variableReference);
   } else if (draft.kind === "multipart") {
+    // The serialized boundary has to match the part delimiters, including after an export.
+    // 序列化后的边界必须与实际分隔符一致，导出时应同步生成。
+    for (let i = headers.length - 1; i >= 0; i--)
+      if (/^content-type:/i.test(headers[i])) headers.splice(i, 1);
     const sections = draft.fields.filter(enabled).map((f) => {
       if (/[\r\n="\0\\]/.test(f.key)) throw invalid();
       return { key: f.key, value: redact(f.value) };

@@ -1,6 +1,14 @@
 import { localizeMessage, tx } from "../i18n.ts";
 import { emptyBook, readBook, validBook } from "./book.ts";
-import { isBusy, isFinished, prepareSeed, redact, sharedContext, taskPrompt } from "./context.ts";
+import {
+  checkedPrompt,
+  isBusy,
+  isFinished,
+  prepareSeed,
+  redact,
+  scopedContext,
+  taskPrompt,
+} from "./context.ts";
 import { compactFrames, addReport } from "./reports.ts";
 import type {
   Advice,
@@ -38,6 +46,14 @@ type RunState = {
 export type ReviewOperation = Exclude<GitAction, { action: "create" | "review" }>;
 const failure = (reason: unknown) => redact(localizeMessage(reason) || tx("操作失败，请重试。"));
 const currentTime = () => Date.now();
+const bookLimit = 12 * 1024 * 1024;
+const encodedBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+const capacityNotice = () =>
+  tx("工作台记录和运行结果预留空间将超过 12 MiB。请在任务中心导出并归档已结束任务，或精简内容。");
+// Allow for JSON escaping of summaries, task paths, status changes and interrupted runs.
+// 为摘要的 JSON 转义、任务路径、状态变更和中断恢复留出空间。
+const taskBudget = 144 * 1024;
+const reportBudget = 192 * 1024;
 
 export class ProjectStore {
   readonly directory: string;
@@ -54,6 +70,8 @@ export class ProjectStore {
   private listeners = new Set<() => void>();
   private liveListeners = new Set<() => void>();
   private revision = "";
+  private bookBytes = 0;
+  private reservations = new Map<string, number>();
   private writer: Promise<boolean> | null = null;
   private live: RunState[] = [];
   private controllers = new Map<string, () => Promise<void>>();
@@ -92,7 +110,7 @@ export class ProjectStore {
   async load(reload = false) {
     if (!this.directory || this.state.loading || this.writer || (this.state.ready && !reload))
       return;
-    if (this.live.length || this.held.size) {
+    if (this.live.length || this.held.size || this.reservations.size) {
       this.tell(tx("请等待当前操作结束。"));
       return;
     }
@@ -121,7 +139,8 @@ export class ProjectStore {
             !tree ||
             tree.id !== task.id ||
             tree.branch !== task.branch ||
-            tree.base !== task.base
+            tree.base !== task.base ||
+            (task.target && tree.sourceBranch !== task.target)
           )
             throw Error(tx("任务工作目录已失效，无法执行此操作。"));
           task.path = tree.path;
@@ -137,8 +156,16 @@ export class ProjectStore {
         }
       }
       this.revision = revision;
-      this.signal({ book, dirty: recovered, ready: true, loading: false, notice });
-      if (recovered) await this.flush();
+      this.bookBytes = encodedBytes(book);
+      const oversized = this.bookBytes > bookLimit;
+      this.signal({
+        book,
+        dirty: recovered,
+        ready: true,
+        loading: false,
+        notice: oversized ? capacityNotice() : notice,
+      });
+      if (recovered && !oversized) await this.flush();
     } catch (err) {
       this.signal({ loading: false, error: failure(err) });
     }
@@ -147,6 +174,10 @@ export class ProjectStore {
     this.signal({ saving: true });
     try {
       while (this.state.dirty) {
+        if (this.bookBytes > bookLimit) {
+          this.tell(capacityNotice());
+          return false;
+        }
         const saved = this.state.book;
         const data = JSON.stringify(saved);
         this.revision = await this.api.save(this.directory, this.revision, data);
@@ -170,7 +201,17 @@ export class ProjectStore {
     if (ok && this.state.dirty) return this.flush();
     return ok;
   };
-  change = (update: (book: Book) => Book) => {
+  private reserved(except?: string) {
+    let sum = 0;
+    for (const [id, bytes] of this.reservations) if (id !== except) sum += bytes;
+    return sum;
+  }
+  private reserve(id: string, bytes: number) {
+    if (this.bookBytes + this.reserved() + bytes > bookLimit) throw Error(capacityNotice());
+    this.reservations.set(id, bytes);
+  }
+  change = (update: (book: Book) => Book) => this.apply(update);
+  private apply(update: (book: Book) => Book, owner?: string, extra = 0) {
     if (!this.state.ready) {
       this.tell(tx("工作台数据尚未载入。"));
       return false;
@@ -180,10 +221,25 @@ export class ProjectStore {
       this.tell(tx("工作台数据格式无法识别。原文件已保留。"));
       return false;
     }
+    const bytes = encodedBytes(book);
+    if (
+      bytes + this.reserved(owner) + extra > bookLimit &&
+      (extra > 0 || bytes >= this.bookBytes)
+    ) {
+      this.tell(capacityNotice());
+      return false;
+    }
+    // Intermediate writes spend only their own job's reservation.
+    // 进行中的写入只使用所属任务的预留空间。
+    if (owner && this.reservations.has(owner)) {
+      const growth = Math.max(0, bytes - this.bookBytes);
+      this.reservations.set(owner, Math.max(0, this.reservations.get(owner)! - growth));
+    }
+    this.bookBytes = bytes;
     this.signal({ book, dirty: true });
     if (!this.state.error) void this.flush();
     return true;
-  };
+  }
   private async requireSaved() {
     if (!(await this.flush())) throw Error(this.state.error || tx("请先保存工作台数据。"));
   }
@@ -192,44 +248,66 @@ export class ProjectStore {
     if (!current) throw Error(tx("任务已不存在。"));
     return current;
   }
-  private step(id: string, phase: Phase, note: string, values: Partial<Task> = {}) {
+  private step(id: string, phase: Phase, note: string, values: Partial<Task> = {}, extra = 0) {
     const at = currentTime();
-    this.change((book) => ({
-      ...book,
-      tasks: book.tasks.map((task) =>
-        task.id !== id
-          ? task
-          : {
-              ...task,
-              ...values,
-              phase,
-              updated: at,
-              steps: [...task.steps.slice(-99), { phase, at, note: redact(note).slice(0, 800) }],
-            },
-      ),
-    }));
+    if (
+      !this.apply(
+        (book) => ({
+          ...book,
+          tasks: book.tasks.map((task) =>
+            task.id !== id
+              ? task
+              : {
+                  ...task,
+                  ...values,
+                  phase,
+                  updated: at,
+                  steps: [
+                    ...task.steps.slice(-99),
+                    { phase, at, note: redact(note).slice(0, 800) },
+                  ],
+                },
+          ),
+        }),
+        id,
+        extra,
+      )
+    )
+      throw Error(this.state.notice);
   }
   draft(seed: Seed) {
-    const id = crypto.randomUUID(),
-      at = currentTime();
-    const task: Task = {
-      ...prepareSeed(seed),
-      id,
-      created: at,
-      updated: at,
-      phase: "draft",
-      base: "",
-      path: "",
-      target: "",
-      approved: "",
-      summary: "",
-      steps: [{ at, phase: "draft", note: tx("已保存任务计划。") }],
-    };
-    if (!task.goal || !this.change((book) => ({ ...book, tasks: [task, ...book.tasks] })))
-      throw Error(tx("请填写任务目标。"));
-    return task;
+    return this.drafts([seed])[0];
   }
-  revise(id: string, seed: Seed) {
+  drafts(seeds: Seed[], starting = false) {
+    const tasks = seeds.map((seed) => {
+      const id = crypto.randomUUID(),
+        at = currentTime();
+      const task: Task = {
+        ...prepareSeed(seed),
+        id,
+        created: at,
+        updated: at,
+        phase: "draft",
+        base: "",
+        path: "",
+        target: "",
+        approved: "",
+        summary: "",
+        steps: [{ at, phase: "draft", note: tx("已保存任务计划。") }],
+      };
+      return task;
+    });
+    if (
+      !this.apply(
+        (book) => ({ ...book, tasks: [...tasks].reverse().concat(book.tasks) }),
+        undefined,
+        starting ? tasks.length * taskBudget : 0,
+      )
+    )
+      throw Error(this.state.notice);
+    return tasks;
+  }
+  revise(id: string, seed: Seed, starting = false) {
     const task = this.task(id);
     if (
       task.merging ||
@@ -240,14 +318,20 @@ export class ProjectStore {
       task.phase === "rolledBack"
     )
       return false;
-    this.step(id, task.path ? "paused" : "draft", tx("已更新任务计划。"), {
-      ...prepareSeed(seed),
-      branch: task.path ? task.branch : seed.branch,
-      parent: task.parent,
-      group: task.group,
-      origin: task.origin,
-      approved: "",
-    });
+    this.step(
+      id,
+      task.path ? "paused" : "draft",
+      tx("已更新任务计划。"),
+      {
+        ...prepareSeed(seed),
+        branch: task.path ? task.branch : seed.branch,
+        parent: task.parent,
+        group: task.group,
+        origin: task.origin,
+        approved: "",
+      },
+      starting ? taskBudget : 0,
+    );
     return true;
   }
   forget(id: string) {
@@ -255,9 +339,68 @@ export class ProjectStore {
     if (this.held.has(id) || isBusy(task) || task.path) return false;
     return this.change((book) => ({ ...book, tasks: book.tasks.filter((t) => t.id !== id) }));
   }
-  prompt(seed: Seed, withMemory: boolean, previous = "") {
-    const { text } = sharedContext(this.state.book.memories, seed.agent);
-    return taskPrompt(seed, withMemory ? text : "", previous);
+  async archive(id: string, exportTask: (data: string) => Promise<boolean>) {
+    const before = this.state.book;
+    const task = this.task(id);
+    if (!this.state.ready || !isFinished(task) || task.merging || this.held.has(id))
+      throw Error(tx("请检查任务和 Agent 状态。"));
+    const snapshot = {
+      version: before.version,
+      task,
+      reports: before.reports.filter((r) => r.task === id),
+      drags: before.drags.filter((r) => r.task === id),
+    };
+    if (!(await exportTask(JSON.stringify(snapshot)))) return false;
+    // A native save dialog may stay open while another window or job updates the project.
+    // 系统保存对话框打开期间，其他窗口或任务可能更新项目。
+    if (this.writer) await this.writer;
+    if (this.state.book !== before || !this.state.ready || this.writer)
+      throw Error(tx("导出期间记录已更改，未归档。请重新确认。"));
+    const next = {
+      ...before,
+      tasks: before.tasks.filter((t) => t.id !== id),
+      reports: before.reports.filter((r) => r.task !== id),
+      drags: before.drags.filter((r) => r.task !== id),
+    };
+    const bytes = encodedBytes(next);
+    if (bytes > bookLimit) throw Error(capacityNotice());
+    let archived = false;
+    const write = async () => {
+      try {
+        this.revision = await this.api.save(this.directory, this.revision, JSON.stringify(next));
+        // If new data arrived during the write, keep the task and save those changes in order.
+        // 写入时又产生新记录则保留任务，按顺序保存后续变更。
+        if (this.state.book !== before) return this.persist();
+        archived = true;
+        this.bookBytes = bytes;
+        this.signal({
+          book: next,
+          dirty: false,
+          error: "",
+          notice: tx("已导出并归档任务，分支和工作目录已保留。"),
+        });
+        return true;
+      } catch (err) {
+        this.signal({ error: failure(err) });
+        return false;
+      }
+    };
+    this.writer = write().finally(() => {
+      this.writer = null;
+      this.signal({ saving: false });
+    });
+    this.signal({ saving: true });
+    await this.writer;
+    if (!archived) throw Error(this.state.error || tx("导出期间记录已更改，未归档。请重新确认。"));
+    return true;
+  }
+  private compose(seed: Seed, withMemory: boolean, previous?: Task) {
+    const entries = withMemory ? this.state.book.memories : [];
+    const { text, summaryOf, source } = scopedContext(entries, seed.agent);
+    return { prompt: taskPrompt(seed, text, summaryOf(previous)), source };
+  }
+  prompt(seed: Seed, withMemory: boolean, previous?: Task) {
+    return this.compose(seed, withMemory, previous).prompt;
   }
   cancel = async (id: string) => {
     const cancel = this.controllers.get(id);
@@ -286,6 +429,7 @@ export class ProjectStore {
     timeoutSeconds: number,
     jobId: string = crypto.randomUUID(),
   ) {
+    if (command.kind !== "check") checkedPrompt(command.prompt);
     const start = currentTime();
     const id = jobId;
     const build = (values: Partial<RunState>) =>
@@ -328,12 +472,15 @@ export class ProjectStore {
         { id, command, task, timeoutSeconds, directory: this.directory },
         output,
       );
-      const errorText =
-        command.kind === "check" ? result.stderr : result.stderr.replaceAll(command.prompt, "");
+      const clean = (value: string) => {
+        if (command.kind === "check") return redact(value);
+        const prompt = command.prompt.replaceAll("\r\n", "\n");
+        return redact(value.replaceAll("\r\n", "\n").replaceAll(prompt, ""));
+      };
       const outcome: Outcome = {
         ...result,
-        stdout: redact(result.stdout),
-        stderr: redact(errorText),
+        stdout: command.kind === "agent" ? clean(result.stdout) : redact(result.stdout),
+        stderr: clean(result.stderr),
       };
       return { id, at: start, outcome, frames: compactFrames(frames, 12000, partial) };
     } finally {
@@ -365,7 +512,7 @@ export class ProjectStore {
     id: string,
     approvedPrompt: string,
     withMemory: boolean,
-    expectedHead: string,
+    start: { token: string; branch: string },
     timeout = 1800,
   ) {
     const task = this.task(id);
@@ -378,8 +525,10 @@ export class ProjectStore {
       task.phase === "rolledBack"
     )
       throw Error(tx("请检查任务和 Agent 状态。"));
-    if (approvedPrompt !== this.prompt(task, withMemory, task.summary))
-      throw Error(tx("上下文已改变。请重新确认。"));
+    checkedPrompt(approvedPrompt);
+    const reviewedPrompt = this.compose(task, withMemory, task);
+    if (approvedPrompt !== reviewedPrompt.prompt) throw Error(tx("上下文已改变。请重新确认。"));
+    this.reserve(id, taskBudget + encodedBytes(reviewedPrompt.source) + encodedBytes(start));
     this.held.add(id);
     const preparation = new AbortController();
     this.preparing.set(id, preparation);
@@ -400,16 +549,25 @@ export class ProjectStore {
       await this.requireSaved();
       if (preparation.signal.aborted) return stopped();
       if (!task.path) {
-        this.step(id, "creating", tx("正在创建独立工作目录。"), { base: expectedHead });
+        this.step(id, "creating", tx("正在创建独立工作目录。"), {
+          base: start.token,
+          target: start.branch,
+        });
         await this.requireSaved();
         if (preparation.signal.aborted) return stopped();
         const reviewed = await this.api.git(this.directory, {
           action: "create",
           id,
           branch: task.branch,
-          base: expectedHead,
+          base: start.token,
+          sourceBranch: start.branch,
         });
-        if (!reviewed.checkout) throw Error(tx("任务工作目录已失效，无法执行此操作。"));
+        if (
+          !reviewed.checkout ||
+          reviewed.checkout.sourceBranch !== start.branch ||
+          reviewed.checkout.base !== start.token
+        )
+          throw Error(tx("任务工作目录已失效，无法执行此操作。"));
         this.step(
           id,
           preparation.signal.aborted ? "stopping" : "running",
@@ -422,7 +580,7 @@ export class ProjectStore {
         );
       } else {
         const snapshot = await this.inspectTask(task);
-        if (snapshot.token !== expectedHead)
+        if (snapshot.token !== start.token || snapshot.branch !== start.branch)
           throw Error(tx("任务目录或分支已改变。请刷新后重新检查。"));
       }
       if (preparation.signal.aborted) return stopped();
@@ -431,8 +589,8 @@ export class ProjectStore {
       });
       await this.requireSaved();
       if (preparation.signal.aborted) return stopped();
-      if (approvedPrompt !== this.prompt(task, withMemory, task.summary))
-        throw Error(tx("上下文已改变。请重新确认。"));
+      const invocation = this.compose(task, withMemory, task);
+      if (approvedPrompt !== invocation.prompt) throw Error(tx("上下文已改变。请重新确认。"));
       this.preparing.delete(id);
       const { outcome } = await this.execute(
         { kind: "agent", agent: task.agent, prompt: approvedPrompt },
@@ -440,8 +598,6 @@ export class ProjectStore {
         task.goal.split("\n")[0],
         timeout,
       );
-      // Some CLIs echo the full prompt, including shared memory, on stderr. Keep it out of handoffs.
-      // 部分 CLI 会将含共享记忆的完整提示词回显到标准错误流，交接摘要应排除这些内容。
       const summary = (
         outcome.success
           ? outcome.stdout
@@ -453,7 +609,10 @@ export class ProjectStore {
         .trim()
         .slice(-14000);
       const phase = outcome.cancelled ? "paused" : outcome.success ? "review" : "failed";
-      this.step(id, phase, outcomeLabel(outcome), { summary });
+      this.step(id, phase, outcomeLabel(outcome), {
+        summary,
+        summarySource: summary && !outcome.truncated ? invocation.source : undefined,
+      });
       if (outcome.success) this.tell(this.reviewMessage?.() || tx("任务已结束，请审查变更。"));
       return outcome;
     } catch (err) {
@@ -463,6 +622,7 @@ export class ProjectStore {
     } finally {
       this.preparing.delete(id);
       this.held.delete(id);
+      this.reservations.delete(id);
     }
   }
   async consult(
@@ -525,10 +685,23 @@ export class ProjectStore {
         isFinished(before))
     )
       throw Error(tx("请检查任务和 Agent 状态。"));
+    const owner = task ?? crypto.randomUUID();
+    const budget = reportBudget + encodedBytes({ label, task, command, platform });
+    this.reserve(owner, budget);
     if (task) this.held.add(task);
     try {
       await this.requireSaved();
-      const token = before ? (await this.inspectTask(before)).token : undefined;
+      const localToken = async () => {
+        try {
+          const snapshot = await this.api.git(this.directory, { action: "review", id: null });
+          return snapshot.merge ? undefined : snapshot.token;
+        } catch {
+          // Non-Git directories still support checks, without a revision badge.
+          // 非 Git 目录也能执行检查，记录不绑定版本。
+          return undefined;
+        }
+      };
+      const token = before ? (await this.inspectTask(before)).token : await localToken();
       if (task) this.step(task, "checking", label, { approved: "" });
       const report: RunReport = {
         ...(await this.execute(command, task, label, timeout)),
@@ -536,31 +709,43 @@ export class ProjectStore {
         task,
         command,
         platform,
-        token,
       };
       const result = report.outcome;
+      const after = before
+        ? await this.inspectTask(before).then(
+            (s) => s.token,
+            () => undefined,
+          )
+        : token && (await localToken());
+      const matched = !!token && token === after;
+      if (matched) report.token = token;
+      const message = matched
+        ? outcomeLabel(result)
+        : token && after
+          ? tx("检查期间文件已变化，请重新验收。")
+          : tx("无法确认版本，此次检查仅保留为历史记录。");
       report.outcome = {
         ...result,
         stdout: result.stdout.slice(-18000),
         stderr: result.stderr.slice(-12000),
         truncated: result.truncated || result.stdout.length > 18000 || result.stderr.length > 12000,
       };
-      this.change((b) => ({ ...b, reports: addReport(b.reports, report) }));
+      // Very escape-heavy transcripts can exceed the budget even after character limits.
+      // 转义字符密集时，按字符截断的回放仍可能超过字节预算。
+      if (encodedBytes(report) > budget - 8192) {
+        report.frames = [];
+        report.outcome.truncated = true;
+      }
+      if (!this.apply((b) => ({ ...b, reports: addReport(b.reports, report) }), owner))
+        throw Error(this.state.notice);
       if (task) {
-        const after = await this.api.git(this.directory, { action: "review", id: task });
         this.step(
           task,
-          token !== after.token
-            ? "review"
-            : result.cancelled
-              ? "paused"
-              : result.success
-                ? "passed"
-                : "failed",
-          token !== after.token ? tx("检查期间文件已变化，请重新验收。") : outcomeLabel(result),
+          !matched ? "review" : result.cancelled ? "paused" : result.success ? "passed" : "failed",
+          message,
         );
       }
-      this.tell(outcomeLabel(result));
+      this.tell(message);
       return report;
     } catch (err) {
       if (task) this.step(task, "failed", failure(err));
@@ -568,6 +753,7 @@ export class ProjectStore {
       throw err;
     } finally {
       if (task) this.held.delete(task);
+      this.reservations.delete(owner);
     }
   }
   reconcileMerge(id: string, snapshot: GitReview) {
@@ -607,6 +793,7 @@ export class ProjectStore {
     const task = this.task(id);
     if (task.merging || !task.path || isBusy(task) || this.held.has(id) || isFinished(task))
       throw Error(tx("请等待当前操作结束。"));
+    this.reserve(id, 8192 + encodedBytes(operation));
     this.held.add(id);
     try {
       await this.requireSaved();
@@ -664,6 +851,7 @@ export class ProjectStore {
       return reviewed;
     } finally {
       this.held.delete(id);
+      this.reservations.delete(id);
     }
   }
 }

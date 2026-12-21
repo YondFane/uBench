@@ -64,6 +64,9 @@
   inset: 0;
 }
 .dual-workbench[data-ai] .wb-develop {
+  /* Keep the development viewport at its previous height while the launch bar is absent.
+     切换到 AI 工作台后启动栏隐藏，保持开发工作台原来的视口高度。 */
+  bottom: var(--wb-launch);
   visibility: hidden;
   pointer-events: none;
 }

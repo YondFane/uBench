@@ -329,7 +329,7 @@ fn summarize(
         {
             ci &= run["status"] == "completed" && run["conclusion"] == "success";
         }
-        workflows.push(json!({"name":run["name"],"status":run["status"],"conclusion":run["conclusion"],"url":run["html_url"],"branch":run["head_branch"],"date":run["created_at"],"updated":run["updated_at"],"release":release}));
+        workflows.push(json!({"id":run["id"],"event":run["event"],"name":run["name"],"status":run["status"],"conclusion":run["conclusion"],"url":run["html_url"],"branch":run["head_branch"],"date":run["created_at"],"updated":run["updated_at"],"release":release}));
     }
     ci &= !checked.is_empty();
     let mode = if candidate.managed {
@@ -595,7 +595,7 @@ fn delivery(dir: &str, operation: Operation) -> Result<Value> {
                 &confirmation,
                 &mode,
             )?;
-            gh_input(
+            let sent = gh_input(
                 dir,
                 &[
                     "api",
@@ -606,8 +606,21 @@ fn delivery(dir: &str, operation: Operation) -> Result<Value> {
                     "-",
                 ],
                 Some(payload.to_string().into_bytes()),
-            )?;
-            Ok(json!({"submitted":true,"mode":mode,"head":head}))
+            );
+            // Even a failed POST may have reached GitHub. Preserve the last run seen before sending.
+            // 即使 POST 报错，GitHub 也可能已收到请求。保留发送前最新的运行编号。
+            let last_run = status["workflows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|run| run["release"] == true)
+                .filter_map(|run| run["id"].as_u64())
+                .max()
+                .unwrap_or(0);
+            Ok(json!({
+                "submitted": sent.is_ok(), "error": sent.err(),
+                "mode": mode, "head": head, "lastRun": last_run
+            }))
         }
     }
 }

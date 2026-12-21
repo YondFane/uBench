@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # uBench feature guide
@@ -118,6 +118,11 @@ within a budget of 12,000 UTF-16 code units. Previous replies may quote past att
    starts a new process there after another prompt review. On reopening, interrupted tasks are saved
    as paused. Inspect the directory and uncommitted changes before deciding whether to continue.
 
+The complete prompt for each run must fit in 128 KiB of UTF-8, including shared memory and any
+previous summary. If it is too long, shorten the inputs and preview it again. This check also
+applies to parallel tasks. If the starting branch or commit changes after preview, review the new
+starting point before creating a worktree.
+
 Each development task creates its own `ai/` branch and Git worktree at the current committed `HEAD`.
 Changes and editor drafts in the original directory stay there. Attached text goes into the prompt
 only. The repository needs an initial commit and a checked-out local branch. Interactive terminals
@@ -144,11 +149,25 @@ under `workbench-v2` in the app data folder. Each project record can hold 12 MiB
 window updates the record, the app keeps the draft. Export it before reloading and comparing
 changes. Background tasks can continue when you switch projects.
 
+The app reserves space for running tasks and checks. If space is low, shorten the input or choose a
+completed or merged task in **Tasks** and click **Export and archive**. Save the JSON file securely.
+It can contain project text and logs.
+
+After saving, uBench removes that task and its check and drag reports from the project record. Git
+branches, worktrees and project memory stay in place. Cancelling or failing to save keeps the task.
+The archive is for reference and cannot be imported as a task.
+
 - **Project memory** lets you create, search, categorize, edit, delete and export entries. Extract
   text from Notepad or a task result, or generate a handoff summary from recent tasks and checks.
 - New entries await approval. Select the Agents, approve sharing and opt in to shared memory when
   creating the task. The preview shows what will be used. A whole entry is skipped if it exceeds the
   remaining budget of 12,000 UTF-16 code units. Revoking sharing affects future prompts.
+- Continuing a task includes its last summary only for the same Agent and only if all memory entries
+  used for that summary are still included at the same versions. Truncated results and summaries
+  with unknown sources stay local. The same rule applies to recent task summaries in a handoff. A
+  handoff includes the task status and leaves detailed launch errors in the task history. Choose the
+  intended Agent before generating the handoff. If sharing changes, generate a new one before asking
+  that Agent to edit it.
 - Review the text before sending. The app filters common credential fields and sensitive file paths.
   Other sensitive values may remain. Local project records are plain text. Keep secrets out of them.
   Revocation cannot withdraw content already sent to a CLI.
@@ -160,6 +179,10 @@ Built-in Git tools read the current branch, status and paths. Open the correspon
 tool first to inspect database schema and connection state, Redis type and TTL, API response
 metrics, log sources and counts, service status or SSH status. Built-in tools do not run SQL, write
 to Redis or return database result rows.
+
+When analyzing SQL, the prompt and tool output use the columns of the selected result set only while
+its query still matches the editor. After editing the SQL, a failed run or a disconnect, run the
+query again to refresh the columns. Browsing a table keeps its schema separate.
 
 1. Choose **Add tool** and select a local program or Streamable HTTP. For stdio, enter the absolute
    path to a trusted program and up to 32 arguments. For HTTP, enter the URL of a running local
@@ -213,7 +236,12 @@ Use **Acceptance checks → Project checks** to run one command in the project o
 checkout. Examples include `node --test`, `pnpm test`, `cargo test` and `python -m pytest`. Check
 the program, arguments, directory and timeout. Allowed subcommands can execute project scripts. Run
 only trusted projects. Review the exit status, output playback and retained logs, or send a failure
-to Diagnostics. If task files change during a check, run it again.
+to Diagnostics.
+
+For a local Git project or task checkout, **Change review** shows a result for the current revision
+only if the snapshots before and after the check match that revision. A command can succeed without
+verifying a revision. If files changed or a snapshot was unavailable, the result stays in history.
+Run the check again. Checks outside Git have no revision binding.
 
 Review output for sensitive details before exporting a check as JSON. Use **Import report** to read
 a project check from another device, filter by platform and play it back. Each project keeps up to
@@ -235,10 +263,13 @@ Open the development page to measure, then select **Acceptance checks → Drag p
 
 1. In **Change review**, select a task or the local comparison. Choose files by extension and
    inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
-   open its acceptance results.
+   open its acceptance results. Selecting the same file again keeps its diff open. If loading fails,
+   select it again to retry. A rename appears under both paths as a deletion and an addition.
 2. Creating a checkpoint commits the confirmed changes to the task branch. Resolve mixed staged and
    unstaged changes to the same file in Git first. Each review covers up to 2,000 files and 96 MiB
-   of pending files. Inspect links, submodules and nested repositories separately.
+   of pending files. If the files or index change, refresh the review before retrying. An autosave
+   after confirmation cannot add its new text to the approved snapshot. Inspect links, submodules
+   and nested repositories separately.
 3. With a clean task checkout, **Roll back task** detaches that checkout at the starting commit and
    preserves its branch and checkpoints. **Restore task branch** returns it to the latest commit on
    the branch. Both actions leave the original project directory intact.
@@ -271,8 +302,12 @@ the file yourself.
   submitting. For uBench, use `release` to create `uBench-vX.Y.Z` or dispatch the release workflow
   for an existing tag on that commit. For other eligible repositories this creates a published
   `vX.Y.Z` GitHub Release. It can become public immediately.
-- Refresh remote records and inspect builds, signatures and publication status after submission.
-  Missing permissions, an unverified source, failed checks or a conflicting tag block publication.
+- Refresh remote records and inspect builds, signatures and publication status after submission. To
+  retry a workflow dispatch, refresh until the new run for this commit shows a completed failure.
+  Check the tag and type the confirmation again. Old failures and pending runs do not unlock a
+  second submission. If a network error leaves delivery uncertain, check the run on GitHub before
+  retrying. Missing permissions, an unverified source, failed checks or a conflicting tag block
+  publication.
 
 ### Workbench validation
 
@@ -294,27 +329,34 @@ the file yourself.
 - Isolated GitHub and GitLab CLI substitutes covered hosting and publication. Update checks used
   temporary signing keys and sample files. No live release tags, publishing requests or installer
   uploads were made.
-- Rust targets and test code were cross-checked for Windows x64, Intel macOS and Apple Silicon. The
-  macOS checks skipped the native notification build that needs the Apple SDK. Native windows, OS
-  integration and actual drag performance still need acceptance on Windows and macOS.
+- Linux tests simulated Windows and macOS title bars. Native windows, OS integration and actual drag
+  performance still need acceptance on Windows and macOS.
+- Four saves during Git index locking left the branch and index untouched and preserved the latest
+  file. Checks also covered staged edits, renames, branch changes, repeated review clicks, and
+  changes to the working tree during acceptance.
+- Tests covered revoked memory, CLI prompt echoes, the 128 KiB prompt and 12 MiB project limits,
+  archive cancellation and write conflicts. Components verified the retry gate after a failed
+  workflow and the SQL columns sent to the Agent. A separate multipart parser confirmed the exported
+  and imported sample had the same field value.
+- Cancelling the Linux save dialog kept the integrated task. Saving exported the task with two
+  reports to JSON and removed it from the workbench. Its Git branch and checkout stayed intact.
 - In the wrapped linked diff, checks changed the font to 18, 12, 24 and 14 px, then set it to 20 px
   and scrolled to rows that had not been displayed. The 8,000-line sample kept the same top line.
   The 2,000-line sample with Chinese and English text stayed within one line. Newly visible text on
   both sides used the selected size.
 - The drag import test changed the summary in a JSON file. The view recalculated the P95 and verdict
   from recorded frames, kept the local report and distinguished its source.
-- On Linux x64, WebKit used software rendering on a 1,440 × 900 virtual display. Nine large-file
-  runs covered 43 drags and 2,008 frame intervals, with 39 intervals above 50 ms. For 2,000 lines in
-  linked view the median was 16 ms, the P95 was 35 ms and the maximum delay from release to the
-  second frame was 320 ms. All nine runs passed the layout and content checks. None met all drag
-  performance criteria. Load and rendering mode affect the measurements.
-- All 42 Linux desktop scenarios passed. English and Chinese tests covered the first click on Retry,
-  the layout with no matching logs and loopback request replay.
-- The standard frontend suite passed 568 tests and skipped 11 due to environment requirements.
+- On Linux x64, WebKit used software rendering on a 1,440 × 900 virtual display. The 13 runs covered
+  split, linked and unified diffs with 40, 2,000 or 8,000 input lines. All passed the layout and
+  content checks. In 63 drags, 23 of 3,225 frame intervals exceeded 50 ms. The combined P95 was 19
+  ms. The longest wait from release to the second frame was 225 ms. Each run is scored separately.
+  None met all drag performance criteria. Load and rendering mode affect the measurements.
+- All 44 Linux desktop scenarios passed, including English and Chinese task review, archiving,
+  diagnostics and loopback request replay.
+- The standard frontend suite passed 583 tests and skipped 11 due to environment requirements.
   Separate database runs covered 10 of those. The Windows installer still needs a native check. The
-  session host passed 78 tests and the desktop backend passed 288. All 3 optional host tests and 11
-  optional desktop tests passed in separate runs. Types, localization, formatting, the Clippy
-  baseline and the Linux desktop debug build passed.
+  session host passed 81 tests and the desktop backend passed 305, including optional tests. Types,
+  localization, formatting, the Clippy baseline and the Linux desktop debug build passed.
 
 ## Project website
 
@@ -2709,8 +2751,8 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
-In linked layout or with at least 300 displayed diff lines, dragging the sidebar, inspector, bottom
-panel or code divider previews the divider position. Release the pointer to apply the size. Dragging
+With a diff visible, dragging the sidebar, inspector, bottom panel or code divider moves a guide
+even for small files. Release the pointer to apply the size and reflow the code once. Dragging
 preserves editor focus. Press Esc to cancel and restore the original size. To resize with the
 keyboard, use Tab to focus the separator and press the arrow keys.
 
@@ -3935,9 +3977,13 @@ The client leaves redirects for you to review. Binary bodies show a notice.
 #### Export requests and responses
 
 Use **Export request** to preview and copy a cURL command or export an `.http` template. Environment
-variables remain placeholders. Environment values, authentication tokens and uploaded files are
-omitted. Check the body and custom fields for sensitive data and supply the required parameters
-before use.
+variables such as `{{token}}` stay in the template. In sensitive fields, use a placeholder as the
+whole value. Literal credentials and mixed values may be masked. Environment values, authentication
+tokens and uploaded files are omitted. Check the body and custom fields before use.
+
+When importing an `.http` template, uBench keeps trailing spaces and line endings in the body and
+restores CRLF separators in pasted multipart forms. Multipart export generates a matching boundary.
+File references are never loaded automatically. Select the files again before sending.
 
 Response export saves only the received body. It preserves sensitive data and cannot recover any
 truncated content.

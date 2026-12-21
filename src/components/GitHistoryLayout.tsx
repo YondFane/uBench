@@ -1,7 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { tx } from "../lib/i18n";
-import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
+import { beginPanelGuide, capturePanel, type PanelGuide } from "../lib/workbench/panel-check";
 
 type Widths = [number, number, number];
 type Boundary = 0 | 1;
@@ -25,17 +25,18 @@ export function GitHistoryLayout({
   const layout = useRef<HTMLDivElement>(null);
   const columns = useRef<(HTMLDivElement | null)[]>([]);
   const [widths, setWidths] = useState(defaults);
-  const [dragging, setDragging] = useState<Boundary | null>(null);
   const drag = useRef<{
     boundary: Boundary;
     pointer: number;
     x: number;
     widths: Widths;
     previous: Widths;
-    guide?: HTMLDivElement;
+    handle: HTMLDivElement;
+    guide: PanelGuide | null;
     width: number;
   } | null>(null);
 
+  useEffect(() => () => drag.current?.guide?.close(), []);
   function measure(): Widths {
     return [0, 1, 2].map(
       (index) => columns.current[index]?.getBoundingClientRect().width ?? 0,
@@ -46,7 +47,7 @@ export function GitHistoryLayout({
     start: Widths,
     change: number,
     width = layout.current?.getBoundingClientRect().width ?? 0,
-    guide?: HTMLDivElement,
+    guide?: PanelGuide | null,
   ) {
     if (!width) return;
     const minimum = (index: number) =>
@@ -57,7 +58,7 @@ export function GitHistoryLayout({
       Math.min(change, start[after] - minimum(after)),
     );
     if (guide) {
-      guide.style.transform = `translate3d(${delta}px,0,0)`;
+      guide.move(delta);
       return;
     }
     const next: Widths = [...start];
@@ -69,11 +70,12 @@ export function GitHistoryLayout({
     function finish(pointer: number, cancel: boolean, x = 0) {
       const start = drag.current;
       if (start?.boundary !== boundary || start.pointer !== pointer) return;
-      start.guide?.style.removeProperty("transform");
+      start.guide?.close();
+      start.handle.removeAttribute("data-dragging");
+      layout.current?.removeAttribute("data-resizing");
       drag.current = null;
-      setDragging(null);
-      if (cancel) setWidths(start.previous);
-      else resize(boundary, start.widths, x - start.x);
+      if (!cancel) resize(boundary, start.widths, x - start.x);
+      else if (!start.guide) setWidths(start.previous);
     }
     return (
       <div
@@ -87,7 +89,6 @@ export function GitHistoryLayout({
           (widths[boundary] * 100) / (widths[boundary] + widths[boundary + 1]),
         )}
         title={label}
-        data-dragging={dragging === boundary || undefined}
         onPointerDown={(event) => {
           if (event.button !== 0 || drag.current) return;
           event.preventDefault();
@@ -98,12 +99,14 @@ export function GitHistoryLayout({
             x: event.clientX,
             widths: measure(),
             previous: widths,
+            handle: event.currentTarget,
             width: layout.current?.getBoundingClientRect().width ?? 0,
-            guide: needsPanelGuide(event.currentTarget.closest(".app-shell"))
-              ? event.currentTarget
-              : undefined,
+            guide: beginPanelGuide(event.currentTarget),
           };
-          setDragging(boundary);
+          if (!drag.current.guide) {
+            event.currentTarget.setAttribute("data-dragging", "");
+            layout.current?.setAttribute("data-resizing", "");
+          }
         }}
         onPointerMove={(event) => {
           const start = drag.current;
@@ -155,7 +158,6 @@ export function GitHistoryLayout({
     <div
       ref={layout}
       className="git-history-dock-body"
-      data-resizing={dragging !== null || undefined}
       style={{
         gridTemplateColumns: widths
           .map(

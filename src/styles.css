@@ -3803,9 +3803,6 @@ select:focus-visible {
   table-layout: fixed;
   border-spacing: 0;
 }
-.git-diff-table tbody {
-  --git-diff-split: initial;
-}
 .git-diff-table td {
   padding: 0;
   vertical-align: top;
@@ -3813,9 +3810,6 @@ select:focus-visible {
 .git-diff-split-table {
   position: relative;
   min-height: 100%;
-}
-.git-diff-split-before {
-  width: calc(var(--git-diff-split, 50) * 1%);
 }
 .git-diff-divider {
   position: relative;
@@ -3825,8 +3819,6 @@ select:focus-visible {
   touch-action: none;
   user-select: none;
   outline: none;
-}
-.git-diff-divider[data-dragging] {
   will-change: translate;
 }
 .git-diff-divider::before {
@@ -3887,7 +3879,8 @@ select:focus-visible {
 .git-diff-table td[data-side] .git-diff-number {
   background: color-mix(in srgb, var(--ui-border) 16%, transparent);
 }
-.git-diff-table td[data-side="before"] .git-diff-line {
+.git-diff-table td[data-side="before"] .git-diff-line,
+.git-diff-table td.git-diff-line[data-side="before"] {
   grid-template-columns: 1.6ch minmax(0, 1fr) var(--git-diff-gutter);
   grid-template-areas: "sign code number";
 }
@@ -3940,20 +3933,26 @@ select:focus-visible {
   --git-diff-inline-bg: var(--git-diff-removed-inline);
   --git-diff-inline-edge: var(--git-diff-removed);
 }
+/* Solid marks avoid repainting thousands of inset shadows when the columns change.
+   用实色标记避免调整分栏时重绘数千个内阴影。 */
 .git-diff-text .git-diff-inline {
-  background: var(--git-diff-inline-bg);
-  box-shadow: inset 0 -2px var(--git-diff-inline-edge);
+  background: linear-gradient(var(--git-diff-inline-edge) 0 0) bottom / 100% 2px no-repeat
+    var(--git-diff-inline-bg);
 }
 .git-diff-table :is(.diff-added, .diff-removed) .git-diff-number {
   color: var(--git-diff-inline-edge);
   background: color-mix(in srgb, var(--git-diff-inline-edge) 12%, transparent);
   font-weight: 600;
 }
-.git-diff-table :is(.diff-added, .diff-removed) .git-diff-number:first-child {
-  box-shadow: inset 3px 0 var(--git-diff-inline-edge);
+.git-diff-table
+  :is(.diff-added, .diff-removed):not([data-side="before"])
+  .git-diff-number:first-child {
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 3px;
 }
 .git-diff-table td.diff-removed[data-side="before"] .git-diff-number {
-  box-shadow: inset -3px 0 var(--git-diff-removed);
+  border-inline-end: 3px solid currentColor;
+  padding-inline-end: 3px;
 }
 :is(.diff-added, .diff-removed) .git-diff-sign {
   font-weight: 700;
@@ -4010,9 +4009,6 @@ select:focus-visible {
   --git-band-modified: #78accf;
   --git-diff-band-width: clamp(22px, 5%, 64px);
   display: grid;
-  grid-template-columns:
-    minmax(0, calc((100% - var(--git-diff-band-width)) * var(--git-diff-split, 50) / 100))
-    var(--git-diff-band-width) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
@@ -4372,9 +4368,13 @@ select:focus-visible {
 }
 .panel-resize-guide {
   position: fixed;
-  left: -1px;
-  z-index: 100;
   width: 2px;
+  height: 2px;
+  transform-origin: top left;
+  transform: translate3d(-4px, -4px, 0);
+  left: 0;
+  top: 0;
+  z-index: 100;
   background: var(--ui-accent);
   pointer-events: none;
   will-change: transform;
@@ -7855,10 +7855,6 @@ button:hover:not(:disabled) > .close-icon > circle {
 [data-resizing-run-dock] .run-dock-divider {
   background: var(--ui-hover);
 }
-.run-dock-divider[data-preview] {
-  will-change: transform;
-  background: linear-gradient(transparent 3px, var(--ui-accent) 3px 5px, transparent 5px);
-}
 [data-resizing-run-dock] {
   user-select: none;
   cursor: row-resize;
@@ -8575,7 +8571,6 @@ button:hover:not(:disabled) > .close-icon > circle {
   touch-action: none;
 }
 .git-dock-divider[data-dragging] {
-  will-change: transform;
   z-index: 1;
 }
 .git-dock-divider::before {
@@ -10443,10 +10438,8 @@ button.git-extension-view:hover {
 :root[data-appearance="light"] .git-line-stats span:last-child {
   color: #ac3041;
 }
-.git-diff-frame:has(> .git-diff-scroll[data-large]) {
-  will-change: transform;
-}
 .git-diff-frame {
+  will-change: transform;
   /* Limit inheritance in WebViews without @property support.
      在不支持 @property 的 WebView 中也限制变量继承。 */
   --run-dock-height: initial;
@@ -11010,8 +11003,18 @@ button.git-extension-view:hover {
 .git-diff-table[data-batches] :is(tbody, tr, td) {
   display: block;
 }
+.git-diff-table[data-batches] td.git-diff-line {
+  display: grid;
+  isolation: isolate;
+}
 .git-diff-table[data-batches] tbody[data-segment] {
+  contain: layout paint style;
   content-visibility: auto;
+}
+/* Group each fixed-height row for painting so the guide can move independently in WebKit.
+   让定高行独立绘制，WebKit 移动参考线时可以复用行内容。 */
+.git-diff-scroll:not([data-wrap]) .git-diff-table[data-batches] tr {
+  isolation: isolate;
 }
 /* Avoid restyling every skipped token on a font change. Visible sections inherit the user's font immediately.
    改字号时不必重算所有已跳过的标记样式。区段恢复显示时立即继承用户设置的字号。 */
@@ -11032,32 +11035,17 @@ button.git-extension-view:hover {
   position: static;
   overflow: hidden;
 }
-.git-side-diff .git-diff-table[data-batches] tbody {
-  --git-diff-split: inherit;
+.git-side-diff .git-diff-table[data-batches] :is(thead, tbody, tr) {
+  grid-template-columns: inherit;
+}
+.git-side-diff .git-diff-table[data-batches] tbody[data-skipped] {
+  grid-template-columns: 50% minmax(0, 1fr);
 }
 .git-side-diff .git-diff-table[data-batches] tr {
   display: grid;
-  grid-template-columns: calc(var(--git-diff-split, 50) * 1%) minmax(0, 1fr);
-}
-@supports (grid-template-columns: subgrid) {
-  /* Resolve the split once per section. Offscreen rows need no new column rules when the divider moves.
-     每个区段只计算一次分栏比例，拖动分隔条后屏外行无需重新计算分栏规则。 */
-  .git-side-diff .git-diff-table[data-batches] {
-    grid-template-columns: calc(var(--git-diff-split, 50) * 1%) minmax(0, 1fr);
-  }
-  .git-side-diff .git-diff-table[data-batches] tbody {
-    display: grid;
-    grid-template-columns: inherit;
-    --git-diff-split: initial;
-  }
-  .git-side-diff .git-diff-table[data-batches] tbody tr {
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-  }
 }
 .git-side-diff .git-diff-table[data-batches] td {
   min-width: 0;
-  --git-diff-split: initial;
 }
 .git-side-diff .git-diff-table[data-batches] td[colspan] {
   grid-column: 1/-1;

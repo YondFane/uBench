@@ -31,7 +31,7 @@ pub(crate) struct Review {
     tip: String,
     token: String,
     pub(crate) files: Vec<Change>,
-    pending: Vec<Change>,
+    pub(super) pending: Vec<Change>,
     detached: bool,
     merge: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,6 +62,8 @@ pub(crate) enum Operation {
     Create {
         id: String,
         branch: String,
+        #[serde(rename = "sourceBranch")]
+        source_branch: String,
         base: String,
     },
     Review {
@@ -171,12 +173,20 @@ pub(crate) fn job_directory(folder: &Path, dir: &str, key: &str) -> Result<PathB
     Ok(PathBuf::from(tree.path))
 }
 
-fn create(folder: &Path, dir: &str, key: &str, name: &str, base: &str) -> Result<Checkout> {
+fn create(
+    folder: &Path,
+    dir: &str,
+    key: &str,
+    name: &str,
+    base: &str,
+    source_branch: &str,
+) -> Result<Checkout> {
     let record = file_for(folder, key)?;
     let location = folder.join("checkouts").join(key);
     let source = check_root(dir)?;
     super::rewrite::ensure_idle(dir)?;
-    if branch(dir)?.is_empty()
+    if source_branch.is_empty()
+        || branch(dir)? != source_branch
         || base != revision(dir, "HEAD")?
         || location.exists()
         || record.exists()
@@ -192,7 +202,7 @@ fn create(folder: &Path, dir: &str, key: &str, name: &str, base: &str) -> Result
         path: as_str(&location)?.into(),
         branch: name.into(),
         base: base.into(),
-        source_branch: branch(dir)?,
+        source_branch: source_branch.to_owned(),
         source,
     };
     let record_dir = record.parent().ok_or(INVALID)?;
@@ -212,6 +222,9 @@ fn create(folder: &Path, dir: &str, key: &str, name: &str, base: &str) -> Result
     file.write_all(&serde_json::to_vec(&tree).map_err(|e| e.to_string())?)
         .and_then(|_| file.as_file().sync_all())
         .map_err(|e| e.to_string())?;
+    if branch(dir)? != source_branch || revision(dir, "HEAD")? != base {
+        return Err(STALE.into());
+    }
     run(
         dir,
         &[
@@ -231,7 +244,12 @@ fn create(folder: &Path, dir: &str, key: &str, name: &str, base: &str) -> Result
     Ok(tree)
 }
 
-fn fingerprint(directory: &str, changes: &[Change], identity: &[&str]) -> Result<String> {
+fn fingerprint(
+    directory: &str,
+    changes: &[Change],
+    identity: &[&str],
+    capture: Option<&Path>,
+) -> Result<String> {
     let root = project(directory)?;
     let mut hash = Sha256::new();
     hash.update(serde_json::to_vec(&(identity, changes)).map_err(|e| e.to_string())?);
@@ -286,11 +304,56 @@ fn fingerprint(directory: &str, changes: &[Change], identity: &[&str]) -> Result
         let mut file = std::fs::File::open(path)
             .map_err(|e| e.to_string())?
             .take(meta.len() + 1);
-        if std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())? != meta.len() {
+        if let Some(folder) = capture {
+            // Feed Git the same bytes we verify, even when an editor saves during staging.
+            // 让 Git 暂存本次校验的原始内容，避免编辑器在暂存时写入其他版本。
+            let dest = folder.join(relative);
+            std::fs::create_dir_all(dest.parent().ok_or(INVALID)?).map_err(|e| e.to_string())?;
+            let mut copy = std::fs::File::create_new(&dest).map_err(|e| e.to_string())?;
+            let mut buf = [0; 32768];
+            let mut copied = 0;
+            loop {
+                let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                hash.update(&buf[..n]);
+                copy.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                copied += n as u64;
+            }
+            if copied != meta.len() {
+                return Err(STALE.into());
+            }
+            #[cfg(unix)]
+            copy.set_permissions(meta.permissions())
+                .map_err(|e| e.to_string())?;
+        } else if std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())? != meta.len() {
             return Err(STALE.into());
         }
     }
     Ok(format!("{:x}", hash.finalize()))
+}
+
+impl Review {
+    pub(super) fn verify_pending(
+        &self,
+        directory: &str,
+        current: &[Change],
+        capture: Option<&Path>,
+    ) -> Result<()> {
+        if self.pending != current
+            || self.token
+                != fingerprint(
+                    directory,
+                    current,
+                    &[&self.base, &self.head, &self.tip, &self.branch],
+                    capture,
+                )?
+        {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn review(folder: &Path, dir: &str, key: Option<&str>) -> Result<Review> {
@@ -314,7 +377,9 @@ pub(crate) fn review(folder: &Path, dir: &str, key: Option<&str>) -> Result<Revi
         }
         None => (head.clone(), head.clone(), state.branch == "Detached HEAD"),
     };
-    let files = if base == head {
+    // Keep both paths visible when a rename is reviewed against the base without rename detection.
+    // 对比起点时未启用重命名检测，列表需分别显示重命名前后的路径。
+    let files = if base == head && !state.changes.iter().any(|c| c.original.is_some()) {
         state.changes.clone()
     } else {
         super::working_comparison(location, &base)?
@@ -326,6 +391,7 @@ pub(crate) fn review(folder: &Path, dir: &str, key: Option<&str>) -> Result<Revi
         location,
         &state.changes,
         &[&base, &head, &tip, &state.branch],
+        None,
     )?;
     let merge = state.merge_in_progress || super::rewrite::operation_in_progress(location)?;
     let integration = if tree.is_some() && tip != base {
@@ -379,8 +445,13 @@ fn checked(
 
 fn perform(folder: &Path, dir: &str, operation: Operation) -> Result<Review> {
     let key = match operation {
-        Operation::Create { id, branch, base } => {
-            create(folder, dir, &id, &branch, &base)?;
+        Operation::Create {
+            id,
+            branch,
+            base,
+            source_branch,
+        } => {
+            create(folder, dir, &id, &branch, &base, &source_branch)?;
             id
         }
         Operation::Review { id } => return review(folder, dir, id.as_deref()),
@@ -395,13 +466,7 @@ fn perform(folder: &Path, dir: &str, operation: Operation) -> Result<Review> {
                     "同一文件包含已暂存与未暂存的改动。请先在 Git 面板确认要保留的版本。".into(),
                 );
             }
-            commit::task_checkpoint(
-                &tree.path,
-                &tree.branch,
-                &status.head,
-                status.pending,
-                &message,
-            )?;
+            commit::task_checkpoint(&tree.path, &tree.branch, &status.head, &status, &message)?;
             id
         }
         Operation::Rollback { id, token } => {
@@ -551,6 +616,7 @@ mod tests {
             self.op(Operation::Create {
                 id: self.key.clone(),
                 branch: "ai/test-1".into(),
+                source_branch: "main".into(),
                 base: self.base.clone(),
             })
             .unwrap()
@@ -568,6 +634,145 @@ mod tests {
                 message: "task checkpoint".into(),
             })
         }
+    }
+
+    #[test]
+    fn checkpoints_stage_the_approved_bytes_and_reject_later_edits() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        let file = Path::new(&tree.path).join("readme");
+        fs::write(&file, "reviewed").unwrap();
+        let review = f.read();
+        let captured = tempfile::tempdir().unwrap();
+        review
+            .verify_pending(&tree.path, &review.pending, Some(captured.path()))
+            .unwrap();
+        fs::write(&file, "autosave").unwrap();
+        assert_eq!(
+            fs::read_to_string(captured.path().join("readme")).unwrap(),
+            "reviewed"
+        );
+        let previous_index =
+            commit::fingerprint(&commit::git_path(&tree.path, "index").unwrap()).unwrap();
+        assert!(commit::task_checkpoint(
+            &tree.path,
+            &tree.branch,
+            &review.head,
+            &review,
+            "checkpoint"
+        )
+        .is_err());
+        assert_eq!(revision(&tree.path, "HEAD").unwrap(), f.base);
+        assert_eq!(
+            commit::fingerprint(&commit::git_path(&tree.path, "index").unwrap()).unwrap(),
+            previous_index
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), "autosave");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_save_during_checkpoint_keeps_the_working_edit_and_original_head() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        let file = Path::new(&tree.path).join("readme");
+        fs::write(&file, "reviewed").unwrap();
+        let review = f.read();
+        let hook = Path::new(&f.dir).join(".git/hooks/pre-commit");
+        fs::write(&hook, "#!/bin/sh\nprintf autosave > readme\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(f.commit(review.token).is_err());
+        assert_eq!(revision(&tree.path, "HEAD").unwrap(), f.base);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "autosave");
+        assert_eq!(run(&tree.path, &["show", ":readme"]).unwrap(), b"base");
+        fs::remove_file(hook).unwrap();
+        f.commit(f.read().token).unwrap();
+        assert_eq!(
+            run(&tree.path, &["show", "HEAD:readme"]).unwrap(),
+            b"autosave"
+        );
+    }
+
+    #[test]
+    fn a_rename_is_reviewable_on_both_sides_and_keeps_the_index_operation() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        run(&tree.path, &["mv", "readme", "guide.txt"]).unwrap();
+        let review = f.read();
+        assert_eq!(review.pending.len(), 1);
+        assert_eq!(review.pending[0].original.as_deref(), Some("readme"));
+        for (path, status) in [("readme", "D"), ("guide.txt", "A")] {
+            assert!(review
+                .files
+                .iter()
+                .any(|c| c.path == path && c.index == status));
+            let patch = super::super::diff(
+                &tree.path,
+                path,
+                "reference-working",
+                Some(&review.base),
+                None,
+                false,
+            )
+            .unwrap();
+            assert!(patch.text.contains(path));
+        }
+        let saved = f.commit(review.token).unwrap();
+        assert!(saved.pending.is_empty());
+        assert_eq!(saved.files, review.files);
+    }
+
+    #[test]
+    fn renamed_files_keep_both_paths_after_edits_and_case_changes() {
+        for name in ["README", "readme.toml"] {
+            let f = Fixture::new();
+            let tree = f.create().checkout.unwrap();
+            run(&tree.path, &["mv", "-f", "readme", name]).unwrap();
+            let path = Path::new(&tree.path).join(name);
+            fs::write(&path, "updated\n").unwrap();
+            let edited = f.read();
+            assert!(edited
+                .files
+                .iter()
+                .any(|c| c.path == "readme" && c.index == "D"));
+            assert!(edited
+                .files
+                .iter()
+                .any(|c| c.path == name && c.index == "A"));
+            assert!(f.commit(edited.token).is_err());
+            run(&tree.path, &["add", "--", name]).unwrap();
+            let saved = f.commit(f.read().token).unwrap();
+            assert_eq!(saved.files, edited.files);
+            assert_eq!(
+                run(&tree.path, &["show", &format!("HEAD:{name}")]).unwrap(),
+                b"updated\n"
+            );
+            assert!(run(&tree.path, &["show", "HEAD:readme"]).is_err());
+        }
+    }
+
+    #[test]
+    fn create_checks_the_source_branch_even_when_head_is_unchanged() {
+        let f = Fixture::new();
+        run(&f.dir, &["switch", "-c", "other"]).unwrap();
+        assert_eq!(revision(&f.dir, "HEAD").unwrap(), f.base);
+        let create = || {
+            serde_json::from_value(serde_json::json!({
+                "action":"create", "id":f.key, "branch":"ai/sample",
+                "base":f.base, "sourceBranch":"main",
+            }))
+            .unwrap()
+        };
+        assert!(f.op(create()).is_err());
+        run(&f.dir, &["switch", "--detach", "main"]).unwrap();
+        assert!(f.op(create()).is_err());
+        run(&f.dir, &["switch", "main"]).unwrap();
+        run(&f.dir, &["commit", "--allow-empty", "-m", "changed head"]).unwrap();
+        assert!(f.op(create()).is_err());
+        assert!(!file_for(&f.folder, &f.key).unwrap().exists());
+        assert!(revision(&f.dir, "refs/heads/ai/sample").is_err());
     }
 
     #[test]
@@ -733,15 +938,15 @@ mod tests {
     #[test]
     fn refuses_wrong_repository_moved_tip_changed_branch_and_invalid_task_ids() {
         let f = Fixture::new();
-        assert!(create(&f.folder, &f.dir, "../relative", "ai/a", &f.base).is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "main", &f.base).is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "ai/a", "HEAD").is_err());
+        assert!(create(&f.folder, &f.dir, "../relative", "ai/a", &f.base, "main").is_err());
+        assert!(create(&f.folder, &f.dir, &f.key, "main", &f.base, "main").is_err());
+        assert!(create(&f.folder, &f.dir, &f.key, "ai/a", "HEAD", "main").is_err());
         let tree = f.create().checkout.unwrap();
         let other = Fixture::new();
         assert!(checkout(&f.folder, &other.dir, &tree.id).is_err());
         run(&tree.path, &["switch", "-c", "different"]).unwrap();
         assert!(review(&f.folder, &f.dir, Some(&f.key)).is_err());
         assert!(job_directory(&f.folder, &f.dir, &tree.id).is_err());
-        assert!(create(&f.folder, &f.dir, &f.key, "ai/b", &f.base).is_err());
+        assert!(create(&f.folder, &f.dir, &f.key, "ai/b", &f.base, "main").is_err());
     }
 }

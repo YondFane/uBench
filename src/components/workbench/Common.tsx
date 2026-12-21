@@ -325,21 +325,35 @@ export function useActions() {
     },
     exportFile: async (
       format:
-        "http" | "response" | "handoff" | "memory" | "check" | "drag" | "csv" | "draft" | "release",
+        | "http"
+        | "response"
+        | "handoff"
+        | "memory"
+        | "check"
+        | "drag"
+        | "csv"
+        | "draft"
+        | "task"
+        | "release",
       data: string,
     ) => {
       try {
         if (isTauri()) {
-          if (await invoke<boolean>("workbench_export", { format, data })) store.tell(tx("已导出"));
+          const saved = await invoke<boolean>("workbench_export", { format, data });
+          if (saved) store.tell(tx("已导出"));
+          return saved;
         } else {
+          if (format === "task") throw Error(tx("请在桌面应用中导出并归档任务。"));
           const link = document.createElement("a");
           link.href = URL.createObjectURL(new Blob([data], { type: "text/plain;charset=utf-8" }));
           link.download = `ubench-${format}.${format === "csv" ? "csv" : format === "http" ? "http" : format === "response" ? "txt" : ["check", "drag", "draft"].includes(format) ? "json" : "md"}`;
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          return true;
         }
       } catch (err) {
         store.showError(err);
+        return false;
       }
     },
   };

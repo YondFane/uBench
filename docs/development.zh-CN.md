@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # uBench 开发指南
@@ -245,7 +245,8 @@ python3 qa/workbench/run.py automatic
   使用临时密钥和示例更新包，验证签名、版本、文件内容及失败时的界面状态。
 - 用 `hosting`、`delivery`、`publish`、`tag`、`dispatch`
   检查托管平台与发布操作。测试构建将 GitHub 请求限定在本机测试程序。后三项可核对 `offline-post.json`
-  中的请求记录，不会发起远程发布或运行 CI。
+  中的请求记录。`dispatch` 还会模拟运行失败，再次确认后核对 `offline-retry.json`
+  中的重试内容与首次请求一致。测试不会发起远程发布或运行 CI。
 - `dragging` 可选
   `linked`、`wrap`、`split`、`unified`，文件长度可选 40、2,000、4,000 或 8,000 行。`--varied`
   生成有中文注释的长短行。整段替换 8,000 行用于检查 10,000 行补丁上限和截断提示。功能检查和帧间隔、松手耗时需分开判断。`--profile`

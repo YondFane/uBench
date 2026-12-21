@@ -22,6 +22,7 @@ import {
   Picker,
   Sheet,
   Status,
+  useActions,
   time,
 } from "./Common";
 import { Icon } from "./Icons";
@@ -146,7 +147,20 @@ function TaskActions({ task }: { task: Task }) {
   );
 }
 function TaskDetail({ task }: { task: Task }) {
-  const { store, host, edit, go, remember } = useDesk();
+  const { store, host, edit, go, remember, select } = useDesk();
+  const { exportFile } = useActions();
+  const [archiving, setArchiving] = useState(false);
+  const finished = isFinished(task);
+  const archive = async () => {
+    setArchiving(true);
+    try {
+      if (await store.archive(task.id, (data) => exportFile("task", data))) select(null);
+    } catch (reason) {
+      store.showError(reason);
+    } finally {
+      setArchiving(false);
+    }
+  };
   const [tab, setTab] = useState<"steps" | "output">("steps");
   const [confirm, setConfirm] = useState(false);
   const steps = useRef<HTMLDivElement>(null);
@@ -255,7 +269,12 @@ function TaskDetail({ task }: { task: Task }) {
               }
             />
           )}
-          {!task.path && !isBusy(task) && (
+          {finished && !task.merging && (
+            <Btn tone="soft" icon="download" disabled={archiving} onClick={() => setConfirm(true)}>
+              {tx("导出并归档")}
+            </Btn>
+          )}
+          {!finished && !task.path && !isBusy(task) && (
             <Btn
               icon="trash"
               tone="bare"
@@ -270,23 +289,38 @@ function TaskDetail({ task }: { task: Task }) {
       </div>
       {confirm && (
         <Sheet
-          title={tx("删除计划")}
-          close={() => setConfirm(false)}
+          title={finished ? tx("导出并归档") : tx("删除计划")}
+          close={() => !archiving && setConfirm(false)}
           footer={
             <>
-              <Btn onClick={() => setConfirm(false)}>{tx("取消")}</Btn>
-              <Btn
-                tone="danger"
-                onClick={() => {
-                  store.forget(task.id);
-                  setConfirm(false);
-                }}
-              >
-                {tx("删除")}
+              <Btn disabled={archiving} onClick={() => setConfirm(false)}>
+                {tx("取消")}
               </Btn>
+              {finished ? (
+                <Btn tone="primary" disabled={archiving} onClick={() => void archive()}>
+                  {tx("导出并归档")}
+                </Btn>
+              ) : (
+                <Btn
+                  tone="danger"
+                  onClick={() => {
+                    store.forget(task.id);
+                    setConfirm(false);
+                  }}
+                >
+                  {tx("删除")}
+                </Btn>
+              )}
             </>
           }
         >
+          {finished && (
+            <p>
+              {tx(
+                "保存 JSON 后，将从工作台移除此任务、关联验收和拖拽报告。Git 分支、工作目录和项目记忆会保留。文件可能包含项目内容，请妥善保管。",
+              )}
+            </p>
+          )}
           {task.goal}
         </Sheet>
       )}

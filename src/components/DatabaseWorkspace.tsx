@@ -57,6 +57,7 @@ interface QueryTab {
   sql: string;
   saved: string;
   executed: string;
+  executedDocument?: string;
   revision: number;
   result: DatabaseResult | null;
   offset: number;
@@ -443,7 +444,14 @@ function SqlDatabaseWorkspace({
     setPending(false);
     setWritable(false);
     setQueries((previous) =>
-      previous.map((query) => ({ ...query, result: null, results: [], executed: "", offset: 0 })),
+      previous.map((query) => ({
+        ...query,
+        result: null,
+        results: [],
+        executed: "",
+        executedDocument: undefined,
+        offset: 0,
+      })),
     );
     setMetadata(null);
     setCompletion(Object.create(null));
@@ -489,6 +497,9 @@ function SqlDatabaseWorkspace({
     try {
       const value = await request({ op: "query", sql: text, offset: at });
       patchQuery(queryId, { result: value, executed: text, offset: at });
+    } catch (reason) {
+      patchQuery(queryId, { executedDocument: undefined });
+      throw reason;
     } finally {
       setQuerying(null);
     }
@@ -618,6 +629,7 @@ function SqlDatabaseWorkspace({
     patchQuery(id, {
       result: null,
       executed: "",
+      executedDocument: undefined,
       offset: 0,
       results: [],
       error: undefined,
@@ -663,6 +675,7 @@ function SqlDatabaseWorkspace({
                 resultIndex: results.length - 1,
                 result: value,
                 executed: statement.sql,
+                executedDocument: index === statements.length - 1 ? sql : undefined,
                 offset: 0,
               };
             }),
@@ -682,7 +695,11 @@ function SqlDatabaseWorkspace({
               .split("\n")
               .slice(0, Math.max(0, Number(line[1]) - 1))
               .reduce((size, value) => size + value.length + 1, 0);
-          patchQuery(id, { error: databaseError(reason), errorAt: Math.min(sql.length, at) });
+          patchQuery(id, {
+            executedDocument: undefined,
+            error: databaseError(reason),
+            errorAt: Math.min(sql.length, at),
+          });
           throw reason;
         } finally {
           const entry = {
@@ -883,6 +900,7 @@ function SqlDatabaseWorkspace({
     await invoke("database_export_result", { format, data: databaseExport(visibleResult, format) });
   }
   async function explain() {
+    patchQuery(queryId, { executedDocument: undefined });
     const selection = controls.current?.state.selection.main;
     const statements = sqlExecution(
       sql,
@@ -893,7 +911,13 @@ function SqlDatabaseWorkspace({
     );
     if (statements.length !== 1 || !statements[0].readonly) throw new Error("DB_READ_ONLY");
     const value = await request({ op: "explain", sql: statements[0].sql });
-    patchQuery(queryId, { result: value, executed: "", offset: 0, results: [] });
+    patchQuery(queryId, {
+      result: value,
+      executed: "",
+      executedDocument: sql,
+      offset: 0,
+      results: [],
+    });
     setShowMessages(false);
   }
   async function settleTransaction(operation: "commit" | "rollback") {
@@ -1011,33 +1035,40 @@ function SqlDatabaseWorkspace({
       }}
     />
   );
-  const schema = () => ({
-    engine: config.kind,
-    environment: config.environment ?? "development",
-    production: protection.production,
-    connected: !!handle,
-    table: object?.name,
-    schema: object?.schema,
-    columns: (
-      objectResults.data?.table?.columns ??
-      objectResults.data?.columns ??
-      result?.columns ??
-      []
-    )
-      .slice(0, 150)
-      .map((c) => ({
-        name: c.name,
-        ...("type" in c ? { type: c.type } : { jdbcType: c.jdbcType }),
-      })),
-    duration: result?.elapsed,
-    rowsShown: result?.rows?.length,
-  });
-  const attachment = () => ({
+  const schema = () => {
+    const browsing = tab === "object";
+    // Results stay visible during edits. Only attach metadata that belongs to this document.
+    // 编辑时保留旧结果供查看，仅附加与当前文档匹配的元数据。
+    const currentResult =
+      handle && (browsing || activeQuery.executedDocument === sql) ? visibleResult : null;
+    const columns = browsing
+      ? handle && (objectResults.data?.table?.columns ?? objectResults.data?.columns)
+      : currentResult?.columns;
+    return {
+      engine: config.kind,
+      environment: config.environment ?? "development",
+      production: protection.production,
+      connected: !!handle,
+      ...(browsing && handle && object ? { table: object.name, schema: object.schema } : {}),
+      ...(columns
+        ? {
+            columns: columns.slice(0, 150).map((c) => ({
+              name: c.name,
+              ...("type" in c ? { type: c.type } : { jdbcType: c.jdbcType }),
+            })),
+          }
+        : {}),
+      ...(currentResult
+        ? { duration: currentResult.elapsed, rowsShown: currentResult.rows?.length }
+        : {}),
+    };
+  };
+  const attachment = (suffix = "") => ({
     page: "database" as const,
     title: databaseNames[config.kind],
-    text: JSON.stringify(schema(), null, 2),
+    text: JSON.stringify(schema(), null, 2) + suffix,
   });
-  useResource("database", active && !!handle, { detail: schema, attachment });
+  useResource("database", active && !!handle, { detail: schema, attachment: () => attachment() });
   return (
     <section
       className="database-workspace"
@@ -1322,13 +1353,9 @@ function SqlDatabaseWorkspace({
                 request={() => ({
                   title: tx("分析查询"),
                   instruction: tx("分析慢查询风险、索引和执行计划检查步骤。只给建议，不执行 SQL。"),
-                  source: {
-                    ...attachment(),
-                    text:
-                      attachment().text +
-                      "\n" +
-                      sql.replace(/'(?:''|[^'])*'/g, "'?'").replace(/\b\d{3,}\b/g, "?"),
-                  },
+                  source: attachment(
+                    "\n" + sql.replace(/'(?:''|[^'])*'/g, "'?'").replace(/\b\d{3,}\b/g, "?"),
+                  ),
                 })}
               />
               <button

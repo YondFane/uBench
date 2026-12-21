@@ -486,7 +486,12 @@ export default function Checks() {
           if (!complete) {
             setError(problem || tx("本轮测试已停止，未保存不完整的报告。"));
           } else if (report) {
-            store.change((book) => ({ ...book, drags: [report, ...book.drags].slice(0, 30) }));
+            if (
+              !store.change((book) => ({ ...book, drags: [report, ...book.drags].slice(0, 30) }))
+            ) {
+              go("checks", selected);
+              return;
+            }
             setDrag(report.id);
             setFilter("");
             store.tell(tx("已保存拖拽报告。"));
@@ -530,7 +535,8 @@ export default function Checks() {
         return;
       }
       const result = { ...importDrag(content), task: selected };
-      store.change((book) => ({ ...book, drags: [result, ...book.drags].slice(0, 30) }));
+      if (!store.change((book) => ({ ...book, drags: [result, ...book.drags].slice(0, 30) })))
+        return;
       setDrag(result.id);
       setFilter("");
       setError("");
@@ -677,6 +683,7 @@ export default function Checks() {
                       <small>
                         {r.source === "import" ? tx("导入") : tx("本机")} · {r.platform} ·{" "}
                         {time(r.at, true)}
+                        {r.source !== "import" && !r.token && " · " + tx("未绑定版本")}
                       </small>
                     </div>
                     <code>{duration(r.outcome.elapsedMs)}</code>

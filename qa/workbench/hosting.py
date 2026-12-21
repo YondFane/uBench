@@ -13,12 +13,15 @@ def read(program, args):
     if program == "gh":
         folder = Path(__file__).resolve().parents[1]
         receipt = folder / "offline-post.json"
+        retry = folder / "offline-retry.json"
+        dispatch = folder.name.startswith("dispatch-")
         if args[:3] == ["api", "--method", "POST"]:
             assert args[3].startswith("repos/fixture/order/") and args[4:] == ["--input", "-"]
             assert Path.cwd() == folder / "order-service" and folder.name.startswith(
                 ("publish-", "tag-", "dispatch-")
             )
-            with receipt.open("x") as output:
+            destination = retry if dispatch and receipt.exists() else receipt
+            with destination.open("x") as output:
                 json.dump(
                     [args[3].removeprefix("repos/fixture/order/"), json.load(sys.stdin)], output
                 )
@@ -35,9 +38,27 @@ def read(program, args):
             if path == "git/matching-refs/tags/v0.1.0":
                 return []
             if path == f"actions/runs?head_sha={head}&per_page=30":
+                releases = []
+                if dispatch and receipt.exists():
+                    releases.append(
+                        {
+                            "id": 2,
+                            "name": "QA release",
+                            "status": "completed",
+                            "path": ".github/workflows/uterm-release.yml",
+                            "conclusion": "failure",
+                            "event": "workflow_dispatch",
+                            "head_sha": head,
+                            "head_branch": "release",
+                            "created_at": "2026-01-10T10:02:00Z",
+                            "updated_at": "2026-01-10T10:04:00Z",
+                            "html_url": "https://github.com/fixture/order/actions/runs/2",
+                        }
+                    )
                 return {
-                    "total_count": 1,
+                    "total_count": len(releases) + 1,
                     "workflow_runs": [
+                        *releases,
                         {
                             "id": 1,
                             "name": "QA checks",
@@ -54,7 +75,7 @@ def read(program, args):
                     ],
                 }
             if path == "releases?per_page=20":
-                if receipt.exists():
+                if receipt.exists() and (not dispatch or retry.exists()):
                     return [
                         {
                             "tag_name": "v0.1.0"

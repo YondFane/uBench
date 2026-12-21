@@ -387,6 +387,11 @@ async function tasks(options) {
   await press("审查变更", ".wb-task-info");
   await wait(".wb-diff-body", (e) => e.innerText.includes("agent"));
   await shot("13-review");
+  const currentFile = await wait('.wb-review-files button[aria-pressed="true"]');
+  currentFile.click();
+  await pause(150);
+  await wait(".wb-diff-body", (e) => e.innerText.includes("agent"));
+  await shot("13a-review-repeat");
   await press("创建检查点", ".wb-review-actions");
   await input(".wb-sheet textarea", "Order QA checkpoint");
   await press("创建检查点");
@@ -500,6 +505,11 @@ async function tasks(options) {
   check(source.text.includes("agent"), "Missing integrated change");
   await shot("17-integrated");
   await ai("tasks");
+  await press("导出并归档", ".wb-task-info");
+  await wait(".wb-sheet", (e) => e.innerText.includes("JSON"));
+  await shot("17a-archive");
+  await press("取消", ".wb-modal-actions");
+  await savedTask(options, "integrated");
   await press("新建任务", ".wb-page-tasks");
   await taskForm("QA_CANCEL");
   await startJobs();
@@ -993,7 +1003,13 @@ async function dragging(options) {
   await shot("40-diff");
   const spanCount = (el) => el.querySelectorAll(".git-diff-text span:not(.git-diff-inline)").length;
   const syntaxCount = spanCount(view);
-  await record({ syntaxCount, pending: view.querySelectorAll("[data-pending-syntax]").length });
+  await record({
+    syntaxCount,
+    pending: view.querySelectorAll("[data-pending-syntax]").length,
+    skipped: view.querySelectorAll("tbody[data-skipped]").length,
+    sections: view.querySelectorAll("tbody[data-segment]").length,
+    visibilityEvents: "oncontentvisibilityautostatechange" in view,
+  });
   if (options.lines === 2000 || (options.lines === 4000 && !options.varied))
     check(syntaxCount > 0, "Missing syntax near first viewport");
   const token = view.querySelector(".git-diff-text span:not(.git-diff-inline)");
@@ -1535,7 +1551,10 @@ async function services(options) {
     cpu: visible(".service-metrics .task-cpu").map((e) => e.innerText),
   });
   await press("检查健康状态", ".service-monitor");
-  await wait(() => visible(".service-metrics")[0]?.innerText.match(/200/g)?.length === 2);
+  await wait(() => {
+    const health = visible('.service-metrics .flow-pill[data-status="ok"]');
+    return health.length === 2 && health.every((el) => el.innerText === tx("健康") + " · 200");
+  });
   await shot("61-launched");
   await click('.service-metrics button[title="' + tx("在 API 调试中打开") + '"]');
   await wait(
@@ -1961,6 +1980,16 @@ async function publish(options) {
   await input(".wb-sheet input", target);
   await shot("93-verified");
   await press("确认发布");
+  if (options.suite === "dispatch") {
+    await wait(header + " button", (e) => e.innerText.includes(tx("确认发布")) && !e.disabled);
+    await press("确认发布", header);
+    await wait(".wb-sheet input", (e) => !e.value);
+    check(confirm().disabled, "Failed dispatch carried a prior confirmation");
+    await input(".wb-sheet input", target);
+    check(!confirm().disabled, "New failure did not enable a confirmed retry");
+    await shot("93a-retry");
+    await press("确认发布");
+  }
   await wait(header + " button", (e) => e.innerText.includes(tx("发布摘要")) && !e.disabled);
   await wait(".wb-assets", (e) => e.innerText.includes("local-only.zip"));
   await press("发布摘要", header);
@@ -1997,6 +2026,8 @@ async function delivery() {
   await wait(".wb-release-notes pre", (e) => e.textContent.includes("QA release"));
   await press("编辑说明", ".wb-release-notes");
   await press("写入本地文件");
+  await wait(".file-editor .markdown-preview h1", (e) => e.textContent === "QA release");
+  await press("编辑", ".file-editor");
   await wait(".file-editor .cm-content", (e) => e.innerText.includes("QA release"));
   await shot("92-notes-file");
 }
@@ -2123,9 +2154,12 @@ async function database(options) {
   await wait(".database-workspace .redis-error", (e) => e.innerText.includes("取消"));
   await shot("109-cancel");
   for (const tab of visible(".database-query-tab button[role='tab']")) {
+    await wait(() => tab.isConnected && !tab.disabled);
     await click(tab);
+    await wait(() => tab.getAttribute("aria-selected") === "true");
     await press("放弃 SQL 修改", ".database-query-actions");
     await press("确认", ".database-confirm-dialog[open]");
+    await wait(() => !tab.disabled && !tab.innerText.includes("•"));
   }
   await wait(() => visible(".database-query-tab").every((e) => !e.innerText.includes("•")));
 }
@@ -2232,8 +2266,14 @@ async function projects(options) {
   await tab();
   await wait(".local-session.active .terminal-status.suspended");
   document.querySelector(".session-close").click();
-  await wait(async () => !(await invoke("local_session_list")).sessions.some((s) => s.id === id));
-  check(!savedWorkspace().projects[0].sessions.some((s) => s.id === id), "Left a dangling shell");
+  await wait(async () => {
+    const workspace = savedWorkspace();
+    return (
+      workspace.selectedSession !== id &&
+      !workspace.projects.some((project) => project.sessions.some((s) => s.id === id)) &&
+      !(await invoke("local_session_list")).sessions.some((s) => s.id === id)
+    );
+  });
 }
 
 async function redis(options) {

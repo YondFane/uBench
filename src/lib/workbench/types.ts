@@ -72,6 +72,7 @@ export interface Seed {
   group?: string;
   parent?: string;
 }
+export type SummarySource = { agent: string; memories: { id: string; version: number }[] };
 export interface Task extends Seed {
   id: string;
   created: number;
@@ -81,6 +82,7 @@ export interface Task extends Seed {
   path: string;
   target: string;
   summary: string;
+  summarySource?: SummarySource;
   steps: Step[];
   approved: string;
   merging?: string;
@@ -107,7 +109,7 @@ export interface GitReview {
 }
 export type GitAction =
   | { action: "review"; id: string | null }
-  | { action: "create"; id: string; branch: string; base: string }
+  | { action: "create"; id: string; branch: string; base: string; sourceBranch: string }
   | { action: "commit"; id: string; token: string; message: string }
   | { action: "rollback" | "restore"; id: string; token: string }
   | { action: "integrate"; id: string; token: string; target: string; expected: string };

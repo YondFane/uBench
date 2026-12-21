@@ -159,8 +159,12 @@ export function importCurl(input: string): ImportedRequest {
 export function importHttp(text: string): ImportedRequest[] {
   const items: ImportedRequest[] = [];
   let variables: Field[] = [];
-  for (const block of text.replace(/\r\n?/g, "\n").split(/(?=^###)/m)) {
-    const lines = block.trim().split("\n");
+  const blocks = text.split(/(?=^###)/m);
+  for (const [position, raw] of blocks.entries()) {
+    // Strip the two request separators only. Body spaces and multipart CRLF belong to the payload.
+    // 只移除分隔请求的两个换行，保留正文空白及 multipart 中的 CRLF。
+    const block = position + 1 < blocks.length ? raw.replace(/(?:\r\n\r\n|\n\n|\r\r)$/, "") : raw;
+    const lines = block.match(/[^\r\n]*(?:\r\n|[\r\n]|$)/g) ?? [];
     let name = "",
       index = 0;
     for (; index < lines.length; index++) {
@@ -181,7 +185,15 @@ export function importHttp(text: string): ImportedRequest[] {
     while (index < lines.length && lines[index].trim()) {
       draft.headers.push(header(lines[index++]));
     }
-    const body = lines.slice(index + 1).join("\n");
+    let body = lines.slice(index + 1).join("");
+    const multipart = draft.headers.some(
+      (h) => /^content-type$/i.test(h.key) && /^multipart\/form-data\b/i.test(h.value),
+    );
+    if (multipart && !body.includes("\r") && body.startsWith("--")) {
+      // Browser text areas normalize pasted multipart templates to LF.
+      // 浏览器文本框会把粘贴的 multipart 模板换行统一为 LF。
+      body = body.replaceAll("\n", "\r\n");
+    }
     if (/^\s*(?:< |< \{%|> \{%)/m.test(body)) throw Error("API_IMPORT");
     withText(draft, body);
     items.push(imported(draft, name || draft.url, variables));

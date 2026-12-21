@@ -102,6 +102,7 @@ pub(crate) async fn workbench_export(
         "memory" => ("ubench-memory.md", "md"),
         "handoff" => ("ubench-handoff.md", "md"),
         "draft" => ("ubench-drafts.json", "json"),
+        "task" => ("ubench-task.json", "json"),
         "csv" => ("ubench-drag.csv", "csv"),
         "drag" => ("ubench-drag.json", "json"),
         "check" => ("ubench-report.json", "json"),
@@ -121,6 +122,22 @@ pub(crate) async fn workbench_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_budget_counts_utf8_bytes_and_rejects_overflow_without_replacing_the_book() {
+        let area = tempfile::tempdir().unwrap();
+        let path = area.path().join("project.json");
+        let mut book = String::from(r#"{"version":1,"tasks":[{"goal":"中文"}],"memories":[]}"#);
+        book.push_str(&" ".repeat(LIMIT - book.len() - 1));
+        let rev = store(&path, &book, "").unwrap();
+        book.push(' ');
+        let rev = store(&path, &book, &rev).unwrap();
+        book.push(' ');
+        assert!(store(&path, &book, &rev).is_err());
+        let saved = load(&path).unwrap();
+        assert_eq!(saved.revision, rev);
+        assert_eq!(saved.data.unwrap(), &book[..LIMIT]);
+    }
+
     #[test]
     fn project_records_are_isolated_and_an_old_session_cannot_clobber_newer_work() {
         let area = tempfile::tempdir().unwrap();

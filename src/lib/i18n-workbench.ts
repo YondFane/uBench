@@ -1,5 +1,15 @@
 export const workbenchMessages = {
   工作台: "Workbench",
+  "工作台记录和运行结果预留空间将超过 12 MiB。请在任务中心导出并归档已结束任务，或精简内容。":
+    "Records and reserved space for running jobs would exceed 12 MiB. Export and archive finished tasks in Task Center or shorten the content.",
+  "导出期间记录已更改，未归档。请重新确认。":
+    "Records changed during export. The task was not archived. Review and try again.",
+  "已导出并归档任务，分支和工作目录已保留。":
+    "Task exported and archived. The branch and worktree were kept.",
+  "请在桌面应用中导出并归档任务。": "Use the desktop app to export and archive a task.",
+  "保存 JSON 后，将从工作台移除此任务、关联验收和拖拽报告。Git 分支、工作目录和项目记忆会保留。文件可能包含项目内容，请妥善保管。":
+    "Saving the JSON file removes this task and its check and drag reports from the workbench. The Git branch, worktree and project memories stay in place. Keep the file safe as it may contain project data.",
+  导出并归档: "Export and archive",
   "蓝灰底色，蓝色导航与紫色任务标记。":
     "Slate surfaces with blue navigation and purple task accents.",
   "AI 任务": "AI tasks",
@@ -19,6 +29,8 @@ export const workbenchMessages = {
   "任务检查点不接受链接、子模块或嵌套仓库。":
     "Task checkpoints cannot include links, submodules or nested repositories.",
   "请先在仓库创建初始提交。": "Create the initial commit first.",
+  "请先切换到本地分支，再创建任务工作目录。":
+    "Switch to a local branch before creating a task worktree.",
   "同一文件包含已暂存与未暂存的改动。请先在 Git 面板确认要保留的版本。":
     "One file has both staged and unstaged changes. Choose which version to keep in Git first.",
   "尚无检查点可回滚。": "There are no checkpoints to roll back.",
@@ -53,6 +65,8 @@ export const workbenchMessages = {
   "批处理启动器不支持这些参数，请选择可执行文件。":
     "Batch launchers do not support these arguments. Choose an executable instead.",
   "任务描述为空或超过 128 KiB。": "The task description is empty or exceeds 128 KiB.",
+  "完整提示词超过 128 KiB 上限 {n} 字节，请精简目标、上下文或共享记忆。":
+    "The full prompt exceeds 128 KiB by {n} bytes. Shorten the goal, context or shared memory.",
   "请选择受支持的检查程序和子命令。": "Choose a supported check program and subcommand.",
   "开发任务需要独立工作目录。": "Development tasks require a separate worktree.",
   "分析任务不接受工作目录。": "Analysis tasks cannot target a worktree.",
@@ -112,6 +126,9 @@ export const workbenchMessages = {
   "Agent 没有输出，请检查命令行配置。":
     "The agent returned no output. Check its CLI configuration.",
   "检查期间文件已变化，请重新验收。": "Files changed during the check. Run it again.",
+  "无法确认版本，此次检查仅保留为历史记录。":
+    "Could not verify the revision. This check is stored as history only.",
+  未绑定版本: "No verified revision",
   "已通过人工审查。": "Manual review passed.",
   "已结束任务，保留任务分支。": "Task closed. Its branch is preserved.",
   "请先完成人工审查。": "Complete a manual review first.",
@@ -286,6 +303,9 @@ export const workbenchMessages = {
   全部任务: "All tasks",
   进行中: "Active",
   待确认: "Pending",
+  待核对: "Unconfirmed",
+  "无法确认发布请求是否送达。请先在 GitHub 核对运行记录。":
+    "Delivery of the release request is uncertain. Check the runs on GitHub first.",
   查找任务: "Find tasks",
   任务: "Task",
   用时: "Elapsed",

@@ -74,6 +74,12 @@ function useDiffResizePreview(viewport: RefObject<HTMLDivElement | null>, large:
   }, [viewport, large]);
 }
 
+// Keep the ratio on layout boxes. An inherited variable would restyle every line and syntax span.
+// 仅在布局容器上设置分栏比例，避免继承变量使所有代码行和高亮节点重新计算样式。
+const linkedColumns = (value: number) =>
+  `minmax(0, ${value}fr) var(--git-diff-band-width) minmax(0, ${100 - value}fr)`;
+const splitColumns = (value: number) => `${value}% minmax(0, 1fr)`;
+
 function DiffDivider({
   viewport,
   split,
@@ -83,36 +89,45 @@ function DiffDivider({
   split: RefObject<number>;
   onResize: () => void;
 }) {
-  const [value, setValue] = useState(split.current);
-  const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ pointer: number; x: number; value: number; width: number }>(null);
+  const drag = useRef<{
+    pointer: number;
+    x: number;
+    value: number;
+    width: number;
+    handle: HTMLDivElement;
+  }>(null);
   const label = tx("调整差异对比宽度");
+  const bounded = (value: number) => Math.max(minimumSplit, Math.min(maximumSplit, value));
 
-  function resize(next: number, preview = false) {
-    const bounded = Math.max(minimumSplit, Math.min(maximumSplit, next));
-    setValue(bounded);
-    if (preview && viewport.current?.matches("[data-large],.git-linked-diff")) return;
-    split.current = bounded;
-    viewport.current?.style.setProperty("--git-diff-split", String(bounded));
+  function resize(next: number, handle: HTMLDivElement) {
+    const value = bounded(next);
+    handle.setAttribute("aria-valuenow", String(Math.round(value)));
+    if (split.current === value) return;
+    split.current = value;
+    const view = viewport.current;
+    if (view?.classList.contains("git-linked-diff")) {
+      view.style.gridTemplateColumns = linkedColumns(value);
+    } else if (view) {
+      handle.style.setProperty("--git-diff-split", String(value));
+      const table = view.querySelector<HTMLTableElement>(".git-diff-table");
+      if (table?.hasAttribute("data-batches"))
+        table.style.gridTemplateColumns = splitColumns(value);
+      const column = table?.querySelector<HTMLElement>(".git-diff-split-before");
+      if (column) column.style.width = `${value}%`;
+    }
     onResize();
   }
 
-  function resizeFromPointer(pointer: number, x: number, finish = false) {
-    const start = drag.current;
-    if (!start || start.pointer !== pointer) return;
-    resize(start.value + ((x - start.x) * 100) / start.width, !finish);
-    if (finish) {
-      drag.current = null;
-      setDragging(false);
-    }
-  }
-
-  function cancel(pointer: number) {
+  function finish(pointer: number, x?: number) {
     const start = drag.current;
     if (!start || start.pointer !== pointer) return;
     drag.current = null;
-    setDragging(false);
-    resize(start.value);
+    start.handle.style.removeProperty("translate");
+    start.handle.removeAttribute("data-dragging");
+    resize(
+      x === undefined ? start.value : start.value + ((x - start.x) * 100) / start.width,
+      start.handle,
+    );
   }
 
   return (
@@ -124,14 +139,9 @@ function DiffDivider({
       aria-label={label}
       aria-valuemin={minimumSplit}
       aria-valuemax={maximumSplit}
-      aria-valuenow={Math.round(value)}
+      aria-valuenow={Math.round(split.current)}
+      style={{ "--git-diff-split": split.current } as CSSProperties}
       title={label}
-      data-dragging={dragging || undefined}
-      style={
-        dragging && drag.current && value !== split.current
-          ? { translate: `${((value - split.current) * drag.current.width) / 100}px` }
-          : undefined
-      }
       onPointerDown={(event) => {
         if (event.button !== 0 || drag.current) return;
         const view = viewport.current;
@@ -142,34 +152,48 @@ function DiffDivider({
         if (width <= 0) return;
         event.preventDefault();
         capturePanel(event.currentTarget, event.nativeEvent);
-        drag.current = { pointer: event.pointerId, x: event.clientX, value, width };
-        setDragging(true);
+        event.currentTarget.setAttribute("data-dragging", "");
+        drag.current = {
+          pointer: event.pointerId,
+          x: event.clientX,
+          value: split.current,
+          width,
+          handle: event.currentTarget,
+        };
       }}
-      onPointerMove={(event) => resizeFromPointer(event.pointerId, event.clientX)}
-      onPointerUp={(event) => resizeFromPointer(event.pointerId, event.clientX, true)}
-      onPointerCancel={(event) => cancel(event.pointerId)}
-      onLostPointerCapture={(event) => cancel(event.pointerId)}
-      onDoubleClick={() => resize(50)}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start || start.pointer !== event.pointerId) return;
+        // Move only the guide. Changing the grid or React state on each move stalls the WebView.
+        // 仅移动参考线，避免每次移动都修改网格或 React 状态造成卡顿。
+        const value = bounded(start.value + ((event.clientX - start.x) * 100) / start.width);
+        start.handle.style.translate = `${((value - start.value) * start.width) / 100}px`;
+        start.handle.setAttribute("aria-valuenow", String(Math.round(value)));
+      }}
+      onPointerUp={(event) => finish(event.pointerId, event.clientX)}
+      onPointerCancel={(event) => finish(event.pointerId)}
+      onLostPointerCapture={(event) => finish(event.pointerId)}
+      onDoubleClick={(event) => resize(50, event.currentTarget)}
       onKeyDown={(event) => {
         if (drag.current) {
           if (event.key === "Escape") {
             event.preventDefault();
-            cancel(drag.current.pointer);
+            finish(drag.current.pointer);
           }
           return;
         }
         switch (event.key) {
           case "ArrowLeft":
-            resize(value - 3);
+            resize(split.current - 3, event.currentTarget);
             break;
           case "ArrowRight":
-            resize(value + 3);
+            resize(split.current + 3, event.currentTarget);
             break;
           case "Home":
-            resize(minimumSplit);
+            resize(minimumSplit, event.currentTarget);
             break;
           case "End":
-            resize(maximumSplit);
+            resize(maximumSplit, event.currentTarget);
             break;
           default:
             return;
@@ -204,6 +228,7 @@ export function widthSamples(view: HTMLElement) {
 
 type StagePicker = { picks: ReadonlySet<string>; toggle: (key: string) => void };
 const CodeCell = memo(function CodeCell({
+  fixed,
   staging,
   line,
   side,
@@ -211,6 +236,7 @@ const CodeCell = memo(function CodeCell({
   changes,
   sourceLine,
 }: {
+  fixed: boolean;
   staging?: StagePicker;
   line?: DiffCodeLine;
   side?: "before" | "after";
@@ -223,40 +249,49 @@ const CodeCell = memo(function CodeCell({
   const key = stageKey(line);
   const display =
     decorated && (tokens || changes) ? diffDisplayTokens(line.text, tokens, changes) : null;
-  return (
-    <td className={`diff-${line.kind}`} data-side={side} data-source-line={sourceLine}>
-      <div className="git-diff-line">
-        {side !== "after" && <span className="git-diff-number">{line.oldLine}</span>}
-        {side !== "before" && <span className="git-diff-number">{line.newLine}</span>}
-        {key && staging ? (
-          <input
-            type="checkbox"
-            className="git-stage-check"
-            checked={staging.picks.has(key)}
-            aria-label={tx("选择改动行 {p0}", { p0: key })}
-            onChange={() => staging.toggle(key)}
-          />
-        ) : (
-          <span className="git-diff-sign" aria-hidden="true">
-            {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}
-          </span>
-        )}
-        <div className="git-diff-code">
-          <code className="git-diff-text">
-            {display
-              ? display.map(({ classes, text, changed }, index) =>
-                  classes || changed ? (
-                    <span className={changed ? `${classes} git-diff-inline` : classes} key={index}>
-                      {text}
-                    </span>
-                  ) : (
-                    text
-                  ),
-                )
-              : line.text || " "}
-          </code>
-        </div>
+  // Batched fixed-height cells can be the grid themselves. Keep native table layout otherwise.
+  // 分组后的定高单元格直接作为网格，其他单元格保留原生表格布局。
+  const content = (
+    <>
+      {side !== "after" && <span className="git-diff-number">{line.oldLine}</span>}
+      {side !== "before" && <span className="git-diff-number">{line.newLine}</span>}
+      {key && staging ? (
+        <input
+          type="checkbox"
+          className="git-stage-check"
+          checked={staging.picks.has(key)}
+          aria-label={tx("选择改动行 {p0}", { p0: key })}
+          onChange={() => staging.toggle(key)}
+        />
+      ) : (
+        <span className="git-diff-sign" aria-hidden="true">
+          {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}
+        </span>
+      )}
+      <div className="git-diff-code">
+        <code className="git-diff-text">
+          {display
+            ? display.map(({ classes, text, changed }, index) =>
+                classes || changed ? (
+                  <span className={changed ? `${classes} git-diff-inline` : classes} key={index}>
+                    {text}
+                  </span>
+                ) : (
+                  text
+                ),
+              )
+            : line.text || " "}
+        </code>
       </div>
+    </>
+  );
+  return (
+    <td
+      className={`diff-${line.kind}${fixed ? " git-diff-line" : ""}`}
+      data-side={side}
+      data-source-line={sourceLine}
+    >
+      {fixed ? content : <div className="git-diff-line">{content}</div>}
     </td>
   );
 });
@@ -490,6 +525,14 @@ export const GitDiffContent = memo(function GitDiffContent({
     const widest = new Map<string, { width: number; column: HTMLElement }>();
     const handle =
       large && sideBySide && !linked ? view.querySelector<HTMLElement>(".git-diff-divider") : null;
+    // Defer offscreen columns except for the two cells used to measure width after scrolling.
+    // 两个列宽样本即使滚出视口也要保持准确，其他屏外区段可以延迟调整。
+    const deferColumns = (event: Event) => {
+      const section = event.target as HTMLElement;
+      if (!widest.size || !section.hasAttribute("data-segment") || !("skipped" in event)) return;
+      const sampled = Array.from(widest.values()).some(({ column }) => section.contains(column));
+      section.toggleAttribute("data-skipped", !!event.skipped && !sampled);
+    };
     let lastWidth = -1;
     let lastHeight = -1;
     let lastLimit = -1;
@@ -509,13 +552,21 @@ export const GitDiffContent = memo(function GitDiffContent({
           // Reveal deferred lines together. Measuring each skipped subtree separately forces repeated table layout in WebKit.
           // 将延迟排版的行一次性展开，避免 WebKit 逐行测量时反复布局整张表。
           const samples = widthSamples(view);
+          // The longest line can be in a skipped section. Measure width limits against the first code cell of each side.
+          // 最长行可能位于已跳过的区段。用两侧的首个代码单元格测量横向滚动边界。
+          const columns = new Map<string, HTMLElement>();
           const reveal = large && samples.length > 16;
           if (reveal) view.setAttribute("data-measuring", "");
           try {
             for (const line of samples) {
-              const column = line.parentElement;
-              if (!column) continue;
               const side = line.closest("td")?.dataset.side ?? "unified";
+              const column =
+                columns.get(side) ??
+                view.querySelector<HTMLElement>(
+                  side === "unified" ? ".git-diff-code" : `td[data-side="${side}"] .git-diff-code`,
+                );
+              if (!column) continue;
+              columns.set(side, column);
               const intrinsic = line.getBoundingClientRect().width;
               if (intrinsic > (widest.get(side)?.width ?? 0))
                 widest.set(side, { width: intrinsic, column });
@@ -552,6 +603,8 @@ export const GitDiffContent = memo(function GitDiffContent({
       });
     }
     measure();
+    if (handle && !wrap)
+      view.addEventListener("contentvisibilityautostatechange", deferColumns, true);
     measureScrollbar.current = schedule;
     function resetWidths() {
       widest.clear();
@@ -564,6 +617,11 @@ export const GitDiffContent = memo(function GitDiffContent({
     for (const table of view.querySelectorAll(".git-diff-table")) observer?.observe(table);
     return () => {
       document.fonts?.removeEventListener("loadingdone", resetWidths);
+      if (handle && !wrap) {
+        view.removeEventListener("contentvisibilityautostatechange", deferColumns, true);
+        for (const section of view.querySelectorAll(".git-diff-split-table tbody[data-skipped]"))
+          section.removeAttribute("data-skipped");
+      }
       measureScrollbar.current = null;
       observer?.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
@@ -632,7 +690,7 @@ export const GitDiffContent = memo(function GitDiffContent({
           style={
             {
               "--git-diff-digits": `${gutterDigits}ch`,
-              "--git-diff-split": split.current,
+              gridTemplateColumns: linked ? linkedColumns(split.current) : undefined,
             } as CSSProperties
           }
           onClick={(event) => {
@@ -676,10 +734,11 @@ export const GitDiffContent = memo(function GitDiffContent({
                 layout={layout}
                 wrap={wrap}
                 onActiveBlock={onActiveBlock}
-                renderLine={(line, side, index) =>
+                renderLine={(line, side, index, fixed) =>
                   isDiffCodeLine(line) ? (
                     <tr key={index}>
                       <CodeCell
+                        fixed={fixed}
                         staging={staging}
                         line={line}
                         side={side}
@@ -698,9 +757,13 @@ export const GitDiffContent = memo(function GitDiffContent({
           ) : sideBySide ? (
             <div className="git-diff-split-table">
               {divider}
-              <table className="git-diff-table" data-batches={grouped || undefined}>
+              <table
+                className="git-diff-table"
+                data-batches={grouped || undefined}
+                style={grouped ? { gridTemplateColumns: splitColumns(split.current) } : undefined}
+              >
                 <colgroup>
-                  <col className="git-diff-split-before" />
+                  <col className="git-diff-split-before" style={{ width: `${split.current}%` }} />
                   <col />
                 </colgroup>
                 <thead>
@@ -724,6 +787,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                         }
                       >
                         <CodeCell
+                          fixed={grouped}
                           staging={staging}
                           line={row.left}
                           side="before"
@@ -732,6 +796,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                           sourceLine={row.left && sourceLines.get(row.left)}
                         />
                         <CodeCell
+                          fixed={grouped}
                           staging={staging}
                           line={row.right}
                           side="after"
@@ -752,6 +817,7 @@ export const GitDiffContent = memo(function GitDiffContent({
                 isDiffCodeLine(line) ? (
                   <tr key={index} data-change-block={changeStarts.get(line)}>
                     <CodeCell
+                      fixed={grouped}
                       staging={staging}
                       line={line}
                       sourceLine={sourceLines.get(line)}

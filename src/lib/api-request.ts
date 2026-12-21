@@ -195,10 +195,13 @@ export function localReplayTarget(request: ReturnType<typeof prepareRequest>) {
 }
 
 const sensitive =
-  /(?:authorization|cookie|pass(?:word|wd)?|token|secret|api[-_]?key|signature|credential|session|^key$|^auth$|^sig$|private[-_]?key)/i;
+  /(?:authorization|cookie|pass(?:word|wd)?|token|secret|api[-_]?key|signature|credential|session|^key$|^auth$|^sig$|^pwd$|(?:access|private)[-_]?key)/i;
+export function variableReference(value: string) {
+  return /^(?:Bearer )?\{\{\s*[a-zA-Z_][\w.-]*\s*\}\}$/.test(value);
+}
 function safeField(f: Field) {
   if (f.file) return { ...field(f.key, "", false), file: true };
-  return sensitive.test(f.key) && !/^(?:Bearer )?\{\{[\w.-]+\}\}$/.test(f.value)
+  return sensitive.test(f.key) && !variableReference(f.value)
     ? field(f.key, "", false)
     : field(f.key, f.value, f.enabled);
 }
@@ -214,9 +217,7 @@ export function savedDraft(draft: ApiDraft): ApiDraft {
       } catch {
         return separator + name + "=";
       }
-      return sensitive.test(decoded) && !/^\{\{[\w.-]+\}\}$/.test(value)
-        ? separator + name + "="
-        : all;
+      return sensitive.test(decoded) && !variableReference(value) ? separator + name + "=" : all;
     });
   const kind = requestBodyEnabled(draft.method) ? draft.kind : "empty";
   return {
