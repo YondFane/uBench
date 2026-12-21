@@ -1,3 +1,6 @@
+import { CodexFields, FailureOutput } from "./CodexFields";
+import { AgentFailure, modelLabel } from "../../lib/workbench/agent-diagnostics";
+import type { AgentLog } from "../../lib/workbench/types";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../../lib/i18n";
@@ -26,6 +29,7 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
   const [file, setFile] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [failure, showFailure] = useState<AgentLog>();
   const [generation, setGeneration] = useState("");
   const [approved, setApproved] = useState(false);
   const [memory, setMemory] = useState(false);
@@ -59,6 +63,7 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
     if (!current.agent || busy) return;
     const id = crypto.randomUUID();
     setGeneration(id);
+    showFailure(undefined);
     setError("");
     try {
       const prompt = [
@@ -66,11 +71,19 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
         current.goal,
         current.context,
       ].join("\n\n");
-      const plan = await store.consult(id, tx("开发计划"), current.agent, redact(prompt), "tasks");
+      const plan = await store.consult(
+        id,
+        tx("开发计划"),
+        current.agent,
+        redact(prompt),
+        "tasks",
+        current.agent === "codex" ? current.codex : undefined,
+      );
       const goal = current.goal + "\n\n" + plan;
       update({ goal });
       if (goal.length > 12000) setError(tx("任务目标和计划共限 12000 个字符，请精简内容。"));
     } catch (err) {
+      if (err instanceof AgentFailure) showFailure(err.log);
       setError(localizeMessage(err));
     } finally {
       setGeneration("");
@@ -299,6 +312,9 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
                 <Icon name="arrow" />
                 <code>{s.branch}</code>
               </div>
+              {s.agent === "codex" && (
+                <small>{tx("Codex · {model}", { model: modelLabel(s.codex) })}</small>
+              )}
               <strong>{s.goal.split("\n")[0]}</strong>
               <small>{tx("独立开发 → 自动验收 → 人工审查 → 确认合入")}</small>
               <details open={seeds.length === 1}>
@@ -381,6 +397,15 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
               {generation ? tx("分析中…") : tx("发送目标和上下文生成计划")}
             </Btn>
           </div>
+          {current.agent === "codex" && (
+            <CodexFields
+              key={index}
+              disabled={busy}
+              value={current.codex}
+              change={(codex) => update({ codex })}
+            />
+          )}
+          {failure && <FailureOutput log={failure} />}
           <Field label={tx("参考上下文")}>
             <textarea
               rows={4}

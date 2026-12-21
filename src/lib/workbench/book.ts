@@ -1,4 +1,5 @@
-import { tx } from "../i18n.ts";
+import { validSettings } from "./agent-diagnostics.ts";
+import { localizeMessage, tx } from "../i18n.ts";
 import { allPages, type Book, type Task, type Phase, type RunReport } from "./types.ts";
 import { isBusy } from "./context.ts";
 import { validDrag } from "./reports.ts";
@@ -41,6 +42,20 @@ function unique(items: { id: string }[]) {
   );
 }
 function validTask(t: Task) {
+  const log = t.failureLog;
+  if (t.codex !== undefined && (t.agent !== "codex" || !validSettings(t.codex))) return false;
+  if (t.needsPlan !== undefined && typeof t.needsPlan !== "boolean") return false;
+  if (
+    log !== undefined &&
+    (!log ||
+      !date(log.at) ||
+      !["plan", "develop", "review"].includes(log.stage) ||
+      typeof log.text !== "string" ||
+      typeof log.truncated !== "boolean" ||
+      !(log.code === null || Number.isSafeInteger(log.code)) ||
+      !Number.isFinite(log.elapsedMs))
+  )
+    return false;
   const result = t.result;
   if (t.plan !== undefined && typeof t.plan !== "string") return false;
   if (
@@ -180,7 +195,16 @@ export function readBook(text: string | null, onInterrupted?: () => void): Book 
   if (!validBook(book)) throw Error(tx("工作台数据格式无法识别。原文件已保留。"));
   // A renderer restart cannot attach to a one-shot job. Keep its worktree for inspection.
   // 渲染进程重启后无法附加到一次性任务。保留工作目录供检查。
-  for (const task of book.tasks)
+  for (const task of book.tasks) {
+    // Older snapshots only recorded the planning stage in the activity timeline.
+    // 旧版快照只在执行记录中标记计划生成阶段。
+    if (
+      task.phase === "failed" &&
+      !task.plan &&
+      task.needsPlan === undefined &&
+      localizeMessage(task.steps.at(-2)?.note ?? "") === tx("AI 正在制定开发计划。")
+    )
+      task.needsPlan = true;
     if (isBusy(task)) {
       onInterrupted?.();
       task.phase = "paused";
@@ -193,5 +217,6 @@ export function readBook(text: string | null, onInterrupted?: () => void): Book 
         note: tx("运行已中断，请检查工作目录后再继续。"),
       });
     }
+  }
   return book;
 }

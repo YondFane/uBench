@@ -1,3 +1,4 @@
+import { modelLabel } from "../../lib/workbench/agent-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { localizeMessage, tx } from "../../lib/i18n";
 import {
@@ -81,6 +82,7 @@ function useEditTask() {
         goal: task.goal,
         branch: task.branch,
         agent: task.agent || agent,
+        codex: task.codex,
         origin: task.origin,
         context: task.context,
         parent: task.parent,
@@ -112,8 +114,21 @@ function CheckoutStatus({ task }: { task: Task }) {
 }
 function LiveOutput({ task }: { task: Task }) {
   const run = useLive().find((r) => r.task === task.id);
-  const text =
-    run?.frames.map((frame) => frame.text).join("") || task.summary || task.steps.at(-1)?.note;
+  const log = task.failureLog;
+  const last = task.steps.at(-1);
+  const text = run
+    ? run.frames.map((frame) => frame.text).join("") || run.label
+    : log &&
+        (task.phase === "failed" || (task.phase === "review" && !task.result)) &&
+        last?.at === log.at
+      ? [
+          last?.note,
+          log.truncated && tx("日志超过保留上限或输出中断，仅显示已保存内容。"),
+          log.text,
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : task.summary || last?.note;
   const ref = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   useEffect(() => {
@@ -305,6 +320,9 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
         <h3>{task.goal.split("\n")[0]}</h3>
         <details>
           <summary>{tx("任务目标与上下文")}</summary>
+          {task.agent === "codex" && (
+            <small>{tx("Codex · {model}", { model: modelLabel(task.codex) })}</small>
+          )}
           <pre>{[task.goal, task.context].filter(Boolean).join("\n\n")}</pre>
         </details>
         <div className="wb-row">
@@ -385,10 +403,17 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
                     )
                   }
                 >
-                  {feedback.trim() ? tx("继续修改") : tx("继续修复")}
+                  {feedback.trim()
+                    ? tx("继续修改")
+                    : task.failureLog || task.needsPlan
+                      ? tx("重试原任务")
+                      : tx("继续修复")}
                 </Btn>
               )}
-              {feedback.trim() ? null : resultOnly ? (
+              {feedback.trim() ||
+              (task.phase === "failed" &&
+                task.needsPlan &&
+                !view.snapshot?.files.length) ? null : resultOnly ? (
                 <Btn
                   disabled={saving || flow.pending}
                   tone="primary"
@@ -500,7 +525,10 @@ export function TaskCenter() {
   const task = rows.find((t) => t.id === selected) ?? rows[0];
   const pending = tasks.filter((t) => t.phase === "review" || t.phase === "passed").length;
   const active = tasks.filter(isBusy).length;
-  const seed = () => taskSeed(agent, "tasks", goal, context);
+  const seed = () => ({
+    ...taskSeed(agent, "tasks", goal, context),
+    codex: agent === "codex" ? flow.codex : undefined,
+  });
   const open = () => edit({ kind: "task", seed: seed() });
   const flow = useTaskFlow(() => {
     setGoal("");
@@ -587,7 +615,13 @@ export function TaskCenter() {
                 icon="config"
                 tone="bare"
                 aria-label={tx("高级设置")}
-                title={tx("高级设置") + " · " + flow.options.check}
+                title={[
+                  tx("高级设置"),
+                  agent === "codex" && modelLabel(flow.codex),
+                  flow.options.check,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 onClick={flow.settings}
                 disabled={flow.pending}
               />

@@ -63,7 +63,21 @@ export interface Attachment {
   path?: string;
   line?: number;
 }
+export type CodexSettings = { model: string; effort: string };
+export type Catalog = {
+  models: { slug: string; efforts: { effort: string }[] }[];
+  warning: "timeout" | "auth" | "network" | "unavailable" | null;
+};
+export type AgentLog = {
+  at: number;
+  stage: "plan" | "develop" | "review";
+  text: string;
+  truncated: boolean;
+  code: number | null;
+  elapsedMs: number;
+};
 export interface Seed {
+  codex?: CodexSettings;
   goal: string;
   agent: string;
   branch: string;
@@ -92,6 +106,8 @@ export type Proposal = {
 };
 export interface Task extends Seed {
   plan?: string;
+  failureLog?: AgentLog;
+  needsPlan?: boolean;
   result?: TaskResult;
   id: string;
   created: number;
@@ -161,13 +177,16 @@ export type Outcome = {
   code: number | null;
   cancelled: boolean;
   timedOut: boolean;
+  stdoutIncomplete?: boolean;
   truncated: boolean;
   elapsedMs: number;
   stdout: string;
   stderr: string;
 };
 export type Verification = { kind: "check"; program: string; arguments: string[] };
-export type Command = Verification | { kind: "agent" | "consult"; agent: string; prompt: string };
+export type Command =
+  | Verification
+  | { kind: "agent" | "consult"; agent: string; prompt: string; codex?: CodexSettings };
 export type Job = {
   id: string;
   directory: string;
@@ -285,6 +304,7 @@ export type Incident = {
 };
 export type Snapshot = { data: string | null; revision: string };
 export interface Transport {
+  codexModels?: (id: string) => Promise<Catalog>;
   read: (directory: string) => Promise<Snapshot>;
   save: (directory: string, revision: string, data: string) => Promise<string>;
   git: (

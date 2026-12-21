@@ -1,4 +1,3 @@
-import { DevelopmentLinks } from "./workbench/Shortcuts";
 import { NotesList } from "./NotesList";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
@@ -1970,7 +1969,6 @@ export function Sidebar({
               )}
             </section>
           )}
-          {visible && showProjects && workbenchActions && <DevelopmentLinks group={group} />}
         </nav>
         {visible && !codeStructure?.active && !notes?.active && workbenchActions}
       </div>

@@ -646,3 +646,51 @@
     gap: 6px;
   }
 }
+
+.wb-codex-options,
+.wb-failure-log {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--wb-line);
+  background: var(--wb-nav);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.wb-codex-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-codex-row .wb-field {
+  min-width: 0;
+  flex: 1 1 110px;
+}
+.wb-codex-row .wb-field:first-child {
+  flex: 2 1 174px;
+}
+.wb-codex-row :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.wb-codex-options small,
+.wb-failure-log small {
+  display: block;
+  margin-top: 8px;
+  line-height: 1.5;
+  color: var(--wb-muted);
+}
+.wb-codex-options [data-warning] {
+  color: var(--wb-amber);
+}
+.wb-failure-log summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+.wb-failure-log .wb-output {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 36vh;
+  overflow: auto;
+}

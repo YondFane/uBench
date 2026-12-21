@@ -1,40 +1,8 @@
 import { tx } from "../../lib/i18n";
 import { isBusy } from "../../lib/workbench/context";
-import type { WorkspaceGroup } from "../../lib/workspace";
-import type { DevPage } from "../../lib/workbench/types";
-import { useBook, useDesk, useOptionalDesk } from "./Bridge";
-import { Icon, pageName } from "./Icons";
+import { useBook, useDesk } from "./Bridge";
+import { Icon } from "./Icons";
 
-export function DevelopmentLinks({ group }: { group?: WorkspaceGroup }) {
-  const desk = useOptionalDesk();
-  if (!desk) return null;
-  const production =
-    group?.databaseConnections?.filter((c) => c.environment === "production").length ?? 0;
-  const link = (page: DevPage, count?: number) => (
-    <button key={page} className="wb-sidebar-link" type="button" onClick={() => desk.go(page)}>
-      <Icon name={page} size={15} />
-      <span>{pageName(page)}</span>
-      {page === "database" && production > 0 && (
-        <small className="wb-production-count" title={tx("生产环境连接 {n} 个", { n: production })}>
-          {tx("生产")}
-        </small>
-      )}
-      {count !== undefined && <b>{count || <Icon name="plus" size={12} />}</b>}
-    </button>
-  );
-  return (
-    <div className="wb-sidebar-links">
-      <small>{tx("连接与数据")}</small>
-      {link("ssh", group?.sshConnections?.length ?? 0)}
-      {link("database", group?.databaseConnections?.length ?? 0)}
-      {link("redis", group?.redisConnections?.length ?? 0)}
-      <small>{tx("个人工具")}</small>
-      {link("notes")}
-      {link("config")}
-      {link("agents", desk.host.agents.length)}
-    </div>
-  );
-}
 export function TaskSummary() {
   const { host, go, guide } = useDesk();
   const { tasks } = useBook();

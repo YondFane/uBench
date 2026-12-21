@@ -49,8 +49,9 @@ The first workspace opens a local terminal in the home directory. Closing the la
 the welcome page with project, chat and connection actions. A saved empty workspace stays empty.
 
 Select the **uBench** logo or **All features** in the footer to open any of 20 development pages and
-eight AI pages. In Development, manage projects, sessions, connections and personal tools on the
-left. Open files, search and source control on the right.
+eight AI pages. In Development, the project list shows projects, worktrees and sessions. Use **All
+features** for SSH hosts, databases, Redis, notes, global settings and Agent management. Open files,
+search and source control on the right.
 
 In the top bar, select the terminal icon for Development or the sparkle for AI. The active icon
 turns blue for Development or purple for AI. Hover over either icon to see its name and the
@@ -199,6 +200,29 @@ CLIs use the local account and their own network, tool and approval settings. Wo
 objects and references. Use only trusted programs. Analysis requests run in temporary directories.
 Custom programs should read prompts from standard input and return text on standard output. Use
 regular sessions for interactive-only CLIs.
+
+#### Check Codex settings and retry a task
+
+In **Tasks**, select Codex and open **Advanced settings**. Choose **Check models** to load the CLI
+catalog. Enter a model and choose a reasoning effort, or leave both at their CLI defaults. The task
+keeps these choices for planning, development and AI review. The CLI configuration stays unchanged.
+
+Before planning or starting development, uBench gives the CLI up to 12 seconds to list models
+without sending the task. The list can be cached. A missing entry or a refresh error produces a
+warning and the run uses the original selection. Only a model request can confirm access.
+
+A successful result remains available if an optional MCP service requires sign-in. If a required
+service fails, check `codex mcp list` and complete its authorization. For model access errors, check
+`codex login status`, the selected model and account access.
+
+Open **Results** for the error summary. Expand **Last failure log** or open **Terminal output** to
+inspect the latest failure. Each stream retains up to 256 KiB. A notice indicates incomplete output
+or less space in the project history. Review the text before sharing. Masking common credentials
+cannot catch every secret.
+
+Choose **Retry task** to check the settings and reuse the verified branch and worktree. If planning
+failed, the task generates a new plan first. If only AI review failed, use **Check and review** to
+rerun checks and review without repeating development.
 
 ### Project data and sharing
 
@@ -371,6 +395,12 @@ the file yourself.
   publication.
 
 ### Workbench validation
+
+- Linux x64 desktop tests in Chinese and English checked the project list, model selection, failure
+  logs and retries in the same worktree. Codex CLI 0.163.0 ran against local test services. Tests
+  checked model and effort arguments and distinguished optional and required MCP authorization
+  failures. Live account access, Notion and native Windows and macOS behavior remain unverified for
+  this flow.
 
 - In Linux x64 desktop windows at 1360 × 860 in Chinese and 960 × 660 in English, the project picker
   grouped projects, restored collapsed groups after search and switched between a project and a Git

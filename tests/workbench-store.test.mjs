@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { catalogStatus, validSettings } from "../src/lib/workbench/agent-diagnostics.ts";
 import { ProjectStore } from "../src/lib/workbench/store.ts";
 import { matchesReview } from "../src/lib/workbench/reports.ts";
 import { taskSeed } from "../src/lib/workbench/context.ts";
@@ -848,6 +849,7 @@ test("parallel outputs reserve their own bytes while capacity blocks extra draft
 
 const smartOptions = { mode: "smart", check: "node --test", minutes: 5 };
 async function smartFixture({
+  codex,
   target = "release",
   path = "order.ts",
   patch = "+validation",
@@ -920,7 +922,7 @@ async function smartFixture({
           }),
     });
   };
-  const task = store.draft(seed());
+  const task = store.draft({ ...seed(), codex });
   await store.launch(
     task.id,
     store.prompt(task, false),
@@ -1134,4 +1136,286 @@ test("pausing Git checkout cancels the right job and leaves a retryable task", a
   assert.equal(store.task(task.id).base, start.token);
   assert.equal(store.getLive().length, 0);
   assert.equal(jobs.length, 0);
+});
+
+const chosenModel = { model: "qa-model", effort: "high" };
+const discovery = { models: [{ slug: "qa-model", efforts: [{ effort: "high" }] }], warning: null };
+const noisyStartup = [
+  "ERROR codex_models_manager::manager: failed to refresh available models: request timed out",
+  "warning: Model metadata for `qa-model` not found. Defaulting to fallback metadata",
+  "ERROR rmcp::transport::worker: worker quit with fatal: AuthRequired mcp.notion.com",
+].join("\n");
+test("a failed plan preserves the redacted log, final cause and checkout across a restart", async () => {
+  const { store, api, data, git } = await fixture();
+  const task = store.draft({ ...seed(), codex: chosenModel });
+  const calls = [];
+  api.codexModels = async () => {
+    calls.push("catalog");
+    return { ...discovery, warning: "timeout" };
+  };
+  api.run = async ({ command }) => {
+    calls.push(command.kind);
+    assert.deepEqual(command.codex, chosenModel);
+    return outcome({
+      success: false,
+      code: 7,
+      stdout: "",
+      stderr: [
+        noisyStartup,
+        "session id: PRIVATE_SESSION",
+        command.prompt.replaceAll("\n", "\r\n"),
+        "Authorization: Bearer PRIVATE_HEADER",
+        "password=PRIVATE_PASSWORD",
+        "progress\n".repeat(1800),
+        "ERROR: model_not_found FINAL_REASON",
+      ].join("\n"),
+    });
+  };
+  await assert.rejects(
+    store.launch(task.id, store.prompt(task, false), false, start, 300, "plan"),
+    /FINAL_REASON/,
+  );
+  assert.deepEqual(calls, ["catalog", "consult"]);
+  assert.equal(await store.flush(), true);
+  const restored = new ProjectStore("/app", api);
+  await restored.load();
+  const failed = restored.task(task.id);
+  assert.ok(failed.needsPlan);
+  assert.equal(failed.phase, "failed");
+  assert.equal(failed.failureLog.stage, "plan");
+  assert.equal(failed.failureLog.code, 7);
+  assert.match(failed.failureLog.text, /refresh available models/);
+  assert.match(failed.failureLog.text, /FINAL_REASON/);
+  assert.ok(failed.failureLog.text.length > 14000);
+  assert.doesNotMatch(failed.failureLog.text, /PRIVATE_|Fix order tests/);
+  assert.doesNotMatch(data.get("/app").data, /PRIVATE_/);
+  assert.match(failed.steps.at(-1).note, /模型或推理强度/);
+  assert.match(failed.steps.at(-1).note, /FINAL_REASON/);
+  assert.doesNotMatch(failed.steps.at(-1).note, /AuthRequired/);
+  assert.equal(failed.steps.at(-1).at, failed.failureLog.at);
+  const changed = { ...failed, codex: { model: "replacement", effort: "medium" } };
+  assert.ok(restored.revise(task.id, changed, true));
+  api.run = async ({ command }) => {
+    calls.push(command.kind);
+    assert.deepEqual(command.codex, changed.codex);
+    assert.doesNotMatch(command.prompt, /FINAL_REASON|AuthRequired|progress/);
+    if (command.kind === "consult")
+      return outcome({
+        stdout: "New plan",
+        stderr: noisyStartup,
+        truncated: true,
+        stdoutIncomplete: false,
+      });
+    assert.match(command.prompt, /New plan/);
+    return outcome({ stdout: "Finished" });
+  };
+  await restored.launch(
+    task.id,
+    restored.prompt(changed, false, failed),
+    false,
+    { branch: task.branch, token: "token-1" },
+    300,
+    "plan",
+  );
+  const done = restored.task(task.id);
+  assert.equal(done.path, failed.path);
+  assert.equal(done.branch, failed.branch);
+  assert.equal(done.phase, "review");
+  assert.equal(done.plan, "New plan");
+  assert.equal(done.needsPlan, false);
+  assert.deepEqual(done.failureLog, failed.failureLog);
+  assert.ok(done.steps.some((s) => s.note.includes("MCP 授权未完成")));
+  assert.deepEqual(calls, ["catalog", "consult", "catalog", "consult", "agent"]);
+  assert.equal(git.filter((g) => g.action === "create").length, 1);
+});
+test("optional MCP warnings do not override a valid result or hide required server failures", async () => {
+  const { store, api } = await fixture();
+  api.run = async () => outcome({ stdout: "Plan OK", stderr: noisyStartup });
+  assert.equal(
+    await store.consult(crypto.randomUUID(), "plan", "codex", "generate", "tasks"),
+    "Plan OK",
+  );
+  for (const [values, pattern] of [
+    [
+      {
+        success: false,
+        code: 1,
+        stderr: noisyStartup + "\nrequired MCP servers failed to initialize: notion",
+      },
+      /必需的 MCP/,
+    ],
+    [
+      { success: false, code: 1, stderr: noisyStartup + "\nERROR: 401 Unauthorized" },
+      /模型服务授权失败/,
+    ],
+    [
+      { success: false, code: 1, stderr: noisyStartup + "\nERROR: connection refused" },
+      /网络连接失败/,
+    ],
+    [{ success: false, code: 1, stderr: noisyStartup + "\nERROR: request timed out" }, /请求超时/],
+    [{ success: false, code: 1, stderr: noisyStartup }, /MCP 授权提示/],
+    [{ success: false, timedOut: true, stderr: noisyStartup }, /运行超时/],
+    [{ stdout: "", stderr: noisyStartup }, /Agent 没有输出/],
+    [{ truncated: true, stdoutIncomplete: true, stderr: noisyStartup }, /输出不完整/],
+    [{ success: false, cancelled: true, stderr: noisyStartup }, /已取消任务/],
+  ]) {
+    api.run = async () => outcome(values);
+    await assert.rejects(
+      store.consult(crypto.randomUUID(), "plan", "codex", "generate", "tasks"),
+      pattern,
+    );
+  }
+});
+test("model checks are cancellable before checkout and never launch another agent", async () => {
+  const checking = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  const { store, git, jobs } = await fixture({
+    codexModels: async (id) => {
+      checking.resolve(id);
+      return finish.promise;
+    },
+    cancel: async (id) => {
+      assert.equal(id, await checking.promise);
+      finish.resolve(discovery);
+    },
+  });
+  const task = store.draft(seed());
+  const running = store.launch(task.id, store.prompt(task, false), false, start, 300, "plan");
+  await checking.promise;
+  await store.pause(task.id);
+  assert.ok((await running).cancelled);
+  assert.equal(git.length + jobs.length, 0);
+  assert.equal(store.task(task.id).phase, "paused");
+  assert.equal(store.getLive().length, 0);
+  const other = store.draft({ ...seed(), agent: "claude", codex: chosenModel });
+  await store.launch(other.id, store.prompt(other, false), false, start);
+  assert.equal(jobs[0].command.codex, undefined);
+});
+test("catalog errors never change configured model, selected effort or task identity", async () => {
+  const { store, api, jobs } = await fixture();
+  for (const codex of [
+    { model: "--help", effort: "high" },
+    { model: "abc", effort: "high\nfoo=1" },
+  ]) {
+    assert.throws(() => store.draft({ ...seed(), codex }), /模型名称/);
+  }
+  api.codexModels = async () => {
+    throw Error("unsupported debug command");
+  };
+  const task = store.draft({ ...seed(), codex: chosenModel });
+  await store.launch(task.id, store.prompt(task, false), false, start, 300, "plan");
+  assert.ok(store.task(task.id).steps.some((s) => s.note.includes("无法读取模型列表")));
+  assert.equal(jobs.length, 2);
+  assert.ok(
+    jobs.every(
+      (j) => j.command.codex.model === chosenModel.model && j.command.codex.effort === "high",
+    ),
+  );
+});
+test("a failed agent stores diagnostics separately from the next execution prompt", async () => {
+  const { store, api } = await fixture();
+  api.run = async () =>
+    outcome({
+      success: false,
+      code: 1,
+      stdout: "partial work",
+      stderr: noisyStartup + "\nERROR: model_not_found HIDDEN_LOG",
+    });
+  const t = store.task(await runTask(store));
+  assert.equal(t.failureLog.stage, "develop");
+  assert.match(t.failureLog.text, /HIDDEN_LOG/);
+  assert.equal(t.summary, "partial work");
+  const prompt = store.prompt(t, false, t);
+  assert.match(prompt, /partial work/);
+  assert.doesNotMatch(prompt, /HIDDEN_LOG|AuthRequired/);
+});
+
+test("model discovery warns about missing models and mismatched efforts without overriding CLI defaults", () => {
+  assert.equal(catalogStatus(discovery), "");
+  assert.equal(catalogStatus(discovery, chosenModel), "");
+  assert.match(catalogStatus(discovery, { ...chosenModel, model: "other" }), /other/);
+  assert.match(catalogStatus(discovery, { ...chosenModel, effort: "low" }), /推理强度/);
+  assert.ok(validSettings({ ...chosenModel, effort: "ultra" }));
+  assert.match(catalogStatus({ ...discovery, warning: "auth" }, chosenModel), /codex login status/);
+  assert.match(catalogStatus({ ...discovery, warning: "network" }), /网络/);
+});
+test("a saved legacy planning error retries planning without misclassifying development errors", async () => {
+  const { store } = await fixture();
+  const task = store.draft(seed());
+  for (const label of [
+    "AI 正在制定开发计划。",
+    "The AI is preparing a development plan.",
+    "已交给 codex 执行。",
+  ]) {
+    const steps = [
+      { at: 1, phase: "creating", note: label },
+      { at: 2, phase: "failed", note: "previously clipped output" },
+    ];
+    const saved = { ...emptyBook(), tasks: [{ ...task, phase: "failed", steps }] };
+    assert.equal(!!readBook(JSON.stringify(saved)).tasks[0].needsPlan, !label.includes("codex"));
+  }
+});
+test("a failed review keeps the development output and retries just the review with the selected model", async () => {
+  const { store, api, id, jobs } = await smartFixture({ codex: chosenModel });
+  const send = api.run;
+  api.run = async (job) =>
+    job.command.kind === "consult"
+      ? outcome({
+          success: false,
+          code: 1,
+          stderr: noisyStartup + "\nERROR: 401 Unauthorized",
+          stdout: "",
+        })
+      : send(job);
+  assert.equal(await store.assess(id, smartOptions, "linux"), undefined);
+  const failed = store.task(id);
+  assert.equal(failed.failureLog.stage, "review");
+  assert.match(failed.steps.at(-1).note, /模型服务授权失败/);
+  assert.equal(failed.summary, "Implemented");
+  api.run = send;
+  const updated = { ...chosenModel, model: "new-model" };
+  assert.ok(store.revise(id, { ...failed, codex: updated }, true));
+  assert.equal((await store.assess(id, smartOptions, "linux")).result.status, "clear");
+  assert.deepEqual(jobs.at(-1).command.codex, updated);
+  assert.equal(jobs.filter((j) => j.command.kind === "agent").length, 1);
+});
+test("diagnostics fit the remaining book capacity and retain the final error", async () => {
+  const { store, api } = await fixture();
+  const task = store.draft(seed());
+  const filler = { ...task, id: "padding", phase: "done", path: "/fixture" };
+  assert.ok(
+    store.change((book) =>
+      padBook({ ...book, tasks: [filler, ...book.tasks] }, limit - 172 * 1024),
+    ),
+  );
+  api.run = async () =>
+    outcome({
+      success: false,
+      code: 1,
+      stdout: "",
+      stderr: "test message\n".repeat(17500) + "ERROR: connection refused FINAL",
+    });
+  await store.launch(task.id, store.prompt(task, false), false, start);
+  assert.ok(await store.flush());
+  const log = store.task(task.id).failureLog;
+  assert.ok(log.truncated);
+  assert.match(log.text, /FINAL$/);
+  assert.ok(Buffer.byteLength((await api.read("/app")).data) <= limit);
+});
+
+test("Codex session startup failures stay identifiable after masking session values", async () => {
+  const { store, api } = await fixture();
+  api.run = async () =>
+    outcome({
+      success: false,
+      code: 1,
+      stdout: "",
+      stderr:
+        noisyStartup +
+        "\nError: thread/start failed: Failed to initialize session: required MCP servers failed to initialize: notion: handshaking with MCP server failed: Auth required",
+    });
+  await assert.rejects(
+    store.consult(crypto.randomUUID(), "plan", "codex", "generate", "tasks"),
+    /必需的 MCP 服务启动失败/,
+  );
 });
