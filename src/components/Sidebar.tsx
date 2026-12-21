@@ -1,6 +1,5 @@
 import { DevelopmentLinks } from "./workbench/Shortcuts";
 import { NotesList } from "./NotesList";
-import uBenchIcon from "../../site/icon.svg?url";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
 import {
@@ -274,6 +273,7 @@ export function Sidebar({
   const sidebarView = view ?? localView;
   const setSidebarView = onViewChange ?? setLocalView;
   const allNavigation = useRef<HTMLButtonElement>(null);
+  const projectScope = useRef<"all" | "projects">("projects");
   const floatingActions = useRef<HTMLDivElement | null>(null);
   const viewAvailable = {
     all: true,
@@ -285,6 +285,7 @@ export function Sidebar({
   const shownView = viewAvailable[sidebarView] ? sidebarView : "all";
   useEffect(() => {
     if (shownView !== sidebarView) setSidebarView(shownView);
+    if (shownView === "all" || shownView === "projects") projectScope.current = shownView;
   }, [shownView, sidebarView, setSidebarView]);
   const showProjects = shownView === "all" || shownView === "projects";
   const draggedProject = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
@@ -1446,15 +1447,16 @@ export function Sidebar({
         ? "structure"
         : shownView;
   function navigationButton(
-    view: SidebarView | "notes" | "agent-config" | "structure",
+    view: Exclude<SidebarView, "all"> | "notes" | "agent-config" | "structure",
     name: string,
+    caption: string,
     icon: ReactNode,
   ) {
-    const selected = view === activeView;
+    const selected = view === activeView || (view === "projects" && activeView === "all");
     return (
       <button
         type="button"
-        ref={view === "all" ? allNavigation : undefined}
+        data-caption={caption}
         className={`sidebar-rail-button${view === "structure" ? " code-structure-launcher" : ""}`}
         aria-label={name}
         title={name}
@@ -1491,7 +1493,7 @@ export function Sidebar({
             return;
           }
           if (agentConfig?.active) await agentConfig.setVisible(false);
-          if (view !== "notes") setSidebarView(view);
+          if (view !== "notes") setSidebarView(view === "projects" ? projectScope.current : view);
           if (!visible) toggleVisibility();
         }}
       >
@@ -1578,31 +1580,43 @@ export function Sidebar({
         {!visible && headerHost === undefined && addAction}
         <div className="sidebar-rail-items">
           {navigationButton(
-            "all",
-            tx("全部"),
-            runtime?.platform === "macos" || runtime?.platform === "windows" ? (
-              <img className="sidebar-rail-logo" src={uBenchIcon} alt="" draggable={false} />
-            ) : (
-              <SidebarIcon name="home" />
-            ),
+            "projects",
+            tx("项目与会话"),
+            tx("项目"),
+            <SidebarIcon name="folder" />,
           )}
-          {navigationButton("projects", tx("项目与会话"), <SidebarIcon name="folder" />)}
           {codeStructure &&
-            navigationButton("structure", tx("文件结构"), <SidebarIcon name="structure" />)}
+            navigationButton(
+              "structure",
+              tx("文件结构"),
+              tx("结构"),
+              <SidebarIcon name="structure" />,
+            )}
           {(viewAvailable.ssh ||
             viewAvailable.redis ||
             viewAvailable.database ||
             notes ||
             agentConfig) && <div className="sidebar-rail-divider" aria-hidden="true" />}
           {viewAvailable.ssh &&
-            navigationButton("ssh", tx("SSH 连接"), <SidebarIcon name="terminal" />)}
+            navigationButton("ssh", tx("SSH 连接"), "SSH", <SidebarIcon name="terminal" />)}
           {viewAvailable.redis &&
-            navigationButton("redis", tx("Redis 连接"), <SidebarIcon name="database" />)}
+            navigationButton("redis", tx("Redis 连接"), "Redis", <SidebarIcon name="database" />)}
           {viewAvailable.database &&
-            navigationButton("database", tx("数据库连接"), <SidebarIcon name="sqlDatabase" />)}
-          {notes && navigationButton("notes", tx("记事本"), <SidebarIcon name="notebook" />)}
+            navigationButton(
+              "database",
+              tx("数据库连接"),
+              tx("数据库"),
+              <SidebarIcon name="sqlDatabase" />,
+            )}
+          {notes &&
+            navigationButton("notes", tx("记事本"), tx("笔记"), <SidebarIcon name="notebook" />)}
           {agentConfig &&
-            navigationButton("agent-config", tx("全局配置"), <SidebarIcon name="agentConfig" />)}
+            navigationButton(
+              "agent-config",
+              tx("全局配置"),
+              tx("配置"),
+              <SidebarIcon name="agentConfig" />,
+            )}
         </div>
         {runActions && <div className="sidebar-rail-footer">{runActions}</div>}
       </nav>
@@ -1614,6 +1628,27 @@ export function Sidebar({
           </div>
         ) : null}
         {visible && codeStructure?.active && codeStructure.content}
+        {(activeView === "all" || activeView === "projects") && (
+          <div className="sidebar-project-scope" role="group" aria-label={tx("项目范围")}>
+            <button
+              ref={allNavigation}
+              type="button"
+              aria-pressed={shownView === "all"}
+              title={tx("全部工作区")}
+              onClick={() => setSidebarView("all")}
+            >
+              {tx("全部")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={shownView === "projects"}
+              title={tx("当前工作区")}
+              onClick={() => setSidebarView("projects")}
+            >
+              {tx("当前")}
+            </button>
+          </div>
+        )}
         <nav
           id={notes?.active ? undefined : "sidebar-sections"}
           hidden={!!notes?.active || !!codeStructure?.active}

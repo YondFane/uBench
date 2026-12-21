@@ -141,7 +141,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
       await act(async () => profile.click());
     };
     const openProject = async () => {
-      await navigate("All");
+      await navigate("Projects and sessions");
       await act(async () =>
         document.querySelector('.folder-row[data-project-id="java-project"] > .row-label').click(),
       );
@@ -206,7 +206,7 @@ test("App migrates Redis profiles, isolates the workbench and never closes a loc
     await openRedis();
     assert.equal(globalThis.redisAppJavaProps.visible, false);
     assert.equal(globalThis.redisAppJavaMounts, 1);
-    await navigate("All");
+    await navigate("Projects and sessions");
     assert.equal(globalThis.redisAppJavaProps.visible, true);
     const restoredJavaAction = document
       .querySelector(".sidebar-rail-footer .toolbar-icon-play")

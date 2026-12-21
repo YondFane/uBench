@@ -193,7 +193,8 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     await click(other.querySelector(".section-toggle"));
     assert.equal(other.querySelector('[data-project-id="other-project"]'), null);
     assert.ok(section("活动").querySelector('[data-project-id="project"]'));
-    await click(nav("项目与会话"));
+    const scope = (name) => document.querySelector(`.sidebar-project-scope [title="${name}"]`);
+    await click(scope("Current workspace"));
     assert.equal(document.querySelectorAll("[data-color-group]").length, 0);
     await contextMenu(section("活动").querySelector(localRow));
     assert.equal(menus.at(-1).allowColorGroup, undefined);
@@ -201,7 +202,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     const reads = checked.length;
     await act(async () => window.dispatchEvent(new dom.window.Event("focus")));
     assert.equal(checked.length, reads);
-    await click(nav("全部"));
+    await click(scope("All workspaces"));
     assert.equal(
       document
         .querySelector('[data-workspace-group="other"] .section-toggle')
@@ -216,8 +217,8 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     };
     await save(hiddenConnections);
     for (const name of ["SSH", "Redis", "数据库"]) assert.equal(section(name), null);
-    assert.equal(document.querySelectorAll(".sidebar-rail-items button").length, 5);
-    assert.equal(nav("全部").getAttribute("aria-pressed"), "true");
+    assert.equal(document.querySelectorAll(".sidebar-rail-items button").length, 4);
+    assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
     assert.equal(document.querySelector('.sidebar-header [aria-label="Settings"]'), null);
     assert.equal(document.querySelector(".sidebar-footer"), null);
     assert.equal(document.querySelector(".sidebar-connection-toggles"), null);
@@ -295,7 +296,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     key++;
     await render();
     assert.ok(document.querySelector(".sidebar-rail"));
-    assert.equal(nav("全部").getAttribute("aria-pressed"), "true");
+    assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
     assert.equal(context.settings.sidebarStyle, "navigation");
     for (const name of ["SSH", "Redis", "数据库"]) assert.equal(section(name), null);
     for (const [name, value] of Object.entries(hiddenConnections))
@@ -332,7 +333,7 @@ test("sidebar navigation filters existing lists without changing sessions, profi
     await act(async () => clear.focus());
     await click(clear);
     assert.equal(saves, 1);
-    assert.equal(document.activeElement, nav("全部"));
+    assert.equal(document.activeElement, scope("All workspaces"));
     await render();
     assert.equal(section("黄色"), null);
     assert.ok(section("红色").querySelector(".row-label"));

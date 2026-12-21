@@ -69,6 +69,7 @@ export function ProjectRunButton({
         ref={button}
         type="button"
         className="toolbar-icon-button"
+        data-caption={title}
         data-running={running || undefined}
         aria-label={disabled && disabledReason ? `${title} · ${disabledReason}` : title}
         title={disabled && disabledReason ? `${title} · ${disabledReason}` : title}

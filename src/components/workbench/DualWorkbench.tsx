@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { ToolbarIcon } from "../SidebarIcon";
 import { tx } from "../../lib/i18n";
 import { displayLocalPath } from "../../lib/file-target";
 import { useUiLanguage } from "../../lib/useUiLanguage";
@@ -441,12 +442,13 @@ function TopBar() {
       />
       <Btn
         tone="bare"
-        icon="config"
         className="wb-global-settings"
         aria-label={tx("设置")}
         title={tx("设置")}
         onClick={() => go("settings")}
-      />
+      >
+        <ToolbarIcon name="settings" />
+      </Btn>
       <button
         type="button"
         className="wb-avatar"

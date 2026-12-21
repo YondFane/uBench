@@ -260,11 +260,22 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       );
     await render();
     assert.equal(document.querySelector(".windows-window-controls"), null);
-    assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
+    const scope = (title) => document.querySelector(`.sidebar-project-scope [title="${title}"]`);
+    assert.equal(railButton("All"), null);
+    assert.equal(document.querySelector(".sidebar-rail img"), null);
+    assert.ok(document.querySelector(".wb-brand img"));
+    assert.ok(document.querySelector(".wb-global-settings .toolbar-icon-settings"));
     assert.equal(railButton("Projects and sessions").getAttribute("aria-pressed"), "true");
-    await click(railButton("All"));
-    assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
-    await click(railButton("Projects and sessions"));
+    assert.equal(scope("Current workspace").getAttribute("aria-pressed"), "true");
+    await click(scope("All workspaces"));
+    assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
+    await click(scope("Current workspace"));
+    assert.deepEqual(
+      [...document.querySelectorAll(".sidebar-rail-footer button")].map(
+        (button) => button.dataset.caption,
+      ),
+      ["History", "Run"],
+    );
     assert.equal(hasTerminalBackground(), true);
     assert.equal(swap(), null);
     assert.equal(shell().dataset.inspectorPosition, undefined);
@@ -744,8 +755,9 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(shellBar.querySelector(".wb-drag[data-tauri-drag-region]"));
     assert.ok(shellBar.querySelector(".workspace-switcher"));
     assert.ok(document.querySelector(".wb-foot .wb-launch"));
-    assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
-    assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
+    assert.equal(railButton("All"), null);
+    assert.equal(document.querySelector(".sidebar-rail img"), null);
+    assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
     assert.equal(controls.querySelectorAll("[data-tauri-drag-region]").length, 0);
 
     await click(windowButton("Minimize"));

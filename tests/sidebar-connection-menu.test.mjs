@@ -212,7 +212,7 @@ test("connection context menus target their row, retain edit guards and dismiss 
       settings.save({ ...settings.settings, showRedisConnections: false }, false),
     );
     assert.ok(popup(), "Legacy visibility settings keep the connection menu available");
-    await navigate("全部");
+    await navigate("项目与会话");
     assert.equal(popup(), null);
     await navigate("数据库连接");
     await open("Database QA");

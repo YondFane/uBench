@@ -939,15 +939,14 @@ retains its existing mouse behavior. Close failures remain visible and retain th
 
 **Active** shows complete project trees for projects with open terminal or Agent sessions,
 standalone builds or dependency installs. Activity in a Worktree also counts. **All** shows active
-projects across workspaces. **Projects and sessions** shows active projects in the current
-workspace.
+projects across workspaces. **Current** shows active projects in the current workspace.
 
 - Projects with a running Java, Python or frontend launch appear in the bottom panel's **Running
   tasks** list, outside the regular workspace trees. Open sessions and standalone builds or installs
   are still accessible under **Active**. In **All**, pinned, color and Git shortcuts stay available.
 
 - When the last launch exits and any remaining sessions, builds and installs end, the tree returns
-  to its workspace group in **All** or to Projects/Pinned in **Projects and sessions**.
+  to its workspace group in **All** or to Projects/Pinned in **Current**.
 
 - Active is hidden when no projects qualify. Standalone terminals and chats stay in their own
   sections. Active projects and Worktrees with sessions or running tasks initially expand. Their
@@ -5813,8 +5812,8 @@ uses a horizontal line with a circle in the middle. Working directory uses a cir
 mark. Select a tool to open its panel to the left of the rail. Select the highlighted tool again to
 hide it. The inspector shortcut reopens the last available tool. Add is at the top left.
 
-The tool panel and rail start below the top bar. Find Agent and Settings on the right side of the
-bar.
+The tool panel and rail start below the top bar. Find Agent on the right side of the bar. Select the
+gear beside the avatar to open Settings.
 
 Other icons retain their normal colors. Connection visibility switches and the selected sidebar
 navigation icon use the same highlight color.
@@ -5829,8 +5828,9 @@ accent color as the theme or color mode changes. Older saved settings also use t
 - Choose Follow theme to restore automatic colors. Restore interface and terminal defaults also
   restores this mode. Invalid colors or failed saves show an error and retain the saved highlight.
 
-- The right rail uses 30 px buttons with keyboard focus indicators that follow the interface
-  palette.
+In Chinese, both rails show short labels under the icons, including History, Usages and Run at the
+bottom left. Hover for full names. The English interface uses icons and tooltips. Keyboard focus
+follows the interface palette.
 
 #### Tool rail checks
 
@@ -5994,16 +5994,19 @@ The application uses an icon navigation sidebar with a vertical rail beside the 
 Settings → Appearance starts with Interface theme; no sidebar-style picker is needed. Existing
 settings and restored defaults use the same navigation layout.
 
-- A thin horizontal line separates **All**, **Projects and sessions** and **File structure** from
-  **SSH connections**, **Redis connections**, **Database connections**, **Notepad** and **Global
+- Select the first folder icon on the left to open **Projects and sessions**. Above the list, choose
+  **All** to see all workspaces or **Current** to see only the current workspace. Returning from a
+  connection restores the previous scope.
+
+- A thin horizontal line separates **Projects and sessions** and **File structure** from **SSH
+  connections**, **Redis connections**, **Database connections**, **Notepad** and **Global
   configuration**. Connection categories, lists, Add actions and welcome actions stay available
   regardless of saved connection-visibility preferences.
 
 - **All** groups projects without open sessions or running tasks by workspace, in workspace menu
   order. Each group starts expanded and keeps its collapse state during this run. Select a project's
-  row or session to open its workspace, with the usual editor save and conflict checks. **Projects
-  and sessions** shows the current workspace. Standalone terminals and chats follow the current
-  workspace in both views.
+  row or session to open its workspace, with the usual editor save and conflict checks. Standalone
+  terminals and chats follow the current workspace in both views.
 
 - Right-click a project in **All** and choose **Temporary color group**. The presets appear in this
   order: red, orange, yellow, green, cyan, blue, purple and gray. A project has one color at a time.
@@ -6039,23 +6042,23 @@ settings and restored defaults use the same navigation layout.
   project search, Git and run tools. An open SSH connection can show **Files** on the right for
   remote files. Agent and Settings stay available in the top bar.
 
-- Select **All** or **Projects and sessions** to return to the previous local project or Worktree.
-  SSH details, remote files, port forwarding, and the Redis or database workbench leave the screen
-  as soon as you switch. Project tools and the project run panel become available again. Running
-  sessions, connections and tasks continue in the background. When leaving an edited remote file,
-  the editor resolves unsaved changes before switching views.
+- Select **Projects and sessions** to return to the previous local project or Worktree. SSH details,
+  remote files, port forwarding, and the Redis or database workbench leave the screen as soon as you
+  switch. Project tools and the project run panel become available again. Running sessions,
+  connections and tasks continue in the background. When leaving an edited remote file, the editor
+  resolves unsaved changes before switching views.
 
-- On macOS, the uBench icon opens **All**. The sidebar starts at **Projects and sessions** on macOS
-  and **All** on other platforms. Restoring a selected SSH session opens **SSH connections**.
+- The project list defaults to **Current** on macOS and **All** on other platforms. Restoring a
+  selected SSH session opens **SSH connections**.
 
 - Click the highlighted icon to hide the list. The workspace controls and 42 px rail stay visible,
   with the current category highlighted. Click the same icon to restore the previous width, or click
   another category to open its list directly. Hiding the list keeps the current session, connection
   and unsaved edits in place.
 
-- This works for All, Projects and sessions, File structure, SSH, Redis, Database and Notepad. The
-  close button in File structure returns to the previous category. Global configuration, Git and Run
-  open their own views.
+- This works for Projects and sessions, File structure, SSH, Redis, Database and Notepad. The close
+  button in File structure returns to the previous category. Global configuration, Git and Run open
+  their own views.
 
 - You can also toggle the list with the sidebar shortcut, drag the divider left to hide it or drag
   the rail's right edge below the toolbar to expand it.
@@ -6067,17 +6070,23 @@ settings and restored defaults use the same navigation layout.
 
 #### Sidebar checks and limits
 
-- The running app in Chromium with simulated macOS IPC verifies the uBench icon, the default project
-  view on launch and reload, and switching between **All** and **Projects and sessions**. Native
-  macOS verification of these changes is pending.
+- On an isolated Linux desktop, the Chinese interface showed matching button sizes and captions on
+  both rails at 1440 × 909 in dark mode and 1100 × 541 in light mode. Both layouts and the English
+  interface at 1280 × 773 passed checks for collapsing and reopening the list, switching project
+  scope, returning from SSH and opening Settings with the gear. Windows and macOS title bars were
+  simulated.
+
+- Component tests cover the default project scope on simulated macOS and Windows, switching between
+  **All** and **Current**, and restoring the scope after leaving a connection. Native macOS and
+  Windows verification is pending.
 
 - An isolated Linux desktop verifies the rail separator in dark and light themes, including when the
   content list is collapsed.
 
-- On an isolated Linux desktop, all seven categories collapse to 42 px and reopen at the custom
-  width of 320 px. Checks also cover switching categories while collapsed, using the shortcut and
-  keeping an unsaved editor draft. Component tests with simulated connections verify that a restored
-  SSH session and the Redis workbench stay open. Native macOS and Windows checks are pending.
+- On an isolated Linux desktop, sidebar categories collapse to 42 px and reopen at the custom width
+  of 320 px. Checks also cover switching categories while collapsed, using the shortcut and keeping
+  an unsaved editor draft. Component tests with simulated connections verify that a restored SSH
+  session and the Redis workbench stay open. Native macOS and Windows checks are pending.
 
 - An isolated Linux desktop with temporary Git projects and saved connection profiles verifies
   switching back from SSH, Redis, Database, Notepad and Global configuration. It covers SSH profiles

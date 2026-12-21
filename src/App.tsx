@@ -3766,6 +3766,7 @@ export function App() {
                 <button
                   type="button"
                   className="toolbar-icon-button git-history-launcher"
+                  data-caption={tx("历史")}
                   title={tx("Git 历史")}
                   aria-label={tx("Git 历史")}
                   aria-controls="workspace-run-dock"
@@ -3787,6 +3788,7 @@ export function App() {
                 <button
                   type="button"
                   className="toolbar-icon-button usage-dock-launcher"
+                  data-caption={tx("用法")}
                   title={tx("显示用法结果")}
                   aria-label={tx("显示用法结果")}
                   aria-controls="workspace-run-dock"

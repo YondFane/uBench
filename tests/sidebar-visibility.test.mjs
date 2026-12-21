@@ -227,7 +227,6 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     assert.equal(content().hidden, false);
     for (const name of [
       "Projects and sessions",
-      "All",
       "SSH connections",
       "Redis connections",
       "Database connections",
@@ -261,8 +260,19 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       document.querySelector(rail("Global configuration")).getAttribute("aria-pressed"),
       "true",
     );
-    await click(rail("All"));
-    checkCategory("All", true);
+    await click(rail("Projects and sessions"));
+    checkCategory("Projects and sessions", true);
+    const current = '.sidebar-project-scope [title="Current workspace"]';
+    await click(current);
+    await click(rail("SSH connections"));
+    await click(rail("Projects and sessions"));
+    assert.equal(document.querySelector(current).getAttribute("aria-pressed"), "true");
+    await click('.sidebar-project-scope [title="All workspaces"]');
+    await click(rail("Projects and sessions"));
+    checkCategory("Projects and sessions", false);
+    await click(rail("Projects and sessions"));
+    checkCategory("Projects and sessions", true);
+    assert.equal(document.querySelector(current).getAttribute("aria-pressed"), "false");
     assert.equal(width(), 180);
     assert.equal(localStorage.getItem(workspaceKey), savedWorkspace);
     assert.equal(

@@ -337,7 +337,9 @@ test("sidebar lookup work is linear and activity updates reuse ordering without 
   workspace = { ...workspace, selectedWorkspace: "other" };
   await render();
   assert.equal(names().length, count);
-  await act(async () => document.querySelector('[aria-label="Projects and sessions"]').click());
+  await act(async () =>
+    document.querySelector('.sidebar-project-scope [title="Current workspace"]').click(),
+  );
   assert.deepEqual(names(), []);
 
   const source = emptyWorkspace();

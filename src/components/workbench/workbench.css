@@ -585,7 +585,16 @@
   gap: 4px;
   padding: 7px 2px;
 }
-.wb-develop .app-shell > .inspector-switcher .toolbar-icon-button {
+.wb-develop .sidebar-rail-items,
+.wb-develop .sidebar-rail-footer {
+  gap: 4px;
+}
+.wb-develop .sidebar-rail button[data-caption] :is(.toolbar-icon, .sidebar-icon) {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+.wb-develop .app-shell :is(.sidebar-rail, .inspector-switcher) button[data-caption] {
   width: 37px;
   height: 36px;
   padding: 4px;
@@ -726,23 +735,26 @@
     display: none;
   }
 }
-@media (min-height: 640px) {
-  :root[lang="zh-Hans"] .wb-develop .app-shell > .inspector-switcher .toolbar-icon-button {
-    height: clamp(43px, 5.8vh, 53px);
-    gap: 4px;
-  }
-  :root[lang="zh-Hans"]
-    .wb-develop
-    .app-shell
-    > .inspector-switcher
-    .toolbar-icon-button[data-caption]::after {
-    content: attr(data-caption);
-    font-size: 10px;
-    line-height: 13px;
-    letter-spacing: -0.2px;
-    max-width: 38px;
-    white-space: nowrap;
-  }
+:root[lang="zh-Hans"]
+  .wb-develop
+  .app-shell
+  :is(.sidebar-rail, .inspector-switcher)
+  button[data-caption] {
+  height: clamp(38px, 5.8vh, 53px);
+  padding-block: 2px;
+  gap: 4px;
+}
+:root[lang="zh-Hans"]
+  .wb-develop
+  .app-shell
+  :is(.sidebar-rail, .inspector-switcher)
+  button[data-caption]::after {
+  content: attr(data-caption);
+  font-size: 10px;
+  line-height: 13px;
+  letter-spacing: -0.2px;
+  max-width: 38px;
+  white-space: nowrap;
 }
 @media (max-height: 580px) {
   .wb-quick {
@@ -752,7 +764,7 @@
   .wb-quick button small {
     display: none;
   }
-  .wb-develop .app-shell > .inspector-switcher .toolbar-icon-button {
+  .wb-develop .app-shell :is(.sidebar-rail, .inspector-switcher) button[data-caption] {
     height: 29px;
   }
 }

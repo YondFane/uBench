@@ -168,7 +168,7 @@ test("sidebar activity rings follow open sessions and successful connections ins
       connection("Database connected").parentElement.getAttribute("aria-description"),
       "Connected",
     );
-    await navigate("All");
+    await navigate("Projects and sessions");
     await act(async () => folder("Active project").parentElement.click());
     assert.equal(active(folder("Active project")), true);
     assert.equal(JSON.stringify(workspace), original);
@@ -190,7 +190,7 @@ test("sidebar activity rings follow open sessions and successful connections ins
       connection("Database connected").parentElement.hasAttribute("aria-description"),
       false,
     );
-    await navigate("All");
+    await navigate("Projects and sessions");
     await act(async () => setUiLanguage("zh-Hans"));
     assert.equal(
       folder("Active project").parentElement.getAttribute("aria-description"),
@@ -209,7 +209,9 @@ test("sidebar activity rings follow open sessions and successful connections ins
     });
     await render();
     assert.equal(active(folder("Active project")), true);
-    await navigate("项目与会话");
+    await act(async () =>
+      document.querySelector('.sidebar-project-scope [title="当前工作区"]').click(),
+    );
     assert.equal(document.querySelector("[data-resource-active]"), null);
     for (const [label, name] of [
       ["SSH 连接", "Open SSH"],

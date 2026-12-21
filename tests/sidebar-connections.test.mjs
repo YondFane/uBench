@@ -135,7 +135,7 @@ test("sidebar folding and add actions retain active data regardless of legacy vi
       section("Database").querySelector('button[aria-label="Database components"]'),
       null,
     );
-    await navigate("All");
+    await navigate("Projects and sessions");
     for (const name of categories) assert.equal(section(name), null);
     assert.equal(
       document

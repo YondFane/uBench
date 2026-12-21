@@ -161,7 +161,7 @@ test("active project trees move between sections without duplicating pinned chil
       document.querySelector(`[data-workspace-group="${local}"] [data-project-id="z"]`),
       null,
     );
-    await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
+    await click(document.querySelector('.sidebar-project-scope [title="Current workspace"]'));
     for (const name of ["shell", "agent", "wt", "loose", "chat"]) {
       const label = [...document.querySelectorAll(".session-row > .row-label")].find(
         (button) => button.textContent.trim() === name || button.title.endsWith(` / ${name}`),
@@ -384,7 +384,7 @@ test("active project trees move between sections without duplicating pinned chil
     );
     providerKey++;
     await render();
-    await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
+    await click(document.querySelector('.sidebar-project-scope [title="Current workspace"]'));
     assert.deepEqual(names(), ["Alpha", "Zulu"]);
     await click(toggle("Zulu"));
     await render();
@@ -429,7 +429,7 @@ test("active project trees move between sections without duplicating pinned chil
     workspace = { ...workspace, selectedWorkspace: "other" };
     await render();
     assert.deepEqual(names(), ["Elsewhere", "Zulu"]);
-    await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+    await click(document.querySelector('.sidebar-project-scope [title="All workspaces"]'));
     assert.deepEqual(names(), ["Alpha", "Elsewhere", "Zulu"]);
     const otherWorkspace = document.querySelector('[data-workspace-group="other"]');
     assert.equal(otherWorkspace.querySelector("[data-project-id]"), null);
@@ -505,7 +505,7 @@ test("active project trees move between sections without duplicating pinned chil
       await render();
       assert.deepEqual(taskNames(), ["Java · compile Java"]);
       assert.match(document.querySelector('section[aria-label="Pinned"]').textContent, /toolkits/);
-      await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
+      await click(document.querySelector('.sidebar-project-scope [title="Current workspace"]'));
       assert.deepEqual(names(), [project.name]);
       assert.equal(document.querySelectorAll('[data-project-id="toolkits"]').length, 1);
       assert.equal(toggle(worktree.name).getAttribute("aria-expanded"), "true");
@@ -516,10 +516,10 @@ test("active project trees move between sections without duplicating pinned chil
       await render();
       assert.equal(section(), null);
       assert.equal(projectRow(project.id), null);
-      await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+      await click(document.querySelector('.sidebar-project-scope [title="All workspaces"]'));
       assert.equal(workspaceProject(), null);
       assert.match(document.querySelector('section[aria-label="Pinned"]').textContent, /toolkits/);
-      await click(document.querySelector('.sidebar-rail [aria-label="Projects and sessions"]'));
+      await click(document.querySelector('.sidebar-project-scope [title="Current workspace"]'));
       runTasks = runTasks.map((item) => ({ ...item, running: false }));
       await render();
       assert.equal(section(), null);
@@ -531,7 +531,7 @@ test("active project trees move between sections without duplicating pinned chil
         "false",
       );
       assert.equal(document.querySelector(".run-status"), null);
-      await click(document.querySelector('.sidebar-rail [aria-label="All"]'));
+      await click(document.querySelector('.sidebar-project-scope [title="All workspaces"]'));
       assert.ok(workspaceProject());
       assert.equal(section(), null);
     });

@@ -156,8 +156,9 @@ test("welcome connection actions follow visibility and open the existing dialogs
       names,
     );
     const rail = Array.from(document.querySelectorAll(".sidebar-rail-items button"));
-    assert.equal(rail.length, 8);
-    assert.equal(rail[2].querySelector(".icon-structure")?.localName, "svg");
+    assert.equal(rail.length, 7);
+    assert.ok(rail[0].querySelector(".icon-folder"));
+    assert.equal(rail[1].querySelector(".icon-structure")?.localName, "svg");
     assert.equal(rail.at(-1).querySelector(".icon-agentConfig")?.localName, "svg");
     assert.equal(rail.at(-2).querySelector(".icon-notebook")?.localName, "svg");
     assert.equal(rail.at(-3).querySelector(".icon-sqlDatabase")?.localName, "svg");
@@ -166,6 +167,14 @@ test("welcome connection actions follow visibility and open the existing dialogs
     const saved = localStorage.getItem(workspaceKey);
     for (const language of ["en", "zh-Hans"]) {
       await act(async () => settings.save({ ...settings.settings, language }, false));
+      if (language === "zh-Hans") {
+        assert.deepEqual(
+          [...document.querySelectorAll(".sidebar-rail-items button")].map(
+            (item) => item.dataset.caption,
+          ),
+          ["项目", "结构", "SSH", "Redis", "数据库", "笔记", "配置"],
+        );
+      }
       const expected =
         language === "en" ? names : ["添加 SSH 连接", "添加 Redis 连接", "添加数据库连接"];
       assert.deepEqual(

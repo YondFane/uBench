@@ -4222,13 +4222,10 @@ select:focus-visible {
   inline-size: var(--workspace-bar-size);
   min-height: 0;
   gap: 12px;
-  padding: 12px 3px 8px;
+  padding: 7px 2px;
   overflow-y: auto;
   border-right: 1px solid var(--ui-border);
   background: color-mix(in srgb, var(--ui-sidebar) 80%, var(--ui-hover));
-}
-.platform-macos .sidebar-rail {
-  padding-top: 8px;
 }
 .sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] {
   border-right: 0;
@@ -4263,10 +4260,29 @@ select:focus-visible {
   width: 18px;
   height: 18px;
 }
-.sidebar-rail-logo {
-  width: 23px;
+.sidebar-project-scope {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: 0 2px 6px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--ui-hover);
+}
+.sidebar .sidebar-project-scope button {
+  flex: 1;
+  min-width: 0;
   height: 23px;
-  pointer-events: none;
+  font-size: 11px;
+  color: var(--ui-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar .sidebar-project-scope button[aria-pressed="true"] {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: 0 1px 2px #0002;
 }
 .sidebar .sidebar-rail-button[aria-pressed="true"]:not(:disabled) {
   background: var(--ui-selected);
@@ -4489,6 +4505,7 @@ select:focus-visible {
 }
 @container sidebar (max-width: 32px) {
   .sidebar-header,
+  .sidebar-project-scope,
   .project-list {
     visibility: hidden;
   }
@@ -7525,7 +7542,7 @@ button:hover:not(:disabled) > .close-icon > circle {
   display: flex;
   position: relative;
 }
-.sidebar-rail-footer .toolbar-icon-button[data-running]::after {
+.sidebar-rail-footer .toolbar-icon-button[data-running]::before {
   content: "";
   position: absolute;
   inset: 3px 3px auto auto;

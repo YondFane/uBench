@@ -209,7 +209,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
         [],
         `${tool} must stop reading when Database is visible`,
       );
-      await navigate("All");
+      await navigate("Projects and sessions");
       assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, true);
       assert.ok(shell().classList.contains("with-inspector"));
       assert.equal(
