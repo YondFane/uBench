@@ -326,6 +326,10 @@ function TopBar() {
   const { host, go, back, guide, page, edit } = useDesk();
   const { tasks, memories, calls } = useBook();
   const running = tasks.filter(isBusy).length;
+  const shortcut = host.mac ? "⌥ A" : "Alt+A";
+  const aiLabel = running
+    ? tx("AI 工作台") + " · " + tx("{n} 项运行中", { n: running })
+    : tx("AI 工作台");
   const waiting =
     tasks.some((t) => ["review", "failed", "passed", "paused"].includes(t.phase)) ||
     calls.some((c) => !c.success) ||
@@ -353,22 +357,20 @@ function TopBar() {
           type="button"
           aria-pressed={!host.active}
           aria-label={tx("开发工作台")}
-          title={tx("开发工作台")}
+          title={`${tx("开发工作台")} (${shortcut})`}
           onClick={back}
         >
           <Icon name="terminal" />
-          <span>{tx("开发工作台")}</span>
         </button>
         <button
           type="button"
           aria-pressed={host.active}
-          aria-label={tx("AI 工作台")}
-          title={tx("AI 工作台") + (host.mac ? " (⌥ A)" : " (Alt+A)")}
+          aria-label={aiLabel}
+          title={`${aiLabel} (${shortcut})`}
+          data-running={running || undefined}
           onClick={() => go(page)}
         >
           <Icon name="sparkle" />
-          <span>{tx("AI 工作台")}</span>
-          {running > 0 && <b>{running}</b>}
         </button>
       </div>
       <span className="wb-sep" />

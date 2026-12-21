@@ -665,6 +665,7 @@ async function parallel(options) {
     return logs.length === 3 && logs.every((el) => el.textContent.includes("BATCH_READY"));
   });
   await shot("19-parallel-running");
+  checkModeSwitch(true, 3);
   await press("暂停全部", ".wb-head");
   await press("暂停全部");
   const paused = await wait(async () => {
@@ -672,6 +673,7 @@ async function parallel(options) {
     if (saved.tasks.length === 3 && saved.tasks.every((t) => t.phase === "paused"))
       return saved.tasks;
   });
+  checkModeSwitch(true, 0);
   await press("继续全部", ".wb-head");
   await wait(".wb-sheet[open] .wb-check input");
   const prompts = [...document.querySelectorAll(".wb-sheet[open] .wb-plan pre")];
@@ -2636,6 +2638,25 @@ async function routes() {
   await wait(".wb-overview");
   await shot("route-return");
 }
+function checkModeSwitch(ai, running) {
+  const group = document.querySelector(".wb-switch");
+  const [dev, assistant] = group.querySelectorAll("button");
+  const count = running ? " · " + tx("{n} 项运行中", { n: running }) : "";
+  const shortcut = group.closest(".dual-workbench").dataset.os === "macos" ? "⌥ A" : "Alt+A";
+  check(group.offsetWidth === 70 && group.offsetHeight === 32, "Workbenches changed size");
+  check(!group.textContent.trim(), "Unexpected workbench switch text");
+  for (const [button, label, active] of [
+    [dev, tx("开发工作台"), !ai],
+    [assistant, tx("AI 工作台") + count, ai],
+  ]) {
+    check(button.getAttribute("aria-pressed") === String(active), "Wrong workbench selected");
+    check(button.getAttribute("aria-label") === label, "Missing workbench label");
+    check(button.title === `${label} (${shortcut})`, "Wrong workbench tooltip");
+  }
+  const dot = getComputedStyle(assistant, "::after");
+  check((dot.width === "5px" && dot.content !== "none") === !!running, "Wrong AI activity dot");
+}
+
 async function titlebar(options) {
   const top = document.querySelector(".wb-top");
   const foot = document.querySelector(".wb-foot");
@@ -2644,6 +2665,7 @@ async function titlebar(options) {
     if (mode === "tasks") await ai("tasks");
     const root = top.closest(".dual-workbench");
     check(root.dataset.os === options.titlebar, "Missing title bar layout");
+    checkModeSwitch(mode === "tasks", 0);
     const controls = [...document.querySelectorAll(".windows-window-controls button")];
     check(controls.length === (windows ? 3 : 0), "Window controls duplicated");
     if (!windows)
