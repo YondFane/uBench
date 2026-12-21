@@ -211,11 +211,12 @@ fn candidate(
         return Err(MANUAL.into());
     }
     let entries: Vec<_> = items.by_ref().take_while(|s| !s.is_empty()).collect();
-    if entries.is_empty() || entries.len() % 3 != 0 || entries.len() > 48 {
+    let (groups, remainder) = entries.as_chunks::<3>();
+    if groups.is_empty() || !remainder.is_empty() || groups.len() > 16 {
         return Err(MANUAL.into());
     }
     let mut paths = vec![];
-    for group in entries.chunks_exact(3) {
+    for group in groups {
         let mut path = None;
         for (i, item) in group.iter().enumerate() {
             let (meta, file) = item.split_once('\t').ok_or(MANUAL)?;
