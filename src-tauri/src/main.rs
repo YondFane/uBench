@@ -459,6 +459,7 @@ fn main() {
             workbench::resources::workbench_resources,
             workbench::mcp::workbench_mcp,
             workbench::delivery::workbench_delivery,
+            workbench::codex::workbench_codex_models,
             workbench::jobs::workbench_run,
             workbench::jobs::workbench_cancel,
             workbench::data::workbench_read,

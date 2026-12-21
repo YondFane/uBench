@@ -1,3 +1,4 @@
+import { FailureOutput } from "./CodexFields";
 import { useEffect, useState, lazy, Suspense } from "react";
 import { tx, localizeMessage } from "../../lib/i18n";
 import { isBusy, isFinished } from "../../lib/workbench/context";
@@ -122,13 +123,16 @@ export function TaskResult({ task, view }: { task: Task; view: View }) {
           {localizeMessage(note)}
         </div>
       )}
-      <div className="wb-result-text">
-        {result?.summary ||
-          task.summary ||
-          (!task.path || (task.phase === "review" && !task.result)
-            ? task.goal
-            : tx("Agent 没有输出，请检查命令行配置。"))}
-      </div>
+      {task.failureLog && <FailureOutput log={task.failureLog} />}
+      {(!task.failureLog || task.summary !== note) && (
+        <div className="wb-result-text">
+          {result?.summary ||
+            task.summary ||
+            (task.failureLog || !task.path || (task.phase === "review" && !task.result)
+              ? task.goal
+              : tx("Agent 没有输出，请检查命令行配置。"))}
+        </div>
+      )}
       {task.plan && (
         <details>
           <summary>{tx("开发计划")}</summary>

@@ -29,6 +29,7 @@ export const transport: Transport = {
     output.onmessage = report;
     return invoke<Outcome>("workbench_run", { job, output });
   },
+  codexModels: (id) => invoke("workbench_codex_models", { id }),
   async cancel(id) {
     await invoke("workbench_cancel", { id });
   },

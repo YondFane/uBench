@@ -1,4 +1,4 @@
-use super::{background, id, project, storage, Result};
+use super::{background, codex, id, project, storage, Result};
 use crate::git::automation::job_directory;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -170,10 +170,12 @@ enum Job {
     Agent {
         agent: String,
         prompt: String,
+        codex: Option<codex::Options>,
     },
     Consult {
         agent: String,
         prompt: String,
+        codex: Option<codex::Options>,
     },
     Check {
         program: String,
@@ -196,6 +198,7 @@ pub(crate) struct Outcome {
     cancelled: bool,
     pub(crate) timed_out: bool,
     truncated: bool,
+    stdout_incomplete: bool,
     elapsed_ms: u64,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
@@ -236,14 +239,8 @@ pub(crate) fn safe_command(program: &Path, arguments: &[String]) -> Result<Comma
 
 fn agent_args(agent: &str, reading: bool) -> &'static [&'static str] {
     match agent {
-        "codex" if reading => &[
-            "exec",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "-",
-        ],
-        "codex" => &["exec", "--sandbox", "workspace-write", "-"],
+        "codex" if reading => &["exec", "--skip-git-repo-check", "--sandbox", "read-only"],
+        "codex" => &["exec", "--sandbox", "workspace-write"],
         "claude" if reading => &["--print", "--output-format", "text", "--tools", ""],
         "claude" => &[
             "--print",
@@ -261,13 +258,27 @@ fn agent_args(agent: &str, reading: bool) -> &'static [&'static str] {
     }
 }
 
-fn agent_command(config: &Path, agent: &str, prompt: &str, reading: bool) -> Result<Command> {
+fn agent_command(
+    config: &Path,
+    agent: &str,
+    prompt: &str,
+    reading: bool,
+    options: Option<&codex::Options>,
+) -> Result<Command> {
     if prompt.trim().is_empty() || prompt.len() > 128 * 1024 || prompt.contains('\0') {
         return Err("任务描述为空或超过 128 KiB。".into());
     }
     let (exe, mut args) =
         utermd_local::agents::resolve(config, agent).map_err(|e| e.to_string())?;
     args.extend(agent_args(agent, reading).iter().map(|s| s.to_string()));
+    if agent == "codex" {
+        if let Some(options) = options {
+            codex::configure(&mut args, options)?;
+        }
+        args.push("-".into());
+    } else if options.is_some() {
+        return Err("请检查任务和 Agent 状态。".into());
+    }
     safe_command(&exe, &args)
 }
 
@@ -405,6 +416,7 @@ pub(crate) fn execute(
                 cancelled: true,
                 timed_out: false,
                 truncated: false,
+                stdout_incomplete: false,
                 elapsed_ms: start.elapsed().as_millis() as u64,
                 stdout: String::new(),
                 stderr: String::new(),
@@ -490,6 +502,7 @@ pub(crate) fn execute(
         cancelled,
         timed_out,
         truncated: out.truncated || err.truncated || !disconnected || pipe_error.is_some(),
+        stdout_incomplete: out.truncated || !disconnected || pipe_error.is_some(),
         elapsed_ms,
         stdout: out.text(),
         stderr: err.text(),
@@ -506,22 +519,30 @@ fn run(
     let mut scratch = None;
     let (mut command, data) = match &job.command {
         Job::Check { program, arguments } => (verification(program, arguments)?, vec![]),
-        Job::Agent { agent, prompt } => {
+        Job::Agent {
+            agent,
+            prompt,
+            codex,
+        } => {
             if job.task.is_none() {
                 return Err("开发任务需要独立工作目录。".into());
             }
             (
-                agent_command(config, agent, prompt, false)?,
+                agent_command(config, agent, prompt, false, codex.as_ref())?,
                 prompt.as_bytes().to_vec(),
             )
         }
-        Job::Consult { agent, prompt } => {
+        Job::Consult {
+            agent,
+            prompt,
+            codex,
+        } => {
             if job.task.is_some() {
                 return Err("分析任务不接受工作目录。".into());
             }
             scratch = Some(tempfile::tempdir().map_err(|err| err.to_string())?);
             (
-                agent_command(config, agent, prompt, true)?,
+                agent_command(config, agent, prompt, true, codex.as_ref())?,
                 prompt.as_bytes().to_vec(),
             )
         }
@@ -763,6 +784,7 @@ mod tests {
             timeout_seconds: 5,
             command: Job::Consult {
                 agent: "reader".into(),
+                codex: None,
                 prompt: input.into(),
             },
         };

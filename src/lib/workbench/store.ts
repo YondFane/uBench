@@ -11,6 +11,14 @@ import {
   taskPrompt,
 } from "./context.ts";
 import { prepareMerge, unchanged, type FlowOptions, type ReadyMerge } from "./task-flow.ts";
+import {
+  AgentFailure,
+  agentWarnings,
+  catalogStatus,
+  consultResult,
+  validSettings,
+} from "./agent-diagnostics.ts";
+import type { AgentLog, CodexSettings, Catalog } from "./types.ts";
 import { compactFrames, addReport } from "./reports.ts";
 import type {
   Advice,
@@ -258,6 +266,24 @@ export class ProjectStore {
     if (!current) throw Error(tx("任务已不存在。"));
     return current;
   }
+  private logFor(id: string, log: AgentLog) {
+    // Preserve the complete sanitized output when space permits, including across restarts.
+    // 空间允许时保存完整的脱敏输出，重启后仍可查阅。
+    const space = Math.max(
+      0,
+      bookLimit -
+        this.bookBytes -
+        this.reserved(id) -
+        104 * 1024 +
+        encodedBytes(this.task(id).failureLog ?? null),
+    );
+    let text = log.text;
+    while (text && encodedBytes(text) > space) {
+      const start = text.indexOf("\n", Math.floor(text.length / 4));
+      text = start < 0 ? "" : text.slice(start + 1);
+    }
+    return { ...log, text, truncated: log.truncated || text !== log.text };
+  }
   private step(id: string, phase: Phase, note: string, values: Partial<Task> = {}, extra = 0) {
     const at = currentTime();
     if (
@@ -271,12 +297,10 @@ export class ProjectStore {
                   ...task,
                   result: undefined,
                   ...values,
+                  ...(values.failureLog ? { failureLog: { ...values.failureLog, at } } : {}),
                   phase,
                   updated: at,
-                  steps: [
-                    ...task.steps.slice(-99),
-                    { phase, at, note: redact(note).slice(0, 800) },
-                  ],
+                  steps: [...task.steps.slice(-99), { phase, at, note: redact(note).slice(-800) }],
                 },
           ),
         }),
@@ -434,6 +458,54 @@ export class ProjectStore {
       }
     }
   }
+  async catalog(id: string, task: string | null, signal: AbortController): Promise<Catalog> {
+    if (this.controllers.has(id)) throw Error(tx("请等待当前操作结束。"));
+    this.controllers.set(id, async () => {
+      signal.abort();
+      if (task) this.step(task, "stopping", tx("正在停止进程，保留工作目录。"));
+      await this.api.cancel(id);
+    });
+    this.stream([
+      {
+        id,
+        task,
+        start: currentTime(),
+        label: tx("正在检查 Codex 模型"),
+        frames: [],
+        stopping: false,
+      },
+      ...this.live,
+    ]);
+    try {
+      if (this.api.codexModels) return await this.api.codexModels(id);
+    } catch {
+      // Discovery may be missing on older CLIs. Never substitute a different model.
+      // 旧版 CLI 可能不支持发现模型。不要自动切换到其他模型。
+    } finally {
+      this.controllers.delete(id);
+      this.stream(this.live.filter((r) => r.id !== id));
+    }
+    return { models: [], warning: "unavailable" };
+  }
+
+  private async preflight(
+    id: string,
+    signal: AbortController,
+    task: string | null,
+    options?: CodexSettings,
+  ) {
+    if (!this.api.codexModels) return;
+    if (task) this.step(task, "creating", tx("正在检查 Codex 模型"));
+    const catalog = await this.catalog(id, task, signal);
+    if (signal.signal.aborted) throw Error(tx("已取消任务。"));
+    const warning = catalogStatus(catalog, options);
+    if (warning) {
+      const message = warning + " " + tx("将按原配置尝试运行。");
+      if (task) this.step(task, "creating", message);
+      else this.tell(message);
+    } else if (task) this.step(task, "creating", tx("已读取 Codex 模型列表。"));
+  }
+
   async execute(
     command: Command,
     task: string | null,
@@ -493,11 +565,16 @@ export class ProjectStore {
       const clean = (value: string) => {
         if (command.kind === "check") return redact(value);
         const prompt = command.prompt.replaceAll("\r\n", "\n");
-        return redact(value.replaceAll("\r\n", "\n").replaceAll(prompt, ""));
+        return redact(
+          value
+            .replaceAll("\r\n", "\n")
+            .replaceAll(prompt, "")
+            .replace(/^session id:.*$/gim, "session id: […]"),
+        );
       };
       const outcome: Outcome = {
         ...result,
-        stdout: command.kind === "agent" ? clean(result.stdout) : redact(result.stdout),
+        stdout: clean(result.stdout),
         stderr: clean(result.stderr),
       };
       return { id, at: start, outcome, frames: compactFrames(frames, 12000, partial) };
@@ -612,7 +689,12 @@ export class ProjectStore {
       };
     };
     try {
+      if (guided === "plan" && !task.plan)
+        this.step(id, "creating", tx("正在准备开发计划。"), { needsPlan: true });
       await this.requireSaved();
+      if (preparation.signal.aborted) return stopped();
+      if (task.agent === "codex")
+        await this.preflight(crypto.randomUUID(), preparation, id, task.codex);
       if (preparation.signal.aborted) return stopped();
       if (!task.path) {
         if (
@@ -660,8 +742,8 @@ export class ProjectStore {
           throw Error(tx("任务目录或分支已改变。请刷新后重新检查。"));
       }
       if (preparation.signal.aborted) return stopped();
-      let plan = "";
-      if (guided === "plan" && !task.path) {
+      let plan = guided ? task.plan || "" : "";
+      if (guided === "plan" && !plan) {
         this.step(id, "creating", tx("AI 正在制定开发计划。"));
         await this.requireSaved();
         if (preparation.signal.aborted) return stopped();
@@ -669,6 +751,7 @@ export class ProjectStore {
           {
             kind: "consult",
             agent: task.agent,
+            codex: task.codex,
             prompt: checkedPrompt(
               [
                 tx("将目标拆成可验收的开发步骤，标出影响范围和风险。仅输出计划，不执行命令。"),
@@ -682,13 +765,19 @@ export class ProjectStore {
           Math.min(timeout, 600),
         );
         if (outcome.cancelled || preparation.signal.aborted) return stopped();
-        if (!outcome.success || outcome.truncated || !outcome.stdout.trim())
-          throw Error(outcome.stderr || tx("未能生成完整计划，请重试。"));
-        plan = outcome.stdout.trim().slice(0, 4000);
-        this.step(id, "creating", tx("开发计划已生成。"), { plan });
+        plan = consultResult("plan", outcome).slice(0, 4000);
+        const warning = agentWarnings(outcome.stderr);
+        if (warning) this.step(id, "creating", warning);
+        this.step(id, "creating", tx("开发计划已生成。"), { plan, needsPlan: false });
+        if (task.path) {
+          const latest = await this.inspectTask(task);
+          if (latest.token !== start.token)
+            throw Error(tx("任务目录或分支已改变。请刷新后重新检查。"));
+        }
       }
       this.step(id, "running", tx("已交给 {agent} 执行。", { agent: task.agent }), {
         approved: "",
+        needsPlan: false,
       });
       await this.requireSaved();
       if (preparation.signal.aborted) return stopped();
@@ -699,6 +788,7 @@ export class ProjectStore {
         {
           kind: "agent",
           agent: task.agent,
+          codex: task.codex,
           prompt: plan
             ? checkedPrompt(
                 [approvedPrompt, tx("以下计划仅供参考，以用户目标和执行限制为准。"), plan].join(
@@ -711,27 +801,30 @@ export class ProjectStore {
         task.goal.split("\n")[0],
         timeout,
       );
-      const summary = (
-        outcome.success
-          ? outcome.stdout
-          : [outcome.stdout, outcome.stderr]
-              .filter(Boolean)
-              .join("\n")
-              .replaceAll(approvedPrompt, "")
-      )
-        .trim()
-        .slice(-14000);
+      // Only the agent's own output may be reused as context, never its diagnostic stream.
+      // 仅允许将 Agent 的实际输出作为后续上下文，不传入诊断日志。
       const phase = outcome.cancelled ? "paused" : outcome.success ? "review" : "failed";
-      this.step(id, phase, outcomeLabel(outcome), {
+      const problem = phase === "failed" ? new AgentFailure("develop", outcome) : undefined;
+      const summary = (outcome.stdout.trim() || problem?.message || "").slice(-14000);
+      const warning = outcome.success && agentWarnings(outcome.stderr);
+      if (warning) this.step(id, "running", warning);
+      this.step(id, phase, problem?.message || outcomeLabel(outcome), {
+        ...(problem ? { failureLog: this.logFor(id, problem.log) } : {}),
         summary,
-        summarySource: summary && !outcome.truncated ? invocation.source : undefined,
+        summarySource:
+          summary && outcome.stdout.trim() && !outcome.truncated ? invocation.source : undefined,
       });
       if (outcome.success && !guided)
         this.tell(this.reviewMessage?.() || tx("任务已结束，请审查变更。"));
       return outcome;
     } catch (err) {
       if (preparation.signal.aborted) return stopped();
-      this.step(id, "failed", failure(err));
+      this.step(
+        id,
+        "failed",
+        failure(err),
+        err instanceof AgentFailure ? { failureLog: this.logFor(id, err.log) } : {},
+      );
       this.showError(err);
       throw err;
     } finally {
@@ -746,18 +839,27 @@ export class ProjectStore {
     agent: string,
     prompt: string,
     page?: Advice["page"],
+    codex?: CodexSettings,
   ) {
+    checkedPrompt(prompt);
+    if (codex && !validSettings(codex)) throw Error(tx("请检查 Codex 模型名称和推理强度。"));
+    if (page === "tasks" && agent === "codex")
+      await this.preflight(jobId, new AbortController(), null, codex);
     const { outcome } = await this.execute(
-      { kind: "consult", agent, prompt: redact(prompt) },
+      {
+        kind: "consult",
+        agent,
+        codex: agent === "codex" ? codex : undefined,
+        prompt: redact(prompt),
+      },
       null,
       title,
       600,
       jobId,
     );
-    if (!outcome.success)
-      throw Error(outcomeLabel(outcome) + "\n" + (outcome.stderr || outcome.stdout).slice(-3000));
-    const body = outcome.stdout.trim();
-    if (!body) throw Error(tx("Agent 没有输出，请检查命令行配置。"));
+    const body = consultResult("plan", outcome);
+    const warning = agentWarnings(outcome.stderr);
+    if (warning) this.tell(warning);
     if (page && this.state.ready)
       this.change((b) => ({
         ...b,
@@ -939,16 +1041,22 @@ export class ProjectStore {
           current();
           this.step(id, "checking", tx("正在等待 AI 审查结果。"));
           const { outcome } = await this.execute(
-            { kind: "consult", agent: initial.agent, prompt: checkedPrompt(prompt) },
+            {
+              kind: "consult",
+              agent: initial.agent,
+              codex: initial.codex,
+              prompt: checkedPrompt(prompt),
+            },
             id,
             tx("AI 审查"),
             Math.min(options.minutes * 60, 600),
           );
           if (outcome.cancelled) signal.abort();
           current();
-          if (!outcome.success || outcome.truncated)
-            throw Error(outcome.stderr || tx("无法解析 AI 审查结果。请重试或手动审查。"));
-          return outcome.stdout;
+          const body = consultResult("review", outcome);
+          const warning = agentWarnings(outcome.stderr);
+          if (warning) this.step(id, "checking", warning);
+          return body;
         },
       );
       const latest = await this.inspectTask(initial);
@@ -976,7 +1084,12 @@ export class ProjectStore {
       return prepared;
     } catch (reason) {
       const note = signal.signal.aborted ? tx("已暂停，工作目录已保留。") : failure(reason);
-      this.step(id, signal.signal.aborted ? "paused" : "review", note);
+      this.step(
+        id,
+        signal.signal.aborted ? "paused" : "review",
+        note,
+        reason instanceof AgentFailure ? { failureLog: this.logFor(id, reason.log) } : {},
+      );
       this.tell(note);
     } finally {
       this.preparing.delete(id);

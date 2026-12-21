@@ -539,6 +539,7 @@ def run(args):
                     "tasks",
                     "smart",
                     "checkout",
+                    "diagnostics",
                     "integration",
                     "relaunch",
                     "conflicts",

@@ -1,3 +1,4 @@
+import { validSettings } from "./agent-diagnostics.ts";
 import { parse, stringify } from "lossless-json";
 import { tx } from "../i18n.ts";
 import type {
@@ -158,13 +159,37 @@ export function scopedContext(entries: Memory[], agent: string) {
 
 // Only editable plan fields may cross the boundary into a saved task.
 // 编辑计划时只能带入允许修改的字段。
-export function prepareSeed({ agent, goal, origin, context, branch, group, parent }: Seed): Seed {
+export function prepareSeed({
+  agent,
+  codex,
+  goal,
+  origin,
+  context,
+  branch,
+  group,
+  parent,
+}: Seed): Seed {
   const title = redact(goal.trim()),
     notes = redact(context);
   if (!title) throw Error(tx("请填写任务目标。"));
   if (title.length > 12000) throw Error(tx("任务目标和计划共限 12000 个字符，请精简内容。"));
   if (notes.length > 24000) throw Error(tx("参考上下文限 24000 个字符，请精简内容。"));
-  return { agent, goal: title, origin, context: notes, branch, group, parent };
+  if (agent !== "codex") codex = undefined;
+  if (codex !== undefined && !validSettings(codex))
+    throw Error(tx("请检查 Codex 模型名称和推理强度。"));
+  return {
+    agent,
+    codex:
+      codex && (codex.model || codex.effort)
+        ? { model: codex.model, effort: codex.effort }
+        : undefined,
+    goal: title,
+    origin,
+    context: notes,
+    branch,
+    group,
+    parent,
+  };
 }
 export function taskPrompt(seed: Seed, notes: string, resume: string) {
   const content = [

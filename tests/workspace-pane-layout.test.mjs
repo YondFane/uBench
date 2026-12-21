@@ -264,6 +264,10 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     const scope = (title) => document.querySelector(`.sidebar-project-scope [title="${title}"]`);
     assert.equal(railButton("All"), null);
     assert.equal(document.querySelector(".sidebar-rail img"), null);
+    assert.doesNotMatch(
+      document.querySelector(".project-list").textContent,
+      /Connections & data|Personal tools/,
+    );
     assert.ok(document.querySelector(".wb-brand img"));
     assert.ok(document.querySelector(".wb-global-settings .toolbar-icon-settings"));
     assert.equal(railButton("Projects and sessions").getAttribute("aria-pressed"), "true");
@@ -758,11 +762,24 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(document.querySelector(".wb-foot .wb-launch"));
     assert.equal(railButton("All"), null);
     assert.equal(document.querySelector(".sidebar-rail img"), null);
+    assert.doesNotMatch(
+      document.querySelector(".project-list").textContent,
+      /Connections & data|Personal tools/,
+    );
     assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
     assert.equal(controls.querySelectorAll("[data-tauri-drag-region]").length, 0);
 
+    // Background SSH refreshes may finish between a window action and its assertion.
+    // 窗口操作到断言之间，后台 SSH 刷新可能完成。
+    const windowStart = calls.length;
+    const windowActions = () =>
+      calls
+        .slice(windowStart)
+        .filter((name) =>
+          /^(?:plugin:window\|(?:minimize|toggle_maximize|close)|windows_system_menu)$/.test(name),
+        );
     await click(windowButton("Minimize"));
-    assert.equal(calls.at(-1), "plugin:window|minimize");
+    assert.deepEqual(windowActions(), ["plugin:window|minimize"]);
     const maximize = windowButton("Maximize");
     maximize.focus();
     await click(maximize);
@@ -780,10 +797,15 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     });
     await act(async () => maximize.dispatchEvent(systemMenu));
     assert.equal(systemMenu.defaultPrevented, true);
-    assert.equal(calls.at(-1), "windows_system_menu");
+    assert.equal(windowActions().at(-1), "windows_system_menu");
     assert.equal(calls.filter((name) => name === "windows_system_menu").length, 1);
     await click(windowButton("Close Window"));
-    assert.equal(calls.at(-1), "plugin:window|close");
+    assert.deepEqual(windowActions(), [
+      "plugin:window|minimize",
+      "plugin:window|toggle_maximize",
+      "windows_system_menu",
+      "plugin:window|close",
+    ]);
   } finally {
     t.mock.timers.reset();
     if (root) await act(async () => root.unmount());

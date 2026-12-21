@@ -1,4 +1,58 @@
 export const workbenchMessages = {
+  "退出码 {code}": "Exit code {code}",
+  "用时 {seconds} 秒": "Elapsed {seconds}s",
+  "Codex · {model}": "Codex · {model}",
+  "请检查 Codex 模型名称。": "Check the Codex model name.",
+  "请检查 Codex 推理强度。": "Check the Codex reasoning effort.",
+  "请检查 Codex 模型名称和推理强度。": "Check the Codex model name and reasoning effort.",
+  "CLI 默认模型": "CLI default model",
+  "模型列表请求超时，请检查网络或代理。":
+    "The model list request timed out. Check the network or proxy.",
+  "模型列表需要授权，请运行 codex login status。":
+    "The model list requires authorization. Run codex login status.",
+  "模型列表刷新失败，请检查网络或代理。":
+    "Could not refresh the model list. Check the network or proxy.",
+  "无法读取模型列表，请检查 Codex 版本及启动参数。":
+    "Could not read the model list. Check your Codex version and launch arguments.",
+  "列表中没有 {model}，请核对名称和账号权限。":
+    "{model} is missing from the list. Check the name and account access.",
+  "当前模型未列出此推理强度，请检查选择。":
+    "This model does not list the selected effort. Check your selection.",
+  "模型列表或元数据不可用，Codex 仍返回了结果。":
+    "Model list or metadata unavailable. Codex still returned a result.",
+  "MCP 授权未完成，已保留本次结果。需要该工具时请运行 codex mcp list 检查。":
+    "MCP authorization is incomplete. The result was kept. Run codex mcp list if you need the tool.",
+  "运行超时，请检查连接或调整任务超时。":
+    "The run timed out. Check the connection or adjust the task timeout.",
+  "输出不完整，请精简任务后重试。": "Output was incomplete. Shorten the task and retry.",
+  "必需的 MCP 服务启动失败。请检查配置和授权后重试。":
+    "A required MCP service failed to start. Check its settings and authorization before retrying.",
+  "模型或推理强度不可用，请检查选择和账号权限。":
+    "Model or reasoning effort unavailable. Check your selection and account access.",
+  "模型服务授权失败，请检查 CLI 登录状态和账号权限。":
+    "Model service authorization failed. Check CLI sign-in and account access.",
+  "请求超时，请检查模型服务和代理。": "The request timed out. Check the model service and proxy.",
+  "网络连接失败，请检查网络、代理和模型服务地址。":
+    "Connection failed. Check your network, proxy and model service URL.",
+  "检测到 MCP 授权提示。请用 codex mcp list 核对服务，并检查日志末尾。":
+    "MCP requested authorization. Run codex mcp list to check the service and inspect the end of the log.",
+  "Agent 执行失败，请查看终端输出。": "The Agent failed. See Terminal output.",
+  "正在检查 Codex 模型": "Checking Codex models",
+  "将按原配置尝试运行。": "Trying the configured settings.",
+  "已读取 Codex 模型列表。": "Codex model list loaded.",
+  "正在准备开发计划。": "Preparing the development plan.",
+  "Codex 模型": "Codex model",
+  推理强度: "Reasoning effort",
+  "跟随 CLI": "CLI default",
+  检查模型: "Check models",
+  "已读取 {n} 个模型。列表可能来自缓存，实际权限以请求结果为准。":
+    "Loaded {n} models. The list may be cached. Access is confirmed when you send a request.",
+  "留空沿用 CLI 设置。检查只读取模型列表，不发送任务。":
+    "Leave blank to use CLI settings. Checking retrieves the model list without sending your task.",
+  最近一次失败日志: "Last failure log",
+  "日志超过保留上限或输出中断，仅显示已保存内容。":
+    "The log reached its limit or the output was interrupted. Showing the saved portion.",
+  重试原任务: "Retry task",
   修复并重试: "Recover and retry",
   正在检出项目文件: "Checking out project files",
   正在验证工作目录: "Verifying the worktree",
@@ -864,9 +918,6 @@ export const workbenchMessages = {
   "请先将弯引号改为直引号，再导出 PowerShell 命令。":
     "Replace curly apostrophes with straight apostrophes before exporting to PowerShell.",
   托管: "Hosting",
-  "生产环境连接 {n} 个": "{n} production connections",
-  连接与数据: "Connections & data",
-  个人工具: "Personal tools",
   工作区信息: "Workspace information",
   当前模式: "Current mode",
   系统: "System",

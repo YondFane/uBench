@@ -3,6 +3,7 @@
 测试标准输入、启动目录、Unicode 和进程取消。
 """
 
+import json
 import os
 import sys
 import time
@@ -10,6 +11,17 @@ from pathlib import Path
 
 if "--version" in sys.argv:
     print("workbench-qa 1")
+    sys.exit()
+if sys.argv[-2:] == ["debug", "models"]:
+    assert not sys.stdin.read()
+    # Real CLI catalogs can be much larger than a terminal stream's retained tail.
+    # 真实 CLI 的模型列表可能远大于终端流保留的尾部内容。
+    model = {
+        "slug": "qa-model",
+        "instructions": "fixture" * 40000,
+        "supported_reasoning_levels": [{"effort": "high"}],
+    }
+    print(json.dumps({"models": [model]}))
     sys.exit()
 prompt = sys.stdin.read()
 name = Path(sys.argv[0]).name
@@ -30,6 +42,28 @@ if (
         time.sleep(60)
     elif pending.read_text() != "changed before quit\n":
         sys.exit(3)
+if "QA_CODEX_RETRY" in prompt:
+    marker = Path(sys.argv[0]).resolve().parents[1] / "probe-failed"
+    assert sys.argv[sys.argv.index("--model") + 1] == "qa-model"
+    assert "model_reasoning_effort=high" in sys.argv
+    if not marker.exists():
+        assert "read-only" in sys.argv
+        marker.write_text("first")
+        print("failed to refresh available models: request timed out", file=sys.stderr)
+        print("ERROR rmcp::transport::worker AuthRequired mcp.notion.com", file=sys.stderr)
+        print(prompt, file=sys.stderr)
+        print("Authorization: Bearer QA_PRIVATE_VALUE", file=sys.stderr)
+        print("startup trace\n" * 150, file=sys.stderr)
+        print("ERROR: model_not_found QA_FINAL", file=sys.stderr)
+        sys.exit(7)
+    if "read-only" in sys.argv:
+        print("startup trace\n" * 21000, file=sys.stderr)
+        print("ERROR rmcp::transport::worker AuthRequired mcp.notion.com", file=sys.stderr)
+        print("QA_RETRY_PLAN")
+    else:
+        assert "QA_RETRY_PLAN" in prompt and "QA_FINAL" not in prompt
+        print("QA_RETRY_OK")
+    sys.exit()
 if "QA_ANALYSIS_ONLY" in prompt:
     print("Read-only analysis complete.")
     sys.exit()

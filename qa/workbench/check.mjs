@@ -141,6 +141,7 @@ async function main(options) {
       integration: tasks,
       smart,
       checkout,
+      diagnostics,
       codex: installedCli,
       opencode: installedCli,
       parallel,
@@ -315,6 +316,59 @@ async function savedTask(options, phase) {
   );
   await record({ phase, branch: task.branch, hasWorktree: !!task.path });
   return task;
+}
+async function diagnostics(options) {
+  await wait(".sidebar-project-scope");
+  check(!document.querySelector(".wb-sidebar-links"), "Duplicate project shortcuts");
+  await shot("40-projects");
+  await ai("tasks");
+  const compose = ".wb-page-tasks .wb-compose";
+  await input(compose + " select", "codex");
+  await press("高级设置", compose);
+  await press("检查模型");
+  await wait(() => document.querySelector(".wb-codex-row option[value='qa-model']"));
+  await input(".wb-codex-row input", "qa-model");
+  await input(".wb-codex-row select", "high");
+  await shot("41-codex-options");
+  await press("完成");
+  await input(compose + " textarea", "QA_CODEX_RETRY");
+  await press("开始开发", compose);
+  await press("授权并开始开发");
+  await wait(".wb-error-text", (el) => el.innerText.includes("QA_FINAL"), 20000);
+  const before = await wait(async () => {
+    const task = (await book(options))?.tasks[0];
+    return task?.phase === "failed" && task;
+  });
+  check(
+    before.failureLog?.code === 7 &&
+      before.failureLog.text.length > 800 &&
+      !before.failureLog.text.includes("QA_PRIVATE_VALUE") &&
+      !before.failureLog.text.includes("QA_CODEX_RETRY"),
+    "Unsafe or incomplete failure log",
+  );
+  await shot("42-failed");
+  await click(".wb-failure-log summary");
+  await wait(".wb-failure-log[open] pre", (el) => el.innerText.includes("QA_FINAL"));
+  await shot("42-log");
+  await press("终端输出", ".wb-task-info");
+  await wait(".wb-console", (el) => el.textContent.includes("QA_FINAL"));
+  await shot("43-terminal");
+  await press("重试原任务", ".wb-task-info");
+  await press("授权并开始开发");
+  await wait(".wb-result-text", (el) => el.textContent.includes("QA_RETRY_OK"), 20000);
+  const task = await wait(async () => {
+    const row = (await book(options))?.tasks[0];
+    return row?.result?.status === "unchanged" && row;
+  });
+  check(
+    task.id === before.id &&
+      task.branch === before.branch &&
+      task.path === before.path &&
+      task.plan === "QA_RETRY_PLAN" &&
+      task.failureLog.text === before.failureLog.text,
+    "Retry lost work or diagnostics",
+  );
+  await shot("44-retried");
 }
 async function checkout(options) {
   await ai("tasks");
@@ -2541,7 +2595,8 @@ async function fresh() {
   await wait(".local-session .terminal-status.running");
   const id = savedWorkspace().selectedSession;
   check(id && savedWorkspace().groups[0].terminals.length === 1, "Expected one first-run terminal");
-  await wait(".wb-sidebar-links");
+  await wait(".sidebar-project-scope");
+  check(!document.querySelector(".wb-sidebar-links"), "Project list contains duplicate tools");
   await shot("123-first");
   await guide("terminal");
   check(id === savedWorkspace().selectedSession, "Duplicate home shell");

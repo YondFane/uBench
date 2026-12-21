@@ -1,3 +1,10 @@
+import { CodexFields, FailureOutput } from "./CodexFields";
+import {
+  AgentFailure,
+  defaults,
+  modelLabel,
+  validSettings,
+} from "../../lib/workbench/agent-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { tx } from "../../lib/i18n";
 import { prepareSeed, checkedPrompt, taskSeed, redact } from "../../lib/workbench/context";
@@ -19,6 +26,7 @@ type Request = {
   target: string;
   head: string;
   dirty: number;
+  existingChanges: number;
   grant: string;
   options: FlowOptions;
   retry: boolean;
@@ -26,6 +34,8 @@ type Request = {
 
 export function useTaskFlow(clear: () => void) {
   const { host, store, select, agent, edit } = useDesk();
+  const [codex, setCodex] = useState(defaults);
+  const [planFailure, showFailure] = useState<AgentFailure>();
   const [options, configure] = useState(defaultFlow);
   const [settings, showSettings] = useState(false);
   const [confirmation, confirm] = useState<Request>();
@@ -71,8 +81,13 @@ export function useTaskFlow(clear: () => void) {
         store.prompt(seed, false, previous) !== prompt
       )
         throw Error(tx("上下文已改变。请重新确认。"));
+      if (previous?.failureLog) store.tell("");
       grant.current = request.grant;
-      if (previous && !request.retry && !store.revise(previous.id, seed, true))
+      if (
+        previous &&
+        (!request.retry || JSON.stringify(previous.codex) !== JSON.stringify(seed.codex)) &&
+        !store.revise(previous.id, seed, true)
+      )
         throw Error(tx("请检查任务和 Agent 状态。"));
       const job = previous ? store.task(previous.id) : store.drafts([seed], true)[0];
       select(job.id);
@@ -85,7 +100,7 @@ export function useTaskFlow(clear: () => void) {
             false,
             request.start,
             config.minutes * 60,
-            previous ? "execute" : "plan",
+            !previous || previous.needsPlan ? "plan" : "execute",
           );
           if (alive.current) latest.current.changed();
           if (!outcome.success || !enabled(seed.agent)) return;
@@ -124,7 +139,7 @@ export function useTaskFlow(clear: () => void) {
             ? ("auto" as const)
             : ("smart" as const),
       };
-      const key = JSON.stringify([store.directory, plan.agent, target, config]);
+      const key = JSON.stringify([store.directory, plan.agent, plan.codex, target, config]);
       const request: Request = {
         seed: plan,
         previous,
@@ -133,11 +148,17 @@ export function useTaskFlow(clear: () => void) {
         target,
         head: root.head,
         dirty: root.pending.length,
+        existingChanges: work?.pending.length ?? 0,
         grant: key,
         options: config,
         retry,
       };
-      if (grant.current === key && config.mode !== "auto" && !request.dirty) begin(request);
+      const failed =
+        previous &&
+        ((previous.phase === "failed" && previous.path) ||
+          (retry && previous.failureLog?.stage === "review"));
+      if (!failed && grant.current === key && config.mode !== "auto" && !request.dirty)
+        begin(request);
       else confirm(request);
     } catch (err) {
       store.showError(err);
@@ -150,7 +171,7 @@ export function useTaskFlow(clear: () => void) {
     const id = crypto.randomUUID();
     setPlanning(id);
     try {
-      const seed = prepareSeed(taskSeed(agent, "tasks", goal, context));
+      const seed = prepareSeed({ ...taskSeed(agent, "tasks", goal, context), codex });
       if (!enabled(agent)) throw Error(tx("请先在 Agent 管理中启用已安装的 CLI。"));
       const plan = await store.consult(
         id,
@@ -162,6 +183,7 @@ export function useTaskFlow(clear: () => void) {
           seed.context,
         ].join("\n\n"),
         "tasks",
+        seed.codex,
       );
       if (!alive.current) return;
       const draft = store.draft({ ...seed, goal: seed.goal + "\n\n" + redact(plan) });
@@ -169,23 +191,39 @@ export function useTaskFlow(clear: () => void) {
       clear();
       store.tell(tx("已保存任务计划。"));
     } catch (err) {
-      store.showError(err);
+      if (err instanceof AgentFailure) showFailure(err);
+      else store.showError(err);
     } finally {
       setPlanning("");
     }
   };
   const dialogs = (
     <>
+      {planFailure && (
+        <Sheet
+          title={tx("开发计划")}
+          close={() => showFailure(undefined)}
+          footer={<Btn onClick={() => showFailure(undefined)}>{tx("关闭")}</Btn>}
+        >
+          <p>{planFailure.message}</p>
+          <FailureOutput log={planFailure.log} />
+        </Sheet>
+      )}
       {settings && (
         <Sheet
           title={tx("高级设置")}
           close={() => showSettings(false)}
           footer={
-            <Btn tone="primary" onClick={() => showSettings(false)}>
+            <Btn
+              tone="primary"
+              disabled={agent === "codex" && !validSettings(codex)}
+              onClick={() => showSettings(false)}
+            >
               {tx("完成")}
             </Btn>
           }
         >
+          {agent === "codex" && <CodexFields value={codex} change={setCodex} />}
           <Field label={tx("合入模式")}>
             <select
               value={options.mode}
@@ -243,7 +281,12 @@ export function useTaskFlow(clear: () => void) {
             <>
               <Btn onClick={() => confirm(undefined)}>{tx("取消")}</Btn>
               <span className="wb-fill" />
-              <Btn tone="primary" icon="play" onClick={() => begin(confirmation)}>
+              <Btn
+                tone="primary"
+                icon="play"
+                disabled={!!confirmation.seed.codex && !validSettings(confirmation.seed.codex)}
+                onClick={() => begin(confirmation)}
+              >
                 {confirmation.options.mode === "auto"
                   ? tx("授权本次自动合入并开始")
                   : confirmation.retry
@@ -265,6 +308,28 @@ export function useTaskFlow(clear: () => void) {
             {tx("验收与合入后回归")} · <code>{confirmation.options.check}</code> ·{" "}
             {tx("超时（分钟）")} {confirmation.options.minutes}
           </p>
+          {confirmation.seed.agent === "codex" &&
+            (confirmation.previous ? (
+              <CodexFields
+                value={confirmation.seed.codex}
+                change={(value) => {
+                  const seed = {
+                    ...confirmation.seed,
+                    codex: value.model || value.effort ? value : undefined,
+                  };
+                  confirm({ ...confirmation, seed, grant: "" });
+                }}
+              />
+            ) : (
+              <small>{tx("Codex · {model}", { model: modelLabel(confirmation.seed.codex) })}</small>
+            ))}
+          {confirmation.existingChanges > 0 && !confirmation.retry && (
+            <div className="wb-caution">
+              {tx("将在上次保留的工作目录继续，包含 {n} 个未提交文件。", {
+                n: confirmation.existingChanges,
+              })}
+            </div>
+          )}
           {confirmation.dirty > 0 && (
             <div className="wb-caution">
               {tx("独立工作目录从已提交的 HEAD 创建，不包含 {n} 个未提交文件。", {
@@ -300,6 +365,7 @@ export function useTaskFlow(clear: () => void) {
   );
   return {
     options,
+    codex,
     dialogs,
     start,
     planOnly,
