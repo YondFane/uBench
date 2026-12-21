@@ -1,86 +1,14 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../../lib/i18n";
 import { displayLocalPath } from "../../lib/file-target";
 import { sessionRosters, type Project, type Worktree, type Workspace } from "../../lib/workspace";
 import type { TerminalStatus } from "../../lib/ssh";
-import { usagePercent, type Resources } from "../../lib/task-usage";
 import type { SidebarMenu } from "../Sidebar";
 import type { SessionControls } from "../TerminalView";
 import { SessionIcon } from "../SidebarIcon";
 import { useDesk } from "./Bridge";
 import { Btn, CardTitle, Head } from "./Common";
 import { Icon, pageName } from "./Icons";
-
-function Machine({ directory }: { directory: string }) {
-  const { host } = useDesk();
-  const [values, show] = useState<(number | null)[]>([null, null, null]);
-  const [error, fail] = useState("");
-  useEffect(() => {
-    if (host.active) return;
-    let previous: Resources["cpu"] = null;
-    let timer: ReturnType<typeof setTimeout>;
-    let disposed = false,
-      busy = false;
-    async function poll() {
-      clearTimeout(timer);
-      if (document.hidden) {
-        previous = null;
-        return;
-      }
-      if (disposed || busy) return;
-      busy = true;
-      try {
-        const data = await invoke<Resources>("workbench_resources", {
-          directory: directory || null,
-        });
-        if (disposed || document.hidden) return;
-        show([
-          usagePercent(data.cpu, previous),
-          usagePercent(data.memory),
-          usagePercent(data.disk),
-        ]);
-        previous = data.cpu;
-        fail("");
-      } catch (reason) {
-        previous = null;
-        if (!disposed) {
-          fail(localizeMessage(reason));
-          show([null, null, null]);
-        }
-      } finally {
-        busy = false;
-        if (!disposed && !document.hidden) timer = setTimeout(poll, 2000);
-      }
-    }
-    void poll();
-    document.addEventListener("visibilitychange", poll);
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", poll);
-    };
-  }, [host.active, directory]);
-  return (
-    <section className="wb-card">
-      <CardTitle
-        title={tx("工作区资源")}
-        actions={<small className="wb-green">● {tx("本机")}</small>}
-      />
-      <div className="wb-pad wb-stack wb-resources">
-        {["CPU", tx("内存"), tx("磁盘")].map((name, i) => (
-          <div key={name} title={i === 2 ? displayLocalPath(directory) : undefined}>
-            <span>{name}</span>
-            <b>{values[i] === null ? "—" : values[i] + "%"}</b>
-            <progress aria-label={name} max={100} value={values[i] ?? 0} />
-          </div>
-        ))}
-        {error && <p role="alert">{error}</p>}
-        <small>{tx("CPU 和内存为整机占用，磁盘按当前目录所在卷计算。")}</small>
-      </div>
-    </section>
-  );
-}
 
 interface Props {
   workspace: Workspace;
@@ -333,7 +261,6 @@ export function WorkspaceOverview({
           </section>
         </div>
         <div className="wb-stack">
-          <Machine key={host.directory} directory={host.directory} />
           <section className="wb-card wb-overview-links">
             <CardTitle title={tx("连接分类")} />
             {links.map(([id, text]) => (

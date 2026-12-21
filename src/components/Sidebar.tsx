@@ -1,4 +1,3 @@
-import { DevelopmentLinks } from "./workbench/Shortcuts";
 import { NotesList } from "./NotesList";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
@@ -110,7 +109,7 @@ export function Sidebar({
   activeSessionId,
   activityDisabled = false,
   runActions,
-  workbenchActions,
+  onManageAgents,
   codeStructure,
   view,
   onViewChange,
@@ -177,7 +176,7 @@ export function Sidebar({
   visible: boolean;
   toggleVisibility: () => void;
   runActions?: ReactNode;
-  workbenchActions?: ReactNode;
+  onManageAgents?: () => void;
   codeStructure?: {
     active: boolean;
     disabled: boolean;
@@ -218,7 +217,7 @@ export function Sidebar({
   addSession: (project: string, worktree?: string, agent?: SessionConfig["agent"]) => void;
 }) {
   const [sshQuery, setSshQuery] = useState("");
-  useUiLanguage();
+  const english = useUiLanguage() === "en";
   const { runningTasksByRoot, launchedRoots } = useMemo(() => {
     const roots = new Map<string, JavaTask[]>();
     const launchedRoots = new Set<string>();
@@ -1582,14 +1581,14 @@ export function Sidebar({
           {navigationButton(
             "projects",
             tx("项目与会话"),
-            tx("项目"),
+            english ? "Project" : tx("项目"),
             <SidebarIcon name="folder" />,
           )}
           {codeStructure &&
             navigationButton(
               "structure",
               tx("文件结构"),
-              tx("结构"),
+              english ? "Outline" : tx("结构"),
               <SidebarIcon name="structure" />,
             )}
           {(viewAvailable.ssh ||
@@ -1599,24 +1598,42 @@ export function Sidebar({
             agentConfig) && <div className="sidebar-rail-divider" aria-hidden="true" />}
           {viewAvailable.ssh &&
             navigationButton("ssh", tx("SSH 连接"), "SSH", <SidebarIcon name="terminal" />)}
-          {viewAvailable.redis &&
-            navigationButton("redis", tx("Redis 连接"), "Redis", <SidebarIcon name="database" />)}
           {viewAvailable.database &&
             navigationButton(
               "database",
               tx("数据库连接"),
-              tx("数据库"),
+              english ? "DB" : tx("数据库"),
               <SidebarIcon name="sqlDatabase" />,
             )}
+          {viewAvailable.redis &&
+            navigationButton("redis", tx("Redis 连接"), "Redis", <SidebarIcon name="database" />)}
           {notes &&
-            navigationButton("notes", tx("记事本"), tx("笔记"), <SidebarIcon name="notebook" />)}
+            navigationButton(
+              "notes",
+              tx("记事本"),
+              english ? tx("笔记") : tx("记事本"),
+              <SidebarIcon name="notebook" />,
+            )}
           {agentConfig &&
             navigationButton(
               "agent-config",
               tx("全局配置"),
-              tx("配置"),
+              english ? "Config" : tx("配置"),
               <SidebarIcon name="agentConfig" />,
             )}
+          {onManageAgents && (
+            <button
+              type="button"
+              className="sidebar-rail-button"
+              data-caption="Agent"
+              aria-label={tx("Agent 管理")}
+              title={tx("Agent 管理")}
+              aria-haspopup="dialog"
+              onClick={onManageAgents}
+            >
+              <ToolbarIcon name="agent" />
+            </button>
+          )}
         </div>
         {runActions && <div className="sidebar-rail-footer">{runActions}</div>}
       </nav>
@@ -1970,9 +1987,7 @@ export function Sidebar({
               )}
             </section>
           )}
-          {visible && showProjects && workbenchActions && <DevelopmentLinks group={group} />}
         </nav>
-        {visible && !codeStructure?.active && !notes?.active && workbenchActions}
       </div>
       {removal && (
         <dialog

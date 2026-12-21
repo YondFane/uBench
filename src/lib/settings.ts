@@ -53,6 +53,7 @@ export interface Settings {
   interfaceTheme: InterfaceThemeId;
   activeIconColor: string;
   sidebarStyle: "navigation";
+  toolbarStyle: "icons" | "labels";
   darkTheme: string;
   lightTheme: string;
   customThemes: Theme[];
@@ -104,6 +105,7 @@ export const defaults: Settings = {
   interfaceTheme: "workbench",
   activeIconColor: "",
   sidebarStyle: "navigation",
+  toolbarStyle: "labels",
   darkTheme: "workbench-dark",
   lightTheme: "workbench-light",
   customThemes: [],
@@ -319,6 +321,7 @@ export function readSettings(raw: string | null): Settings {
     interfaceTheme: parsed.interfaceTheme === undefined ? "black" : parsed.interfaceTheme,
     activeIconColor:
       parsed.activeIconColor === undefined ? defaults.activeIconColor : parsed.activeIconColor,
+    toolbarStyle: parsed.toolbarStyle === undefined ? defaults.toolbarStyle : parsed.toolbarStyle,
     sidebarStyle:
       parsed.sidebarStyle === undefined || parsed.sidebarStyle === "classic"
         ? defaults.sidebarStyle
@@ -403,6 +406,7 @@ export function readSettings(raw: string | null): Settings {
     !Array.isArray(v.customThemes) ||
     typeof v.activeIconColor !== "string" ||
     v.sidebarStyle !== "navigation" ||
+    (v.toolbarStyle !== "icons" && v.toolbarStyle !== "labels") ||
     (v.activeIconColor !== "" && !/^#[0-9a-f]{6}$/i.test(v.activeIconColor)) ||
     v.customThemes.length > 30 ||
     !v.customThemes.every(validTheme) ||

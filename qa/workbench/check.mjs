@@ -137,6 +137,7 @@ async function main(options) {
       chat,
       imports,
       titlebar,
+      toolbar,
       tasks,
       integration: tasks,
       smart,
@@ -2541,7 +2542,7 @@ async function fresh() {
   await wait(".local-session .terminal-status.running");
   const id = savedWorkspace().selectedSession;
   check(id && savedWorkspace().groups[0].terminals.length === 1, "Expected one first-run terminal");
-  await wait(".wb-sidebar-links");
+  await wait('.sidebar-rail [data-caption="Agent"]');
   await shot("123-first");
   await guide("terminal");
   check(id === savedWorkspace().selectedSession, "Duplicate home shell");
@@ -2646,16 +2647,6 @@ async function routes() {
       await input(".project-search-query input", "port");
       await wait(".project-search-match");
     }
-    const expected = String(i + 1).padStart(2, "0") + " / 28";
-    check(
-      document.querySelector(".wb-pager").textContent.includes(expected),
-      "Expected " +
-        expected +
-        " for " +
-        page +
-        " got " +
-        document.querySelector(".wb-pager").textContent,
-    );
     await shot("route-" + page);
     if (target.matches("dialog")) await click(target.querySelector(".dialog-close"));
   }
@@ -2684,6 +2675,69 @@ function checkModeSwitch(ai, running) {
   }
   const dot = getComputedStyle(assistant, "::after");
   check((dot.width === "5px" && dot.content !== "none") === !!running, "Wrong AI activity dot");
+}
+
+async function toolbar() {
+  await wait(
+    ".wb-readings",
+    (node) => node.textContent.includes("%") && node.textContent.includes("GB"),
+  );
+  const verify = async (style) => {
+    await wait(() => document.documentElement.dataset.toolbarStyle === style);
+    const labels = style === "labels";
+    const rails = visible(
+      ".sidebar-rail button[data-caption],.inspector-switcher button[data-caption]",
+    );
+    check(rails.length >= 19 && visible(".wb-rail-ai button").length === 5, "Missing rail buttons");
+    for (const button of rails) {
+      const content = getComputedStyle(button, "::after").content;
+      check(
+        (content !== "none" && content !== "normal") === labels,
+        "Rail style mismatch " + button.title,
+      );
+      check(button.title && button.hasAttribute("aria-label"), "Missing accessible rail name");
+    }
+    const right = await wait(".inspector-switcher");
+    if (innerHeight >= 500)
+      check(right.scrollHeight <= right.clientHeight + 1, "Right rail clipped");
+    const launch = await wait(".wb-launch");
+    check(visible(".wb-launch button").length === 5, "Missing launchers");
+    if (launch.clientWidth > 820 || !labels)
+      check(
+        visible(".wb-launch > button > span").length === (labels ? 5 : 0),
+        "Footer style mismatch",
+      );
+    for (const area of visible(".wb-launch, .wb-foot, .inspector-switcher, .sidebar-rail-items")) {
+      check(area.scrollWidth <= area.clientWidth + 1, "Overflow in " + area.className);
+    }
+    const readings = visible(".wb-readings > span");
+    check(
+      readings.length === 3 && readings.every((entry) => /[0-9]/.test(entry.innerText)),
+      "Missing numeric values",
+    );
+    check(
+      !document.querySelector(".wb-foot progress,.wb-quick,.wb-all,.wb-pager,.wb-sidebar-links"),
+      "Unexpected duplicate controls",
+    );
+    await shot("toolbar-" + style);
+  };
+  await verify("labels");
+  for (const style of ["icons", "labels"]) {
+    await click(".wb-global-settings");
+    await press("外观", ".settings-layout nav");
+    const picker = await wait('select[aria-label="' + tx("工具栏样式") + '"]');
+    picker.scrollIntoView({ block: "center" });
+    if (style === "icons") await shot("toolbar-appearance");
+    picker.value = style;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(() => JSON.parse(localStorage.getItem(settingsKey))?.toolbarStyle === style);
+    await click(".settings-close");
+    await verify(style);
+  }
+  await click(".git-history-launcher");
+  await wait(".git-history-dock");
+  await click(".git-history-launcher");
+  await wait(() => !visible(".git-history-dock").length);
 }
 
 async function titlebar(options) {
@@ -2721,7 +2775,8 @@ async function titlebar(options) {
       if (branch) check(bounds(branch).width >= 28, "Branch trigger squeezed");
       const launch = foot.querySelector(".wb-launch");
       check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
-      check(visible(".wb-launch button").length === 10, "Missing shortcuts");
+      check(visible(".wb-launch button").length === 5, "Missing project tools");
+      check(visible(".wb-rail-ai button").length === 5, "Missing AI tools");
     }
     for (const button of visible(".wb-top button, .wb-foot button")) {
       if (button.closest(".branch-menu")) continue;

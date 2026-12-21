@@ -156,12 +156,13 @@ test("welcome connection actions follow visibility and open the existing dialogs
       names,
     );
     const rail = Array.from(document.querySelectorAll(".sidebar-rail-items button"));
-    assert.equal(rail.length, 7);
+    assert.equal(rail.length, 8);
+    assert.equal(rail.at(-1).dataset.caption, "Agent");
     assert.ok(rail[0].querySelector(".icon-folder"));
     assert.equal(rail[1].querySelector(".icon-structure")?.localName, "svg");
-    assert.equal(rail.at(-1).querySelector(".icon-agentConfig")?.localName, "svg");
-    assert.equal(rail.at(-2).querySelector(".icon-notebook")?.localName, "svg");
-    assert.equal(rail.at(-3).querySelector(".icon-sqlDatabase")?.localName, "svg");
+    assert.equal(rail.at(-2).querySelector(".icon-agentConfig")?.localName, "svg");
+    assert.equal(rail.at(-3).querySelector(".icon-notebook")?.localName, "svg");
+    assert.equal(rail.at(-5).querySelector(".icon-sqlDatabase")?.localName, "svg");
     for (const [name, value] of Object.entries(hiddenConnections))
       assert.equal(settings.settings[name], value);
     const saved = localStorage.getItem(workspaceKey);
@@ -172,7 +173,7 @@ test("welcome connection actions follow visibility and open the existing dialogs
           [...document.querySelectorAll(".sidebar-rail-items button")].map(
             (item) => item.dataset.caption,
           ),
-          ["项目", "结构", "SSH", "Redis", "数据库", "笔记", "配置"],
+          ["项目", "结构", "SSH", "数据库", "Redis", "记事本", "配置", "Agent"],
         );
       }
       const expected =

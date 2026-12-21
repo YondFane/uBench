@@ -65,3 +65,10 @@ export function usagePercent(current: Pair, previous?: Pair) {
     ? Math.round((100 * used) / total)
     : null;
 }
+
+export function capacityReading(pair: Pair, available = false) {
+  if (!pair || usagePercent(pair) === null) return null;
+  const [used, total] = pair;
+  const gb = (bytes: number) => Number((bytes / 1024 ** 3).toFixed(1));
+  return { value: gb(available ? total - used : used), total: gb(total) };
+}

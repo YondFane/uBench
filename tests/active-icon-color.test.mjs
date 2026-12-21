@@ -78,6 +78,14 @@ test("highlight settings follow palettes, persist custom colors and retain them 
     assert.equal(document.querySelector(".sidebar-style-picker"), null);
     assert.equal(document.querySelector(".sidebar-style-option"), null);
     assert.equal(context.settings.sidebarStyle, "navigation");
+    const toolbar = () => document.querySelector('select[aria-label="Toolbar style"]');
+    assert.equal(toolbar().value, "labels");
+    await act(async () => {
+      toolbar().value = "icons";
+      toolbar().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(context.settings.toolbarStyle, "icons");
+    assert.equal(document.documentElement.dataset.toolbarStyle, "icons");
     assert.equal(mode().value, "theme");
     assert.equal(document.querySelector('input[type="color"]'), null);
     const previews = () =>
@@ -109,6 +117,8 @@ test("highlight settings follow palettes, persist custom colors and retain them 
     key++;
     await render();
     await click("Appearance");
+    assert.equal(toolbar().value, "icons");
+    assert.equal(document.documentElement.dataset.toolbarStyle, "icons");
     assert.equal(mode().value, "custom");
     assert.equal(field().value, "#6633cc");
     await act(async () => {
@@ -132,6 +142,7 @@ test("highlight settings follow palettes, persist custom colors and retain them 
     assert.equal(color(), interfacePalette("ocean", false).accent);
     assert.equal(JSON.parse(localStorage.getItem(settingsKey)).activeIconColor, "");
     await act(async () => context.reset());
+    assert.equal(document.documentElement.dataset.toolbarStyle, "labels");
     assert.equal(context.settings.sidebarStyle, "navigation");
     assert.equal(color(), interfacePalette(defaults.interfaceTheme, false).accent);
   } finally {

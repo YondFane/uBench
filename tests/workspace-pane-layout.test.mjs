@@ -271,12 +271,20 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await click(scope("All workspaces"));
     assert.equal(scope("All workspaces").getAttribute("aria-pressed"), "true");
     await click(scope("Current workspace"));
-    assert.deepEqual(
-      [...document.querySelectorAll(".sidebar-rail-footer button")].map(
-        (button) => button.dataset.caption,
+    assert.equal(
+      document.querySelector(
+        ".sidebar-rail-footer, .wb-quick, .wb-sidebar-links, .wb-pager, .wb-all",
       ),
-      ["History", "Run"],
+      null,
     );
+    assert.deepEqual(
+      [...document.querySelectorAll(".wb-launch button")].map((button) => button.textContent),
+      ["Terminal", "Run project", "Services", "Logs", "Git branches"],
+    );
+    assert.ok(document.querySelector('.sidebar-rail [data-caption="Agent"]'));
+    assert.equal(document.querySelectorAll(".wb-rail-ai button").length, 5);
+    assert.equal(document.querySelectorAll(".wb-readings > span").length, 3);
+    assert.equal(document.querySelector(".wb-readings progress"), null);
     assert.equal(hasTerminalBackground(), true);
     assert.equal(swap(), null);
     assert.equal(shell().dataset.inspectorPosition, undefined);
@@ -288,7 +296,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
           ".wb-top .toolbar-global-actions button, .wb-top .wb-global-settings",
         ),
       ].map((button) => button.title),
-      ["Project search (⌘+⇧+F)", "Agent", "Settings"],
+      ["Project search (⌘+⇧+F)", "Settings"],
     );
     assert.equal(
       document.querySelector(".sidebar-top-actions button").classList.contains("sidebar-add"),
@@ -411,7 +419,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(document.querySelector(".git-panel").hasAttribute("data-diff-focused"), false);
     assert.equal(document.querySelector(".app-shell > .toolbar"), null);
     assert.equal(document.querySelector(".wb-top .wb-project"), heading);
-    assert.equal(document.querySelectorAll(".wb-foot .wb-launch button").length, 10);
+    assert.equal(document.querySelectorAll(".wb-foot .wb-launch button").length, 5);
     assert.equal(document.querySelectorAll(".wb-top .wb-global-settings").length, 1);
     assert.equal(swap(), null);
     await click(

@@ -48,19 +48,22 @@ The interface supports Simplified Chinese and English.
 The first workspace opens a local terminal in the home directory. Closing the last session reveals
 the welcome page with project, chat and connection actions. A saved empty workspace stays empty.
 
-Select the **uBench** logo or **All features** in the footer to open any of 20 development pages and
-eight AI pages. In Development, manage projects, sessions, connections and personal tools on the
-left. Open files, search and source control on the right.
+Select the **uBench** logo to open **All features** and choose from 20 development pages and eight
+AI pages. In Development, manage projects, sessions, connections and personal tools on the left.
+Open files, search and source control on the right.
 
 In the top bar, select the terminal icon for Development or the sparkle for AI. The active icon
 turns blue for Development or purple for AI. Hover over either icon to see its name and the
 shortcut. A purple dot on the sparkle indicates running tasks. Hover over it to see the count.
 
-In Development, the 34 px bottom bar shows task counts and shortcuts to the terminal, project runs,
-service groups, logs and Git branches. On the right, assign a task, diagnose an issue, review
-changes, run checks or open the release center. In AI mode, use the bottom bar to return to the
-previous development page. Both modes keep All features and the page arrows available. Hover over an
-icon to see its action in a narrow window.
+In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
+Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
+branches** again to close the history panel.
+
+Use the lower part of the right rail to assign a task, diagnose an issue, review changes, run checks
+or open the release center. The bottom bar displays nonzero running and pending AI task counts.
+Click them to open the task center or notifications. In AI mode, use the bottom bar to return to the
+previous development page.
 
 | Action                                     | Windows        | macOS          |
 | ------------------------------------------ | -------------- | -------------- |
@@ -94,10 +97,11 @@ settings icon opens workspace management.
 - Click **Discover sessions** to refresh local and SSH sessions immediately. Detaching a running
   session leaves its process running. Reconnect to resume output and click the open button to return
   to the session.
-- **Workspace resources** refreshes about every two seconds while visible. CPU uses two successive
-  system samples. 100% means all cores are busy. Memory estimates physical memory in use. Disk
-  reflects available space on the volume containing the selected project or, without a project, the
-  home directory. A dash indicates an unavailable sample.
+- **Workspace resources** in the Development bottom bar refresh about every two seconds. CPU uses
+  two successive system samples. 100% means all cores are busy. Memory shows used and total physical
+  memory. Disk shows available and total space on the volume containing the selected project or,
+  without a project, the home directory. A dash indicates an unavailable sample. In narrow windows
+  hover to see the full readings.
 - **Connection categories** opens SSH, databases, Redis, Agent management or parallel development.
 
 ### Chat with an Agent in a project
@@ -2167,10 +2171,9 @@ configuration; tags and symbolic remote HEAD entries are excluded.
 
 ### Branch tree and reference previews
 
-Open **Git history** at the bottom of the left rail, above Java, Python and Frontend. The bottom
-panel shows the branch tree on the left and the commit list on the right. Click the launcher again
-to close it. Drag the divider to resize the panel or use the header controls to expand and restore
-it.
+Click **Git branches** in the bottom bar to open the history panel. The bottom panel shows the
+branch tree on the left and the commit list on the right. Click the launcher again to close it. Drag
+the divider to resize the panel or use the header controls to expand and restore it.
 
 - The checked-out branch appears once at the top of **Local branches**, above favorites. It shows
   its full name even when its folder is collapsed. Switching branches moves the new checkout to the
@@ -3835,12 +3838,12 @@ Windows and macOS interactive checks remain pending.
 
 ## Run panel and frontend scripts
 
-Select a local project or Worktree, then click **Run** at the bottom of the left rail. Click the
-Java, Python or Frontend icon at the top of the left pane to switch types. The selected icon uses
-its language colors and the others stay bright white. The stop button on the right stops every
-running service in the current list across workspaces. The project or Worktree remembers its last
-selected type during the session. Switching Java task logs skips saving an unchanged configuration.
-If another project was saved, pending edits can use the latest revision after checking the current
+Select a local project or Worktree, then click **Run project** in the bottom bar. Click the Java,
+Python or Frontend icon at the top of the left pane to switch types. The selected icon uses its
+language colors and the others stay bright white. The stop button on the right stops every running
+service in the current list across workspaces. The project or Worktree remembers its last selected
+type during the session. Switching Java task logs skips saving an unchanged configuration. If
+another project was saved, pending edits can use the latest revision after checking the current
 project and global settings. Switching projects or Worktrees in the sidebar keeps the run panel open
 and shows the destination directory. The run panel opens below the project list, editor and
 inspector at 40% of the window height. Click the highlighted launcher again or use the close button
@@ -4162,9 +4165,9 @@ Native Windows and macOS checks for these workflows remain open.
 
 ### Build and run a project
 
-Open a local project and choose **Java build and run** at the bottom of the left rail. The bottom
-panel shows the task output. Closing it saves its configuration and leaves tasks running on the
-background host.
+Open a local project and click **Run project** in the bottom bar, then choose Java. The bottom panel
+shows the task output. Closing it saves its configuration and leaves tasks running on the background
+host.
 
 The toolbar summarizes running projects across all local projects and Worktrees managed by this
 app's background host. The Java icon turns Spring green while any Development run or JAR run task is
@@ -4186,13 +4189,13 @@ until the host confirms exit. Other running projects keep it lit.
 Each language and project keeps its own run panel state. Switching projects retains existing drafts
 and tasks.
 
-Right-click a run icon to open its running-project list. Each entry shows the task name and project
-root; choose one to switch to its project or Worktree, including in another workspace, and open the
-matching run panel. Only live run tasks appear, excluding standalone builds and completed history.
-The list refreshes every 1.5 seconds while open, reports empty or failed reads, and retries failed
-reads automatically. Arrow keys navigate, Enter selects and Escape returns focus to the icon;
-Shift+F10 also opens the list. Re-add a removed project before selecting its running task from this
-list.
+Right-click **Run project** in the bottom bar to list running projects. Each entry shows the task
+name and project root; choose one to switch to its project or Worktree, including in another
+workspace, and open the matching run panel. Only live run tasks appear, excluding standalone builds
+and completed history. The list refreshes every 1.5 seconds while open, reports empty or failed
+reads, and retries failed reads automatically. Arrow keys navigate, Enter selects and Escape returns
+focus to the icon; Shift+F10 also opens the list. Re-add a removed project before selecting its
+running task from this list.
 
 The indicators describe running tasks, not web-service readiness. Commands started manually in an
 ordinary terminal are excluded. Reopening the app reads the host's current state without opening a
@@ -4502,8 +4505,8 @@ support is reported without stopping existing sessions.
 
 ### Configure and run a project
 
-Open a local project or Worktree, then choose **Python run** at the bottom of the left rail. The
-bottom panel displays live logs. Choose **Configure** to edit the run settings. Switching panels
+Open a local project or Worktree, then click **Run project** in the bottom bar and choose Python.
+The bottom panel displays live logs. Choose **Configure** to edit the run settings. Switching panels
 preserves the draft. Closing the panel saves its configuration and leaves the task running.
 
 The toolbar's Python icon is blue/yellow while any managed Python project or Worktree has a live
@@ -5834,8 +5837,8 @@ uses a horizontal line with a circle in the middle. Working directory uses a cir
 mark. Select a tool to open its panel to the left of the rail. Select the highlighted tool again to
 hide it. The inspector shortcut reopens the last available tool. Add is at the top left.
 
-The tool panel and rail start below the top bar. Find Agent on the right side of the bar. Select the
-gear beside the avatar to open Settings.
+The tool panel and rail start below the top bar. Open Agent management from the left rail. Select
+the gear beside the avatar to open Settings.
 
 Other icons retain their normal colors. Connection visibility switches and the selected sidebar
 navigation icon use the same highlight color.
@@ -5850,11 +5853,17 @@ accent color as the theme or color mode changes. Older saved settings also use t
 - Choose Follow theme to restore automatic colors. Restore interface and terminal defaults also
   restores this mode. Invalid colors or failed saves show an error and retain the saved highlight.
 
-In Chinese, both rails show short labels under the icons, including History, Usages and Run at the
-bottom left. Hover for full names. The English interface uses icons and tooltips. Keyboard focus
-follows the interface palette.
+In **Settings → Appearance → Toolbar style**, choose **Icons and text** (default) or **Icons only**.
+Both side rails and the Development bottom bar update immediately. The setting saves automatically.
+Icons only keeps resource readings and task counts visible. The bottom bar hides some labels in
+narrow windows. Hover for full names. Keyboard focus follows the interface palette.
 
 #### Tool rail checks
+
+- Component tests cover upgrades, reloading the saved style, restoring defaults, used memory, free
+  disk space and unavailable readings.
+- Isolated Linux desktop checks cover Chinese and English, light and dark themes, short windows,
+  resource readings and toggling Git history. Native Windows and macOS checks remain pending.
 
 The isolated Linux desktop verifies all four tools open and close from the right rail in a temporary
 project. With the inspector closed, the rail stays visible and the keyboard shortcut reopens the
@@ -6021,9 +6030,9 @@ settings and restored defaults use the same navigation layout.
   connection restores the previous scope.
 
 - A thin horizontal line separates **Projects and sessions** and **File structure** from **SSH
-  connections**, **Redis connections**, **Database connections**, **Notepad** and **Global
-  configuration**. Connection categories, lists, Add actions and welcome actions stay available
-  regardless of saved connection-visibility preferences.
+  connections**, **Database connections**, **Redis connections**, **Notepad**, **Global
+  configuration** and **Agent management**. Connection categories, lists, Add actions and welcome
+  actions stay available regardless of saved connection-visibility preferences.
 
 - **All** groups projects without open sessions or running tasks by workspace, in workspace menu
   order. Each group starts expanded and keeps its collapse state during this run. Select a project's
@@ -6062,7 +6071,7 @@ settings and restored defaults use the same navigation layout.
 - The top title follows the selected connection category, or shows the connection name when that
   category has an open connection. Connection categories, Notepad and Global configuration hide
   project search, Git and run tools. An open SSH connection can show **Files** on the right for
-  remote files. Agent and Settings stay available in the top bar.
+  remote files. Agent management stays on the left rail and Settings in the top bar.
 
 - Select **Projects and sessions** to return to the previous local project or Worktree. SSH details,
   remote files, port forwarding, and the Redis or database workbench leave the screen as soon as you
@@ -6173,8 +6182,8 @@ the window.
   opens project search. In narrow windows, labels collapse to icons. Select the branch icon to open
   the branch menu.
 
-- Notepad and Global configuration keep Agent and Settings in the top bar. Formatting controls
-  appear inside the note editor.
+- In Notepad and Global configuration, open Agent management from the left rail and Settings from
+  the top bar. Formatting controls appear inside the note editor.
 
 - Select the workspace name to open the 244 px menu grouped by workspace type. Directory workspaces
   show the root beneath the name. The menu supports keyboard navigation and selection.

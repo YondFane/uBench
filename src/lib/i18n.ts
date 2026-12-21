@@ -152,6 +152,9 @@ const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
     "即时生效并自动保存，不改变终端配色。":
       "Applies and saves immediately. Terminal colors stay unchanged.",
     颜色模式: "Color mode",
+    工具栏样式: "Toolbar style",
+    "图标 + 文字": "Icons and text",
+    纯图标: "Icons only",
     图标高亮: "Icon highlight",
     侧栏导航: "Sidebar navigation",
     "更多操作：{p0}": "More actions: {p0}",

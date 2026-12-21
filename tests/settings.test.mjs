@@ -403,3 +403,15 @@ test("agent launch and reminder preferences preserve earlier defaults and reject
   for (const review of ["x\n", "x".repeat(121), null, 1])
     assert.throws(() => read({ agentReminders: { ...agentReminders, review } }));
 });
+
+test("toolbar style defaults to labels on upgrade and persists only known styles", () => {
+  const { toolbarStyle, ...old } = defaults;
+  assert.equal(toolbarStyle, "labels");
+  assert.equal(readSettings(JSON.stringify(old)).toolbarStyle, "labels");
+  for (const style of ["icons", "labels"]) {
+    assert.equal(readSettings(JSON.stringify({ ...old, toolbarStyle: style })).toolbarStyle, style);
+  }
+  for (const style of ["", false, null, "invalid"]) {
+    assert.throws(() => readSettings(JSON.stringify({ ...old, toolbarStyle: style })));
+  }
+});

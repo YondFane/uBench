@@ -710,8 +710,7 @@
 .wb-overview-item b {
   font-weight: 550;
 }
-.wb-overview-item small,
-.wb-resources small {
+.wb-overview-item small {
   font-size: 12px;
   color: var(--wb-muted);
 }
@@ -723,32 +722,6 @@
 }
 .wb-overview .wb-overview-item:hover {
   background: var(--wb-control);
-}
-.wb-resources b {
-  float: right;
-}
-.wb-resources progress {
-  display: block;
-  width: 100%;
-  appearance: none;
-  height: 5px;
-  margin-top: 6px;
-  border-radius: 5px;
-  overflow: hidden;
-  border: 0;
-  background: var(--wb-line);
-}
-.wb-resources progress::-webkit-progress-bar {
-  background: var(--wb-line);
-}
-.wb-resources progress::-webkit-progress-value {
-  background: var(--wb-blue);
-}
-.wb-resources div:nth-child(2) progress::-webkit-progress-value {
-  background: var(--wb-green);
-}
-.wb-resources div:nth-child(3) progress::-webkit-progress-value {
-  background: var(--wb-purple);
 }
 @container (max-width:735px) {
   .wb-overview-layout {
