@@ -42,7 +42,7 @@ const actions = (): Record<Action, string> => ({
   integrate: tx("合入本地分支"),
   finish: tx("结束任务"),
 });
-function CodeDiff({ diff, change }: { diff: Diff; change: GitChange }) {
+export function CodeDiff({ diff, change }: { diff: Diff; change: GitChange }) {
   const { settings, light } = useSettings();
   const [mode, setMode] = useState<"split" | "inline" | "linked">("inline");
   const [active, setActive] = useState(0);
@@ -145,7 +145,7 @@ function changeLine(change: GitChange) {
   const path = change.original ? `${change.original} → ${change.path}` : change.path;
   return `${change.index}${change.working}   ${path}`;
 }
-function readDiff(root: string, snapshot: GitReview, change: GitChange) {
+export function readDiff(root: string, snapshot: GitReview, change: GitChange) {
   const untracked = change.index === "?";
   return invoke<Diff>("git_diff", {
     directory: snapshot.checkout?.path ?? root,

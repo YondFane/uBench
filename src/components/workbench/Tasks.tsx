@@ -4,7 +4,6 @@ import {
   attachmentText,
   isBusy,
   isFinished,
-  phaseRank,
   pausedCheck,
   resumableAgent,
   taskSeed,
@@ -26,6 +25,9 @@ import {
   time,
 } from "./Common";
 import { Icon } from "./Icons";
+import { useTaskFlow, type Flow } from "./TaskFlow";
+import { MergePreview, TaskResult, useTaskSnapshot } from "./TaskResult";
+import { unchanged } from "../../lib/workbench/task-flow";
 import { ResumeJobs } from "./TaskEditor";
 
 function Wave() {
@@ -51,17 +53,17 @@ function Wave() {
   );
 }
 function Meter({ task }: { task: Task }) {
-  const n = phaseRank(task);
+  const n = isFinished(task) ? 3 : task.phase === "draft" ? 0 : isBusy(task) ? 1 : 2;
   return (
     <div
       className="wb-progress"
-      title={tx("阶段 {n} / 5", { n })}
+      title={tx("阶段 {n} / 3", { n })}
       role="progressbar"
       aria-label={tx("执行进度")}
       aria-valuenow={n}
-      aria-valuemax={5}
+      aria-valuemax={3}
     >
-      {[0, 1, 2, 3, 4].map((i) => (
+      {[0, 1, 2].map((i) => (
         <i key={i} data-done={i < n || undefined} />
       ))}
     </div>
@@ -146,7 +148,7 @@ function TaskActions({ task }: { task: Task }) {
     </>
   );
 }
-function TaskDetail({ task }: { task: Task }) {
+function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
   const { store, host, edit, go, remember, select } = useDesk();
   const { exportFile } = useActions();
   const [archiving, setArchiving] = useState(false);
@@ -161,12 +163,113 @@ function TaskDetail({ task }: { task: Task }) {
       setArchiving(false);
     }
   };
-  const [tab, setTab] = useState<"steps" | "output">("steps");
+  const view = useTaskSnapshot(task);
+  const completed = !isBusy(task);
+  const [tab, setTab] = useState<"result" | "steps" | "output">(completed ? "result" : "steps");
+  const [feedback, write] = useState("");
+  const [saving, save] = useState(false);
+  const editable = completed && !finished && !task.merging && task.phase !== "rolledBack";
+  const resultOnly =
+    !!view.snapshot &&
+    !view.snapshot.detached &&
+    !view.snapshot.merge &&
+    unchanged(view.snapshot) &&
+    task.phase === "review";
+  const ready =
+    !!view.snapshot && view.snapshot.token === task.result?.token && store.proposal(task);
+  const manual =
+    flow.options.mode === "manual" || task.phase === "paused" || task.phase === "rolledBack";
+  const finish = async () => {
+    if (saving || !resultOnly || !view.snapshot) return;
+    save(true);
+    try {
+      await store.act({ action: "finish", id: task.id, token: view.snapshot.token });
+    } catch (err) {
+      store.showError(err);
+      view.refresh();
+    } finally {
+      save(false);
+    }
+  };
+  useEffect(() => {
+    setTab(completed ? "result" : "steps");
+    if (!completed) write("");
+  }, [completed, task.phase]);
   const [confirm, setConfirm] = useState(false);
   const steps = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (steps.current) steps.current.scrollTop = steps.current.scrollHeight;
   }, [task.steps, tab]);
+  const secondary = (
+    <>
+      {task.path && (
+        <Btn
+          icon="branches"
+          tone="bare"
+          title={task.path}
+          onClick={() => void host.goToTree(task.path).catch(store.showError)}
+        >
+          {tx("独立工作目录")}
+          <span className="wb-fill" />
+          <Icon name="open" size={13} />
+        </Btn>
+      )}
+      <div className="wb-row wb-wrap">
+        <Btn
+          tone="soft"
+          icon="parallel"
+          onClick={() =>
+            edit({
+              kind: "task",
+              seed: { ...taskSeed(task.agent, "parallel", "", task.goal), parent: task.id },
+              parallel: true,
+            })
+          }
+        >
+          {tx("拆分任务")}
+        </Btn>
+        {task.path && (
+          <Btn tone="soft" icon="checks" onClick={() => go("checks", task.id)}>
+            {tx("查看验收")}
+          </Btn>
+        )}
+        {task.summary && (
+          <Btn
+            icon="memory"
+            tone="bare"
+            title={tx("存为记忆")}
+            onClick={() =>
+              remember({ page: "tasks", title: task.goal.split("\n")[0], text: task.summary })
+            }
+          />
+        )}
+        {finished && !task.merging && (
+          <Btn tone="soft" icon="download" disabled={archiving} onClick={() => setConfirm(true)}>
+            {tx("导出并归档")}
+          </Btn>
+        )}
+        {!finished && !task.path && !isBusy(task) && (
+          <Btn
+            icon="trash"
+            tone="bare"
+            aria-label={tx("删除计划")}
+            onClick={() => setConfirm(true)}
+          />
+        )}
+      </div>
+      {!finished && (
+        <div className="wb-row wb-wrap">
+          {editable && !manual && task.path ? (
+            <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
+              {tx("审查变更")}
+            </Btn>
+          ) : (
+            <TaskActions task={task} />
+          )}
+        </div>
+      )}
+    </>
+  );
   return (
     <div className="wb-card wb-task-info">
       <div className="wb-task-heading">
@@ -188,21 +291,26 @@ function TaskDetail({ task }: { task: Task }) {
           </span>
         </div>
       </div>
-      <div className="wb-task-record">
+      <div className="wb-task-record" data-result={tab === "result" || undefined}>
         <div className="wb-row">
           <Picker
             value={tab}
             choose={setTab}
             label={tx("执行记录")}
             values={[
+              ...(completed
+                ? [["result", task.path ? tx("开发结果") : tx("开发计划")] as ["result", string]]
+                : []),
               ["steps", tx("执行记录")],
               ["output", tx("终端输出")],
             ]}
           />
           <span className="wb-fill" />
-          <Meter task={task} />
+          {!completed && <Meter task={task} />}
         </div>
-        {tab === "steps" ? (
+        {tab === "result" ? (
+          <TaskResult task={task} view={view} />
+        ) : tab === "steps" ? (
           <div className="wb-timeline" ref={steps}>
             {task.steps.map((step, i) => (
               <div key={i} data-step={step.phase}>
@@ -228,64 +336,82 @@ function TaskDetail({ task }: { task: Task }) {
         )}
       </div>
       <div className="wb-task-controls">
-        {task.path && (
+        {editable && task.path && !manual && (
+          <>
+            {ready && <MergePreview task={task} plan={ready} />}
+            <textarea
+              className="wb-feedback"
+              value={feedback}
+              aria-label={tx("补充修改意见")}
+              placeholder={tx("补充修改意见，继续当前任务…")}
+              onChange={(e) => write(e.target.value)}
+              rows={2}
+            />
+            <div className="wb-row wb-wrap wb-main-actions">
+              {(feedback.trim() || task.phase === "failed") && (
+                <Btn
+                  tone="primary"
+                  disabled={flow.pending || saving}
+                  icon="play"
+                  onClick={() =>
+                    void flow.start(
+                      { ...task, goal: [task.goal, feedback.trim()].filter(Boolean).join("\n\n") },
+                      task,
+                    )
+                  }
+                >
+                  {feedback.trim() ? tx("继续修改") : tx("继续修复")}
+                </Btn>
+              )}
+              {feedback.trim() ? null : resultOnly ? (
+                <Btn
+                  disabled={saving || flow.pending}
+                  tone="primary"
+                  icon="check"
+                  onClick={() => void finish()}
+                >
+                  {tx("确认完成")}
+                </Btn>
+              ) : ready ? (
+                <Btn
+                  disabled={host.busy || flow.pending}
+                  tone="primary"
+                  icon="sparkle"
+                  onClick={() => flow.merge(task)}
+                >
+                  {tx("AI 确认并合入")}
+                </Btn>
+              ) : (
+                <Btn
+                  tone={task.phase === "failed" ? "soft" : "primary"}
+                  disabled={flow.pending || !view.snapshot}
+                  icon="review"
+                  onClick={() => void flow.start(task, task, true)}
+                >
+                  {tx("验收并审查")}
+                </Btn>
+              )}
+            </div>
+          </>
+        )}
+        {editable && !task.path && !manual && (
           <Btn
-            icon="branches"
-            tone="bare"
-            title={task.path}
-            onClick={() => void host.goToTree(task.path).catch(store.showError)}
+            tone="primary"
+            icon="play"
+            disabled={flow.pending}
+            onClick={() => void flow.start(task, task)}
           >
-            {tx("独立工作目录")}
-            <span className="wb-fill" />
-            <Icon name="open" size={13} />
+            {tx("开始开发")}
           </Btn>
         )}
-        <div className="wb-row wb-wrap">
-          <Btn
-            tone="soft"
-            icon="parallel"
-            onClick={() =>
-              edit({
-                kind: "task",
-                seed: { ...taskSeed(task.agent, "parallel", "", task.goal), parent: task.id },
-                parallel: true,
-              })
-            }
-          >
-            {tx("拆分任务")}
-          </Btn>
-          {task.path && (
-            <Btn tone="soft" icon="checks" onClick={() => go("checks", task.id)}>
-              {tx("查看验收")}
-            </Btn>
-          )}
-          {task.summary && (
-            <Btn
-              icon="memory"
-              tone="bare"
-              title={tx("存为记忆")}
-              onClick={() =>
-                remember({ page: "tasks", title: task.goal.split("\n")[0], text: task.summary })
-              }
-            />
-          )}
-          {finished && !task.merging && (
-            <Btn tone="soft" icon="download" disabled={archiving} onClick={() => setConfirm(true)}>
-              {tx("导出并归档")}
-            </Btn>
-          )}
-          {!finished && !task.path && !isBusy(task) && (
-            <Btn
-              icon="trash"
-              tone="bare"
-              aria-label={tx("删除计划")}
-              onClick={() => setConfirm(true)}
-            />
-          )}
-        </div>
-        <div className="wb-row wb-wrap">
-          <TaskActions task={task} />
-        </div>
+        {editable && !manual && task.result ? (
+          <details className="wb-task-more">
+            <summary>{tx("更多操作")}</summary>
+            {secondary}
+          </details>
+        ) : (
+          secondary
+        )}
       </div>
       {confirm && (
         <Sheet
@@ -330,7 +456,7 @@ function TaskDetail({ task }: { task: Task }) {
 
 export function TaskCenter() {
   const { tasks } = useBook();
-  const { select, selected, agent, chooseAgent, read, edit, host } = useDesk();
+  const { select, selected, agent, chooseAgent, read, edit, host, store } = useDesk();
   const [filter, setFilter] = useState<Filter>("all");
   const [goal, setGoal] = useState("");
   const [context, setContext] = useState("");
@@ -349,7 +475,16 @@ export function TaskCenter() {
   const task = rows.find((t) => t.id === selected) ?? rows[0];
   const pending = tasks.filter((t) => t.phase === "review" || t.phase === "passed").length;
   const active = tasks.filter(isBusy).length;
-  const open = () => edit({ kind: "task", seed: taskSeed(agent, "tasks", goal, context) });
+  const seed = () => taskSeed(agent, "tasks", goal, context);
+  const open = () => edit({ kind: "task", seed: seed() });
+  const flow = useTaskFlow(() => {
+    setGoal("");
+    setContext("");
+    setFilter("all");
+    setSearch("");
+    setOldest(false);
+  });
+  const start = () => void flow.start(seed());
   const recentTask = tasks[0]?.id;
   useEffect(() => {
     if (recentTask && tasks[0].goal === goal.trim() && goal.trim()) {
@@ -381,6 +516,7 @@ export function TaskCenter() {
           {tx("新建任务")}
         </Btn>
       </Head>
+      {flow.dialogs}
       <div className="wb-task-grid">
         <div className="wb-stack">
           <div className="wb-compose">
@@ -388,14 +524,17 @@ export function TaskCenter() {
             <div className="wb-compose-input">
               <Icon name="sparkle" size={20} />
               <textarea
+                disabled={flow.pending}
                 aria-label={tx("开发目标")}
                 placeholder={tx("描述开发目标，或粘贴报错信息…")}
                 maxLength={12000}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
                 onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing)
-                    open();
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    start();
+                  }
                 }}
               />
             </div>
@@ -403,6 +542,9 @@ export function TaskCenter() {
               <AgentPicker value={agent} onChange={chooseAgent} />
               <Btn
                 tone="bare"
+                className="wb-attachment"
+                title={context ? tx("已附加上下文") : tx("添加上下文")}
+                aria-label={context ? tx("已附加上下文") : tx("添加上下文")}
                 icon={context ? "close" : "link"}
                 onClick={() => {
                   if (context) {
@@ -414,13 +556,41 @@ export function TaskCenter() {
                   else open();
                 }}
               >
-                {context ? tx("已附加上下文") : tx("添加上下文")}
+                <span>{context ? tx("已附加上下文") : tx("添加上下文")}</span>
               </Btn>
+              <Btn
+                icon="config"
+                tone="bare"
+                aria-label={tx("高级设置")}
+                title={tx("高级设置") + " · " + flow.options.check}
+                onClick={flow.settings}
+                disabled={flow.pending}
+              />
               <span className="wb-fill" />
-              <Btn tone="primary" onClick={open}>
-                {tx("生成计划")}
-                <Icon name="up" size={14} />
-              </Btn>
+              {flow.planning ? (
+                <Btn icon="stop" onClick={() => void store.cancel(flow.planning)}>
+                  {tx("停止")}
+                </Btn>
+              ) : (
+                <>
+                  <Btn
+                    tone="soft"
+                    title={tx("发送目标和上下文生成计划")}
+                    disabled={flow.pending || !goal.trim()}
+                    onClick={() => void flow.planOnly(goal, context)}
+                  >
+                    {tx("仅生成计划")}
+                  </Btn>
+                  <Btn
+                    tone="primary"
+                    icon="play"
+                    onClick={start}
+                    disabled={flow.pending || !goal.trim()}
+                  >
+                    {flow.options.mode === "manual" ? tx("预览计划") : tx("开始开发")}
+                  </Btn>
+                </>
+              )}
             </div>
           </div>
           <div className="wb-card wb-table">
@@ -496,7 +666,7 @@ export function TaskCenter() {
                   icon="tasks"
                   title={tasks.length ? tx("没有匹配结果") : tx("从一个可验收的目标开始")}
                 >
-                  <p>{tx("在上方描述目标。预览并确认后，Agent 将在独立工作目录执行。")}</p>
+                  <p>{tx("输入目标后即可开始开发，也可以先生成计划。")}</p>
                 </Empty>
               )}
             </div>
@@ -508,7 +678,7 @@ export function TaskCenter() {
             </div>
           </div>
         </div>
-        {task ? <TaskDetail key={task.id} task={task} /> : <TaskGuide />}
+        {task ? <TaskDetail key={task.id} task={task} flow={flow} /> : <TaskGuide />}
       </div>
     </>
   );
@@ -530,7 +700,7 @@ function TaskGuide() {
           ],
           ["parallel", tx("并行开发"), tx("每个任务使用独立的 Git 分支和工作目录。")],
           ["checks", tx("自动验收"), tx("运行项目检查，记录实际输出和耗时。")],
-          ["review", tx("变更审查"), tx("逐项查看差异，创建检查点，再决定是否合入。")],
+          ["review", tx("变更审查"), tx("任务中心可直接确认结果，也可逐项手动审查。")],
         ] as const
       ).map(([page, name, detail]) => (
         <button key={page} type="button" onClick={() => go(page)}>

@@ -15,6 +15,7 @@ import { Icon, pageName } from "./Icons";
 import { terminalAddress, terminalLinks } from "../../lib/workbench/terminal-links";
 import type { Incident } from "../../lib/workbench/types";
 import { TaskEditor } from "./TaskEditor";
+import { projectPickerGroups } from "../../lib/workbench/project-picker";
 
 export default function Editors({ editor }: { editor: Editor }) {
   switch (editor.kind) {
@@ -168,6 +169,24 @@ function Profile() {
 function Projects() {
   const { host, edit } = useDesk();
   const [query, setQuery] = useState("");
+  const keyword = query.trim().toLowerCase();
+  const groups = projectPickerGroups(
+    host.workspaceGroups,
+    host.projects,
+    host.workspaceId,
+    keyword,
+  );
+  const [opened, setOpened] = useState(() => new Set([groups[0]?.id]));
+  const [hidden, setHidden] = useState(new Set<string>());
+  const list = useRef<HTMLDivElement>(null);
+  const toggle = (id: string) => {
+    const update = keyword ? setHidden : setOpened;
+    update((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   const close = () => edit(null);
   return (
     <Sheet
@@ -201,46 +220,81 @@ function Projects() {
       <input
         data-autofocus
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={tx("搜索项目或工作目录")}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setHidden(new Set());
+          if (list.current) list.current.scrollTop = 0;
+        }}
+        aria-label={tx("搜索工作区、项目或工作目录")}
+        placeholder={tx("搜索工作区、项目或工作目录")}
       />
-      <div className="wb-selection">
-        {host.projects.flatMap((project) =>
-          [
-            {
-              id: "",
-              path: project.directory,
-              name: project.name,
-              missing: project.directoryMissing,
-            },
-            ...(project.worktrees ?? []),
-          ]
-            .filter((item) =>
-              (item.name + " " + item.path).toLowerCase().includes(query.trim().toLowerCase()),
-            )
-            .map((item) => (
+      <div className="wb-project-list wb-scroll" ref={list}>
+        {groups.map((group) => {
+          const expanded = keyword ? !hidden.has(group.id) : opened.has(group.id);
+          const current = group.id === host.workspaceId;
+          return (
+            <section key={group.id}>
               <button
-                key={project.id + ":" + item.id}
                 type="button"
-                data-tree={item.id || undefined}
-                disabled={item.missing}
-                title={item.path}
-                aria-pressed={item.path === host.directory}
-                onClick={() => {
-                  close();
-                  host.selectProject(project.id, item.id || undefined);
-                }}
+                className="wb-workspace-toggle"
+                aria-expanded={expanded}
+                onClick={() => toggle(group.id)}
               >
-                <Icon name={item.id ? "branches" : "files"} />
-                <span>
-                  {item.name}
-                  <small>{item.path}</small>
-                </span>
-                {item.path === host.directory && <Icon name="check" />}
+                <Icon name={expanded ? "down" : "next"} size={14} />
+                <Icon name="workspace" size={15} />
+                <strong className="wb-truncate" title={group.name}>
+                  {group.name}
+                </strong>
+                {current && <span>{tx("当前")}</span>}
+                <span className="wb-fill" />
+                <small>{group.projects.length}</small>
               </button>
-            )),
+              {expanded && (
+                <div className="wb-selection">
+                  {group.projects.flatMap((project) =>
+                    [
+                      {
+                        id: "",
+                        path: project.directory,
+                        name: project.name,
+                        missing: project.directoryMissing,
+                      },
+                      ...(project.worktrees ?? []),
+                    ].map((item) => {
+                      const tree = item.id || undefined;
+                      const selected =
+                        current && project.id === host.projectId && tree === host.worktreeId;
+                      return (
+                        <button
+                          key={project.id + ":" + item.id}
+                          type="button"
+                          data-tree={tree}
+                          disabled={item.missing}
+                          title={item.path}
+                          aria-pressed={selected}
+                          onClick={() => {
+                            close();
+                            host.selectProject(project.id, tree);
+                          }}
+                        >
+                          <Icon name={tree ? "branches" : "files"} />
+                          <span>
+                            {item.name}
+                            <small>{item.path}</small>
+                          </span>
+                          {selected && <Icon name="check" />}
+                        </button>
+                      );
+                    }),
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {!groups.length && (
+          <Empty title={host.projects.length ? tx("没有匹配结果") : tx("暂无项目")} icon="files" />
         )}
-        {!host.projects.length && <Empty title={tx("暂无项目")} icon="files" />}
       </div>
     </Sheet>
   );
@@ -475,14 +529,17 @@ function History({ notifications }: { notifications: boolean }) {
             type="button"
             key={t.id}
             onClick={() =>
-              go(t.phase === "review" || t.phase === "passed" ? "review" : "tasks", t.id)
+              go(
+                !t.result && (t.phase === "review" || t.phase === "passed") ? "review" : "tasks",
+                t.id,
+              )
             }
           >
             <Icon name="tasks" />
             <span>
               {t.goal}
               <small>
-                {notifications && t.phase === "review" && host.reviewMessage
+                {notifications && !t.result && t.phase === "review" && host.reviewMessage
                   ? host.reviewMessage + " · "
                   : ""}
                 {time(t.updated, true)}

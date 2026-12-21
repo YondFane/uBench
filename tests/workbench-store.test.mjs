@@ -845,3 +845,184 @@ test("parallel outputs reserve their own bytes while capacity blocks extra draft
   assert.equal(reopened.task(three.id).phase, "draft");
   assert.ok(Buffer.byteLength(JSON.stringify(reopened.get().book)) <= limit);
 });
+
+const smartOptions = { mode: "smart", check: "node --test", minutes: 5 };
+async function smartFixture({
+  target = "release",
+  path = "order.ts",
+  patch = "+validation",
+  approved = true,
+  conflict = false,
+  failed = false,
+  regression = false,
+  malformed = false,
+} = {}) {
+  const test = await fixture();
+  const { api, store, git, jobs } = test;
+  const original = api.git;
+  let tip = "base",
+    token = "draft1",
+    local = "base";
+  api.git = async (dir, op) => {
+    if (op.id === null) {
+      git.push(op);
+      return { branch: target, head: local, pending: [], files: [], token: "root-" + local };
+    }
+    const row = await original(dir, op);
+    row.checkout.sourceBranch = target;
+    const change = { path, original: null, index: "?", working: "?" };
+    if (op.action === "accept") {
+      assert.equal(op.expected, local);
+      assert.equal(op.token, token);
+      assert.equal(op.message, "feat: add validation");
+      assert.equal(op.merged, "merged-tree");
+      assert.deepEqual(op.resolutions, conflict ? ["both"] : []);
+      tip = "committed";
+      local = "final";
+      token = "committed1";
+      row.integratedHead = local;
+      row.integration = { included: true, pending: false, target };
+    }
+    if (op.action === "prepare") {
+      row.proposal = {
+        tree: "tree",
+        merged: !conflict || op.resolutions.length ? "merged-tree" : "",
+        patch,
+        conflicts: conflict ? [{ target: "first", task: "second", path }] : [],
+      };
+    }
+    return {
+      ...row,
+      tip,
+      head: tip,
+      token,
+      pending: path && tip === "base" ? [change] : [],
+      files: path ? [change] : [],
+    };
+  };
+  api.run = async (job) => {
+    jobs.push(job);
+    if (job.command.kind === "check") return outcome({ success: job.task ? !failed : !regression });
+    if (job.command.kind === "agent") return outcome({ stdout: "Implemented" });
+    assert.equal(job.task, null);
+    if (job.command.prompt.includes('"resolutions"'))
+      return outcome({ stdout: '{"resolutions":["both"]}' });
+    if (!job.command.prompt.includes('"lowRisk"')) return outcome({ stdout: "Plan A" });
+    return outcome({
+      stdout: malformed
+        ? "ok"
+        : JSON.stringify({
+            approved,
+            review: "Reviewed",
+            summary: "Done",
+            message: "feat: add validation",
+            lowRisk: true,
+          }),
+    });
+  };
+  const task = store.draft(seed());
+  await store.launch(
+    task.id,
+    store.prompt(task, false),
+    false,
+    { ...start, branch: target },
+    300,
+    "plan",
+  );
+  return {
+    ...test,
+    id: task.id,
+    changeTarget: () => {
+      local = "moved";
+    },
+  };
+}
+test("guided task plans once, verifies the result, then merges and rechecks locally", async () => {
+  const { store, id, jobs, git } = await smartFixture({ conflict: true });
+  assert.match(jobs[1].command.prompt, /Plan A/);
+  const plan = await store.assess(id, smartOptions, "linux");
+  assert.equal(plan.result.conflicts, 1);
+  assert.equal(plan.auto, false);
+  assert.equal(
+    git.some((g) => g.action === "accept"),
+    false,
+  );
+  const task = store.task(id);
+  assert.equal(store.proposal(task), plan);
+  const { verification } = await store.acceptResult(task, "linux");
+  assert.equal(store.task(id).result.status, "merged");
+  await verification;
+  assert.equal(store.task(id).result.postReport, store.get().book.reports[0].id);
+  assert.equal(store.task(id).phase, "integrated");
+  assert.equal(store.task(id).result.status, "verified");
+  assert.deepEqual(
+    jobs.map((j) => j.command.kind),
+    ["consult", "agent", "check", "consult", "consult", "check"],
+  );
+  assert.equal(jobs.at(-1).task, null);
+  await assert.rejects(store.acceptResult(task, "linux"));
+  assert.equal(git.filter((g) => g.action === "accept").length, 1);
+});
+test("analysis with no files or commits can finish without another job or merge", async () => {
+  const { store, id, jobs, git } = await smartFixture({ path: "" });
+  await store.assess(id, smartOptions, "linux");
+  const task = store.task(id);
+  assert.equal(task.result.status, "unchanged");
+  await store.act({ action: "finish", id, token: task.result.token });
+  assert.equal(store.task(id).phase, "done");
+  assert.equal(jobs.length, 2);
+  assert.equal(
+    git.some((g) => ["prepare", "accept", "commit"].includes(g.action)),
+    false,
+  );
+});
+test("review, check, sensitive file and branch guards block unintended approvals", async () => {
+  for (const options of [
+    { approved: false },
+    { malformed: true },
+    { failed: true },
+    { path: ".env" },
+    { patch: "+password=hidden" },
+    { patch: "-token=hidden" },
+  ]) {
+    const { store, id, git, jobs } = await smartFixture(options);
+    await store.assess(id, smartOptions, "linux");
+    assert.equal(store.proposal(store.task(id)), undefined);
+    await assert.rejects(store.acceptResult(store.task(id), "linux"));
+    assert.ok(!git.some((g) => g.action === "accept"));
+    if (options.path || options.patch)
+      assert.equal(jobs.filter((j) => j.command.kind === "consult").length, 1);
+  }
+});
+test("automatic merges are limited to preauthorized small docs outside protected targets", async () => {
+  for (const [target, path, expected] of [
+    ["release", "README.md", false],
+    ["main", "docs/help.md", false],
+    ["Release-v2", "README.md", false],
+    ["feature", "src/app.ts", false],
+    ["feature", "docs/help.md", true],
+  ]) {
+    const { store, id } = await smartFixture({ target, path });
+    const plan = await store.assess(id, { ...smartOptions, mode: "auto" }, "linux");
+    assert.equal(plan.auto, expected);
+    if (expected) await (await store.acceptResult(store.task(id), "linux", true)).verification;
+    else await assert.rejects(store.acceptResult(store.task(id), "linux", true));
+  }
+});
+test("stale target, reloaded history and post-merge failures cannot show a new approval", async () => {
+  const { store, id, api, changeTarget } = await smartFixture();
+  await store.assess(id, smartOptions, "linux");
+  const other = new ProjectStore("/app", api);
+  await other.load();
+  await assert.rejects(other.acceptResult(other.task(id), "linux"));
+  changeTarget();
+  await assert.rejects(store.acceptResult(store.task(id), "linux"));
+  assert.equal(store.task(id).phase, "review");
+  const post = await smartFixture({ regression: true });
+  await post.store.assess(post.id, smartOptions, "linux");
+  await (
+    await post.store.acceptResult(post.store.task(post.id), "linux")
+  ).verification;
+  assert.equal(post.store.task(post.id).phase, "integrated");
+  assert.equal(post.store.task(post.id).result.status, "regression");
+});

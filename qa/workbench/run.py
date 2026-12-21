@@ -140,6 +140,8 @@ def project(parent, name, changes, lines=2000, varied=False):
     if changes:
         (path / "server.js").write_text("const port = 3000;\n")
         (path / "README.md").write_text("# Local order API\n")
+    if parent.name.startswith("picker-") and name == "web":
+        git("worktree", "add", "-b", "preview", str(parent / "web-preview"))
     if parent.name.startswith("extensions-") and name == "order-service":
         versions = {
             "src/OrderCard.tsx": (
@@ -535,6 +537,7 @@ def run(args):
                 args.suite
                 not in (
                     "tasks",
+                    "smart",
                     "integration",
                     "relaunch",
                     "conflicts",
@@ -663,7 +666,9 @@ def run(args):
         assert (
             folder / "remote" / "qa-document.txt"
         ).read_text() == "verified qa workspace over SFTP\n"
-    if args.suite in ("tasks", "integration"):
+    if args.suite == "smart":
+        assert (project_root / "revision.txt").read_text().strip() == "feedback incorporated"
+    if args.suite in ("tasks", "smart", "integration"):
         assert (project_root / "codex.ts").read_text().strip() == "export const agent = 'codex';"
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
         count = len(

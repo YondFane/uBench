@@ -429,9 +429,12 @@ pub(crate) fn execute(
     let mut pipe_error = None;
     loop {
         if ticket.cancelled() {
-            break;
-        }
-        if start.elapsed() >= timeout {
+            // Drain the pipes on pause just as on exit. A queued EOF must not invalidate a
+            // complete summary, but a writer holding a pipe open still has a bounded wait.
+            // 暂停时也等待管道排空，避免把尚未收到结束信号的完整摘要误判为截断。
+            // 如仍有进程持有管道，沿用正常退出时的等待上限。
+            ended.get_or_insert_with(Instant::now);
+        } else if start.elapsed() >= timeout {
             timed_out = true;
             break;
         }
@@ -452,14 +455,16 @@ pub(crate) fn execute(
                 stream.flush(start.elapsed().as_millis() as u64, &mut report, false)
             }
             last = Instant::now();
-            if exit.is_none() {
+            if ended.is_none() {
                 match ticket.status() {
                     Ok(Some(status)) => {
                         exit = Some(status);
                         ended = Some(Instant::now())
                     }
                     Ok(None) => {}
-                    Err(_) if ticket.cancelled() => break,
+                    Err(_) if ticket.cancelled() => {
+                        ended.get_or_insert_with(Instant::now);
+                    }
                     Err(e) => return Err(e),
                 }
             }
@@ -474,9 +479,9 @@ pub(crate) fn execute(
     }
     let [out, err] = streams;
     let cancelled = ticket.cancelled();
-    if let Some(error) = pipe_error {
+    if let Some(ref error) = pipe_error {
         if !cancelled && !timed_out && exit.is_some_and(|s| s.success()) {
-            return Err(error);
+            return Err(error.clone());
         }
     }
     Ok(Outcome {
@@ -484,7 +489,7 @@ pub(crate) fn execute(
         code: exit.and_then(|s| s.code()),
         cancelled,
         timed_out,
-        truncated: out.truncated || err.truncated || !disconnected,
+        truncated: out.truncated || err.truncated || !disconnected || pipe_error.is_some(),
         elapsed_ms,
         stdout: out.text(),
         stderr: err.text(),
@@ -657,6 +662,39 @@ mod tests {
             result.stdout,
             result.stderr
         );
+    }
+    #[test]
+    fn pausing_drains_complete_output_before_resuming() {
+        const FLAG: &str = "UBENCH_TEST_PAUSED_OUTPUT";
+        if std::env::var_os(FLAG).is_some() {
+            println!("READY_FOR_PAUSE");
+            std::thread::sleep(Duration::from_secs(15));
+            return;
+        }
+        let pool = Jobs::default();
+        let key = unique();
+        let ticket = pool.reserve(&key, Some("task")).unwrap();
+        let mut output = String::new();
+        let result = execute(
+            &ticket,
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "workbench::jobs::tests::pausing_drains_complete_output_before_resuming",
+                    "--nocapture",
+                ])
+                .env(FLAG, "1"),
+            vec![],
+            Duration::from_secs(10),
+            |frame| {
+                output.push_str(&frame.text);
+                if output.contains("READY_FOR_PAUSE") {
+                    pool.stop(&key).unwrap();
+                }
+            },
+        )
+        .unwrap();
+        assert!(result.cancelled && !result.truncated && result.stdout.contains("READY_FOR_PAUSE"));
     }
     #[test]
     fn real_process_exit_success_and_failure() {

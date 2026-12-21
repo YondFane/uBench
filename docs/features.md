@@ -72,6 +72,15 @@ precedence.
 
 ### Inspect projects and background sessions
 
+Click the project name in the top bar to open **Select project**. In both workbenches, projects are
+grouped by workspace. The current workspace opens first, followed by the other nonempty workspaces
+in their saved order. Click a heading to expand or collapse it. The count includes projects only.
+Worktrees appear under their parent projects.
+
+Search by workspace, project, Worktree, branch or path. Matches expand across workspaces. Clear the
+search to restore the previous groups. Selecting a project or Worktree also switches to its
+workspace.
+
 Click the workspace name in the lower left or choose **Projects and sessions** under **All
 features**. The page lists projects, Worktrees and sessions in the current workspace. Open a project
 or switch to a Worktree from its row. Use the menu at the end of a row for project actions. Add
@@ -115,13 +124,40 @@ within a budget of 12,000 UTF-16 code units. Previous replies may quote past att
 2. Select **Assign task** from a file, terminal, Git view or log, or enter the goal and acceptance
    criteria under **AI workbench → Tasks**. Review the selection, file paths, log excerpts and other
    context. Add or remove text as needed.
-3. Save a plan, or ask the CLI to generate one. The goal and plan share a limit of 12,000 UTF-16
-   code units. Reference material has its own limit of 24,000. Generation immediately sends the goal
-   and context. Starting development is a separate action. Review the full prompt, branch, starting
-   commit, working directory and timeout before confirming.
-4. Check the timeline and output. Pausing stops the process and retains the directory. Continuing
-   starts a new process there after another prompt review. On reopening, interrupted tasks are saved
-   as paused. Inspect the directory and uncommitted changes before deciding whether to continue.
+3. Choose **Get started**. Check the target, Agent, command and timeout before granting access. With
+   a clean project, the same settings, Agent and branch can reuse this grant during the project
+   session. The Agent prepares a plan, works in a separate checkout and reports progress. **Plan
+   only** immediately sends the goal and context to the CLI and saves a draft. Start the saved plan
+   from its details when ready.
+4. Open **Results** in the task details. Read the summary, checks and AI review. Select a file to
+   inspect its changes or open **View final merge diff** for the proposed result against the target.
+   Enter feedback and select **Revise** to keep working in the same checkout.
+5. Select **Confirm completion** for an analysis with no changes or commits. For code, select
+   **Confirm AI merge** once. uBench verifies both revisions, commits pending changes using the
+   proposed message, merges locally and repeats the check in the background. Expand the pre-merge
+   and post-merge reports separately in **Results**. If the second check fails, the merge stays in
+   place. Inspect the output before deciding what to do next. Push separately.
+
+#### Task settings and safeguards
+
+- **Advanced settings** applies to the current session. The default **AI-assisted merge** requires
+  confirmation. The default `git diff --check` checks whitespace. Choose a project command such as
+  `pnpm test` to run tests before and after merging. Commands can execute project scripts.
+- **Automatic AI merge** needs a separate grant for each run. It can skip confirmation only on an
+  unchanged target outside protected branch families such as `release` and `main`. The task must
+  pass the check and receive a low-risk AI approval. Only small edits or additions to Markdown files
+  directly under `docs/` or root README Markdown files qualify, up to five files and 12,000 diff
+  characters, with no prior task commits, deletions, moves or conflicts.
+- The CLI receives the task, proposed diff and relevant conflict excerpts. Review can require
+  several calls and incur charges. AI can suggest replacements for simple text conflicts. Check the
+  final diff. Diverged branches require Git support for `merge-tree --write-tree --stdin`. Address
+  failed checks, uncertain resolutions, sensitive content or diffs over 80 KiB before retrying, or
+  open **Change review**. A changed revision or reopened project requires a fresh check and review
+  before AI merge.
+- Select **Manual review and merge** for the full prompt preview, checkpoints and manual approval.
+  Pause stops the process and keeps its checkout. After an interruption, inspect pending changes and
+  review the prompt before resuming. The goal and saved plan share a limit of 12,000 UTF-16 code
+  units. Reference material has its own limit of 24,000.
 
 The complete prompt for each run must fit in 128 KiB of UTF-8, including shared memory and any
 previous summary. If it is too long, shorten the inputs and preview it again. This check also
@@ -266,6 +302,8 @@ Open the development page to measure, then select **Acceptance checks → Drag p
 
 ### Review, roll back and merge
 
+For manual approval, checkpoints, rollback or parallel tasks, use **Change review**.
+
 1. In **Change review**, select a task or the local comparison. Choose files by extension and
    inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
    open its acceptance results. Selecting the same file again keeps its diff open. If loading fails,
@@ -317,6 +355,15 @@ the file yourself.
 
 ### Workbench validation
 
+- In Linux x64 desktop windows at 1360 × 860 in Chinese and 960 × 660 in English, the project picker
+  grouped projects, restored collapsed groups after search and switched between a project and a Git
+  Worktree in another workspace across both modes. Unit tests covered duplicate names and paths.
+  This picker still needs native Windows and macOS validation.
+- Linux x64 desktop tests with a simulated CLI and temporary Git repositories covered starting saved
+  plans, revising in the same checkout, inspecting diffs, merging locally, checking the result and
+  completing analysis without file changes. Runs used Chinese and English. A simulated text conflict
+  retained both changes and both parents of the merge commit. Git tests covered changed revisions.
+  Real model decisions and this flow on Windows and macOS remain unverified.
 - An isolated Linux x64 Tauri window opened all 20 development and 8 AI pages. Checks covered the
   guide, shortcuts, mode changes, drafts and selections. Additional checks covered both languages,
   light and dark themes and title bar layout down to 640 × 420.

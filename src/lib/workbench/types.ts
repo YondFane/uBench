@@ -73,7 +73,26 @@ export interface Seed {
   parent?: string;
 }
 export type SummarySource = { agent: string; memories: { id: string; version: number }[] };
+export type TaskResult = {
+  token: string;
+  expected: string;
+  summary: string;
+  review: string;
+  message: string;
+  check: string;
+  conflicts: number;
+  postReport?: string;
+  status: "clear" | "blocked" | "unchanged" | "merged" | "verified" | "regression";
+};
+export type Proposal = {
+  tree: string;
+  merged: string;
+  patch: string;
+  conflicts: { path: string; target: string; task: string }[];
+};
 export interface Task extends Seed {
+  plan?: string;
+  result?: TaskResult;
   id: string;
   created: number;
   updated: number;
@@ -88,6 +107,8 @@ export interface Task extends Seed {
   merging?: string;
 }
 export interface GitReview {
+  proposal?: Proposal;
+  integratedHead?: string;
   checkout: {
     id: string;
     path: string;
@@ -112,6 +133,16 @@ export type GitAction =
   | { action: "create"; id: string; branch: string; base: string; sourceBranch: string }
   | { action: "commit"; id: string; token: string; message: string }
   | { action: "rollback" | "restore"; id: string; token: string }
+  | { action: "prepare"; id: string; token: string; expected: string; resolutions: string[] }
+  | {
+      action: "accept";
+      id: string;
+      token: string;
+      expected: string;
+      resolutions: string[];
+      merged: string;
+      message: string;
+    }
   | { action: "integrate"; id: string; token: string; target: string; expected: string };
 export type Frame = { elapsedMs: number; stream: "stdout" | "stderr"; text: string };
 export type Outcome = {

@@ -3249,6 +3249,10 @@ export function App() {
     branch:
       knownBranch?.directory === benchDirectory ? knownBranch.current : (benchTree?.branch ?? ""),
     projects: workspace?.projects ?? [],
+    workspaceGroups: workspace?.groups ?? [],
+    workspaceId,
+    projectId: benchProject?.id,
+    worktreeId: benchTree?.id,
     selectProject: (id, tree) => {
       leaveTools();
       void leaveDocuments()

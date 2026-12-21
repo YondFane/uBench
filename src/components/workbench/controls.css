@@ -647,6 +647,47 @@ dialog.wb-sheet {
 .wb-plan .wb-row .wb-icon {
   color: var(--wb-purple);
 }
+.wb-modal-body > .wb-project-list {
+  flex: 0 1 auto;
+  scroll-padding-top: 38px;
+}
+.wb-project-list section + section {
+  margin-top: 6px;
+}
+.wb-project-list .wb-workspace-toggle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  background: var(--wb-nav);
+  color: var(--wb-muted);
+  font-size: 12px;
+  outline-offset: -2px;
+}
+.wb-project-list .wb-workspace-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wb-primary) 8%, var(--wb-card));
+}
+.wb-workspace-toggle > span:not(.wb-fill) {
+  font-size: 11px;
+  color: var(--wb-purple);
+  background: var(--wb-active);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.wb-workspace-toggle small {
+  font-variant-numeric: tabular-nums;
+}
+.wb-project-list .wb-selection > button {
+  padding: 7px 10px 7px 31px;
+  gap: 9px;
+}
+.wb-project-list .wb-selection > button[data-tree] {
+  padding-left: 55px;
+}
 .wb-selection {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
-import { emptyWorkspace, workspaceKey } from "../../src/lib/workspace";
+import { createWorkspaceGroup, emptyWorkspace, workspaceKey } from "../../src/lib/workspace";
 import { defaults, settingsKey } from "../../src/lib/settings";
 import { aiPages, devPages } from "../../src/lib/workbench/types";
 import { tx, setUiLanguage } from "../../src/lib/i18n";
@@ -139,6 +139,7 @@ async function main(options) {
       titlebar,
       tasks,
       integration: tasks,
+      smart,
       codex: installedCli,
       opencode: installedCli,
       parallel,
@@ -164,6 +165,7 @@ async function main(options) {
       cherry,
       automatic,
       projects,
+      picker,
       redis,
       notes,
       empty,
@@ -209,6 +211,27 @@ export async function launch() {
     sessions: [],
     worktrees: [],
   }));
+  if (options.suite === "picker") {
+    const en = options.language === "en";
+    workspace.groups[0].name = en ? "Backend" : "后端服务";
+    workspace.groups.push(
+      createWorkspaceGroup("client", en ? "Web clients" : "前端应用"),
+      createWorkspaceGroup("empty", "Empty"),
+    );
+    workspace.projects[1].workspaceId = "client";
+    workspace.projects[1].worktrees.push({
+      id: "qa-preview",
+      name: "preview",
+      branch: "preview",
+      path: options.projects[1] + "-preview",
+    });
+    workspace.projects.push({
+      ...workspace.projects[0],
+      id: "qa-api",
+      name: "order-api",
+      directory: options.projects[0] + "/src",
+    });
+  }
   if (options.suite === "database")
     workspace.groups[0].databaseConnections = [
       {
@@ -291,6 +314,78 @@ async function savedTask(options, phase) {
   );
   await record({ phase, branch: task.branch, hasWorktree: !!task.path });
   return task;
+}
+async function smart(options) {
+  await ai("tasks");
+  const compose = ".wb-page-tasks .wb-compose";
+  await input(compose + " select", "codex");
+  await input(compose + " textarea", "QA_SMART Validate orders");
+  await press("开始开发", compose);
+  await press("授权并开始开发");
+  const waitResult = async (status) =>
+    wait(
+      async () => {
+        const item = (await book(options))?.tasks[0];
+        if (item?.phase === "failed") throw Error(item.steps.at(-1).note);
+        return item?.result?.status === status ? item : undefined;
+      },
+      undefined,
+      35000,
+    );
+  const ready = await waitResult("clear");
+  check(
+    ready.target === "release" && ready.plan && !ready.approved,
+    "Missing plan or premature approval",
+  );
+  await wait(".wb-result-file");
+  await shot("20-smart-ready");
+  await click(".wb-result-file");
+  await wait(".wb-task-diff .git-diff", (el) => el.innerText.includes("agent"));
+  await shot("21-smart-diff");
+  await press("关闭");
+  await input(".wb-feedback", "QA_REVISION Add a regression example");
+  await press("继续修改", ".wb-task-info");
+  await wait(".wb-result-file", (el) => el.innerText.includes("revision.txt"), 35000);
+  const revision = await waitResult("clear");
+  check(
+    revision.path === ready.path && revision.id === ready.id && revision.plan === ready.plan,
+    "Feedback must reuse the task and plan",
+  );
+  await press("查看最终合入差异", ".wb-task-info");
+  await wait(
+    ".wb-patch",
+    (el) => el.innerText.includes("revision.txt") && el.innerText.includes("codex.ts"),
+  );
+  await shot("21-final-diff");
+  await press("关闭");
+  await press("AI 确认并合入", ".wb-task-info");
+  const merged = await waitResult("verified");
+  check(merged.phase === "integrated" && merged.approved, "No verified merge");
+  await wait(".wb-post-check", (el) => el.innerText.includes("git diff --check"));
+  check(
+    !visible(".wb-task-info button").some((b) => b.textContent.trim() === tx("审查变更")),
+    "A merged task should not ask for another review",
+  );
+  await shot("22-smart-merged");
+  await input(compose + " textarea", "QA_ANALYSIS_ONLY Inspect order endpoint");
+  await press("开始开发", compose);
+  await waitResult("unchanged");
+  await shot("23-no-changes");
+  await press("确认完成", ".wb-task-info");
+  await savedTask(options, "done");
+  await input(compose + " textarea", "QA_ANALYSIS_ONLY Plan first");
+  await press("仅生成计划", compose);
+  const draft = await savedTask(options, "draft");
+  check(
+    !draft.path && draft.goal.includes("Read-only analysis complete."),
+    "Unexpected early launch",
+  );
+  await press("开始开发", ".wb-task-info");
+  const completed = await waitResult("unchanged");
+  check(completed.id === draft.id && !completed.plan, "Saved plan unexpectedly regenerated");
+  await press("确认完成", ".wb-task-info");
+  await savedTask(options, "done");
+  check(!visible(".wb-page-review").length, "Unexpected change review");
 }
 async function taskForm(goal, agent = "codex") {
   await input(".wb-sheet[open] textarea[data-autofocus]", goal);
@@ -2189,6 +2284,75 @@ async function cherry() {
   await shot("111-continue");
   await press("确认", ".merge-confirm");
   await wait(() => !visible(".git-conflict-dialog[open]").length);
+}
+
+async function picker(options) {
+  const headers = () => visible(".wb-workspace-toggle");
+  const rows = () => visible(".wb-project-list .wb-selection button");
+  const roots = () => rows().filter((button) => !button.hasAttribute("data-tree"));
+  const selected = () => rows().filter((button) => button.getAttribute("aria-pressed") === "true");
+  const search = ".wb-sheet[open] input[data-autofocus]";
+  const client = options.language === "en" ? "Web clients" : "前端应用";
+  await click(".wb-project");
+  await wait(".wb-workspace-toggle");
+  check(
+    headers().length === 2 &&
+      roots().length === 2 &&
+      headers()[1].textContent.includes(client) &&
+      headers()[0].querySelector("small").textContent === "2" &&
+      selected().length === 1 &&
+      selected()[0] === roots()[0],
+    "Unexpected workspace grouping",
+  );
+  await shot("00-current");
+  await click(headers()[1]);
+  await wait(".wb-project-list [data-tree]", (e) => e.title === options.projects[1] + "-preview");
+  check(
+    roots().length === 3 && roots()[1].textContent.includes("order-api") && selected().length === 1,
+    "Unexpected project order",
+  );
+  await shot("01-grouped");
+  await click(headers()[1]);
+  await input(search, client);
+  check(headers().length === 1 && rows().length === 2, "Workspace search failed");
+  await input(search, "unknown-xyz");
+  check(
+    !headers().length &&
+      !rows().length &&
+      visible(".wb-sheet")[0].innerText.includes(tx("没有匹配结果")),
+    "False search match",
+  );
+  await input(search, "");
+  check(
+    roots().length === 2 && headers()[1].getAttribute("aria-expanded") === "false",
+    "Lost expanded workspace state",
+  );
+  await input(search, "PREVIEW");
+  check(
+    rows().length === 2 && rows()[0].title === options.projects[1],
+    "Missing parent for worktree",
+  );
+  await shot("02-search");
+  await click(rows()[1]);
+  await wait(
+    () => savedWorkspace().selectedWorkspace === "client" && !!savedWorkspace().selectedWorktree,
+  );
+  await ai("tasks");
+  await click(".wb-project");
+  await wait(".wb-project-list [data-tree][aria-pressed=true]");
+  check(
+    headers()[0].textContent.includes(client) && rows().length === 2 && selected().length === 1,
+    "Selected workspace is not first",
+  );
+  await shot("03-selected");
+  await input(search, options.projects[0]);
+  await click(rows()[0]);
+  await wait(
+    () =>
+      savedWorkspace().selectedWorkspace === "local" &&
+      savedWorkspace().selectedProject === "qa-0" &&
+      !savedWorkspace().selectedWorktree,
+  );
 }
 
 async function projects(options) {

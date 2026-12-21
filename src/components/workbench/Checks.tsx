@@ -1,3 +1,4 @@
+import { checkPresets as presets } from "../../lib/workbench/task-flow";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { localizeMessage, tx } from "../../lib/i18n";
 import { isBusy, isFinished, parseCheck, redact } from "../../lib/workbench/context";
@@ -36,25 +37,6 @@ import {
   useActions,
 } from "./Common";
 import { Icon } from "./Icons";
-
-const presets = [
-  "git diff --check",
-  "pnpm test",
-  "pnpm check",
-  "pnpm build",
-  "npm test",
-  "yarn test",
-  "bun test",
-  "node --test",
-  "cargo test",
-  "cargo check",
-  "python -m pytest",
-  "python3 -m unittest",
-  "mvn test",
-  "gradle test",
-  "go test ./...",
-  "dotnet test",
-];
 
 function Playback({
   length,

@@ -1,8 +1,9 @@
 .wb-task-grid {
-  grid-template-columns: minmax(0, 1fr) clamp(314px, 30%, 420px);
+  grid-template-columns: minmax(0, 1fr) clamp(344px, 34%, 460px);
   min-height: 420px;
 }
 .wb-compose {
+  container-type: inline-size;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -311,7 +312,7 @@
 .wb-task-controls > .wb-btn {
   justify-content: flex-start;
 }
-.wb-task-controls > .wb-row:last-child > .wb-btn {
+.wb-task-controls > .wb-row:last-child > .wb-btn:only-child {
   flex: 1;
 }
 .wb-task-controls .wb-btn.wb-btn {
@@ -479,5 +480,151 @@
   }
   .wb-task-grid > .wb-task-info {
     height: 74vh;
+  }
+}
+
+.wb-task-info .wb-merge-preview {
+  gap: 5px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.wb-merge-preview .wb-truncate {
+  max-width: 40%;
+}
+.wb-merge-preview code {
+  font: 11px var(--wb-mono);
+  color: var(--wb-muted);
+}
+.wb-task-info .wb-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  padding-inline-end: 4px;
+}
+.wb-result section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--wb-line);
+  padding-top: 7px;
+}
+.wb-result p,
+.wb-result pre,
+.wb-result-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.wb-result-text {
+  color: var(--ui-text);
+}
+.wb-result-note {
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+.wb-result .wb-result-file {
+  width: 100%;
+  font: 12px var(--wb-mono);
+  gap: 7px;
+  min-height: 28px;
+  color: var(--wb-secondary);
+  justify-content: flex-start;
+  text-align: start;
+}
+.wb-result-file > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-task-diff {
+  display: flex;
+  height: min(65vh, 740px);
+  min-width: 0;
+}
+.wb-task-diff .git-diff {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.wb-task-info .wb-feedback {
+  min-height: 46px;
+  max-height: 96px;
+  font-size: 13px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.wb-task-info .wb-main-actions > .wb-btn {
+  flex: auto;
+}
+.wb-task-more[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wb-task-more > .wb-btn {
+  width: 100%;
+  margin-block: 6px;
+}
+.wb-task-info summary {
+  list-style: none;
+}
+.wb-task-info summary::-webkit-details-marker {
+  display: none;
+}
+.wb-task-info summary::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+  margin-inline: 2px 8px;
+  vertical-align: 2px;
+}
+.wb-task-info details[open] > summary::before {
+  transform: rotate(45deg);
+}
+@container (max-width:565px) {
+  .wb-compose .wb-attachment span {
+    display: none;
+  }
+  .wb-compose .wb-row {
+    gap: 4px;
+  }
+  .wb-compose .wb-row .wb-btn {
+    padding-inline: 7px;
+  }
+}
+.wb-task-info .wb-task-controls {
+  flex: none;
+}
+.wb-task-info .wb-task-record[data-result] {
+  min-height: clamp(160px, 28vh, 228px);
+}
+.wb-task-info .wb-task-record .wb-picker {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.wb-task-info .wb-task-record .wb-picker button {
+  padding-inline: 7px;
+}
+.wb-task-info .wb-task-record .wb-row {
+  flex-wrap: wrap;
+}
+.wb-task-heading h3 {
+  overflow-wrap: anywhere;
+}
+@media (max-height: 800px) {
+  .wb-task-info .wb-task-heading,
+  .wb-task-info .wb-task-controls,
+  .wb-task-info .wb-task-record {
+    padding: 10px;
+    gap: 6px;
   }
 }

@@ -5,6 +5,8 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+mod preview;
+
 const STALE: &str = "任务目录或分支已改变。请刷新后重新检查。";
 const DIRTY: &str = "工作目录存在未提交的变更，请先创建检查点或在 Git 中处理。";
 const INVALID: &str = "任务工作目录已失效，无法执行此操作。";
@@ -36,6 +38,10 @@ pub(crate) struct Review {
     merge: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     integration: Option<Integration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proposal: Option<preview::Proposal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    integrated_head: Option<String>,
 }
 #[derive(Debug, Serialize)]
 struct Integration {
@@ -81,6 +87,20 @@ pub(crate) enum Operation {
     Restore {
         id: String,
         token: String,
+    },
+    Prepare {
+        id: String,
+        token: String,
+        expected: String,
+        resolutions: Vec<String>,
+    },
+    Accept {
+        id: String,
+        token: String,
+        expected: String,
+        resolutions: Vec<String>,
+        merged: String,
+        message: String,
     },
     Integrate {
         id: String,
@@ -406,6 +426,8 @@ pub(crate) fn review(folder: &Path, dir: &str, key: Option<&str>) -> Result<Revi
         None
     };
     Ok(Review {
+        proposal: None,
+        integrated_head: None,
         integration,
         checkout: tree,
         branch: if detached {
@@ -461,6 +483,26 @@ fn perform(folder: &Path, dir: &str, operation: Operation) -> Result<Review> {
             id
         }
         Operation::Review { id } => return review(folder, dir, id.as_deref()),
+        Operation::Prepare {
+            id,
+            token,
+            expected,
+            resolutions,
+        } => return preview::prepare(folder, dir, &id, &token, &expected, &resolutions),
+        Operation::Accept {
+            id,
+            token,
+            expected,
+            resolutions,
+            merged,
+            message,
+        } => {
+            let prepared = preview::prepare(folder, dir, &id, &token, &expected, &resolutions)?;
+            let head = preview::accept(folder, dir, prepared, &expected, &merged, &message)?;
+            let mut result = review(folder, dir, Some(&id))?;
+            result.integrated_head = Some(head);
+            return Ok(result);
+        }
         Operation::Commit { id, token, message } => {
             let (tree, status) = checked(folder, dir, &id, &token, false)?;
             if status
@@ -567,6 +609,8 @@ pub async fn workbench_git(
     let ticket = match &operation {
         Operation::Review { .. } => None,
         Operation::Commit { id, .. }
+        | Operation::Prepare { id, .. }
+        | Operation::Accept { id, .. }
         | Operation::Create { id, .. }
         | Operation::Rollback { id, .. }
         | Operation::Restore { id, .. }
@@ -642,6 +686,90 @@ mod tests {
         }
     }
 
+    fn preview(f: &Fixture, expected: &str, answers: &[String]) -> serde_json::Value {
+        let r = f
+            .op(Operation::Prepare {
+                id: f.key.clone(),
+                token: f.read().token,
+                expected: expected.to_string(),
+                resolutions: answers.to_vec(),
+            })
+            .unwrap();
+        serde_json::to_value(r).unwrap()
+    }
+    fn accept(
+        f: &Fixture,
+        expected: &str,
+        plan: &serde_json::Value,
+        answers: Vec<String>,
+    ) -> Result<Review> {
+        f.op(Operation::Accept {
+            id: f.key.clone(),
+            token: plan["token"].as_str().unwrap().into(),
+            expected: expected.into(),
+            merged: plan["proposal"]["merged"].as_str().unwrap().into(),
+            resolutions: answers,
+            message: "feat: reviewed result".into(),
+        })
+    }
+
+    #[test]
+    fn preview_is_isolated_and_accept_requires_exact_task_and_target() {
+        let f = Fixture::new();
+        let task = f.create().checkout.unwrap();
+        let file = Path::new(&task.path).join("new.txt");
+        fs::write(&file, "draft\n").unwrap();
+        let plan = preview(&f, &f.base, &[]);
+        assert!(plan["proposal"]["patch"]
+            .as_str()
+            .unwrap()
+            .contains("+draft"));
+        assert_eq!(revision(&task.path, "HEAD").unwrap(), f.base);
+        assert_eq!(revision(&f.dir, "HEAD").unwrap(), f.base);
+        assert!(run(&task.path, &["diff", "--cached", "--name-only"])
+            .unwrap()
+            .is_empty());
+        fs::write(&file, "later\n").unwrap();
+        assert!(accept(&f, &f.base, &plan, vec![]).is_err());
+        fs::write(&file, "draft\n").unwrap();
+        run(&f.dir, &["commit", "--allow-empty", "-m", "advance"]).unwrap();
+        assert!(accept(&f, &f.base, &plan, vec![]).is_err());
+        let expected = revision(&f.dir, "HEAD").unwrap();
+        let current = preview(&f, &expected, &[]);
+        let result = accept(&f, &expected, &current, vec![]).unwrap();
+        assert!(result.integration.unwrap().included);
+        assert_eq!(
+            fs::read_to_string(Path::new(&f.dir).join("new.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "draft\n"
+        );
+    }
+    #[test]
+    fn preview_only_applies_reviewed_text_resolutions_and_keeps_both_parents() {
+        let f = Fixture::new();
+        let task = f.create().checkout.unwrap();
+        let file = Path::new(&f.dir).join("readme");
+        fs::write(Path::new(&task.path).join("readme"), "task\n").unwrap();
+        fs::write(&file, "target\n").unwrap();
+        run(&f.dir, &["commit", "-am", "advance"]).unwrap();
+        let expected = revision(&f.dir, "HEAD").unwrap();
+        let first = preview(&f, &expected, &[]);
+        assert_eq!(first["proposal"]["conflicts"][0]["target"], "target\n");
+        assert!(accept(&f, &expected, &first, vec![]).is_err());
+        let answers = vec!["target and task\n".into()];
+        let plan = preview(&f, &expected, &answers);
+        assert!(accept(&f, &expected, &plan, vec!["substituted".into()]).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "target\n");
+        assert_eq!(revision(&task.path, "HEAD").unwrap(), f.base);
+        let result = accept(&f, &expected, &plan, answers).unwrap();
+        assert_eq!(
+            fs::read_to_string(file).unwrap().replace("\r\n", "\n"),
+            "target and task\n"
+        );
+        assert_eq!(revision(&f.dir, "HEAD^1").unwrap(), expected);
+        assert_eq!(revision(&f.dir, "HEAD^2").unwrap(), result.tip);
+    }
     #[test]
     fn checkpoints_stage_the_approved_bytes_and_reject_later_edits() {
         let f = Fixture::new();

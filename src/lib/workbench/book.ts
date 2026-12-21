@@ -41,6 +41,27 @@ function unique(items: { id: string }[]) {
   );
 }
 function validTask(t: Task) {
+  const result = t.result;
+  if (t.plan !== undefined && typeof t.plan !== "string") return false;
+  if (
+    result !== undefined &&
+    (!result ||
+      !strings(
+        result.token,
+        result.expected,
+        result.summary,
+        result.review,
+        result.message,
+        result.check,
+      ) ||
+      (result.postReport !== undefined && typeof result.postReport !== "string") ||
+      !Number.isSafeInteger(result.conflicts) ||
+      result.conflicts < 0 ||
+      !["clear", "blocked", "unchanged", "merged", "verified", "regression"].includes(
+        result.status,
+      ))
+  )
+    return false;
   const source = t.summarySource;
   return (
     (source === undefined ||

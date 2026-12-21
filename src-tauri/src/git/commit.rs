@@ -218,7 +218,7 @@ fn selected_paths<'a>(
     Ok(paths)
 }
 
-fn with_index(
+pub(super) fn with_index(
     repository: &str,
     index: &Path,
     arguments: &[&str],
@@ -336,7 +336,19 @@ pub(super) fn task_checkpoint(
     head: &str,
     review: &super::automation::Review,
     message: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
+    task_object(directory, branch, head, review, Some(message))
+}
+
+// With no message, build only the proposed tree using the same staging rules as a checkpoint.
+// 未提供提交信息时，仅按检查点的暂存规则构建待审查的文件树。
+pub(super) fn task_object(
+    directory: &str,
+    branch: &str,
+    head: &str,
+    review: &super::automation::Review,
+    message: Option<&str>,
+) -> Result<String, String> {
     let choices: Vec<_> = review
         .pending
         .iter()
@@ -360,7 +372,7 @@ pub(super) fn task_checkpoint(
     )?;
     match result.index_error {
         Some(error) => Err(format!("{} · {}", result.oid, error)),
-        None => Ok(()),
+        None => Ok(result.oid),
     }
 }
 
@@ -371,7 +383,7 @@ fn commit(
     choices: &[CommitSelection],
     message: &str,
 ) -> Result<CommitResult, String> {
-    commit_selected(directory, branch, head, choices, message, None)
+    commit_selected(directory, branch, head, choices, Some(message), None)
 }
 
 fn commit_selected(
@@ -379,14 +391,14 @@ fn commit_selected(
     branch: &str,
     head: Option<&str>,
     choices: &[CommitSelection],
-    message: &str,
+    message: Option<&str>,
     review: Option<&super::automation::Review>,
 ) -> Result<CommitResult, String> {
     if choices.is_empty()
         || choices.len() > 2000
-        || message.trim().is_empty()
-        || message.len() > LIMIT
-        || message.contains('\0')
+        || message.is_some_and(|message| {
+            message.trim().is_empty() || message.len() > LIMIT || message.contains('\0')
+        })
     {
         return Err("请选择文件并填写有效的提交信息。".into());
     }
@@ -503,6 +515,12 @@ fn commit_selected(
         return Err(STALE.into());
     }
     let tree = text(isolated(&["write-tree"], None)?);
+    let Some(message) = message else {
+        return Ok(CommitResult {
+            oid: tree,
+            index_error: None,
+        });
+    };
     let replacement = prepare_replacement(
         &repository,
         &index,

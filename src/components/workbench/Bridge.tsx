@@ -20,7 +20,7 @@ import type {
   SummarySource,
   Task,
 } from "../../lib/workbench/types";
-import type { Project } from "../../lib/workspace";
+import type { Project, WorkspaceGroup } from "../../lib/workspace";
 import { Icon } from "./Icons";
 
 export interface Host {
@@ -32,6 +32,10 @@ export interface Host {
   label: string;
   project: string;
   projects: Project[];
+  workspaceGroups: Pick<WorkspaceGroup, "id" | "name">[];
+  workspaceId: string;
+  projectId?: string;
+  worktreeId?: string;
   selectProject: (project: string, tree?: string) => void;
   addProject: () => void;
   open: (page: DevPage) => void;

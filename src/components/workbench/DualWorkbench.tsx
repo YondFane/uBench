@@ -466,7 +466,7 @@ function AiSidebar() {
   const { tasks } = useBook();
   const counts = {
     tasks: tasks.filter((t) => !isFinished(t)).length,
-    review: tasks.filter((t) => t.phase === "review" || t.phase === "passed").length,
+    review: tasks.filter((t) => (t.phase === "review" && !t.result) || t.phase === "passed").length,
   };
   return (
     <aside className="wb-nav wb-panel">

@@ -30,6 +30,13 @@ if (
         time.sleep(60)
     elif pending.read_text() != "changed before quit\n":
         sys.exit(3)
+if "QA_ANALYSIS_ONLY" in prompt:
+    print("Read-only analysis complete.")
+    sys.exit()
+if "QA_SMART" in prompt and '"lowRisk":false' in prompt:
+    assert "codex.ts" in prompt
+    print('{"approved":true,"summary":"Order validation added.","message":"feat: validate order","review":"Review OK","lowRisk":false}')
+    sys.exit()
 if "QA_CHAT_2" in prompt:
     if "QA_ANSWER_1" not in prompt or "QA_PRIVATE_FILE" in prompt:
         sys.exit(4)
@@ -49,6 +56,9 @@ if "QA_CANCEL" in prompt:
     time.sleep(30)
 if ".qa-workbench.local" in Path.cwd().parts and (Path.cwd() / ".git").is_file():
     result = Path(f"{name}.ts")
+    if "QA_REVISION" in prompt:
+        assert result.is_file()
+        Path("revision.txt").write_text("feedback incorporated\n")
     result.write_text(f"export const agent = '{name}';\n")
     print(f"已写入 {result.name}", flush=True)
     print("Verified in linked checkout")

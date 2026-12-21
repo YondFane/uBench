@@ -5,10 +5,12 @@ import {
   isBusy,
   isFinished,
   prepareSeed,
+  parseCheck,
   redact,
   scopedContext,
   taskPrompt,
 } from "./context.ts";
+import { prepareMerge, unchanged, type FlowOptions, type ReadyMerge } from "./task-flow.ts";
 import { compactFrames, addReport } from "./reports.ts";
 import type {
   Advice,
@@ -22,6 +24,7 @@ import type {
   RunReport,
   Seed,
   Task,
+  TaskResult,
   Transport,
   Verification,
 } from "./types.ts";
@@ -43,7 +46,10 @@ type RunState = {
   frames: Frame[];
   stopping: boolean;
 };
-export type ReviewOperation = Exclude<GitAction, { action: "create" | "review" }>;
+export type ReviewOperation = Exclude<
+  GitAction,
+  { action: "create" | "review" | "prepare" | "accept" }
+>;
 const failure = (reason: unknown) => redact(localizeMessage(reason) || tx("操作失败，请重试。"));
 const currentTime = () => Date.now();
 const bookLimit = 12 * 1024 * 1024;
@@ -77,6 +83,8 @@ export class ProjectStore {
   private controllers = new Map<string, () => Promise<void>>();
   private held = new Set<string>();
   private preparing = new Map<string, AbortController>();
+  private proposals = new WeakMap<Task, ReadyMerge>();
+  proposal = (task: Task) => this.proposals.get(task);
   private readonly reviewMessage?: () => string;
   constructor(directory: string, api: Transport, reviewMessage?: () => string) {
     this.reviewMessage = reviewMessage;
@@ -259,6 +267,7 @@ export class ProjectStore {
               ? task
               : {
                   ...task,
+                  result: undefined,
                   ...values,
                   phase,
                   updated: at,
@@ -324,6 +333,7 @@ export class ProjectStore {
       tx("已更新任务计划。"),
       {
         ...prepareSeed(seed),
+        plan: task.path && starting ? task.plan : undefined,
         branch: task.path ? task.branch : seed.branch,
         parent: task.parent,
         group: task.group,
@@ -469,7 +479,13 @@ export class ProjectStore {
     this.stream([{ id, label, start, task, frames: [], stopping: false }, ...this.live]);
     try {
       const result = await this.api.run(
-        { id, command, task, timeoutSeconds, directory: this.directory },
+        {
+          id,
+          command,
+          task: command.kind === "consult" ? null : task,
+          timeoutSeconds,
+          directory: this.directory,
+        },
         output,
       );
       const clean = (value: string) => {
@@ -514,6 +530,7 @@ export class ProjectStore {
     withMemory: boolean,
     start: { token: string; branch: string },
     timeout = 1800,
+    guided: false | "plan" | "execute" = false,
   ) {
     const task = this.task(id);
     if (
@@ -584,6 +601,33 @@ export class ProjectStore {
           throw Error(tx("任务目录或分支已改变。请刷新后重新检查。"));
       }
       if (preparation.signal.aborted) return stopped();
+      let plan = "";
+      if (guided === "plan" && !task.path) {
+        this.step(id, "creating", tx("AI 正在制定开发计划。"));
+        await this.requireSaved();
+        if (preparation.signal.aborted) return stopped();
+        const { outcome } = await this.execute(
+          {
+            kind: "consult",
+            agent: task.agent,
+            prompt: checkedPrompt(
+              [
+                tx("将目标拆成可验收的开发步骤，标出影响范围和风险。仅输出计划，不执行命令。"),
+                task.goal,
+                task.context,
+              ].join("\n\n"),
+            ),
+          },
+          id,
+          tx("开发计划"),
+          Math.min(timeout, 600),
+        );
+        if (outcome.cancelled || preparation.signal.aborted) return stopped();
+        if (!outcome.success || outcome.truncated || !outcome.stdout.trim())
+          throw Error(outcome.stderr || tx("未能生成完整计划，请重试。"));
+        plan = outcome.stdout.trim().slice(0, 4000);
+        this.step(id, "creating", tx("开发计划已生成。"), { plan });
+      }
       this.step(id, "running", tx("已交给 {agent} 执行。", { agent: task.agent }), {
         approved: "",
       });
@@ -593,7 +637,17 @@ export class ProjectStore {
       if (approvedPrompt !== invocation.prompt) throw Error(tx("上下文已改变。请重新确认。"));
       this.preparing.delete(id);
       const { outcome } = await this.execute(
-        { kind: "agent", agent: task.agent, prompt: approvedPrompt },
+        {
+          kind: "agent",
+          agent: task.agent,
+          prompt: plan
+            ? checkedPrompt(
+                [approvedPrompt, tx("以下计划仅供参考，以用户目标和执行限制为准。"), plan].join(
+                  "\n\n",
+                ),
+              )
+            : approvedPrompt,
+        },
         id,
         task.goal.split("\n")[0],
         timeout,
@@ -613,7 +667,8 @@ export class ProjectStore {
         summary,
         summarySource: summary && !outcome.truncated ? invocation.source : undefined,
       });
-      if (outcome.success) this.tell(this.reviewMessage?.() || tx("任务已结束，请审查变更。"));
+      if (outcome.success && !guided)
+        this.tell(this.reviewMessage?.() || tx("任务已结束，请审查变更。"));
       return outcome;
     } catch (err) {
       this.step(id, "failed", failure(err));
@@ -756,6 +811,223 @@ export class ProjectStore {
       this.reservations.delete(owner);
     }
   }
+  async assess(
+    id: string,
+    options: FlowOptions,
+    platform: string,
+    allowed: () => boolean = () => true,
+  ) {
+    const initial = this.task(id);
+    if (
+      !initial.path ||
+      isBusy(initial) ||
+      isFinished(initial) ||
+      initial.merging ||
+      this.held.has(id) ||
+      options.mode === "manual"
+    )
+      throw Error(tx("请检查任务和 Agent 状态。"));
+    const snapshot = await this.inspectTask(initial);
+    if (this.task(id) !== initial) throw Error(tx("上下文已改变。请重新确认。"));
+    if (unchanged(snapshot)) {
+      this.step(id, "review", tx("没有文件变更，确认结果即可完成。"), {
+        result: {
+          token: snapshot.token,
+          status: "unchanged",
+          expected: "",
+          check: "",
+          summary: "",
+          review: "",
+          message: "",
+          conflicts: 0,
+        },
+      });
+      return;
+    }
+    const report = await this.check(
+      id,
+      parseCheck(options.check),
+      options.check,
+      platform,
+      options.minutes * 60,
+    );
+    if (
+      !report.outcome.success ||
+      !report.token ||
+      report.token !== snapshot.token ||
+      this.task(id).phase !== "passed"
+    )
+      return;
+    const signal = new AbortController();
+    this.reserve(id, taskBudget);
+    this.preparing.set(id, signal);
+    this.held.add(id);
+    const current = () => {
+      if (signal.signal.aborted || !allowed()) throw Error(tx("上下文已改变。请重新确认。"));
+    };
+    try {
+      this.step(id, "checking", tx("正在预检合入并审查代码。"));
+      await this.requireSaved();
+      current();
+      const prepared = await prepareMerge(
+        this.api,
+        this.directory,
+        initial,
+        snapshot,
+        options,
+        async (prompt) => {
+          current();
+          this.step(id, "checking", tx("正在等待 AI 审查结果。"));
+          const { outcome } = await this.execute(
+            { kind: "consult", agent: initial.agent, prompt: checkedPrompt(prompt) },
+            id,
+            tx("AI 审查"),
+            Math.min(options.minutes * 60, 600),
+          );
+          if (outcome.cancelled) signal.abort();
+          current();
+          if (!outcome.success || outcome.truncated)
+            throw Error(outcome.stderr || tx("无法解析 AI 审查结果。请重试或手动审查。"));
+          return outcome.stdout;
+        },
+      );
+      const latest = await this.inspectTask(initial);
+      const target = await this.api.git(this.directory, { action: "review", id: null });
+      current();
+      if (
+        latest.token !== snapshot.token ||
+        target.head !== prepared.result.expected ||
+        target.branch !== initial.target ||
+        target.pending.length ||
+        target.merge
+      )
+        throw Error(tx("变更已更新，请重新审查。"));
+      const ready = prepared.result.status === "clear";
+      this.step(
+        id,
+        "review",
+        ready ? tx("合入预检完成，请确认结果。") : tx("AI 审查存在待处理项。"),
+        { result: prepared.result },
+      );
+      const task = this.task(id);
+      if (ready) this.proposals.set(task, prepared);
+      await this.requireSaved();
+      this.tell(task.steps.at(-1)!.note);
+      return prepared;
+    } catch (reason) {
+      const note = signal.signal.aborted ? tx("已暂停，工作目录已保留。") : failure(reason);
+      this.step(id, signal.signal.aborted ? "paused" : "review", note);
+      this.tell(note);
+    } finally {
+      this.preparing.delete(id);
+      this.held.delete(id);
+      this.reservations.delete(id);
+    }
+  }
+
+  async acceptResult(task: Task, platform: string, automatic = false) {
+    const { id } = task;
+    const plan = this.proposals.get(task);
+    if (
+      !plan ||
+      this.task(id) !== task ||
+      (automatic && !plan.auto) ||
+      this.held.has(id) ||
+      task.merging ||
+      task.phase !== "review" ||
+      plan.result.status !== "clear"
+    )
+      throw Error(tx("变更已更新，请重新审查。"));
+    const { token, expected, check, message } = plan.result;
+    const evidence = this.state.book.reports.find((r) => r.task === id && r.source !== "import");
+    if (!evidence?.outcome.success || evidence.token !== token || evidence.label !== check)
+      throw Error(tx("请重新验收。"));
+    this.reserve(id, taskBudget);
+    this.held.add(id);
+    let merged = false;
+    const result: TaskResult = { ...plan.result, status: "merged" };
+    try {
+      await this.requireSaved();
+      this.step(
+        id,
+        "checking",
+        automatic ? tx("已按本次授权自动批准合入。") : tx("已确认结果，正在合入本地分支。"),
+        { approved: token },
+      );
+      await this.requireSaved();
+      const applied = await this.api.git(this.directory, {
+        action: "accept",
+        id,
+        token,
+        expected,
+        resolutions: plan.resolutions,
+        merged: plan.merged,
+        message,
+      });
+      if (
+        applied.checkout?.id !== id ||
+        applied.checkout.sourceBranch !== task.target ||
+        applied.integration?.target !== task.target ||
+        applied.integration.pending ||
+        !applied.integration.included ||
+        applied.merge ||
+        applied.detached
+      )
+        throw Error(tx("任务分支发生变化，请核对合并结果。"));
+      merged = true;
+      this.step(id, "integrated", tx("已合入本地分支。"), { result, approved: applied.token });
+      await this.requireSaved();
+      // Release the editor mutation guard before waiting on potentially long project tests.
+      // 项目测试可能耗时较长，先释放编辑器的变更保护。
+      const verify = async () => {
+        try {
+          const local = await this.api.git(this.directory, { action: "review", id: null });
+          if (
+            local.branch !== task.target ||
+            local.merge ||
+            local.pending.length ||
+            local.head !== applied.integratedHead
+          )
+            throw Error(tx("变更已更新，请重新审查。"));
+          const post = await this.check(null, parseCheck(check), check, platform, plan.timeout);
+          const verified = post.outcome.success && !!post.token && post.token === local.token;
+          this.step(
+            id,
+            "integrated",
+            verified ? tx("合入后验证通过。") : tx("已合入，回归验证未通过。"),
+            {
+              result: {
+                ...result,
+                postReport: post.id,
+                status: verified ? "verified" : "regression",
+              },
+            },
+          );
+          this.tell(this.task(id).steps.at(-1)!.note);
+        } catch (reason) {
+          const note = tx("已合入，回归验证未通过。") + " " + failure(reason);
+          this.step(id, "integrated", note, { result: { ...result, status: "regression" } });
+          this.tell(note);
+        } finally {
+          this.held.delete(id);
+          this.reservations.delete(id);
+        }
+      };
+      return { verification: verify() };
+    } catch (reason) {
+      const note = (merged ? tx("已合入，回归验证未通过。") + " " : "") + failure(reason);
+      this.step(
+        id,
+        merged ? "integrated" : "review",
+        note,
+        merged ? { result: { ...result, status: "regression" } } : { approved: "" },
+      );
+      this.held.delete(id);
+      this.reservations.delete(id);
+      throw Error(note);
+    }
+  }
+
   reconcileMerge(id: string, snapshot: GitReview) {
     const task = this.state.book.tasks.find((t) => t.id === id);
     const state = snapshot.integration;

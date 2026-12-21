@@ -272,19 +272,27 @@ export function Status({ task }: { task: Task }) {
     <span
       className="wb-status"
       data-status={
-        isBusy(task)
-          ? "live"
-          : isFinished(task) || task.phase === "passed" || task.phase === "approved"
-            ? "ok"
-            : task.phase === "failed"
-              ? "bad"
-              : task.phase === "draft"
-                ? "draft"
-                : "warn"
+        task.result?.status === "regression"
+          ? "bad"
+          : isBusy(task)
+            ? "live"
+            : isFinished(task) || task.phase === "passed" || task.phase === "approved"
+              ? "ok"
+              : task.phase === "failed"
+                ? "bad"
+                : task.phase === "draft"
+                  ? "draft"
+                  : "warn"
       }
     >
       <i />
-      {phaseName(task.phase)}
+      {task.result?.status === "regression"
+        ? tx("回归未通过")
+        : task.phase === "review" && task.result
+          ? task.result.status === "blocked"
+            ? tx("待处理")
+            : tx("待确认")
+          : phaseName(task.phase)}
     </span>
   );
 }
