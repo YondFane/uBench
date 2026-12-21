@@ -147,10 +147,10 @@ pub(crate) fn read_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn mutate_file(directory: &str, path: &str, action: &str, name: &str) -> Result<(), String> {
-    let _guard = WRITES.lock().map_err(|error| error.to_string())?;
+fn mutable_path(directory: &str, path: &str) -> Result<(PathBuf, PathBuf), String> {
     let (root, target) = resolve(directory, path)?;
     // Mutations must never follow a link to an unrelated file or directory.
+    // 变更文件时不沿符号链接写入其他文件或目录。
     let mut cursor = root.clone();
     for part in Path::new(path).components() {
         cursor.push(part);
@@ -162,6 +162,111 @@ fn mutate_file(directory: &str, path: &str, action: &str, name: &str) -> Result<
             return Err("链接及链接内的文件不能在此修改。".into());
         }
     }
+    Ok((root, target))
+}
+
+fn snapshot_bytes(source: &Path, text: Option<String>, expected: &str) -> Result<Vec<u8>, String> {
+    if !source.is_file() {
+        return Err("仅支持普通文件。".into());
+    }
+    if let Some(text) = text {
+        if text.len() > TEXT_LIMIT || text.contains('\0') {
+            return Err("内容超过 2 MB 或包含二进制字符，未保存。".into());
+        }
+        return Ok(text.into_bytes());
+    }
+    let bytes = read_bytes(source, PREVIEW_LIMIT)?;
+    if version(&bytes) != expected {
+        return Err("文件已在磁盘上更新，请重新读取后再复制。".into());
+    }
+    Ok(bytes)
+}
+
+fn write_copy(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = destination.parent().ok_or("无法读取父目录。")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    file.write_all(bytes)
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
+    file.persist_noclobber(destination).map_err(|e| {
+        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+            "副本名称已被占用，请选择其他名称。".to_owned()
+        } else {
+            e.error.to_string()
+        }
+    })?;
+    Ok(())
+}
+fn duplicate(
+    directory: &str,
+    path: &str,
+    name: &str,
+    text: Option<String>,
+    expected: &str,
+) -> Result<String, String> {
+    let _guard = WRITES.lock().map_err(|error| error.to_string())?;
+    let (_, source) = mutable_path(directory, path)?;
+    if name.trim() != name
+        || name.is_empty()
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+        || name.ends_with('.')
+        || !matches!(
+            Path::new(name).components().next(),
+            Some(Component::Normal(_))
+        )
+    {
+        return Err("请输入不含路径分隔符的名称。".into());
+    }
+    let bytes = snapshot_bytes(&source, text, expected)?;
+    write_copy(&source.with_file_name(name), &bytes)?;
+    Ok(Path::new(path)
+        .with_file_name(name)
+        .to_string_lossy()
+        .replace('\\', "/"))
+}
+#[tauri::command]
+pub async fn file_save_copy(
+    window: tauri::WebviewWindow,
+    directory: String,
+    path: String,
+    name: Option<String>,
+    text: Option<String>,
+    expected: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(name) = name {
+            return duplicate(&directory, &path, &name, text, &expected).map(Some);
+        }
+        let (_, source) = resolve(&directory, &path)?;
+        let bytes = snapshot_bytes(&source, text, &expected)?;
+        let suggested = source
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("文件路径无效。")?;
+        let Some(destination) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_file_name(suggested)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        write_copy(
+            &destination.into_path().map_err(|_| "文件路径无效。")?,
+            &bytes,
+        )?;
+        Ok(Some(String::new()))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn mutate_file(directory: &str, path: &str, action: &str, name: &str) -> Result<(), String> {
+    let _guard = WRITES.lock().map_err(|error| error.to_string())?;
+    let (root, target) = mutable_path(directory, path)?;
     if action == "delete" {
         if target == root {
             return Err("不能删除项目根目录。".into());
@@ -675,7 +780,7 @@ pub(crate) fn document_from_bytes(bytes: Vec<u8>, readonly: bool) -> Result<Docu
         notice: mixed.then(|| "文件包含混合换行符，当前以只读方式打开。".into()),
     })
 }
-fn save(
+pub(crate) fn save(
     directory: &str,
     relative: &str,
     text: &str,
@@ -842,6 +947,42 @@ pub(crate) async fn export_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editor_copies_include_drafts_and_reject_overwrites_or_stale_previews() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::create_dir(dir.path().join("dir")).unwrap();
+        let relative = "dir/one.txt";
+        let source = dir.path().join(relative);
+        std::fs::write(&source, "saved").unwrap();
+        let draft = "\u{feff}draft\r\n";
+        assert_eq!(
+            duplicate(root, relative, "copy.txt", Some(draft.into()), "").unwrap(),
+            "dir/copy.txt"
+        );
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "saved");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("dir/copy.txt")).unwrap(),
+            draft
+        );
+        for name in [
+            "", ".", "..", "../two", "C:file", "a/b", "a\\b", "copy.txt", "one.txt",
+        ] {
+            assert!(duplicate(root, relative, name, Some(draft.into()), "").is_err());
+        }
+        assert!(duplicate(root, relative, "preview.png", None, "changed").is_err());
+        duplicate(root, relative, "disk.txt", None, &version(b"saved")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("dir/disk.txt")).unwrap(),
+            "saved"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("dir", dir.path().join("other")).unwrap();
+            assert!(duplicate(root, "other/one.txt", "two.txt", Some(draft.into()), "").is_err());
+        }
+    }
+
     #[test]
     fn dropped_files_open_in_scope_and_import_at_the_root_without_overwrite() {
         let fixture = tempfile::tempdir().unwrap();

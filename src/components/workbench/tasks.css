@@ -1,0 +1,483 @@
+.wb-task-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(314px, 30%, 420px);
+  min-height: 420px;
+}
+.wb-compose {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: clamp(12px, 1.65vh, 18px) var(--wb-gap);
+  border-radius: 11px;
+  border: 1px solid var(--wb-active-line);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--wb-primary) 8%, var(--wb-card)),
+    color-mix(in srgb, var(--wb-primary) 12%, var(--wb-card))
+  );
+}
+.wb-wave {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: 57%;
+  color: var(--wb-purple);
+  opacity: 0.36;
+  z-index: -1;
+  pointer-events: none;
+}
+.wb-compose-input {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.wb-compose-input .wb-icon {
+  color: var(--wb-purple);
+  margin-top: 3px;
+}
+.wb-panel .wb-compose textarea {
+  padding: 0;
+  flex: 1;
+  height: clamp(48px, 6.7vh, 82px);
+  min-height: 40px;
+  font-size: 15px;
+  resize: none;
+  background: none;
+  border: none;
+}
+.wb-panel .wb-compose textarea:focus-visible {
+  outline: 0;
+}
+.wb-compose:focus-within {
+  border-color: var(--wb-purple);
+}
+.wb-compose:has(textarea:not(:placeholder-shown)) .wb-wave {
+  opacity: 0.12;
+}
+.wb-compose .wb-row {
+  flex-wrap: wrap;
+}
+.wb-table,
+.wb-task-info,
+.wb-task-record,
+.wb-task-controls {
+  display: flex;
+  flex-direction: column;
+}
+.wb-table,
+.wb-task-record {
+  flex: 1;
+  min-height: 0;
+}
+.wb-table {
+  container-type: inline-size;
+}
+.wb-table-heading {
+  padding: 0 var(--wb-gap);
+  border-bottom: 1px solid var(--wb-line);
+}
+.wb-table-heading .wb-picker {
+  gap: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+.wb-table-heading .wb-picker > button {
+  border-radius: 0;
+  padding: 12px 1px;
+  border-bottom: 2px solid transparent;
+}
+.wb-table-heading .wb-picker > button[aria-pressed="true"] {
+  background: none;
+  border-color: var(--wb-purple);
+  color: var(--ui-text);
+}
+.wb-table-heading .wb-picker > button:hover:not(:disabled) {
+  background: none;
+}
+.wb-table > input {
+  margin: 8px var(--wb-gap);
+}
+.wb-table .wb-task-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(87px, 16%) minmax(82px, 13%) 13% minmax(55px, 10%);
+  gap: 10px;
+  width: 100%;
+  align-items: center;
+  border-radius: 0;
+  border-bottom: 1px solid var(--wb-line);
+  padding: clamp(10px, 1.55vh, 18px) var(--wb-gap);
+  text-align: left;
+  font-size: 13px;
+}
+.wb-task-row > span:first-child {
+  min-width: 0;
+}
+.wb-task-row > span:first-child :is(strong, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.wb-task-row > span:first-child strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.wb-task-row > span:first-child small {
+  margin-top: 3px;
+  font-size: 11px;
+}
+.wb-task-row > :last-child {
+  text-align: right;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+.wb-task-row .wb-status {
+  background: none;
+  padding-inline: 0;
+}
+.wb-panel .wb-task-row[aria-pressed="true"] {
+  background: var(--wb-active);
+  box-shadow: inset 3px 0 var(--wb-purple);
+}
+.wb-task-row[aria-pressed="true"] > span:first-child strong {
+  color: var(--wb-purple);
+}
+.wb-table .wb-table-label {
+  font-size: 12px;
+  color: var(--wb-muted);
+  padding-block: 8px;
+  background: color-mix(in srgb, var(--wb-canvas) 40%, transparent);
+}
+.wb-table-footer {
+  padding: 10px var(--wb-gap);
+  font-size: 12px;
+  color: var(--wb-muted);
+  border-top: 1px solid var(--wb-line);
+}
+.wb-table-footer .wb-truncate {
+  max-width: 40%;
+}
+.wb-progress {
+  display: flex;
+  gap: 3px;
+  min-width: 42px;
+  width: min(100%, 92px);
+  height: 5px;
+}
+.wb-progress > i {
+  flex: 1;
+  background: var(--wb-hover);
+  border-radius: 2px;
+}
+.wb-progress > i[data-done] {
+  background: var(--wb-purple);
+}
+.wb-task-row:has([data-status="ok"]) .wb-progress > i[data-done],
+.wb-worker:has([data-status="ok"]) .wb-progress > i[data-done] {
+  background: var(--wb-green);
+}
+.wb-task-row:has([data-status="warn"]) .wb-progress > i[data-done],
+.wb-worker:has([data-status="warn"]) .wb-progress > i[data-done] {
+  background: var(--wb-amber);
+}
+.wb-task-info,
+.wb-steps {
+  overflow: auto;
+}
+.wb-steps > button {
+  gap: 13px;
+  padding: 18px var(--wb-gap);
+  white-space: normal;
+  border-bottom: 1px solid var(--wb-line);
+  border-radius: 0;
+}
+.wb-steps > button small {
+  white-space: normal;
+  line-height: 1.65;
+}
+.wb-steps > button > svg:first-child {
+  color: var(--wb-purple);
+}
+.wb-steps > button > svg:last-child {
+  color: var(--wb-muted);
+}
+.wb-task-heading,
+.wb-task-record,
+.wb-task-controls {
+  padding: var(--wb-gap);
+}
+.wb-task-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  flex: none;
+  max-height: 38%;
+  overflow: auto;
+  border-bottom: 1px solid var(--wb-line);
+}
+.wb-task-heading h3 {
+  font-size: 18px;
+}
+.wb-task-heading .wb-truncate {
+  font: 11px var(--wb-mono);
+  max-width: 54%;
+}
+.wb-task-heading > details > pre {
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  background: var(--wb-canvas);
+  border-radius: 6px;
+}
+.wb-task-record {
+  gap: 14px;
+  min-height: 160px;
+  overflow: hidden;
+}
+.wb-task-record > .wb-row {
+  flex: none;
+}
+.wb-task-record .wb-progress {
+  flex: 1;
+  max-width: 70px;
+}
+.wb-task-record .wb-console {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+}
+.wb-timeline {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.wb-timeline > div {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  position: relative;
+  padding: 5px 0 20px;
+}
+.wb-timeline > div:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: -3px;
+  left: 9px;
+  width: 1px;
+  background: color-mix(in srgb, var(--wb-green) 28%, var(--wb-line));
+}
+.wb-timeline i {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+  color: var(--wb-green);
+  flex: none;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.wb-timeline [data-step="failed"] i {
+  color: var(--wb-red);
+}
+.wb-timeline [data-step="running"] i {
+  color: var(--wb-purple);
+}
+.wb-timeline :is([data-step="review"], [data-step="paused"]) i {
+  color: var(--wb-amber);
+}
+.wb-timeline p {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.wb-timeline time {
+  font: 11px/1.8 var(--wb-mono);
+  color: var(--wb-muted);
+}
+.wb-task-controls {
+  gap: 9px;
+  border-top: 1px solid var(--wb-line);
+}
+.wb-task-controls > .wb-btn {
+  justify-content: flex-start;
+}
+.wb-task-controls > .wb-row:last-child > .wb-btn {
+  flex: 1;
+}
+.wb-task-controls .wb-btn.wb-btn {
+  padding-inline: 9px;
+}
+.wb-parallel > .wb-card-title {
+  border: 0;
+  padding: var(--wb-gap) 0;
+}
+.wb-parallel > :is(.wb-caution, .wb-success) {
+  margin-bottom: var(--wb-gap);
+}
+.wb-diagram {
+  max-height: 37vh;
+  padding: 22px 4%;
+  overflow: auto;
+  background-color: color-mix(in srgb, var(--wb-card) 52%, var(--wb-canvas));
+  background-image: radial-gradient(var(--wb-line) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.wb-tree {
+  min-width: 670px;
+  display: grid;
+  grid-template-columns: 21% minmax(40px, 1fr) 40% minmax(40px, 1fr) 21%;
+  align-items: center;
+}
+.wb-tree > svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--wb-muted);
+}
+.wb-tree path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.25px;
+}
+.wb-tree :is([data-phase="approved"], [data-phase="passed"], [data-phase="integrated"]) {
+  stroke: var(--wb-green);
+}
+.wb-tree :is([data-phase="running"], [data-phase="creating"]) {
+  stroke: var(--wb-blue);
+}
+.wb-tree :is([data-phase="review"], [data-phase="paused"]) {
+  stroke: var(--wb-amber);
+}
+.wb-tree button {
+  text-align: left;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--wb-line);
+  background: var(--wb-card);
+  border-radius: 10px;
+  box-shadow: 0 5px 12px #00000012;
+}
+.wb-tree > button {
+  white-space: normal;
+}
+.wb-tree button > div {
+  min-width: 0;
+}
+.wb-tree > button:first-child,
+.wb-tree button[aria-pressed="true"] {
+  background: var(--wb-active);
+  border-color: var(--wb-active-line);
+}
+.wb-tree > button > svg {
+  color: var(--wb-purple);
+}
+.wb-tree > button:last-child {
+  border-style: dashed;
+}
+.wb-nodes {
+  align-self: stretch;
+  display: grid;
+  grid-auto-rows: 1fr;
+  align-items: center;
+  min-width: 0;
+}
+.wb-nodes button {
+  padding: 10px 12px;
+}
+.wb-nodes button .wb-agent {
+  max-width: 33%;
+}
+.wb-nodes button > .wb-truncate {
+  flex: 1;
+}
+.wb-nodes button small {
+  font-size: 11px;
+}
+.wb-nodes .wb-status {
+  font-size: 11px;
+}
+.wb-workers {
+  display: grid;
+  gap: var(--wb-gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+.wb-workers[data-list="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wb-worker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--wb-gap);
+}
+.wb-worker .wb-progress {
+  width: 100%;
+}
+.wb-worker .wb-console {
+  flex: 1 0 auto;
+  min-height: 106px;
+  max-height: clamp(135px, 17vh, 216px);
+}
+.wb-worker .wb-location {
+  min-width: 0;
+  font: 12px var(--wb-mono);
+  padding: 0;
+  justify-content: flex-start;
+  color: var(--wb-muted);
+}
+.wb-worker .wb-btn.wb-btn {
+  padding-inline: 8px;
+}
+@container (max-width:1020px) {
+  .wb-task-grid {
+    grid-template-columns: minmax(0, 1fr) 295px;
+  }
+  .wb-table .wb-task-row {
+    gap: 7px;
+  }
+}
+@container (max-width:660px) {
+  .wb-table .wb-task-row {
+    grid-template-columns: minmax(0, 1fr) 19% 18% minmax(48px, 12%);
+  }
+  .wb-task-row > :nth-child(4) {
+    display: none;
+  }
+  .wb-task-row > span:first-child strong {
+    font-size: 13px;
+  }
+  .wb-task-row > span:first-child small {
+    font-size: 11px;
+  }
+}
+@container (max-width:470px) {
+  .wb-table-heading .wb-picker {
+    gap: 12px;
+  }
+  .wb-table .wb-task-row {
+    grid-template-columns: minmax(0, 1fr) 25% 22%;
+  }
+  .wb-task-row > :nth-child(5) {
+    display: none;
+  }
+}
+@container (max-width:730px) {
+  .wb-page .wb-task-grid > .wb-stack {
+    height: 68vh;
+    min-height: 400px;
+  }
+  .wb-task-grid > .wb-task-info {
+    height: 74vh;
+  }
+}

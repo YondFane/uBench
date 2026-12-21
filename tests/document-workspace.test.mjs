@@ -187,7 +187,18 @@ test("document workbenches retain drafts, confirm writes, preserve exact JSON an
     await click("Allow writes");
     assert.equal(button("Allow for 10 minutes").disabled, true);
     await input(document.querySelector(".db-protection-dialog input"), config.name);
+    assert.equal(button("Allow for 10 minutes").disabled, true);
+    await input(document.querySelector('.db-protection-dialog input[name="purpose"]'), " ");
+    assert.equal(button("Allow for 10 minutes").disabled, true);
+    await input(
+      document.querySelector('.db-protection-dialog input[name="purpose"]'),
+      " Fix order ",
+    );
     await click("Allow for 10 minutes");
+    assert.equal(
+      calls.filter((c) => c.args?.request?.action === "writable").at(-1).args.request.purpose,
+      "Fix order",
+    );
     assert.equal(
       calls.filter((c) => c.args?.request?.action === "writable").at(-1).args.request.confirmation,
       config.name,

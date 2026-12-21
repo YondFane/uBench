@@ -50,6 +50,8 @@ import { GitHistoryLayout } from "./GitHistoryLayout";
 import {
   GitForcePushDialog,
   GitResetDialog,
+  GitPickDialog,
+  type PickPreview,
   shortCommit,
   type PushSource,
   type ResetMode,
@@ -383,6 +385,7 @@ export function GitHistoryDock({
   guardReset,
   hasCheckoutDraft,
   onHardReset,
+  onPick,
   onBusyChange,
   onBranchError,
   onChanged,
@@ -406,6 +409,7 @@ export function GitHistoryDock({
   guardReset?: (action: () => Promise<void>) => void;
   hasCheckoutDraft?: (root: string) => boolean;
   onHardReset?: (root: string, paths: string[]) => Promise<void>;
+  onPick?: (root: string, pending: boolean) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
   onBranchError?: (reason: string) => void;
   onChanged: () => void;
@@ -450,6 +454,7 @@ export function GitHistoryDock({
   const pushTrigger = useRef<HTMLButtonElement>(null);
   const [currentBranch, setCurrentBranch] = useState<GitReference>();
   const [resetTarget, setResetTarget] = useState<ResetTarget>();
+  const [pickTarget, setPickTarget] = useState<ResetTarget>();
   const [pushSource, setPushSource] = useState<PushSource>();
   const [rewriteResult, setRewriteResult] = useState<{
     message: string;
@@ -668,6 +673,45 @@ export function GitHistoryDock({
     (reference.full_name === "HEAD" || reference.full_name === currentBranch.full_name) &&
     menu.commit.id !== currentBranch.oid &&
     !disabled;
+
+  const canPick =
+    !!menu &&
+    !disabled &&
+    selection.ids.size === 1 &&
+    !!currentBranch?.oid &&
+    currentBranch.oid !== menu.commit.id &&
+    !menu.commit.in_current_branch &&
+    menu.commit.parents.length < 2;
+  function pick(preview: PickPreview) {
+    if (!guardReset || !onPick || disabled || resetting.current) return;
+    setPickTarget(undefined);
+    setRewriteResult(undefined);
+    guardReset(async () => {
+      if (!alive.current || resetting.current) return;
+      resetting.current = true;
+      onBusyChange(true);
+      try {
+        if (hasCheckoutDraft?.(preview.root)) throw Error(tx("请先保存或关闭未保存的文件。"));
+        const result = await invoke<{ head: string; pending: boolean }>("git_pick_apply", {
+          directory,
+          root: preview.root,
+          target: preview.target,
+        });
+        if (!result.pending)
+          setRewriteResult({
+            message: tx("已拣选为本地提交 {hash}。", { hash: shortCommit(result.head) }),
+          });
+        await onPick(preview.root, result.pending);
+      } catch (reason) {
+        setRewriteResult({ message: localizeMessage(String(reason)), error: true });
+      } finally {
+        resetting.current = false;
+        onBusyChange(false);
+        onChanged();
+        window.requestAnimationFrame(() => trigger.current?.focus());
+      }
+    });
+  }
 
   function reset(preview: ResetPreview, mode: ResetMode) {
     if (disabled || resetting.current || !guardReset) return;
@@ -1065,10 +1109,17 @@ export function GitHistoryDock({
                 ];
                 if (event.key === "Home" || event.key === "End")
                   (event.key === "Home" ? buttons[0] : buttons.at(-1))?.focus();
-                else
-                  (
-                    buttons.find((button) => button !== document.activeElement) ?? buttons[0]
-                  )?.focus();
+                else {
+                  const index = buttons.findIndex((button) => button === document.activeElement);
+                  const step = event.key === "ArrowUp" ? -1 : 1;
+                  const next =
+                    index === -1
+                      ? step === 1
+                        ? 0
+                        : buttons.length - 1
+                      : (index + step + buttons.length) % buttons.length;
+                  buttons[next]?.focus();
+                }
               }
               if (event.key === "Escape" || event.key === "Tab") {
                 setMenu(null);
@@ -1093,6 +1144,25 @@ export function GitHistoryDock({
             >
               {tx("查看提交差异")}
             </button>
+            {guardReset && onPick && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canPick}
+                title={!canPick ? tx("请选择当前分支尚未包含的单个非合并提交。") : undefined}
+                onClick={() => {
+                  if (!canPick || !currentBranch?.oid) return;
+                  setPickTarget({
+                    reference: currentBranch.full_name,
+                    head: currentBranch.oid,
+                    commit: menu.commit.id,
+                  });
+                  setMenu(null);
+                }}
+              >
+                {tx("拣选到当前分支…")}
+              </button>
+            )}
             {guardReset && (
               <button
                 type="button"
@@ -1115,6 +1185,18 @@ export function GitHistoryDock({
           </div>,
           document.body,
         )}
+      {pickTarget && (
+        <GitPickDialog
+          directory={directory}
+          target={pickTarget}
+          hasDraft={(root) => hasCheckoutDraft?.(root) ?? false}
+          onPick={pick}
+          onClose={() => {
+            setPickTarget(undefined);
+            window.requestAnimationFrame(() => trigger.current?.focus());
+          }}
+        />
+      )}
       {resetTarget && (
         <GitResetDialog
           directory={directory}

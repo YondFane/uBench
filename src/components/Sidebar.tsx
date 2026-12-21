@@ -1,3 +1,4 @@
+import { DevelopmentLinks } from "./workbench/Shortcuts";
 import { NotesList } from "./NotesList";
 import uBenchIcon from "../../site/icon.svg?url";
 import type { AgentConfig } from "../lib/useAgentConfig";
@@ -89,6 +90,7 @@ export function Sidebar({
   focus,
   menu,
   addProject,
+  addProjects,
   newWorkspace,
   renameWorkspace,
   addDirectoryWorkspace,
@@ -109,6 +111,7 @@ export function Sidebar({
   activeSessionId,
   activityDisabled = false,
   runActions,
+  workbenchActions,
   codeStructure,
   view,
   onViewChange,
@@ -175,6 +178,7 @@ export function Sidebar({
   visible: boolean;
   toggleVisibility: () => void;
   runActions?: ReactNode;
+  workbenchActions?: ReactNode;
   codeStructure?: {
     active: boolean;
     disabled: boolean;
@@ -199,6 +203,7 @@ export function Sidebar({
   focus: () => void;
   menu: (menu: SidebarMenu) => void;
   addProject: () => void;
+  addProjects?: () => void;
   newWorkspace: () => void;
   renameWorkspace: () => void;
   addDirectoryWorkspace?: () => void;
@@ -1930,7 +1935,9 @@ export function Sidebar({
               )}
             </section>
           )}
+          {visible && showProjects && workbenchActions && <DevelopmentLinks group={group} />}
         </nav>
+        {visible && !codeStructure?.active && !notes?.active && workbenchActions}
       </div>
       {removal && (
         <dialog
@@ -2192,6 +2199,12 @@ export function Sidebar({
                   <SidebarIcon name="folder" />
                   {group?.directoryRoot ? tx("打开根目录") : tx("添加项目…")}
                 </button>
+                {addProjects && !group?.directoryRoot && (
+                  <button role="menuitem" onClick={() => act(addProjects)}>
+                    <SidebarIcon name="folder" />
+                    {tx("批量添加项目")}
+                  </button>
+                )}
                 {availableAgents(settings, runtime?.agents ?? []).map((agent) => (
                   <button
                     key={agent}

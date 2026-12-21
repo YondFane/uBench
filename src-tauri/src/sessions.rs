@@ -18,10 +18,21 @@ pub struct Link {
     generation: String,
     client: Client,
     stopped: AtomicBool,
+    suspended: AtomicBool,
     pending: Mutex<Option<u64>>,
     acknowledged: Condvar,
 }
 impl Link {
+    fn suspend(&self, value: bool) -> Result<(), String> {
+        let _guard = self.pending.lock().map_err(|err| err.to_string())?;
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("Session is disconnected".into());
+        }
+        self.suspended.store(value, Ordering::Release);
+        self.acknowledged.notify_all();
+        Ok(())
+    }
+
     fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
         self.acknowledged.notify_all();
@@ -379,6 +390,7 @@ pub async fn start_session(
             generation,
             client,
             stopped: AtomicBool::new(false),
+            suspended: AtomicBool::new(false),
             pending: Mutex::new(None),
             acknowledged: Condvar::new(),
         });
@@ -452,6 +464,20 @@ fn stream(link: &Link, events: &Channel<Response>) -> Result<(), String> {
     let mut cursor = None;
     let mut reader = link.client.output_reader();
     while !link.stopped.load(Ordering::Acquire) {
+        // Keep the generation for Close Session, release the socket, and resume at the last acknowledged cursor.
+        // 保留会话代次供关闭操作使用，释放读取连接，恢复时从上次确认的位置继续。
+        if link.suspended.load(Ordering::Acquire) {
+            reader = link.client.output_reader();
+            let mut pending = link.pending.lock().map_err(|error| error.to_string())?;
+            while link.suspended.load(Ordering::Acquire) && !link.stopped.load(Ordering::Acquire) {
+                pending = link
+                    .acknowledged
+                    .wait_timeout(pending, Duration::from_secs(1))
+                    .map_err(|error| error.to_string())?
+                    .0;
+            }
+            continue;
+        }
         let frame = reader
             .read(&link.session, &link.generation, cursor)
             .map_err(|error| format!("{error:#}"))?;
@@ -461,9 +487,15 @@ fn stream(link: &Link, events: &Channel<Response>) -> Result<(), String> {
         if cursor == Some(frame.sequence) && !frame.reset {
             continue;
         }
+        {
+            let mut pending = link.pending.lock().map_err(|error| error.to_string())?;
+            if link.suspended.load(Ordering::Acquire) {
+                continue;
+            }
+            *pending = Some(frame.sequence);
+        }
         cursor = Some(frame.sequence);
         let exited = frame.exited;
-        *link.pending.lock().map_err(|error| error.to_string())? = Some(frame.sequence);
         // Wait for the renderer's acknowledgement before requesting more output.
         // 等待渲染端确认后再请求下一帧，避免输出积压并保持回放顺序。
         events
@@ -517,6 +549,12 @@ pub async fn session_action(
             return Ok(());
         }
         let link = state.get(&id)?;
+        if action == "suspend" || action == "resume" {
+            return link.suspend(action == "suspend");
+        }
+        if matches!(action.as_str(), "write" | "resize") && link.suspended.load(Ordering::Acquire) {
+            return Err("会话已分离，请先重新连接。".into());
+        }
         if action == "ack" {
             let mut pending = link.pending.lock().map_err(|error| error.to_string())?;
             if *pending == sequence {
@@ -595,6 +633,9 @@ pub async fn control_session(
             .ok_or("会话尚未连接，请稍后重试。")?;
         let operation = match action.as_str() {
             "send" => {
+                if link.suspended.load(Ordering::Acquire) {
+                    return Err("会话已分离，请先重新连接。".into());
+                }
                 let data = text.ok_or("缺少输入文本。")?.into_bytes();
                 if data.len() > 65536 {
                     return Err("输入超过 64 KB。".into());
@@ -724,6 +765,7 @@ mod update_tests {
                 action: action.into(),
                 created: 0,
             },
+            process_id: None,
             running,
             code: None,
         };
@@ -845,6 +887,7 @@ mod update_tests {
                 generation: "generation".into(),
                 client: client.clone(),
                 stopped: AtomicBool::new(false),
+                suspended: AtomicBool::new(false),
                 pending: Mutex::new(None),
                 acknowledged: Condvar::new(),
             })
@@ -859,6 +902,18 @@ mod update_tests {
             .insert("attachment".into(), current.clone());
         state.remove_link("attachment", &old).unwrap();
         assert!(Arc::ptr_eq(&state.get("attachment").unwrap(), &current));
+        *current.pending.lock().unwrap() = Some(14);
+        current.suspend(true).unwrap();
+        assert!(state
+            .get("attachment")
+            .unwrap()
+            .suspended
+            .load(Ordering::Acquire));
+        assert_eq!(*current.pending.lock().unwrap(), Some(14));
+        current.suspend(false).unwrap();
+        assert!(!current.suspended.load(Ordering::Acquire));
+        current.stop();
+        assert!(current.suspend(false).is_err());
         state.remove_link("attachment", &current).unwrap();
         assert!(state.get("attachment").is_err());
     }

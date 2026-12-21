@@ -8,6 +8,14 @@ import {
   GitHubPanel,
   SettingsPanel,
 } from "./components/DeferredPanels";
+import type { SessionControls } from "./components/TerminalView";
+import { WorkspaceOverview } from "./components/workbench/WorkspaceOverview";
+import { RailHandoff, TaskSummary } from "./components/workbench/Shortcuts";
+import { Icon as WorkbenchIcon } from "./components/workbench/Icons";
+import { DualWorkbench } from "./components/workbench/DualWorkbench";
+import type { DevPage, Attachment } from "./lib/workbench/types";
+import type { Host } from "./components/workbench/Bridge";
+import { sensitivePath } from "./lib/workbench/context";
 import type { ToolPage } from "./components/DeveloperTools";
 import { useRunCapabilities } from "./lib/useRunCapabilities";
 import { RunPanel } from "./components/RunPanel";
@@ -96,6 +104,7 @@ import { BranchSelector } from "./components/BranchSelector";
 import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
 import { FilePanel } from "./components/FilePanel";
 import type { FileMode } from "./components/FilePanel";
+import { RunningTasks } from "./components/TaskUsage";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import {
   DirectoryCopyDialog,
@@ -198,9 +207,13 @@ function availableProjectDirectory(project?: Project, worktree?: Worktree) {
   return project?.directoryMissing ? null : (project?.directory ?? null);
 }
 
+const AgentChat = lazy(() => import("./components/workbench/AgentChat"));
 const AgentConfigPanel = lazy(() => import("./components/AgentConfigPanel"));
 const AgentConfigExit = lazy(() =>
   import("./components/AgentConfigPanel").then((module) => ({ default: module.AgentConfigExit })),
+);
+const WorkspaceConflict = lazy(() =>
+  import("./components/GitConflictDialog").then((m) => ({ default: m.GitConflictDialog })),
 );
 const NotesEditor = lazy(() => import("./components/NotesEditor"));
 const ProjectSearchDialog = lazy(() =>
@@ -215,7 +228,25 @@ export function App() {
   const { settings, light, resizeFont } = useSettings();
   const t = (key: string) => translate(activeLanguage(settings.language), key);
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [toolPage, setToolPage] = useState<ToolPage | null>();
+  const [aiActive, setAiActive] = useState(false);
+  const [panePage, setPanePage] = useState<DevPage | null>(null);
+  const [benchConflict, setBenchConflict] = useState<string | null>(null);
+  const [knownBranch, setKnownBranch] = useState<{ directory: string; current: string }>();
+  const observeBranch = useCallback(
+    (directory: string, current: string) =>
+      setKnownBranch((old) =>
+        old?.directory === directory && old.current === current ? old : { directory, current },
+      ),
+    [],
+  );
+  const [toolPage, setToolPage] = useState<ToolPage | "workspace" | "sessions" | null>();
+  const [apiRequest, setApiRequest] = useState<{ url: string }>();
+  const [logRequest, setLogRequest] = useState<{
+    scope: string;
+    trace?: string;
+    group?: string;
+    service?: string;
+  }>();
   const [structureOpen, setStructureOpen] = useState(false);
   const [structureCaret, setStructureCaret] = useState<{ documentId: number; offset: number }>();
   const reportStructureCaret = useCallback((documentId: number, offset: number) => {
@@ -231,6 +262,7 @@ export function App() {
     ? runtime.platform === "macos"
     : isDesktop() && navigator.userAgent.includes("Macintosh");
   const sidebarView = selectedSidebarView ?? (macos ? "projects" : "all");
+  const firstWorkspace = useRef<Workspace | null>(null);
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [runSelection, setActiveRun] = useState<{
@@ -376,6 +408,8 @@ export function App() {
   const [remoteFileStates, setRemoteFileStates] = useState<
     Record<string, { connectionId: string; status: SshFileStatus; error: string }>
   >({});
+  const controls = useRef<SessionControls>(new Map());
+  const refreshSessions = useRef<() => Promise<void>>(async () => {});
   const [terminalStatuses, setTerminalStatuses] = useState<Record<string, TerminalStatus>>({});
   const lastSshSessions = useRef<Record<string, string>>({});
   const onTerminalStatus = useCallback((id: string, status: TerminalStatus | null) => {
@@ -408,6 +442,18 @@ export function App() {
   const seenAgentEvents = useRef(new Map<string, Set<string>>());
   const lastAgentEvent = useRef(new Map<string, string>());
 
+  const [sessionNotices, setSessionNotices] = useState<Host["sessionNotices"]>([]);
+  function remindSession(id: string, event: string) {
+    if (event !== "done" && event !== "waiting") return;
+    const text = settings.agentReminders[event];
+    const value = currentWorkspace.current;
+    if (!text || !value) return;
+    const session = sessionEntries(value).find((entry) => entry.session.id === id)?.session;
+    const agent = session?.agent ?? detectedAgents[id];
+    if (!agent) return;
+    const notice = { session: id, agent, text, at: Date.now() };
+    setSessionNotices((old) => [notice, ...old.filter((item) => item.session !== id)].slice(0, 20));
+  }
   function notifyAgentActivity(id: string, body: string) {
     const current = currentWorkspace.current;
     if (
@@ -466,6 +512,9 @@ export function App() {
   const notes = useNotes();
   const agentConfig = useAgentConfig(notes.beforeExit);
   const documentMode = notes.active || agentConfig.active;
+  useEffect(() => {
+    if (documentMode) setToolPage((old) => (old ? null : old));
+  }, [documentMode]);
   const sidebarListVisible = sidebarVisible && !agentConfig.active;
   const [notesToolbarHost, setNotesToolbarHost] = useState<HTMLDivElement | null>(null);
   const editor = useFileDocument(
@@ -507,6 +556,7 @@ export function App() {
   }, [settings.defaultShell]);
   const [adding, setAdding] = useState(false);
   const [selectingDirectory, setSelectingDirectory] = useState(false);
+  const [batchDirectories, setBatchDirectories] = useState<string | null>(null);
   const [projectDirectoriesToAdd, setProjectDirectoriesToAdd] = useState<string[]>([]);
   const [showProjectDialog, setShowProjectDialog] = useState(false);
   const directoryPicker = useRef(false);
@@ -573,6 +623,7 @@ export function App() {
       const saved = readWorkspace(serialized);
       const savedVersion = serialized ? JSON.parse(serialized).version : saved.version;
       if (cancelled()) return;
+      firstWorkspace.current = serialized === null ? saved : null;
       currentWorkspace.current = saved;
       setWorkspace(saved);
       if (selectedRoster(saved)?.connection) setSidebarView("ssh");
@@ -802,7 +853,8 @@ export function App() {
     if (!runtime || !workspace) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    const discover = async () => {
+    let pending: Promise<void> | undefined;
+    const readSessions = async () => {
       try {
         const [snapshot, sshSnapshot] = await Promise.all([
           invoke<LocalSessionSnapshot>("local_session_list"),
@@ -820,13 +872,26 @@ export function App() {
         }
       } catch (reason) {
         if (!cancelled) setSessionSyncError(sessionSyncErrorMessage(reason));
-      } finally {
-        if (!cancelled) timer = setTimeout(discover, 2000);
+        throw reason;
       }
     };
-    void discover();
+    function discover() {
+      void refresh().catch(() => {});
+    }
+    function refresh() {
+      if (pending) return pending;
+      clearTimeout(timer);
+      pending = readSessions().finally(() => {
+        pending = undefined;
+        if (!cancelled) timer = setTimeout(discover, 2000);
+      });
+      return pending;
+    }
+    refreshSessions.current = refresh;
+    discover();
     return () => {
       cancelled = true;
+      refreshSessions.current = async () => {};
       clearTimeout(timer);
     };
   }, [!!runtime, !!workspace]);
@@ -856,6 +921,9 @@ export function App() {
 
   function revealTaskbarSession(id: string) {
     const reveal = () => {
+      setAiActive(false);
+      leaveTools();
+      setPanePage(null);
       setGitDiffSource(null);
       const state = currentWorkspace.current;
       const target = state
@@ -943,15 +1011,20 @@ export function App() {
   );
 
   function openProjectDialog() {
+    showProjects(false);
+  }
+
+  function showProjects(batch: boolean) {
     if (activeDirectoryRoot) {
       revealDirectoryRoot(activeDirectoryRoot);
       return;
     }
     if (showProjectDialog) return;
+    setBatchDirectories(batch ? "" : null);
     setProjectDirectoriesToAdd([]);
     setError("");
     setShowProjectDialog(true);
-    if (runtime) void selectProjectDirectory();
+    if (runtime && !batch) void selectProjectDirectory();
   }
 
   async function selectProjectDirectory() {
@@ -982,8 +1055,27 @@ export function App() {
       // Validate the whole selection before persisting any project.
       // 保存项目之前先校验全部所选目录，避免部分添加。
       const resolvedDirectories: string[] = [];
-      for (const path of projectDirectoriesToAdd.length ? projectDirectoriesToAdd : [directory])
-        resolvedDirectories.push(await invoke<string>("project_directory", { directory: path }));
+      const paths =
+        batchDirectories === null
+          ? projectDirectoriesToAdd.length
+            ? projectDirectoriesToAdd
+            : [directory]
+          : [
+              ...new Set(
+                batchDirectories
+                  .split(/\r?\n/)
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+              ),
+            ];
+      if (!paths.length) throw Error(tx("输入项目绝对路径"));
+      for (const path of paths) {
+        try {
+          resolvedDirectories.push(await invoke<string>("project_directory", { directory: path }));
+        } catch (reason) {
+          throw new Error(`${path} · ${localizeMessage(reason)}`);
+        }
+      }
       update((previous) => {
         if (!previous.groups?.some((group) => group.id === targetWorkspace && !group.directoryRoot))
           return previous;
@@ -1019,7 +1111,7 @@ export function App() {
       });
       setShowProjectDialog(false);
     } catch (reason) {
-      setError(tx("无法添加项目：{p0}", { p0: String(reason) }));
+      setError(tx("无法添加项目：{p0}", { p0: localizeMessage(reason) }));
     } finally {
       setAdding(false);
     }
@@ -1094,7 +1186,14 @@ export function App() {
       deletingWorktree.current = false;
     }
   }
+  function agentLaunch(id?: string) {
+    if (!id) return {};
+    return settings.terminalAgents.includes(id)
+      ? { agent: id, agentTerminal: true as const }
+      : { agent: id };
+  }
   function addLoose(kind: "terminals" | "chats", agent?: SessionConfig["agent"]) {
+    leaveTools();
     if (!runtime || (kind === "chats" && (!agent || !enabledAgents.includes(agent)))) return;
     const start = () => {
       setZoomedGroup(null);
@@ -1115,7 +1214,7 @@ export function App() {
           name,
           shell,
           directory: kind === "chats" ? runtime.chat_directory : runtime.home,
-          ...(kind === "chats" ? { agent } : {}),
+          ...(kind === "chats" ? agentLaunch(agent) : {}),
         };
         return selectSession(
           updateRoster(previous, roster.id, (item) => ({
@@ -1129,10 +1228,27 @@ export function App() {
     if (editor.document) void editor.hide(start);
     else start();
   }
+  useEffect(() => {
+    if (!runtime || !workspace || !firstWorkspace.current) return;
+    // Only a fresh workspace opens the home shell. An intentionally empty saved workspace stays empty.
+    // 仅首次创建工作区时打开主目录终端，用户主动清空并保存的工作区继续保持为空。
+    const first = firstWorkspace.current;
+    firstWorkspace.current = null;
+    if (
+      first === workspace &&
+      first === currentWorkspace.current &&
+      settings.interfaceTheme === "workbench"
+    ) {
+      setSidebarView("projects");
+      addLoose("terminals");
+    }
+  }, [runtime, workspace, settings.interfaceTheme]);
+
   function addSession(
     axis?: SplitAxis,
     target?: { project: string; worktree?: string; agent?: SessionConfig["agent"] },
   ) {
+    leaveTools();
     if (!target && activeSshConnection && !activeRedis && !activeDatabase) {
       newSshTerminal(activeSshConnection, axis);
       return;
@@ -1190,7 +1306,7 @@ export function App() {
           id,
           name,
           shell,
-          ...(agent ? { agent } : {}),
+          ...agentLaunch(agent),
           ...(worktreeId ? { worktreeId } : {}),
           ...(roster.projectId ? {} : { directory: source?.directory, agent: source?.agent }),
         };
@@ -1726,6 +1842,7 @@ export function App() {
     const select = () => {
       if (!currentWorkspace.current?.groups?.some((group) => group.id === id)) return;
       if (update((previous) => switchWorkspace(previous, id))) {
+        leaveTools();
         if (currentWorkspace.current && selectedRoster(currentWorkspace.current)?.connection)
           setSidebarView("ssh");
         else if (!projectCategory) setSidebarView("projects");
@@ -1740,6 +1857,7 @@ export function App() {
 
   function selectSidebarProject(id: string, worktree?: string) {
     revealWithEditorGuard(() => {
+      leaveTools();
       const project = currentWorkspace.current?.projects.find((item) => item.id === id);
       const tree = project?.worktrees?.find((item) => item.id === worktree);
       if (!project || (worktree && !tree)) return;
@@ -1819,6 +1937,20 @@ export function App() {
   }
   function runCommand(id: CommandId) {
     if (!commandAvailable(id)) return;
+    if (
+      [
+        "quick",
+        "files",
+        "search",
+        "git",
+        "github",
+        "terminal",
+        "chat",
+        "splitRight",
+        "splitDown",
+      ].includes(id)
+    )
+      leaveTools();
     if (agentConfig.active && id === "close") {
       void agentConfig.setVisible(false);
       return;
@@ -1899,16 +2031,19 @@ export function App() {
       setGithubOpen(false);
       setDirectoryOpen(false);
       setGitOpen(false);
+      setPanePage(filesOpen ? null : "files");
       setFilesOpen((value) => !value);
     } else if (id === "github") {
       setDirectoryOpen(false);
       setFilesOpen(false);
       setGitOpen(false);
+      setPanePage(githubOpen ? null : "hosting");
       setGithubOpen((value) => !value);
     } else if (id === "git") {
       setGithubOpen(false);
       setDirectoryOpen(false);
       setFilesOpen(false);
+      setPanePage(gitOpen ? null : "git");
       setGitOpen((value) => !value);
     } else if (id === "search" && projectTitlePath && selected) {
       setSearchScope({
@@ -1963,6 +2098,7 @@ export function App() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
+        aiActive ||
         event.isComposing ||
         event.repeat ||
         document.querySelector("dialog[open], .branch-menu, .git-file-menu") ||
@@ -2047,7 +2183,7 @@ export function App() {
         name: params.agent ? String(params.agent) : "Terminal",
         directory,
         shell: settings.defaultShell,
-        ...(params.agent ? { agent: String(params.agent) } : {}),
+        ...agentLaunch(typeof params.agent === "string" ? params.agent : undefined),
       };
       const project = state.projects.find((item) => item.directory === directory);
       const target = project
@@ -2246,6 +2382,8 @@ export function App() {
         github: githubOpen,
       }));
   const nativeMenuBlocked = !!(
+    aiActive ||
+    benchConflict ||
     toolPage ||
     settingsOpen ||
     paletteOpen ||
@@ -2389,6 +2527,7 @@ export function App() {
     );
     setSuspendedUsage(usages?.id);
     setGitDockOpen(false);
+    setPanePage("run");
     setActiveRun({ key, workbenchRoot });
   }
   async function openRun(
@@ -2481,10 +2620,12 @@ export function App() {
     if (editor.transitioning || editor.pending || gitBusy) return;
     setGitPreview(false);
     if (request.mode === "compare") setRunDockExpanded(false);
+    setPanePage("git");
     setGitComparison({ directory: fileDirectory, request });
     setGitDiffSource("comparison");
   }
   function openGitFile(path: string, line?: number) {
+    setPanePage("files");
     setGitPreview(false);
     if (gitDockVisible) setRunDockExpanded(false);
     setGitDiffSource(null);
@@ -2577,6 +2718,7 @@ export function App() {
   }
   function selectSidebarView(view: SidebarView) {
     if (editor.transitioning || editor.pending) return;
+    leaveTools();
     const select = () => {
       if (view !== "ssh" && (activeSshId || sidebarView === "ssh")) {
         const state = currentWorkspace.current;
@@ -2635,11 +2777,13 @@ export function App() {
     else select();
   }
   function focusWorkspaceContent() {
+    leaveTools();
     clearConnectionSelection();
     if (editor.document) void editor.hide();
     else setFocusRequest((value) => value + 1);
   }
   function selectDatabaseConnection(connection: DatabaseConfig) {
+    leaveTools();
     revealWithEditorGuard(() => {
       setForeignSsh(null);
       if (githubOpen) {
@@ -2656,6 +2800,7 @@ export function App() {
     });
   }
   function selectRedisConnection(connection: RedisConfig) {
+    leaveTools();
     const owner = currentWorkspace.current?.groups?.find((group) =>
       group.redisConnections?.some((item) => item.id === connection.id),
     );
@@ -2672,6 +2817,7 @@ export function App() {
     });
   }
   function selectSshConnection(connection: SshConnection) {
+    leaveTools();
     revealWithEditorGuard(() => {
       const owner = connectionOwner(currentWorkspace.current, "sshConnections", connection.id);
       const current = owner?.sshConnections?.find((item) => item.id === connection.id);
@@ -2688,13 +2834,16 @@ export function App() {
     <div className="inspector-switcher" role="group" aria-label={tx("工具面板")}>
       <button
         className="toolbar-icon-button"
+        data-caption={tx("文件")}
         aria-label={tx("文件")}
-        aria-pressed={activeSsh ? sshFilesOpen : filesOpen}
+        aria-pressed={activeSsh ? sshFilesOpen : !toolPage && filesOpen}
         data-collapse-hint={inspectorHint === "files" || undefined}
         disabled={!runtime || (!fileDirectory && !activeSsh)}
         onClick={() => {
+          if (toolPage) setToolPage(null);
           if (activeSsh) return toggleInspector();
-          if (filesOpen && inspectorVisible) return toggleInspector();
+          if (!toolPage && filesOpen && inspectorVisible) return toggleInspector();
+          setPanePage("files");
           setGithubOpen(false);
           setDirectoryOpen(false);
           setGitOpen(false);
@@ -2707,13 +2856,30 @@ export function App() {
       {showProjectTools && (
         <>
           <button
+            type="button"
             className="toolbar-icon-button"
+            title={tx("项目搜索")}
+            aria-label={tx("项目搜索")}
+            data-caption={tx("搜索")}
+            disabled={!commandAvailable("search")}
+            onClick={() => {
+              leaveTools();
+              runCommand("search");
+            }}
+          >
+            <ToolbarIcon name="search" />
+          </button>
+          <button
+            className="toolbar-icon-button"
+            data-caption="Git"
             aria-label="Git"
-            aria-pressed={gitOpen}
+            aria-pressed={!toolPage && gitOpen}
             data-collapse-hint={inspectorHint === "git" || undefined}
             disabled={!!activeSsh || (!selected && !roster)}
             onClick={() => {
-              if (gitOpen && inspectorVisible) return toggleInspector();
+              if (toolPage) setToolPage(null);
+              if (!toolPage && gitOpen && inspectorVisible) return toggleInspector();
+              setPanePage("git");
               setGithubOpen(false);
               setDirectoryOpen(false);
               setFilesOpen(false);
@@ -2724,13 +2890,32 @@ export function App() {
             <ToolbarIcon name="commit" />
           </button>
           <button
+            type="button"
             className="toolbar-icon-button"
+            title={tx("Git 分支")}
+            aria-label={tx("Git 分支")}
+            data-caption={tx("分支")}
+            disabled={!selectedRunDirectory}
+            onClick={() => {
+              leaveTools();
+              if (gitDockVisible && !toolPage) setGitDockOpen(false);
+              else
+                void openDeveloper("branches").catch((reason) => setError(localizeMessage(reason)));
+            }}
+          >
+            <WorkbenchIcon name="branches" />
+          </button>
+          <button
+            className="toolbar-icon-button"
+            data-caption={tx("托管")}
             aria-label="GitHub"
             disabled={!selected}
-            aria-pressed={githubOpen}
+            aria-pressed={!toolPage && githubOpen}
             data-collapse-hint={inspectorHint === "github" || undefined}
             onClick={() => {
-              if (githubOpen && inspectorVisible) return toggleInspector();
+              if (toolPage) setToolPage(null);
+              if (!toolPage && githubOpen && inspectorVisible) return toggleInspector();
+              setPanePage("hosting");
               setFilesOpen(false);
               setGitOpen(false);
               setDirectoryOpen(false);
@@ -2742,13 +2927,15 @@ export function App() {
           </button>
           <button
             className="toolbar-icon-button"
+            data-caption={tx("目录")}
             aria-label={tx("工作目录")}
             title={tx("工作目录")}
-            aria-pressed={directoryOpen}
+            aria-pressed={!toolPage && directoryOpen}
             data-collapse-hint={inspectorHint === "directory" || undefined}
             disabled={!!activeSsh || !runtime || !fileDirectory}
             onClick={() => {
-              if (directoryOpen && inspectorVisible) return toggleInspector();
+              if (toolPage) setToolPage(null);
+              if (!toolPage && directoryOpen && inspectorVisible) return toggleInspector();
               setFilesOpen(false);
               setGitOpen(false);
               setGithubOpen(false);
@@ -2761,14 +2948,16 @@ export function App() {
             type="button"
             className="toolbar-icon-button api-launcher"
             title={tx("API 调试")}
+            data-caption="API"
             aria-label={tx("API 调试")}
-            aria-haspopup="dialog"
-            onClick={() => setToolPage("api")}
+            aria-pressed={toolPage === "api"}
+            onClick={() => setToolPage(toolPage === "api" ? null : "api")}
           >
             <ToolbarIcon name="api" />
           </button>
         </>
       )}
+      <RailHandoff />
     </div>
   );
   const showTerminalBackground =
@@ -2796,6 +2985,7 @@ export function App() {
     resizeHandle,
     resizeGuide,
   } = usePanelResize({
+    defaultRatio: settings.interfaceTheme === "workbench" ? 0.236 : undefined,
     shellElement,
     toolbarElement,
     gitOpen,
@@ -2809,9 +2999,388 @@ export function App() {
       setInspectorCollapseHint(true);
     },
   });
-  return (
+  const workspaceId = workspace?.selectedWorkspace ?? "local";
+  const group = workspace?.groups?.find((item) => item.id === workspaceId);
+  const lastLocal = localSelections.current.get(workspace?.selectedWorkspace);
+  const benchProject =
+    selected ??
+    (activeSsh
+      ? workspace?.projects.find(
+          (item) =>
+            item.id === lastLocal?.selectedProject && (item.workspaceId ?? "local") === workspaceId,
+        )
+      : undefined);
+  const benchTree = selected
+    ? selectedWorktree
+    : benchProject?.worktrees?.find((tree) => tree.id === lastLocal?.selectedWorktree);
+  const benchDirectory = availableProjectDirectory(benchProject, benchTree) ?? "";
+  const canChat =
+    !!selected &&
+    !!benchDirectory &&
+    !activeDatabase &&
+    !activeRedis &&
+    !activeSsh &&
+    !documentMode;
+  const chatOpen = toolPage === "sessions" && canChat;
+  function currentPage(): DevPage {
+    if (agentOpen) return "agents";
+    if (settingsOpen) return settingsFromWorkspace ? "workspace" : "settings";
+    if (benchConflict) return "conflicts";
+    if (projectSearch) return "search";
+    if (toolPage && (toolPage !== "sessions" || chatOpen)) return toolPage;
+    if (agentConfig.active) return "config";
+    if (notes.active) return "notes";
+    if (activeDatabase || sidebarView === "database") return "database";
+    if (activeRedis || sidebarView === "redis") return "redis";
+    if (activeSsh || sidebarView === "ssh") return "ssh";
+    // A side panel and a terminal can stay visible together. Use the active pane for paging and handoff.
+    // 侧栏和终端可同时显示。翻页与派任务应跟随当前操作的区域。
+    if (panePage === "branches" && gitDockVisible) return "branches";
+    if (panePage === "run" && activeRunTab) return "run";
+    if (panePage === "git" && (gitOpen || gitDiffActive)) return "git";
+    if (panePage === "hosting" && githubOpen) return "hosting";
+    if (panePage === "files" && (filesOpen || (editor.document && !gitDiffActive))) return "files";
+    if (gitDiffActive) return "git";
+    if (editor.document) return "files";
+    if ((panePage === "sessions" || panePage === "terminal") && activeSession)
+      return activeSession.agent ? "sessions" : "terminal";
+    if (gitDockVisible) return "branches";
+    if (activeRunTab) return "run";
+    if (gitOpen) return "git";
+    if (githubOpen) return "hosting";
+    return activeSession?.agent ? "sessions" : "terminal";
+  }
+  const benchPage = currentPage();
+  function followPane(target: EventTarget) {
+    if (!(target instanceof window.Element) || target.closest('[role="separator"],dialog')) return;
+    if (
+      chatOpen &&
+      target.closest(".github-panel,.git-panel,.file-panel,.git-history-dock,.java-build-panel")
+    )
+      leaveTools();
+    if (target.closest(".github-panel")) setPanePage("hosting");
+    else if (target.closest(".git-panel,.git-main-diff")) setPanePage("git");
+    else if (target.closest(".file-panel,.file-editor")) setPanePage("files");
+    else if (target.closest(".git-history-dock")) setPanePage("branches");
+    else if (target.closest(".java-build-panel")) setPanePage("run");
+    else if (target.closest(".local-session"))
+      setPanePage(activeSession?.agent ? "sessions" : "terminal");
+  }
+  const benchLabel =
+    benchPage === "files"
+      ? editor.document?.path.split(/[\\/]/).at(-1)
+      : benchPage === "git"
+        ? (gitDiffActive && activeGitComparison
+            ? gitComparisonFile || activeGitComparison.title
+            : gitDiffPath
+          )
+            ?.split(/[\\/]/)
+            .at(-1)
+        : chatOpen
+          ? tx("Agent 对话")
+          : benchPage === "sessions" || benchPage === "terminal"
+            ? activeSession?.name
+            : categoryTitle;
+  async function leaveDocuments() {
+    if (agentConfig.active) await agentConfig.setVisible(false);
+    return !notes.active || (await notes.setVisible(false));
+  }
+  function leaveTools() {
+    if (toolPage) setToolPage(null);
+  }
+  async function openDeveloper(page: DevPage) {
+    if (page === "settings") {
+      setSettingsFromWorkspace(false);
+      setSettingsOpen(true);
+      return;
+    }
+    if (page === "agents") {
+      setAgentOpen(true);
+      return;
+    }
+    if (page === "workspace") {
+      setToolPage("workspace");
+      return;
+    }
+    if (page === "api" || page === "services" || page === "logs") {
+      if (!(await leaveDocuments())) return;
+      selectSidebarView("projects");
+      setToolPage(page);
+      return;
+    }
+    leaveTools();
+    if (page === "notes" || page === "config") {
+      if (!(await notes.setVisible(page === "notes"))) return;
+      await agentConfig.setVisible(page === "config");
+      setStructureOpen(false);
+      setSidebarVisible(true);
+      return;
+    }
+    if (!(await leaveDocuments())) return;
+    if (page === "ssh" || page === "database" || page === "redis") {
+      setSidebarVisible(true);
+      setStructureOpen(false);
+      selectSidebarView(page);
+      if (page === "database" && !group?.databaseConnections?.length)
+        setDatabaseDialog({ workspaceId });
+      if (page === "redis" && !group?.redisConnections?.length) setRedisDialog({ workspaceId });
+      if (page === "ssh" && !group?.sshConnections?.length) setSshDialog({ workspaceId });
+      return;
+    }
+    selectSidebarView("projects");
+    if (page === "sessions" && benchDirectory) {
+      setToolPage("sessions");
+      return;
+    }
+    if (page === "terminal" || page === "sessions") {
+      setPanePage(page);
+      setGitDiffSource(null);
+      setGitExpanded(false);
+      const wantsAgent = page === "sessions";
+      const state = currentWorkspace.current;
+      const sessions =
+        benchProject?.sessions ??
+        (state &&
+          sessionRosters(state).find(
+            (item) =>
+              item.workspaceId === workspaceId &&
+              item.kind === (wantsAgent ? "chats" : "terminals"),
+          )?.sessions) ??
+        [];
+      const suitable = (session: SessionConfig) =>
+        !session.ssh &&
+        !!session.agent === wantsAgent &&
+        (session.worktreeId ?? null) === (benchTree?.id ?? null);
+      const existing =
+        sessions.find((session) => session.id === state?.selectedSession && suitable(session)) ??
+        sessions.find(suitable);
+      if (existing) revealTaskbarSession(existing.id);
+      else if (wantsAgent && !chatAgent) setAgentOpen(true);
+      else if (benchProject)
+        addSession(undefined, {
+          project: benchProject.id,
+          worktree: benchTree?.id,
+          agent: wantsAgent ? chatAgent : undefined,
+        });
+      else if (wantsAgent) addLoose("chats", chatAgent);
+      else addLoose("terminals");
+      return;
+    }
+    if (!benchDirectory || !benchProject) {
+      openProjectDialog();
+      return;
+    }
+    if (page !== "search" && page !== "conflicts") setPanePage(page);
+    if (page === "branches") {
+      setSuspendedUsage(usages?.id);
+      setActiveRun(null);
+      setRunDockExpanded(false);
+      setGitDockOpen(true);
+      return;
+    }
+    if (page === "run") {
+      openProjectRun(entryLanguage ?? "java");
+      return;
+    }
+    if (page === "search") {
+      setSearchScope({
+        directory: benchDirectory,
+        project: benchProject.id,
+        label: benchProject.name,
+      });
+      return;
+    }
+    setDirectoryOpen(false);
+    setFilesOpen(page === "files");
+    setGithubOpen(page === "hosting");
+    setGitOpen(page === "git" || page === "conflicts");
+    if (page === "conflicts") setBenchConflict(benchDirectory);
+  }
+  function benchAttachment(): Attachment | null {
+    if (benchPage === "files") {
+      const file = editor.flushEdits().document;
+      if (file && !file.external && file.directory === benchDirectory)
+        return {
+          page: "files",
+          title: file.path,
+          path: file.path,
+          text: file.kind === "text" && !sensitivePath(file.path) ? file.text.slice(0, 32000) : "",
+        };
+    }
+    return null;
+  }
+  const host: Host = {
+    openRelated: (target) => {
+      const scope = workspace?.selectedWorkspace ?? "local";
+      if ("url" in target) {
+        setApiRequest({ url: target.url });
+        setToolPage("api");
+      } else {
+        setLogRequest({ scope, trace: target.trace });
+        setToolPage("logs");
+      }
+    },
+    sessionNotices,
+    reviewMessage: settings.agentReminders.review,
+    gitRevision: repositoryRevision,
+    focusSession: (id) => {
+      setSessionNotices((old) => old.filter((n) => n.session !== id));
+      if (
+        !currentWorkspace.current ||
+        !sessionEntries(currentWorkspace.current).some((value) => value.session.id === id)
+      )
+        return;
+      setAiActive(false);
+      leaveTools();
+      void leaveDocuments()
+        .then((ok) => {
+          if (ok) revealTaskbarSession(id);
+        })
+        .catch((reason) => setError(localizeMessage(reason)));
+    },
+    active: aiActive,
+    setActive: setAiActive,
+    current: benchPage,
+    label: benchLabel ?? "",
+    mac: macos,
+    windows: windowsTitlebar,
+    platform: [runtime?.platform, runtime?.architecture].filter(Boolean).join(" · ") || "—",
+    project: benchProject?.name ?? "",
+    version: runtime?.version ?? "",
+    workspace: group?.name ?? "",
+    directory: benchDirectory,
+    branch:
+      knownBranch?.directory === benchDirectory ? knownBranch.current : (benchTree?.branch ?? ""),
+    projects: workspace?.projects ?? [],
+    selectProject: (id, tree) => {
+      leaveTools();
+      void leaveDocuments()
+        .then((ok) => {
+          if (ok) selectSidebarProject(id, tree);
+        })
+        .catch((reason) => setError(localizeMessage(reason)));
+    },
+    agents: enabledAgents.map((id) => ({
+      id,
+      name: runtime?.agent_definitions?.find((a) => a.id === id)?.name ?? agentNames[id] ?? id,
+    })),
+    agent: chatAgent ?? "",
+    selectAgent: (id) => {
+      if (!enabledAgents.includes(id)) return;
+      setAiActive(false);
+      leaveTools();
+      void leaveDocuments()
+        .then((ok) => {
+          if (!ok) return;
+          if (benchProject)
+            addSession(undefined, { project: benchProject.id, worktree: benchTree?.id, agent: id });
+          else addLoose("chats", id);
+        })
+        .catch((reason) => setError(localizeMessage(reason)));
+    },
+    addProject: () => {
+      setAiActive(false);
+      openProjectDialog();
+    },
+    onCommand: () => {
+      setAiActive(false);
+      setPaletteOpen(true);
+    },
+    open: (page) => {
+      setAiActive(false);
+      void openDeveloper(page).catch((reason) => setError(localizeMessage(reason)));
+    },
+    openFile: (path, line) => {
+      setAiActive(false);
+      leaveTools();
+      void leaveDocuments()
+        .then((ok) => {
+          if (!ok) return;
+          selectSidebarView("projects");
+          setPanePage("files");
+          setGitDiffSource(null);
+          return editor.open(benchDirectory, path, line);
+        })
+        .catch((reason) => setError(localizeMessage(reason)));
+    },
+    changed: () => {
+      refreshGitRepository();
+      if (benchDirectory)
+        void onGitWorktreeCreated(benchDirectory).catch((reason) =>
+          setError(localizeMessage(reason)),
+        );
+    },
+    goToTree: async (path) => {
+      if (!benchProject) return;
+      await onGitWorktreeCreated(benchProject.directory);
+      const tree = currentWorkspace.current?.projects
+        .find((p) => p.id === benchProject.id)
+        ?.worktrees?.find((w) => w.path === path);
+      if (!tree) throw Error(tx("任务工作目录已失效，无法执行此操作。"));
+      setAiActive(false);
+      leaveTools();
+      if (!(await leaveDocuments())) return;
+      selectSidebarProject(benchProject.id, tree.id);
+      setGitOpen(true);
+      setDirectoryOpen(false);
+      setFilesOpen(false);
+      setGithubOpen(false);
+    },
+    protect: (action) => {
+      const run = async () => {
+        const after = await action();
+        await editor.invalidateCleanFiles(
+          (file) => !file.external && file.directory === benchDirectory,
+        );
+        refreshGitRepository();
+        if (after) requestAnimationFrame(() => after());
+      };
+      if (
+        editor
+          .flushEdits()
+          .documents.some(
+            (file) => !file.external && file.directory === benchDirectory && isDirty(file),
+          )
+      )
+        setAiActive(false);
+      void editor.guardMutation(run);
+    },
+    customKey: (event) => !!shortcutCommand(settings, event, macos),
+    attachment: benchAttachment,
+    busy: editor.transitioning || !!editor.pending || gitBusy || !!menu || !runtime,
+    running: runTasks.tasks.filter((task) => task.running).length,
+    branchPicker: showProjectTools && runtime && fileDirectory && (
+      <BranchSelector
+        onCurrent={observeBranch}
+        previewOpen={gitPreview}
+        onPreview={() => {
+          setAiActive(false);
+          leaveTools();
+          setGitPreview((value) => !value);
+        }}
+        key={fileDirectory}
+        directory={fileDirectory}
+        disabled={editor.transitioning || editor.pending || gitBusy}
+        refreshRevision={repositoryRevision}
+        onBusyChange={setGitBusy}
+        beforeSwitch={(action) => {
+          setAiActive(false);
+          leaveTools();
+          beforeGitBranchMutation(action, {
+            root: gitCheckoutRoot ?? fileDirectory,
+            background: true,
+          });
+        }}
+        onChanged={refreshGitRepository}
+        onError={reportGitBranchError}
+      />
+    ),
+    controls: windowsTitlebar ? <WindowsWindowControls onError={setError} /> : null,
+  };
+  const development = (
     <div
       ref={shellElement}
+      onPointerDownCapture={(event) => followPane(event.target)}
       style={
         {
           gridTemplateColumns: workspaceColumns(
@@ -2848,6 +3417,7 @@ export function App() {
           active: structureOpen && !documentMode,
           disabled: documentMode || editor.transitioning || !!editor.pending,
           onOpen: () => {
+            leaveTools();
             setStructureOpen(true);
             setSidebarVisible(true);
           },
@@ -3045,6 +3615,7 @@ export function App() {
             .catch((error) => setError(sshError(error)));
         }}
         addProject={openProjectDialog}
+        addProjects={() => showProjects(true)}
         newWorkspace={() => setEditing({ kind: "new", id: "", name: "" })}
         addDirectoryWorkspace={() => void chooseDirectoryWorkspace()}
         manageWorkspaces={() => {
@@ -3063,6 +3634,7 @@ export function App() {
               "",
           })
         }
+        workbenchActions={<TaskSummary />}
         runActions={
           showProjectTools &&
           runtime && (
@@ -3400,25 +3972,6 @@ export function App() {
                             selected?.name ??
                             (roster?.kind === "chats" ? tx("聊天") : tx("终端")))))}
             </h1>
-            {showProjectTools && runtime && fileDirectory && (
-              <BranchSelector
-                previewOpen={gitPreview}
-                onPreview={() => setGitPreview((value) => !value)}
-                key={fileDirectory}
-                directory={fileDirectory}
-                disabled={editor.transitioning || editor.pending || gitBusy}
-                refreshRevision={repositoryRevision}
-                onBusyChange={setGitBusy}
-                beforeSwitch={(action) =>
-                  beforeGitBranchMutation(action, {
-                    root: gitCheckoutRoot ?? fileDirectory,
-                    background: true,
-                  })
-                }
-                onChanged={refreshGitRepository}
-                onError={reportGitBranchError}
-              />
-            )}
           </div>
           {notes.active && !agentConfig.active && (
             <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
@@ -3539,7 +4092,6 @@ export function App() {
             <ToolbarIcon name="settings" />
           </button>
         </div>
-        {windowsTitlebar && <WindowsWindowControls onError={setError} />}
       </header>
       <main
         data-terminal-background={showTerminalBackground || undefined}
@@ -3683,7 +4235,17 @@ export function App() {
         )}
         {!documentMode && (
           <WorkspaceTabs
-            sessions={roster?.sessions ?? []}
+            sessions={
+              roster?.sessions.filter(
+                (session) =>
+                  session.id === activeSessionId ||
+                  (session.worktreeId ?? null) === (selectedWorktree?.id ?? null),
+              ) ?? []
+            }
+            showSessions={settings.showSessionTabs && !activeDatabase && !activeRedis}
+            chatOpen={chatOpen}
+            openChat={canChat ? () => setToolPage("sessions") : undefined}
+            newTerminal={roster && roster.kind !== "chats" ? () => addSession() : undefined}
             documents={editor.documents.filter((item) => item.directory === fileDirectory)}
             activeFile={editor.document?.id ?? null}
             activeSession={activeSessionId}
@@ -3691,6 +4253,7 @@ export function App() {
             disabled={editor.transitioning || editor.pending}
             selectSession={revealTaskbarSession}
             selectFile={(file) => {
+              leaveTools();
               if (file.id === editor.document?.id) {
                 setGitDiffSource(null);
                 if (gitDiffActive) void editor.checkCurrentFile(() => true);
@@ -3711,6 +4274,7 @@ export function App() {
                   : undefined
             }
             selectDiff={() => {
+              leaveTools();
               if (activeGitComparison) setGitDiffSource("comparison");
               else void editor.hide(() => setGitDiffSource("working"));
             }}
@@ -3749,18 +4313,27 @@ export function App() {
           id="workspace-content"
           role="tabpanel"
           aria-labelledby={
-            gitDiffActive
-              ? "workspace-git-diff"
-              : editor.document
-                ? `workspace-file-${editor.document.id}`
-                : activeSessionId
-                  ? `workspace-session-${activeSessionId}`
-                  : undefined
+            chatOpen
+              ? "workspace-chat"
+              : gitDiffActive
+                ? "workspace-git-diff"
+                : editor.document
+                  ? `workspace-file-${editor.document.id}`
+                  : activeSessionId
+                    ? `workspace-session-${activeSessionId}`
+                    : undefined
           }
         >
+          {chatOpen && (
+            <Suspense fallback={null}>
+              <AgentChat close={leaveTools} />
+            </Suspense>
+          )}
           <div
-            inert={!!editor.document || gitDiffActive}
-            className={editor.document || gitDiffActive ? "terminal-behind-editor" : undefined}
+            inert={chatOpen || !!editor.document || gitDiffActive}
+            className={
+              chatOpen || editor.document || gitDiffActive ? "terminal-behind-editor" : undefined
+            }
           >
             {!activeSessionId && activeSsh && activeSshConnection && (
               <section className="welcome" aria-label={tx("SSH 连接")}>
@@ -3934,6 +4507,7 @@ export function App() {
             )}
             {runtime && terminalWorkspace && (
               <TerminalWorkspace
+                controls={controls.current}
                 contentVisible={!documentMode}
                 onTerminalStatus={onTerminalStatus}
                 sshLaunches={sshLaunches}
@@ -3967,6 +4541,7 @@ export function App() {
                   agentStateValues.current = { ...agentStateValues.current, [id]: state };
                   setAgentStates(agentStateValues.current);
                   const selectedSession = currentWorkspace.current?.selectedSession;
+                  if (!initial && !eventDriven) remindSession(id, state);
                   if (state === "done" && selectedSession !== id) {
                     setUnreadCompletedSessions((previous) => new Set(previous).add(id));
                   } else if (state !== "done") {
@@ -4006,6 +4581,7 @@ export function App() {
                   lastAgentEvent.current.set(id, event.id);
                   pendingAgentNotifications.current.delete(id);
                   if (event.kind !== agentStateValues.current[id]) return;
+                  remindSession(id, event.kind);
                   if (event.kind === "done" && currentWorkspace.current?.selectedSession !== id)
                     setUnreadCompletedSessions((previous) => new Set(previous).add(id));
                   if (["idle", "working"].includes(event.kind)) return;
@@ -4050,8 +4626,12 @@ export function App() {
               />
             )}
           </div>
-          <div inert={gitDiffActive} hidden={gitDiffActive}>
+          <div inert={gitDiffActive || chatOpen} hidden={gitDiffActive || chatOpen}>
             <DeferredFileEditor
+              copied={() => {
+                setFileImportRevision((value) => value + 1);
+                refreshGitRepository();
+              }}
               editor={editor}
               projectDirectory={selectedRunDirectory}
               repositoryRevision={repositoryRevision}
@@ -4063,7 +4643,7 @@ export function App() {
               }
             />
           </div>
-          <div className="git-main-diff" hidden={!gitDiffActive}>
+          <div className="git-main-diff" hidden={!gitDiffActive || chatOpen}>
             <div
               ref={setGitDiffTarget}
               className="git-working-diff"
@@ -4110,6 +4690,30 @@ export function App() {
             </p>
           )}
         </div>
+        {selectedRunDirectory &&
+          !dockVisible &&
+          !toolPage &&
+          !documentMode &&
+          !activeRedis &&
+          !activeDatabase &&
+          !activeSsh &&
+          !editor.document &&
+          !gitDiffActive && (
+            <RunningTasks
+              directory={selectedRunDirectory}
+              tasks={runTasks.tasks}
+              workspace={workspace}
+              logs={(source) => {
+                setLogRequest({
+                  scope: workspace?.selectedWorkspace ?? "local",
+                  group: source?.group,
+                  service: source?.key,
+                });
+                setToolPage("logs");
+              }}
+              open={(task) => void selectDockRun(task)}
+            />
+          )}
         {showProjectTools && runTasks.error && (
           <p className="java-help" role="status">
             {tx("运行状态暂不可用")}
@@ -4206,6 +4810,12 @@ export function App() {
                   gitFilePath(root, file.directory, file.path) !== null,
               )
             }
+            onPick={async (root, pending) => {
+              if (pending) setBenchConflict(root);
+              await editor.invalidateCleanFiles(
+                (file) => !file.external && gitFilePath(root, file.directory, file.path) !== null,
+              );
+            }}
             onHardReset={(root, paths) => {
               const windows =
                 /^[a-z]:/i.test(root) || root.startsWith("\\\\") || root.startsWith("//");
@@ -4305,7 +4915,10 @@ export function App() {
           setMode={setFileMode}
           openProjectSearch={() => runCommand("search")}
           projectSearchEnabled={commandAvailable("search")}
-          open={(path, line) => void editor.open(fileDirectory, path, line)}
+          open={(path, line) => {
+            leaveTools();
+            void editor.open(fileDirectory, path, line);
+          }}
           beforeMutation={(action) => void editor.closeDirectory(fileDirectory, action)}
           beforeDelete={(action) => void editor.guardMutation(action)}
         />
@@ -4313,7 +4926,7 @@ export function App() {
       {inspectorVisible && githubOpen && selected && (
         <GitHubPanel
           resizeHandle={resizeHandle}
-          headerActions={<strong>GitHub</strong>}
+          headerActions={null}
           key={`${fileDirectory}:${repositoryRevision}`}
           directory={fileDirectory}
           canAssociate={!!workspace?.selectedSession}
@@ -4353,7 +4966,7 @@ export function App() {
                         id,
                         name: `#${item.number} ${item.title}`.slice(0, 100),
                         shell,
-                        ...(chatAgent ? { agent: chatAgent } : {}),
+                        ...agentLaunch(chatAgent),
                         ...(previous.selectedWorktree
                           ? { worktreeId: previous.selectedWorktree }
                           : {}),
@@ -4378,9 +4991,44 @@ export function App() {
           close={() => setPaletteOpen(false)}
         />
       )}
+      {benchConflict && (
+        <Suspense>
+          <WorkspaceConflict
+            directory={benchConflict}
+            disabled={editor.transitioning || !!editor.pending || gitBusy}
+            beforeMutation={beforeGitBranchMutation}
+            onBusyChange={setGitBusy}
+            onChanged={refreshGitRepository}
+            close={() => setBenchConflict(null)}
+          />
+        </Suspense>
+      )}
+      {toolPage === "workspace" && workspace && (
+        <WorkspaceOverview
+          key={workspaceId}
+          workspace={workspace}
+          controls={controls.current}
+          statuses={terminalStatuses}
+          creating={creatingWorktree}
+          create={(project) => void createWorktree(project)}
+          discover={() => refreshSessions.current()}
+          add={showProjects}
+          menu={setMenu}
+          close={leaveTools}
+          settings={() => {
+            setSettingsFromWorkspace(true);
+            setSettingsOpen(true);
+          }}
+          addDirectory={() => void chooseDirectoryWorkspace()}
+        />
+      )}
       {toolPage !== undefined && (
         <DeveloperTools
-          page={toolPage}
+          addressRequest={apiRequest}
+          logRequest={logRequest}
+          page={toolPage === "workspace" || toolPage === "sessions" ? null : toolPage}
+          embedded
+          suspended={aiActive}
           switchPage={setToolPage}
           workspace={workspace}
           runTasks={runTasks}
@@ -4747,36 +5395,59 @@ export function App() {
               void addProject();
             }}
           >
-            <h2 id="project-dialog-title">{tx("添加项目")}</h2>
-            <label>
-              {tx("项目目录")}
-              <input
-                autoFocus
-                value={directory}
-                disabled={adding || selectingDirectory}
-                onChange={(event) => {
-                  setDirectory(event.target.value);
-                  setProjectDirectoriesToAdd([]);
-                }}
-                placeholder={tx("输入项目绝对路径")}
-              />
-            </label>
-            <button
-              className="project-directory-picker"
-              type="button"
-              disabled={!runtime || adding || selectingDirectory}
-              onClick={() => void selectProjectDirectory()}
-            >
-              {selectingDirectory ? tx("正在选择…") : tx("选择文件夹…")}
-            </button>
-            {projectDirectoriesToAdd.length > 0 && (
-              <ul style={{ maxHeight: 200, overflow: "auto", overflowWrap: "anywhere" }}>
-                {projectDirectoriesToAdd.map((path) => (
-                  <li key={path}>{path}</li>
-                ))}
-              </ul>
+            <h2 id="project-dialog-title">
+              {batchDirectories === null ? tx("添加项目") : tx("批量添加项目")}
+            </h2>
+            {batchDirectories !== null ? (
+              <label>
+                {tx("项目目录（每行一个绝对路径）")}
+                <textarea
+                  className="project-paths"
+                  autoFocus
+                  rows={7}
+                  disabled={adding}
+                  spellCheck={false}
+                  value={batchDirectories}
+                  onChange={(e) => setBatchDirectories(e.target.value)}
+                />
+              </label>
+            ) : (
+              <>
+                <label>
+                  {tx("项目目录")}
+                  <input
+                    autoFocus
+                    value={directory}
+                    disabled={adding || selectingDirectory}
+                    onChange={(event) => {
+                      setDirectory(event.target.value);
+                      setProjectDirectoriesToAdd([]);
+                    }}
+                    placeholder={tx("输入项目绝对路径")}
+                  />
+                </label>
+                <button
+                  className="project-directory-picker"
+                  type="button"
+                  disabled={!runtime || adding || selectingDirectory}
+                  onClick={() => void selectProjectDirectory()}
+                >
+                  {selectingDirectory ? tx("正在选择…") : tx("选择文件夹…")}
+                </button>
+                {projectDirectoriesToAdd.length > 0 && (
+                  <ul style={{ maxHeight: 200, overflow: "auto", overflowWrap: "anywhere" }}>
+                    {projectDirectoriesToAdd.map((path) => (
+                      <li key={path}>{path}</li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
-            {error && <p role="alert">{localizeMessage(error)}</p>}
+            {error && (
+              <p role="alert" className="project-path-error">
+                {localizeMessage(error)}
+              </p>
+            )}
             <div>
               <button
                 type="button"
@@ -4787,7 +5458,11 @@ export function App() {
               </button>
               <button
                 disabled={
-                  !runtime || !workspace || adding || selectingDirectory || !directory.trim()
+                  !runtime ||
+                  !workspace ||
+                  adding ||
+                  selectingDirectory ||
+                  !(batchDirectories ?? directory).trim()
                 }
               >
                 {adding ? tx("正在添加") : tx("添加")}
@@ -4859,5 +5534,6 @@ export function App() {
       </dialog>
     </div>
   );
+  return <DualWorkbench host={host}>{development}</DualWorkbench>;
 }
 import { TransientError } from "./components/TransientError";

@@ -50,7 +50,7 @@ export interface SshTunnelStatus {
 }
 
 export type TerminalStatus =
-  "idle" | "starting" | "running" | "exited" | "closing" | "disconnected";
+  "idle" | "starting" | "running" | "exited" | "closing" | "disconnected" | "suspended";
 export type SshFileStatus = "idle" | "connecting" | "connected" | "disconnecting" | "error";
 export interface ResolvedSsh {
   hostname: string;
@@ -73,6 +73,7 @@ export function sshTerminalLabel(status?: TerminalStatus): string {
     exited: tx("SSH 会话已结束"),
     closing: tx("正在关闭"),
     disconnected: tx("终端附着已断开"),
+    suspended: tx("会话已分离"),
   }[status ?? "starting"];
 }
 export function sshFilesLabel(status: SshFileStatus): string {

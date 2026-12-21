@@ -10,8 +10,10 @@ export function DeferredFileEditor({
   repositoryRevision,
   codeNavigation,
   onCaretChange,
+  copied,
 }: {
   editor: ReturnType<typeof useFileDocument>;
+  copied?: () => void;
   projectDirectory: string | null;
   repositoryRevision: number;
   codeNavigation: CodeNavigation;
@@ -58,6 +60,7 @@ export function DeferredFileEditor({
         repositoryRevision={repositoryRevision}
         codeNavigation={codeNavigation}
         onCaretChange={onCaretChange}
+        copied={copied}
       />
       <module.UnsavedDialog editor={editor} />
     </>

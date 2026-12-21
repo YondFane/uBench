@@ -87,6 +87,13 @@ fn validate_reset(directory: &str, target: &ResetTarget) -> Result<(), String> {
 }
 
 pub(super) fn ensure_idle(directory: &str) -> Result<(), String> {
+    if operation_in_progress(directory)? {
+        return Err("请先完成或取消当前 Git 操作。".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn operation_in_progress(directory: &str) -> Result<bool, String> {
     let git_dir = text(run(directory, &["rev-parse", "--absolute-git-dir"])?);
     let git_dir = Path::new(&git_dir);
     for marker in [
@@ -103,18 +110,15 @@ pub(super) fn ensure_idle(directory: &str) -> Result<(), String> {
             .try_exists()
             .map_err(|error| error.to_string())?
         {
-            return Err("请先完成或取消当前 Git 操作。".into());
+            return Ok(true);
         }
     }
-    if !run(directory, &["ls-files", "--unmerged", "-z"])?.is_empty() {
-        return Err("请先完成或取消当前 Git 操作。".into());
-    }
-    Ok(())
+    Ok(!run(directory, &["ls-files", "--unmerged", "-z"])?.is_empty())
 }
 
 fn paths(output: Vec<u8>) -> Result<Vec<String>, String> {
     if output.len() > LIMIT || (!output.is_empty() && output.last() != Some(&0)) {
-        return Err("文件列表过大，无法验证硬重置。".into());
+        return Err("文件列表过大，无法验证受影响路径。".into());
     }
     Ok(String::from_utf8(output)
         .map_err(|_| "Git 路径包含无法显示的字符。")?
@@ -165,16 +169,8 @@ fn hard_reset_paths(directory: &str, target: &ResetTarget) -> Result<Vec<String>
             "--",
         ],
     )?)?;
-    if !written.is_empty() {
-        let (writes, write_parents) = path_keys(&written);
-        let untracked = paths(run(directory, &["ls-files", "--others", "-z"])?)?;
-        let (untracked, untracked_parents) = path_keys(&untracked);
-        if !writes.is_disjoint(&untracked)
-            || !writes.is_disjoint(&untracked_parents)
-            || !write_parents.is_disjoint(&untracked)
-        {
-            return Err("硬重置会覆盖未跟踪或忽略的文件。".into());
-        }
+    if collides_with_local(directory, &written)? {
+        return Err("硬重置会覆盖未跟踪或忽略的文件。".into());
     }
     let changed = paths(run(
         directory,
@@ -188,16 +184,83 @@ fn hard_reset_paths(directory: &str, target: &ResetTarget) -> Result<Vec<String>
             "--",
         ],
     )?)?;
+    if unchecked_paths(directory, &changed)? {
+        return Err("受影响文件已被 Git 标记为跳过检查，无法硬重置。".into());
+    }
+    Ok(changed)
+}
+
+fn collides_with_local(directory: &str, written: &[String]) -> Result<bool, String> {
+    if written.is_empty() {
+        return Ok(false);
+    }
+    let (writes, write_parents) = path_keys(written);
+    // A complete listing of unrelated build output can exceed the Git command limit.
+    // 列出所有无关的构建产物可能超出 Git 命令的输出上限。
+    let entries = paths(run(
+        directory,
+        &[
+            "ls-files",
+            "--others",
+            "--directory",
+            "--no-empty-directory",
+            "-z",
+        ],
+    )?)?;
+    let mut concrete = Vec::new();
+    let mut folders = Vec::new();
+    for entry in &entries {
+        if let Some(folder) = entry.strip_suffix('/') {
+            let key = folder.to_lowercase();
+            if writes.contains(&key)
+                || key
+                    .match_indices('/')
+                    .any(|(index, _)| writes.contains(&key[..index]))
+            {
+                return Ok(true);
+            }
+            if write_parents.contains(&key) {
+                folders.push(entry.as_str());
+            }
+        } else {
+            concrete.push(entry.clone());
+        }
+    }
+    let overlaps = |items: &[String]| {
+        let (files, parents) = path_keys(items);
+        !writes.is_disjoint(&files)
+            || !writes.is_disjoint(&parents)
+            || !write_parents.is_disjoint(&files)
+    };
+    if overlaps(&concrete) {
+        return Ok(true);
+    }
+    while !folders.is_empty() {
+        let mut args = vec!["ls-files", "--others", "-z", "--"];
+        let mut length = 0;
+        while length < 8192 {
+            let Some(folder) = folders.pop() else { break };
+            length += folder.len() + 3;
+            args.push(folder);
+        }
+        if overlaps(&paths(run(directory, &args)?)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn unchecked_paths(directory: &str, changed: &[String]) -> Result<bool, String> {
     let affected: HashSet<_> = changed.iter().map(String::as_str).collect();
     for entry in paths(run(directory, &["ls-files", "-v", "-z"])?)? {
         let (flag, path) = entry.split_once(' ').ok_or("Git 状态格式无效。")?;
         if affected.contains(path)
             && (flag == "S" || flag.as_bytes().first().is_some_and(u8::is_ascii_lowercase))
         {
-            return Err("受影响文件已被 Git 标记为跳过检查，无法硬重置。".into());
+            return Ok(true);
         }
     }
-    Ok(changed)
+    Ok(false)
 }
 
 fn reset_preview(directory: &str, target: ResetTarget) -> Result<ResetPreview, String> {
@@ -493,6 +556,160 @@ fn push_apply(directory: &str, target: &PushTarget, force: bool) -> Result<(), S
     }
 }
 
+#[derive(Serialize)]
+pub struct PickPreview {
+    root: String,
+    target: ResetTarget,
+    subject: String,
+    paths: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct PickResult {
+    head: String,
+    pending: bool,
+}
+
+pub(super) fn guard_task_paths(directory: &str, from: &str, to: &str) -> Result<(), String> {
+    ensure_idle(directory)?;
+    let paths = paths(run(
+        directory,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            from,
+            to,
+            "--",
+        ],
+    )?)?;
+    if unchecked_paths(directory, &paths)? || collides_with_local(directory, &paths)? {
+        return Err("任务变更与未跟踪、忽略或跳过检查的路径重叠，请先核对本地文件。".into());
+    }
+    Ok(())
+}
+
+fn pick_preview(directory: &str, target: ResetTarget) -> Result<PickPreview, String> {
+    let checkout = root(directory)?;
+    if Path::new(directory)
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        != Path::new(&checkout)
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+    {
+        return Err("请打开仓库根目录后再拣选提交。".into());
+    }
+    validate_current(&checkout, &target)?;
+    ensure_idle(&checkout)?;
+    let commit = full_commit(&checkout, &target.commit)?;
+    if commits_between(&checkout, &target.head, &commit)? == 0 {
+        return Err("当前分支已包含该提交。".into());
+    }
+    let parents = text(run(
+        &checkout,
+        &["show", "-s", "--format=%P", &commit, "--"],
+    )?);
+    if parents.split_whitespace().count() > 1 {
+        return Err("合并提交需要指定主线，请在终端拣选。".into());
+    }
+    if !run(
+        &checkout,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    )?
+    .is_empty()
+    {
+        return Err("拣选前请先提交或收起本地改动。".into());
+    }
+    let files = paths(run(
+        &checkout,
+        &[
+            "diff-tree",
+            "-r",
+            "--root",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            &commit,
+            "--",
+        ],
+    )?)?;
+    if files.is_empty() || files.len() > 2000 || files.iter().any(|p| p.contains(['\r', '\n'])) {
+        return Err("请选择包含 1 至 2000 个可显示路径的提交。".into());
+    }
+    if collides_with_local(&checkout, &files)? || unchecked_paths(&checkout, &files)? {
+        return Err("受影响路径存在未跟踪、忽略或跳过检查的文件，无法安全拣选。".into());
+    }
+    let subject = text(run(
+        &checkout,
+        &["show", "-s", "--format=%s", &commit, "--"],
+    )?);
+    Ok(PickPreview {
+        root: checkout,
+        target,
+        subject,
+        paths: files,
+    })
+}
+
+fn pick_apply(
+    directory: &str,
+    expected_root: &str,
+    target: ResetTarget,
+) -> Result<PickResult, String> {
+    let check = pick_preview(directory, target)?;
+    if check.root != expected_root {
+        return Err("Git 工作目录已改变，请重新预览。".into());
+    }
+    validate_current(&check.root, &check.target)?;
+    let oid = &check.target.commit;
+    let picked = run(&check.root, &["cherry-pick", "--no-edit", oid]);
+    // Only a matching single-commit state can be continued or aborted in the resolver.
+    // 仅将与目标一致的单提交拣选交给冲突编辑器继续或中止。
+    let pending = picked.is_err()
+        && revision(&check.root, "CHERRY_PICK_HEAD").is_ok_and(|value| value == *oid);
+    if !pending {
+        picked?;
+    }
+    let head = revision(&check.root, "HEAD")?;
+    Ok(PickResult { head, pending })
+}
+
+#[tauri::command]
+pub async fn git_pick_preview(
+    directory: String,
+    target: ResetTarget,
+) -> Result<PickPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_preview(&directory, target))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_pick_apply(
+    directory: String,
+    root: String,
+    target: ResetTarget,
+) -> Result<PickResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _branch = BRANCH_OPERATION.lock().map_err(|e| e.to_string())?;
+        let _files = crate::files::WRITES.lock().map_err(|e| e.to_string())?;
+        pick_apply(&directory, &root, target)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn git_reset_preview(
     directory: String,
@@ -577,6 +794,99 @@ mod tests {
         fs::write(temp.path().join("src/state"), "tip\n").unwrap();
         git(directory, &["commit", "-qam", "tip"]);
         (temp, base)
+    }
+
+    #[test]
+    fn collapsed_untracked_directories_still_detect_ignored_path_collisions() {
+        let (temp, _) = fixture();
+        let dir = temp.path().to_str().unwrap();
+        fs::create_dir_all(temp.path().join("Cache Layer/bin")).unwrap();
+        fs::write(temp.path().join(".git/info/exclude"), "Cache Layer/\n").unwrap();
+        fs::write(temp.path().join("Cache Layer/bin/keep"), "private").unwrap();
+        fs::write(temp.path().join("src/secret"), "another").unwrap();
+        for name in [
+            "Cache Layer",
+            "cache layer/bIN",
+            "Cache Layer/bin/Keep",
+            "Cache Layer/bin/keep/child",
+            "src/SECRET",
+            "src/secret/child",
+            "src",
+        ] {
+            assert!(
+                collides_with_local(dir, &[name.to_owned()]).unwrap(),
+                "{name}"
+            );
+        }
+        for name in [
+            "src/state",
+            "src/new",
+            "Cache Layer/sibling",
+            "Cache Layer/bin/other",
+            "unrelated",
+        ] {
+            assert!(
+                !collides_with_local(dir, &[name.to_owned()]).unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn pick_requires_a_clean_unchanged_branch_and_respects_ignored_files() {
+        let (temp, base) = fixture();
+        let d = temp.path().to_str().unwrap();
+        git(d, &["switch", "-c", "topic", &base]);
+        fs::write(temp.path().join("new.md"), "from topic\n").unwrap();
+        git(d, &["add", "new.md"]);
+        git(d, &["commit", "-m", "one file"]);
+        let commit = revision(d, "HEAD").unwrap();
+        git(d, &["switch", "main"]);
+        let to = target(&temp, &commit);
+        let check = pick_preview(d, to.clone()).unwrap();
+        assert_eq!(check.paths, ["new.md"]);
+        assert_eq!(check.subject, "one file");
+        assert!(pick_preview(d, target(&temp, &base)).is_err());
+        assert!(pick_preview(d, target(&temp, "--all")).is_err());
+        assert!(pick_apply(d, "/different", to.clone()).is_err());
+        fs::write(temp.path().join("new.md"), "private\n").unwrap();
+        assert!(pick_apply(d, &check.root, to.clone()).is_err());
+        fs::write(temp.path().join(".git/info/exclude"), "new.md\n").unwrap();
+        assert!(pick_apply(d, &check.root, to.clone()).is_err());
+        assert_eq!(
+            fs::read_to_string(temp.path().join("new.md")).unwrap(),
+            "private\n"
+        );
+        fs::remove_file(temp.path().join("new.md")).unwrap();
+        git(d, &["switch", "-c", "other"]);
+        assert!(pick_apply(d, &check.root, to.clone()).is_err());
+        git(d, &["switch", "main"]);
+        let result = pick_apply(d, &check.root, to.clone()).unwrap();
+        assert!(!result.pending);
+        assert_ne!(result.head, to.head);
+        assert_eq!(revision(d, "HEAD^").unwrap(), to.head);
+        assert_eq!(git(d, &["log", "-1", "--format=%s"]), "one file");
+        assert_eq!(
+            fs::read_to_string(temp.path().join("new.md")).unwrap(),
+            "from topic\n"
+        );
+    }
+    #[test]
+    fn pick_surfaces_a_real_pending_conflict_instead_of_claiming_success() {
+        let (temp, base) = fixture();
+        let d = temp.path().to_str().unwrap();
+        git(d, &["switch", "-c", "topic", &base]);
+        fs::write(temp.path().join("src/state"), "other\n").unwrap();
+        git(d, &["commit", "-am", "conflicting change"]);
+        let commit = revision(d, "HEAD").unwrap();
+        git(d, &["switch", "main"]);
+        let to = target(&temp, &commit);
+        let check = pick_preview(d, to.clone()).unwrap();
+        let result = pick_apply(d, &check.root, to.clone()).unwrap();
+        assert!(result.pending);
+        assert_eq!(result.head, to.head);
+        assert_eq!(revision(d, "CHERRY_PICK_HEAD").unwrap(), commit);
+        assert!(pick_preview(d, to).is_err());
     }
 
     fn target(temp: &TempDir, base: &str) -> ResetTarget {

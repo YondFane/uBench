@@ -4,6 +4,7 @@ import { autoCloseAgent, closeAttachedSession } from "../src/lib/session-lifecyc
 
 test("only successful Agent exits auto-close, preserving crash diagnostics", () => {
   assert.equal(autoCloseAgent("opencode", 0), true);
+  assert.equal(autoCloseAgent("opencode", 0, true), false);
   for (const code of [1, 130, null]) assert.equal(autoCloseAgent("codex", code), false);
   assert.equal(autoCloseAgent(undefined, 0), false);
 });

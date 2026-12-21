@@ -242,6 +242,71 @@ missing dependency or skipped required probe fails the job.
 The Redis client disables default optional features, TLS reuses rustls/ring, and credential access
 uses native system APIs.
 
+### Workbench desktop checks
+
+Use an isolated Linux account with a working Tauri toolchain, Python 3, Git, Node.js, pnpm, Xvfb
+with `xauth`, D-Bus, `xdotool`, ImageMagick's `import` and a CJK font. Run the normal locked
+dependency install first. The harness builds an instrumented copy with application ID
+`sh.ubench.qa.workbench`. Use `--build` on the first run and after changing application or probe
+sources.
+
+```sh
+python3 qa/workbench/run.py navigation --build
+python3 qa/workbench/run.py routes
+python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
+python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
+python3 qa/workbench/run.py integration
+python3 qa/workbench/run.py dragging --layout linked --lines 2000
+python3 qa/workbench/run.py automatic
+```
+
+Each run creates generated Git repositories, a separate user profile and a virtual display. Inspect
+`trace.jsonl` and the PNG files in the printed `OUTPUT` directory. The desktop executable and
+outputs in `.qa-workbench.local/` can be removed when the tests are complete.
+
+- Use `routes` to open each of the 28 guide entries. The `titlebar` scenario with
+  `--titlebar windows` or `--titlebar macos` checks spacing and button hit targets using Linux
+  WebKit. It only simulates window decorations.
+- Use `extensions` to check grouping and counts by extension, syntax highlighting and selection
+  across views.
+- Use `terminal_links` to verify wrapped URLs, Trace ID filters, removal of query parameters and a
+  GET draft without sending requests.
+- Use `mcp_http` for a local Streamable HTTP server, split events, session headers, cancellation and
+  session cleanup.
+- Use `runner` to start and restart a frontend service with pnpm, then run a Python script alongside
+  it and stop each process independently. `skills` creates a Codex skill under the disposable home
+  directory and verifies draft protection, disable and re-enable operations.
+- Use `fresh`, `empty`, `projects`, `editor`, `chat` and `notes` for startup, sessions, files and
+  memory. Use `parallel`, `imports`, `assistance`, `replay`, `conflicts` and `cherry` for task, API
+  and Git flows. The Agent CLI and MCP server are local test programs.
+- Point `UBENCH_QA_CODEX` or `UBENCH_QA_OPENCODE` at the installed executable before running the
+  optional `codex` or `opencode` scenario. Run these in a disposable environment without external
+  network access. The fixture supplies temporary CLI settings and loopback model responses for two
+  chat turns, a plan and a confirmed task. Codex uses the Responses API. OpenCode uses Chat
+  Completions and one real file write tool call. The test checks the file in the task checkout and a
+  clean original project. No personal account is required. These checks do not evaluate model
+  quality.
+- Use `services` for two loopback Node services. The `redis` and `ssh` scenarios need local Redis
+  and OpenSSH server binaries. SSH uses temporary keys, a loopback listener and internal SFTP. Run
+  as a non-root account. The `database` scenario requires a JDK, PostgreSQL server tools found via
+  `pg_config` and `UBENCH_QA_PG_DRIVER` pointing to the PostgreSQL JDBC JAR matching the component
+  catalog.
+- `relaunch` quits during a task and reopens with the same profile. It checks process exit,
+  uncommitted files, the persisted pause and confirmation to resume. `signatures` uses a temporary
+  key and sample packages to check the signature, version, file contents and visible failure states.
+- Use `hosting`, `delivery`, `publish`, `tag` and `dispatch` for hosted repository and release
+  flows. The test build routes GitHub requests exclusively to the local fixture. Check the captured
+  request in `offline-post.json` for the last three scenarios. No remote release or CI run takes
+  place.
+- For `dragging`, compare `linked`, `wrap`, `split` and `unified` with 40, 2,000, 4,000 or 8,000
+  lines. Use `--varied` to mix short and long lines with Chinese comments. The 8,000-line
+  replacement checks the 10,000-line patch limit and visible truncation warning. Inspect frame and
+  release timings independently of the functional result. Use `--profile` to time input handlers, a
+  forced layout read and the first two frames. With `--layout wrap` it also samples both scroll
+  offsets and the top visible row across 18, 12, 24 and 14 px font sizes. Use `--render cairo` to
+  compare WebKit rendering without compositing. This virtual display cannot establish Windows or
+  macOS performance.
+
 ### Native resize and startup checks
 
 Once the workflow is on the default branch, run **Native diff resize QA** manually in Actions or use
@@ -328,6 +393,7 @@ See [`ubench-commit`](../.agents/skills/ubench-commit/SKILL.md) for commits and 
 | `src-tauri/src/`         | Desktop commands and OS integration                                             |
 | `crates/ubenchd-local/`  | Local PTYs, replay and Agent hooks                                              |
 | `components/database/`   | Bundled JDBC worker source/JAR and pinned component catalog                     |
+| `qa/workbench/`          | Isolated Linux workbench scenarios, fixtures and desktop probes                 |
 | `qa/native/`             | Native pointer and startup probes for disposable CI runners                     |
 | `tests/`                 | Frontend and build-helper tests                                                 |
 | `scripts/`, `packaging/` | Build, release and documentation tools                                          |

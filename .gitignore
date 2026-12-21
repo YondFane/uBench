@@ -2,6 +2,7 @@ node_modules/
 .idea/
 dist/
 **/target/
+qa/workbench/__pycache__/
 src-tauri/gen/
 *.local
 releases/

@@ -6,6 +6,7 @@ import {
 } from "../lib/inspector-layout";
 import { sidebarLayout, workspaceBarSize, workspaceColumns } from "../lib/sidebar-layout";
 import { tx } from "../lib/i18n";
+import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
 
 const defaultSidebarWidth = 248;
 
@@ -15,6 +16,7 @@ export function usePanelResize({
   sidebarVisible,
   setSidebarVisible,
   gitOpen,
+  defaultRatio = defaultInspectorRatio,
   inspectorVisible,
   showToolRail,
   onCollapseInspector,
@@ -24,6 +26,7 @@ export function usePanelResize({
   sidebarVisible: boolean;
   setSidebarVisible: (value: boolean) => void;
   gitOpen: boolean;
+  defaultRatio?: number;
   inspectorVisible: boolean;
   showToolRail: boolean;
   onCollapseInspector: () => void;
@@ -41,7 +44,7 @@ export function usePanelResize({
   } | null>(null);
   const [resizingSidebar, setResizingSidebar] = useState(false);
   const [shellWidth, setShellWidth] = useState(window.innerWidth);
-  const [inspectorRatio, setInspectorRatio] = useState(defaultInspectorRatio);
+  const [inspectorRatio, setInspectorRatio] = useState(defaultRatio);
   const [resizingInspector, setResizingInspector] = useState(false);
   const inspectorDrag = useRef<{
     pointerId: number;
@@ -91,11 +94,7 @@ export function usePanelResize({
     // A moving grid can invalidate every highlighted token in WebKit. Move a separate guide instead.
     // WebKit 调整网格时可能重新计算所有高亮标记，大型对比仅移动独立参考线。
     const root = shellElement.current;
-    const large =
-      root &&
-      [...root.querySelectorAll<HTMLElement>(".git-diff-scroll[data-large]")].some(
-        (view) => view.clientWidth > 0,
-      );
+    const large = needsPanelGuide(root);
     const line = guide.current;
     if (!large || !line) return;
     const rect = handle.getBoundingClientRect();
@@ -233,7 +232,7 @@ export function usePanelResize({
         if (event.button !== 0) return;
         event.preventDefault();
         if (sidebarDrag.current || inspectorDrag.current) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        capturePanel(event.currentTarget, event.nativeEvent);
         beginPreview(event.currentTarget);
         sidebarDrag.current = {
           pointerId: event.pointerId,
@@ -311,7 +310,7 @@ export function usePanelResize({
         if (event.button !== 0) return;
         event.preventDefault();
         if (sidebarDrag.current || inspectorDrag.current) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        capturePanel(event.currentTarget, event.nativeEvent);
         beginPreview(event.currentTarget);
         inspectorDrag.current = {
           pointerId: event.pointerId,
@@ -344,7 +343,7 @@ export function usePanelResize({
       }}
       onDoubleClick={() => {
         cancelInspectorResize();
-        setInspectorRatio(defaultInspectorRatio);
+        setInspectorRatio(defaultRatio);
       }}
       onPointerCancel={(event) => {
         if (inspectorDrag.current?.pointerId === event.pointerId) cancelInspectorResize();
@@ -362,7 +361,7 @@ export function usePanelResize({
             : event.key === "End"
               ? inspectorSize.maximum
               : event.key === "Enter"
-                ? inspectorSize.available * defaultInspectorRatio
+                ? inspectorSize.available * defaultRatio
                 : currentSize.width + (event.key === "ArrowLeft" ? 16 : -16);
         setInspectorRatio(
           inspectorLayout(inspectorSize.available, width / inspectorSize.available, gitOpen).ratio,

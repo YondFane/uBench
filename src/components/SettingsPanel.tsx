@@ -1,4 +1,5 @@
 import { DatabaseComponents } from "./DatabaseComponents";
+import { RuntimeDefaults } from "./RuntimeDefaults";
 import { MavenSettings } from "./MavenSettings";
 import { JavaComponents } from "./JavaComponents";
 import MarkdownIt from "markdown-it";
@@ -67,9 +68,11 @@ const tabs = [
 ] as const;
 
 function DevelopmentToolsSettings({
+  directory,
   mavenBusy,
   mavenBusyChanged,
 }: {
+  directory: string;
   mavenBusy: boolean;
   mavenBusyChanged: (busy: boolean) => void;
 }) {
@@ -78,6 +81,7 @@ function DevelopmentToolsSettings({
     ["maven", tx("Maven 设置")],
     ["java", tx("Java 开发环境")],
     ["navigation", tx("代码导航")],
+    ["runtime", "Node.js / Python"],
   ] as const;
   type DevelopmentTab = (typeof developmentTabs)[number][0];
   const id = useId();
@@ -150,6 +154,12 @@ function DevelopmentToolsSettings({
               <DatabaseComponents showHeading={false} />
             ) : tab === "maven" ? (
               <MavenSettings busyChanged={mavenBusyChanged} />
+            ) : tab === "runtime" ? (
+              <RuntimeDefaults
+                key={directory}
+                directory={directory}
+                busyChanged={mavenBusyChanged}
+              />
             ) : tab === "java" ? (
               <JavaComponents />
             ) : (
@@ -493,6 +503,14 @@ export function SettingsPanel({
                     onChange={(e) => change({ copyOnSelect: e.target.checked })}
                   />
                   {tx("选中文本时复制")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={settings.showSessionTabs}
+                    onChange={(e) => change({ showSessionTabs: e.target.checked })}
+                  />
+                  {tx("在标签栏显示同一目录的所有会话")}
                 </label>
                 <p className="muted">{tx("减少历史行数会丢弃超出上限的终端显示记录。")}</p>
               </fieldset>
@@ -1039,7 +1057,14 @@ export function SettingsPanel({
             </>
           )}
           {tab === "开发工具" && (
-            <DevelopmentToolsSettings mavenBusy={mavenBusy} mavenBusyChanged={mavenBusyChanged} />
+            <DevelopmentToolsSettings
+              directory={
+                workspace?.projects.find((project) => project.id === workspace.selectedProject)
+                  ?.directory ?? ""
+              }
+              mavenBusy={mavenBusy}
+              mavenBusyChanged={mavenBusyChanged}
+            />
           )}
           {tab === "软件更新" && (
             <>

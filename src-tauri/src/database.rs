@@ -640,6 +640,15 @@ pub async fn database_request(
         if action == "reveal" {
             return Ok(json!({"revealed":true}));
         }
+        // Keep the local write justification out of the database protocol and the operation log.
+        // 写入用途仅供本地确认，不进入数据库协议或操作记录。
+        let mut request = request;
+        if action == "writable" {
+            if let Some(fields) = request.as_object_mut() {
+                fields.remove("confirmation");
+                fields.remove("purpose");
+            }
+        }
         // Renew without toggling JDBC's read-only flag. Changing it would roll back a pending transaction.
         // 续期时不切换 JDBC 的只读状态，以免回滚未提交的事务。
         let mut value = if enabling && writable {

@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 const LIMIT: usize = 2 * 1024 * 1024;
 
+pub(crate) mod automation;
 pub(crate) mod blame;
 pub(crate) mod commit;
 pub(crate) mod conflict;
@@ -59,7 +60,10 @@ pub(crate) fn run_command(command: Command) -> Result<Vec<u8>, String> {
     run_command_with_input(command, None)
 }
 
-fn run_command_with_input(mut command: Command, input: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+pub(crate) fn run_command_with_input(
+    mut command: Command,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }

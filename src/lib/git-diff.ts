@@ -266,6 +266,20 @@ export function linkedScrollOffset(anchors: readonly DiffAnchor[], side: DiffSid
 
 export type DiffToken = { text: string; classes: string };
 
+// A complete replacement includes both versions. Apply the parser limit to each version separately.
+// 整段替换的补丁同时含有前后两个版本，分别限制每一侧的语法解析长度。
+export function diffHighlightSides(lines: readonly DiffLine[], limit: number) {
+  let before = 0,
+    after = 0;
+  for (const line of lines) {
+    if (!isDiffCodeLine(line)) continue;
+    if (line.oldLine !== undefined) before += line.text.length + 1;
+    if (line.newLine !== undefined) after += line.text.length + 1;
+    if (before > limit && after > limit) break;
+  }
+  return { before: before > 0 && before <= limit, after: after > 0 && after <= limit };
+}
+
 export function highlightDiffLines(
   lines: readonly DiffLine[],
   afterParser: Language["parser"] | null,

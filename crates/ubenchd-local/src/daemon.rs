@@ -179,6 +179,10 @@ pub struct TaskSession {
     pub spec: SessionSpec,
     pub generation: String,
     pub task: crate::tasks::TaskInfo,
+    // Older local hosts omit this field. Never infer a process from its command or name.
+    // 较旧的本地宿主不提供此字段，不能通过进程命令或名称推断。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_id: Option<u32>,
     pub running: bool,
     pub code: Option<u32>,
 }
@@ -970,6 +974,7 @@ impl Entry {
             spec: self.spec.clone(),
             generation: self.generation.clone(),
             task,
+            process_id: self.session.process_id().filter(|_| !output.exited),
             running: !output.exited,
             code: output.code,
         })

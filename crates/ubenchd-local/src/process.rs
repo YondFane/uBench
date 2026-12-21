@@ -5,7 +5,7 @@ use portable_pty::{Child, CommandBuilder};
 use std::path::PathBuf;
 
 pub(crate) struct ProcessEntry {
-    parent: u32,
+    pub(crate) parent: u32,
     name: String,
 }
 
@@ -192,15 +192,29 @@ mod process_tests {
     fn unix_snapshot_preserves_long_executable_paths() {
         let directory = std::env::temp_dir().join(format!(
             "uterm process snapshot long path {}",
-            std::process::id()
+            uuid::Uuid::new_v4()
         ));
-        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::create_dir(&directory).unwrap();
         let executable = directory.join("claude");
         std::fs::copy("/bin/sleep", &executable).unwrap();
-        let mut child = std::process::Command::new(&executable)
-            .arg("30")
-            .spawn()
-            .unwrap();
+        // A concurrent fork can briefly hold the copied file open for writing until exec.
+        // 并发测试派生的进程在执行新程序前，可能短暂持有复制文件时打开的写入句柄。
+        let mut command = std::process::Command::new(&executable);
+        command.arg("30");
+        let mut retries = 20;
+        let mut child = loop {
+            match command.spawn() {
+                Ok(child) => break child,
+                Err(error) if error.raw_os_error() == Some(libc::ETXTBSY) && retries > 0 => {
+                    retries -= 1;
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => {
+                    let _ = std::fs::remove_dir_all(&directory);
+                    panic!("Failed to start the snapshot fixture: {error}");
+                }
+            }
+        };
         let result = (|| {
             for _ in 0..20 {
                 let snapshot = process_snapshot()?;
@@ -292,7 +306,7 @@ fn inherited_agent_identity(name: &str) -> bool {
         )
 }
 
-fn sanitize_background(command: &mut std::process::Command) {
+pub(crate) fn sanitize_background(command: &mut std::process::Command) {
     for (key, _) in std::env::vars_os() {
         if inherited_agent_identity(&key.to_string_lossy()) {
             command.env_remove(key);

@@ -5,10 +5,12 @@ import { tx } from "./i18n";
 
 export type Area =
   | "claudeSkill"
+  | "claudeDisabledSkill"
   | "claudeSyncedSkill"
   | "claudeMemory"
   | "claudeRule"
   | "codexSkill"
+  | "codexDisabledSkill"
   | "codexLegacySkill"
   | "codexInstructions"
   | "codexOverride";
@@ -37,9 +39,10 @@ export type Review = { before: Document | null; after: Document | null };
 type Mutation =
   | { action: "create"; content: string }
   | { action: "save"; expected: string; edits: Record<string, string> }
+  | { action: "setEnabled"; expected: string; enabled: boolean }
   | { action: "delete"; expected: string }
   | { action: "restore"; expected: string | null; record: string };
-export type ConfigNotice = "saved" | "created" | "deleted" | "restored";
+export type ConfigNotice = "enabled" | "disabled" | "saved" | "created" | "deleted" | "restored";
 type MutationResult = { resource: Resource; document: Document | null };
 type Edit = { original: string; text: string };
 type Draft = {
@@ -49,8 +52,18 @@ type Draft = {
   revision: number;
 };
 export const resourceId = ({ area, name }: ResourceKey) => `${area}/${name}`;
+const toggledAreas: Partial<Record<Area, Area>> = {
+  claudeSkill: "claudeDisabledSkill",
+  claudeDisabledSkill: "claudeSkill",
+  codexSkill: "codexDisabledSkill",
+  codexDisabledSkill: "codexSkill",
+};
+export function skillDestination({ area, name }: ResourceKey) {
+  const next = toggledAreas[area];
+  return next ? { area: next, name } : undefined;
+}
 export const isSkill = (area: Area) =>
-  ["claudeSkill", "claudeSyncedSkill", "codexSkill", "codexLegacySkill"].includes(area);
+  !!toggledAreas[area] || area === "claudeSyncedSkill" || area === "codexLegacySkill";
 export const toolFor = (area: Area) => (area.startsWith("claude") ? "claude" : "codex");
 
 function configError(reason: unknown): ConfigError {
@@ -65,6 +78,8 @@ export function configMessage({ code, detail }: ConfigError) {
     environment: tx("无法识别有效的全局配置环境。"),
     linked: tx("此资源或其路径含有符号链接，仅显示位置。"),
     readonly: tx("此资源为只读。"),
+    skillOccupied: tx("启用或停用目录中已有同名资源。请先检查并处理冲突。"),
+    pendingEdits: tx("请先保存或放弃此技能的草稿。"),
     synced: tx("此技能由 Claude 同步，仅供查看。"),
     legacy: tx("此技能位于 Codex 旧目录，仅供查看。"),
     path: tx("资源路径或文件名无效。"),
@@ -321,6 +336,24 @@ export function useAgentConfig(beforeHide: () => Promise<boolean>) {
         setSelected(value.resource);
         await refreshAfterWrite();
         setNotice("created");
+      }),
+    setSkillEnabled: (key: ResourceKey, expected: string, enabled: boolean) =>
+      run(async () => {
+        const next = skillDestination(key);
+        const saved = current.current.get(resourceId(key));
+        if (!next || !saved || saved.resource.readOnly || saved.document.fingerprint !== expected)
+          throw { code: "conflict" };
+        if (saved.edits.size || current.current.get(resourceId(next))?.edits.size)
+          throw { code: "pendingEdits" };
+        const value = await apply(
+          key,
+          { action: "setEnabled", expected, enabled },
+          saved.document.selectedFile,
+        );
+        store(saved.resource, null);
+        setSelected(value.resource);
+        await refreshAfterWrite();
+        setNotice(enabled ? "enabled" : "disabled");
       }),
     openExisting: (key: ResourceKey) =>
       run(async () => {

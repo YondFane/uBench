@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { applyPythonTools, runDefaults, blankTools } from "../lib/runtime-defaults";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -164,15 +165,20 @@ export function PythonRunPanel({
       invoke<PythonConfiguration>("python_configuration", { directory }),
       invoke<PythonProject>("python_project", { directory }),
     ]);
+    const tools = config.configured ? blankTools : runDefaults(directory);
     const detected = await invoke<PythonInterpreter[]>("python_detect_interpreters", {
       directory,
-      selected: config.project.interpreter,
+      selected: config.project.interpreter || tools.python,
     });
     if (!mounted.current || generation !== lifecycle.current) return;
     setInfo(project);
     setInterpreters(detected);
     if (replace || !draft) {
-      const value = pythonDraft(config, project, detected);
+      const value = applyPythonTools(
+        pythonDraft(config, project, detected),
+        tools,
+        config.configured,
+      );
       setConfiguration(config);
       setDraft(value);
       setArgumentsText(formatPythonArguments(value.arguments));

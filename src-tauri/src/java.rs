@@ -1389,6 +1389,7 @@ pub async fn java_start(
             spec,
             generation,
             task,
+            process_id: None,
             running: true,
             code: None,
         })

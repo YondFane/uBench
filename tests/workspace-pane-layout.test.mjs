@@ -31,6 +31,10 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     "localStorage",
   ])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  const reportedErrors = [];
+  dom.window.addEventListener("error", (event) =>
+    reportedErrors.push(event.error ?? event.message),
+  );
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.matchMedia = () => ({
     matches: false,
@@ -348,9 +352,12 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await clickInspector();
     assert.equal(activeInspector().title, "Files");
     await click(document.querySelector('button[aria-label="Git"]'));
-    await waitForPanel(act, () => document.querySelector(".git-files button"));
+    const changeRow = () =>
+      document.querySelector('.git-panel .git-file[data-path="src/a.txt"][data-mode="working"]');
+    await waitForPanel(act, changeRow);
     const changesPanel = document.querySelector(".git-panel");
-    await click(document.querySelector(".git-files button"));
+    assert.ok(changeRow().closest(".git-extension-groups"));
+    await click(changeRow());
     assert.equal(hasTerminalBackground(), false);
     assert.equal(shell().dataset.expandedInspector, "true");
     assert.ok(document.querySelector(".git-main-diff .git-diff"));
@@ -368,7 +375,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(document.querySelector(".git-panel .git-list-area"));
     const openGitFile = async () => {
       await act(async () =>
-        document.querySelector(".git-files button").dispatchEvent(
+        changeRow().dispatchEvent(
           new dom.window.MouseEvent("contextmenu", {
             bubbles: true,
             cancelable: true,
@@ -399,7 +406,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(changesPanel.querySelector(".git-diff"));
     await click(document.querySelector('button[aria-label="Close diff"]'));
     await openGitFile();
-    await click(document.querySelector(".git-files button"));
+    await click(changeRow());
     assert.ok(document.querySelector(".git-main-diff .git-diff"));
     assert.equal(diffTab().getAttribute("aria-selected"), "true");
     await click(document.querySelector('.workspace-tab-close[aria-label="Close diff"]'));
@@ -410,7 +417,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(globalThis.paneEditor.document.id, fileId);
     assert.equal(document.querySelector(".editor-test").value, "unsaved draft");
     assert.equal(document.querySelector(".editor-test").parentElement.hidden, false);
-    await click(changesPanel.querySelector(".git-files button"));
+    await click(changeRow());
     assert.ok(document.querySelector(".git-main-diff .git-diff"));
     await click(document.querySelector('[role="tab"][id^="workspace-session-"]'));
     await act(async () =>
@@ -695,11 +702,20 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(calls.includes("file_save"));
     if (!document.querySelector(".inspector-resizer")) await clickInspector();
     divider = document.querySelector(".inspector-resizer");
-    const startingWidth = parseFloat(track(".inspector-resizer"));
-    for (const key of ["ArrowLeft", "ArrowRight"]) {
+    const keyboardResize = async (key) => {
       await act(async () =>
         divider.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true })),
       );
+    };
+    await keyboardResize("End");
+    const maxWidth = track(".inspector-resizer");
+    await keyboardResize("ArrowLeft");
+    assert.equal(track(".inspector-resizer"), maxWidth);
+    await keyboardResize("Enter");
+    const startingWidth = parseFloat(track(".inspector-resizer"));
+    assert.ok(startingWidth + 16 < parseFloat(maxWidth));
+    for (const key of ["ArrowLeft", "ArrowRight"]) {
+      await keyboardResize(key);
       assert.ok(
         Math.abs(
           parseFloat(track(".inspector-resizer")) - startingWidth - (key === "ArrowLeft" ? 16 : 0),
@@ -715,9 +731,15 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     platform = "windows";
     await render();
     const titlebar = document.querySelector(".app-shell > .toolbar");
-    const controls = titlebar.querySelector('[aria-label="Window Controls"]');
+    const shellBar = document.querySelector(".wb-top");
+    const controls = shellBar.querySelector('[aria-label="Window Controls"]');
     const windowButton = (name) => controls.querySelector(`button[aria-label="${name}"]`);
-    assert.equal(controls.previousElementSibling.className, "toolbar-global-actions");
+    assert.ok(controls.previousElementSibling.classList.contains("wb-avatar"));
+    assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
+    await click(shellBar.querySelector(".wb-switch button:nth-child(2)"));
+    assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
+    assert.equal(document.querySelector(".windows-window-controls"), controls);
+    await click(shellBar.querySelector(".wb-switch button:first-child"));
     assert.ok(titlebar.querySelector(".windows-titlebar-drag-space[data-tauri-drag-region]"));
     assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
     assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
@@ -743,6 +765,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await act(async () => maximize.dispatchEvent(systemMenu));
     assert.equal(systemMenu.defaultPrevented, true);
     assert.equal(calls.at(-1), "windows_system_menu");
+    assert.equal(calls.filter((name) => name === "windows_system_menu").length, 1);
     await click(windowButton("Close Window"));
     assert.equal(calls.at(-1), "plugin:window|close");
   } finally {
@@ -757,4 +780,5 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     delete globalThis.paneRenders;
     delete globalThis.isTauri;
   }
+  assert.deepEqual(reportedErrors, [], "Pointer and keyboard handlers must not emit window errors");
 });

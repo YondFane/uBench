@@ -14,6 +14,8 @@ import {
   type ConflictFile,
   type ConflictList,
 } from "../lib/git-conflicts";
+import { Assist } from "./workbench/Bridge";
+import { sensitivePath } from "../lib/workbench/context";
 import type { GitConflictProps } from "./GitConflictLauncher";
 import { MergeCode, type MergeHandle } from "./MergeCode";
 import { ToolbarIcon } from "./SidebarIcon";
@@ -55,11 +57,13 @@ function Side({
     </section>
   );
 }
-function confirmLabel(choice: Choice) {
+function confirmLabel(choice: Choice, cherryPick = false) {
   switch (choice.action) {
     case "continue":
+      if (cherryPick) return tx("将提交以下全部暂存文件。确认继续拣选？");
       return tx("将使用合并消息提交以下全部暂存文件。确认继续合并？");
     case "abort":
+      if (cherryPick) return tx("中止将丢弃本次拣选的暂存结果和冲突编辑。确认中止？");
       return tx("中止会撤销本次合并，当前冲突编辑和本次合并的暂存结果会丢失。确认中止？");
     case "delete":
       return tx("从工作区删除此文件并暂存删除操作？");
@@ -396,6 +400,37 @@ export function GitConflictDialog({
             </button>
             {chunk && (
               <>
+                <Assist
+                  title={tx("AI 建议")}
+                  disabled={locked || !!confirm || sensitivePath(path)}
+                  request={() => ({
+                    title: tx("合并冲突建议"),
+                    instruction: tx(
+                      "合并当前和传入的冲突块，保留双方意图。仅输出替代该冲突块的代码，不输出冲突标记或解释。",
+                    ),
+                    source: {
+                      page: "conflicts",
+                      title: path,
+                      path,
+                      text: value.slice(block.from, block.to),
+                    },
+                    plain: true,
+                    action: tx("替换当前冲突块"),
+                    apply: (result) => {
+                      if (!editor.current) throw Error(tx("上下文已改变。请重新确认。"));
+                      const insert = normalized(result);
+                      editor.current.replace(
+                        block.from,
+                        block.to,
+                        insert +
+                          (value.slice(block.from, block.to).endsWith("\n") &&
+                          !insert.endsWith("\n")
+                            ? "\n"
+                            : ""),
+                      );
+                    },
+                  })}
+                />
                 <button disabled={locked || !!confirm} onClick={() => apply("both")}>
                   {tx("先当前后传入")}
                 </button>
@@ -516,6 +551,9 @@ export function GitConflictDialog({
                   ? list.message
                   : tx("当前没有待继续的合并。其他 Git 操作请在终端完成。")}
               </p>
+              {list.cherryPick && !list.staged.length && (
+                <p>{tx("没有需要提交的差异。可以中止本次拣选。")}</p>
+              )}
               <span>{tx("暂存文件（{p0}）", { p0: list.staged.length })}</span>
               <ul>
                 {list.staged.map((v) => (
@@ -529,7 +567,7 @@ export function GitConflictDialog({
       {confirm && (
         <div role="alert" className="merge-confirm">
           <div>
-            {confirmLabel(confirm)}
+            {confirmLabel(confirm, list?.cherryPick)}
             {(confirm.action === "continue" || confirm.action === "abort") && list && (
               <pre>{[...list.conflicts, ...list.staged].join("\n")}</pre>
             )}
@@ -553,7 +591,7 @@ export function GitConflictDialog({
             disabled={locked || !canFinish || !!confirm}
             onClick={() => navigate({ action: "abort" })}
           >
-            {tx("中止合并")}
+            {list.cherryPick ? tx("中止拣选") : tx("中止合并")}
           </button>
         )}
         <small>
@@ -580,13 +618,14 @@ export function GitConflictDialog({
               locked ||
               !canFinish ||
               !!list.conflicts.length ||
+              (list.cherryPick && !list.staged.length) ||
               !!stagedMarkers.length ||
               !!list.markerError ||
               !!confirm
             }
             onClick={() => navigate({ action: "continue" })}
           >
-            {tx("继续合并")}
+            {list.cherryPick ? tx("继续拣选") : tx("继续合并")}
           </button>
         )}
       </footer>

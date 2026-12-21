@@ -1,7 +1,8 @@
-import { useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { createContext, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import {
   linkedScrollOffset,
+  isDiffCodeLine,
   type DiffAnchor,
   type DiffLine,
   type DiffSide,
@@ -13,6 +14,104 @@ export type GitLinkedDiffHandle = { jump: (index: number, alignment?: "center") 
 
 const sides = ["before", "after"] as const;
 const navigationInset = 8;
+
+export const DiffDecoration = createContext(true);
+
+// Always render text and line numbers. Add syntax spans as each section approaches the scroll port.
+// 始终渲染文本与行号，仅在区域接近滚动视口时添加高亮节点。
+function PendingSection({ placeholder, children }: { placeholder?: string; children: ReactNode }) {
+  const ref = useRef<HTMLTableSectionElement>(null);
+  const [visible, reveal] = useState(false);
+  useLayoutEffect(() => {
+    const section = ref.current;
+    if (!section || visible) return;
+    const parent = section.closest(".git-linked-pane,.git-diff-scroll");
+    const paint = () => {
+      const selection = window.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i)).some(
+          (range) => range.intersectsNode(section),
+        )
+      ) {
+        document.addEventListener("selectionchange", paint);
+        return;
+      }
+      document.removeEventListener("selectionchange", paint);
+      reveal(true);
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          paint();
+        }
+      },
+      { root: parent, rootMargin: "500px 0px" },
+    );
+    observer.observe(section);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("selectionchange", paint);
+    };
+  }, [visible]);
+  return (
+    <tbody
+      ref={ref}
+      data-segment={placeholder ? true : undefined}
+      data-pending-syntax={!visible || undefined}
+      style={placeholder ? { containIntrinsicBlockSize: placeholder } : undefined}
+    >
+      <DiffDecoration.Provider value={visible}>{children}</DiffDecoration.Provider>
+    </tbody>
+  );
+}
+
+// Keep native selection across the whole patch. Group runs of code separately from variable-height headings.
+// 整个补丁保留原生文本选择。将连续代码与高度不固定的标题分开分组。
+export function diffRows<T>(
+  rows: readonly T[],
+  group: boolean | "wrapped",
+  codeLine: (row: T) => boolean,
+  render: (row: T, index: number) => ReactNode,
+) {
+  const decorate = rows.length >= 1000 && typeof IntersectionObserver !== "undefined";
+  if (!group && !decorate) return <tbody>{rows.map(render)}</tbody>;
+  const groups: ReactNode[] = [];
+  for (let index = 0; index < rows.length;) {
+    const first = index;
+    const code = codeLine(rows[first]);
+    while (index < rows.length && index < first + 48 && codeLine(rows[index]) === code) index++;
+    const count = index - first;
+    // A font change must not move thousands of unmeasured wrapped rows before the scroll anchor is restored.
+    // 字号变化时，滚动锚点恢复之前，不能让数千行未测量的折行代码一起改变占位高度。
+    const placeholder =
+      group && code && count >= 8
+        ? group === "wrapped"
+          ? `auto ${Math.round(count * 1.6 * 14)}px`
+          : `auto ${count * 1.6}em`
+        : undefined;
+    if (decorate && code && count >= 8 && first >= 48) {
+      groups.push(
+        <PendingSection key={first} placeholder={placeholder}>
+          {rows.slice(first, index).map((row, j) => render(row, first + j))}
+        </PendingSection>,
+      );
+      continue;
+    }
+    groups.push(
+      <tbody
+        key={first}
+        data-segment={placeholder ? true : undefined}
+        style={placeholder ? { containIntrinsicBlockSize: placeholder } : undefined}
+      >
+        {rows.slice(first, index).map((row, j) => render(row, first + j))}
+      </tbody>,
+    );
+  }
+  return groups;
+}
 
 export function GitLinkedDiff({
   ref,
@@ -125,17 +224,39 @@ export function GitLinkedDiff({
             previousTables.right.width === rightRect.width))
       )
         return;
+      // The browser may have skipped a section before the listener was attached. Seed its state after reading both sides.
+      // 监听器安装前浏览器可能已经跳过部分区段。读完两列布局后再补记这些区段的状态。
+      const skipped =
+        wrapped && !previousTables?.wrapped && "oncontentvisibilityautostatechange" in tables.before
+          ? ([] as HTMLTableSectionElement[])
+          : null;
       previousTables = { left: leftRect, right: rightRect, wrapped };
       function rowOffsets(table: HTMLTableElement, rect: DOMRect) {
         const offsets: number[] = [];
-        for (const row of table.querySelectorAll("tr")) {
-          offsets.push(row.getBoundingClientRect().top - rect.top);
+        for (const section of table.tBodies) {
+          if (
+            section.hasAttribute("data-segment") &&
+            (!wrapped ||
+              section.rows[0]?.checkVisibility?.({ contentVisibilityAuto: true }) === false)
+          ) {
+            // Measuring each offscreen row forces WebKit to lay out its syntax tokens.
+            // 逐行测量屏外内容会强迫 WebKit 重新排版每个高亮片段。
+            if (skipped && !section.hasAttribute("data-skipped")) skipped.push(section);
+            const block = section.getBoundingClientRect();
+            const count = section.rows.length;
+            for (let i = 0; i < count; i++)
+              offsets.push(block.top - rect.top + (block.height * i) / count);
+          } else {
+            for (const row of section.rows)
+              offsets.push(row.getBoundingClientRect().top - rect.top);
+          }
         }
         offsets.push(rect.height);
         return offsets;
       }
       const left = rowOffsets(tables.before, leftRect);
       const right = rowOffsets(tables.after, rightRect);
+      for (const section of skipped ?? []) section.setAttribute("data-skipped", "");
       const nextAnchors = layout.anchors.map(({ before, after }) => ({
         before: left[before],
         after: right[after],
@@ -193,6 +314,17 @@ export function GitLinkedDiff({
       scheduleUpdate();
     }
 
+    function visibleSection(event: Event) {
+      const section = event.target as Element;
+      if (!section.hasAttribute("data-segment")) return;
+      const skipped = "skipped" in event && !!event.skipped;
+      section.toggleAttribute("data-skipped", skipped);
+      if (skipped || !previousTables?.wrapped) return;
+      // Reuse offscreen section heights but measure actual wraps as each section becomes visible.
+      // 复用屏外区段的整体高度，区段进入视口时测量实际换行后的行高。
+      previousTables = undefined;
+      scheduleMeasurement();
+    }
     function sync(side: DiffSide) {
       const top = panes[side].scrollTop;
       const expected = pendingScroll[side];
@@ -229,10 +361,21 @@ export function GitLinkedDiff({
     };
     const onBefore = () => sync("before");
     const onAfter = () => sync("after");
+    for (const table of [beforeTable, afterTable])
+      table.addEventListener("contentvisibilityautostatechange", visibleSection, true);
     before.addEventListener("scroll", onBefore, { passive: true });
     after.addEventListener("scroll", onAfter, { passive: true });
     const observer =
-      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleMeasurement);
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(() => {
+            // A wrapped section can change height by more than one screen. Restore its row before the next paint.
+            // 折行区段的高度变化可能超过一屏，在下一次绘制前恢复当前行的位置。
+            if (before.closest("[data-wrap]")) {
+              measure();
+              draw();
+            } else scheduleMeasurement();
+          });
     for (const element of [before, after, beforeTable, afterTable, bands])
       observer?.observe(element);
 
@@ -244,6 +387,8 @@ export function GitLinkedDiff({
       jump.current = null;
       remeasure.current = null;
       observer?.disconnect();
+      for (const table of [beforeTable, afterTable])
+        table.removeEventListener("contentvisibilityautostatechange", visibleSection, true);
       before.removeEventListener("scroll", onBefore);
       after.removeEventListener("scroll", onAfter);
       window.cancelAnimationFrame(frame);
@@ -255,6 +400,7 @@ export function GitLinkedDiff({
     remeasure.current?.();
   }, [wrap]);
 
+  const batched = (side: DiffSide) => layout.rows[side].length >= (wrap ? 1000 : 250);
   return (
     <>
       {sides.map((side) => (
@@ -290,8 +436,13 @@ export function GitLinkedDiff({
           aria-label={paneLabels[side]}
           ref={side === "before" ? beforeRef : afterRef}
         >
-          <table className="git-diff-table">
-            <tbody>{layout.rows[side].map((line, index) => renderLine(line, side, index))}</tbody>
+          <table className="git-diff-table" data-batches={batched(side) || undefined}>
+            {diffRows(
+              layout.rows[side],
+              batched(side) && (wrap ? "wrapped" : true),
+              isDiffCodeLine,
+              (line, index) => renderLine(line, side, index),
+            )}
           </table>
         </div>
       ))}

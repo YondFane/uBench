@@ -29,6 +29,7 @@ pub struct ConflictList {
     branch: String,
     head: String,
     merge: Option<String>,
+    cherry_pick: bool,
     message: String,
     token: String,
     conflicts: Vec<String>,
@@ -76,6 +77,7 @@ struct Checkout {
     branch: String,
     git: PathBuf,
     merge: Option<String>,
+    cherry_pick: bool,
 }
 fn io(e: std::io::Error) -> String {
     e.to_string()
@@ -108,6 +110,13 @@ impl Checkout {
             .ok_or(UNSUPPORTED)?
             .to_owned();
         let merge = marker(&git.join("MERGE_HEAD"))?.map(text);
+        let cherry_pick =
+            merge.is_none() && git.join("CHERRY_PICK_HEAD").try_exists().map_err(io)?;
+        let merge = if cherry_pick {
+            marker(&git.join("CHERRY_PICK_HEAD"))?.map(text)
+        } else {
+            merge
+        };
         Ok(Self {
             repo,
             root,
@@ -116,6 +125,7 @@ impl Checkout {
             branch,
             git,
             merge,
+            cherry_pick,
         })
     }
     fn identity(&self) -> Result<Sha256, String> {
@@ -172,16 +182,16 @@ fn list(directory: &str) -> Result<ConflictList, String> {
         }
         if repo.merge.as_ref().is_some_and(|m| {
             m.len() != repo.head.len() || !m.bytes().all(|b| b.is_ascii_hexdigit())
-        }) || [
-            "MERGE_AUTOSTASH",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "rebase-apply",
-            "rebase-merge",
-            "sequencer",
-        ]
-        .iter()
-        .any(|name| repo.git.join(name).exists())
+        }) || (!repo.cherry_pick && repo.git.join("CHERRY_PICK_HEAD").exists())
+            || [
+                "MERGE_AUTOSTASH",
+                "REVERT_HEAD",
+                "rebase-apply",
+                "rebase-merge",
+                "sequencer",
+            ]
+            .iter()
+            .any(|name| repo.git.join(name).exists())
         {
             blocked = Some(MERGE_BLOCKED.into());
         }
@@ -281,6 +291,7 @@ fn list(directory: &str) -> Result<ConflictList, String> {
         branch: repo.branch,
         head: repo.head,
         merge: repo.merge,
+        cherry_pick: repo.cherry_pick,
         message,
         token: format!("{:x}", hash.finalize()),
         conflicts,
@@ -659,7 +670,11 @@ fn finish(directory: &str, action: Finish, token: &str) -> Result<(), String> {
     let mut command = git_command(
         &state.root,
         &[
-            "merge",
+            if state.cherry_pick {
+                "cherry-pick"
+            } else {
+                "merge"
+            },
             if action == Finish::Continue {
                 "--continue"
             } else {
@@ -769,6 +784,35 @@ mod tests {
             result: result.map(str::to_owned),
             delete: result.is_none(),
         }
+    }
+
+    #[test]
+    fn single_pick_can_abort_or_continue_with_a_fresh_token() {
+        let temp = fixture();
+        let d = temp.path().to_str().unwrap();
+        run(d, &["merge", "--abort"]).unwrap();
+        let current = revision(d, "HEAD").unwrap();
+        assert!(run(d, &["cherry-pick", "incoming"]).is_err());
+        let state = list(d).unwrap();
+        assert!(state.cherry_pick);
+        assert!(finish(d, Finish::Continue, &state.token).is_err());
+        finish(d, Finish::Abort, &state.token).unwrap();
+        assert_eq!(revision(d, "HEAD").unwrap(), current);
+        assert!(!list(d).unwrap().cherry_pick);
+        assert!(run(d, &["cherry-pick", "incoming"]).is_err());
+        run(d, &["checkout", "--theirs", "--", FILE, "added.txt"]).unwrap();
+        run(d, &["rm", "deleted.md"]).unwrap();
+        run(d, &["add", "-A"]).unwrap();
+        assert!(finish(d, Finish::Continue, &state.token).is_err());
+        let next = list(d).unwrap();
+        assert!(next.cherry_pick);
+        assert!(next.conflicts.is_empty());
+        finish(d, Finish::Continue, &next.token).unwrap();
+        assert_eq!(
+            text(run(d, &["show", "-s", "--format=%P", "HEAD"]).unwrap()),
+            current
+        );
+        assert!(list(d).unwrap().merge.is_none());
     }
 
     #[test]

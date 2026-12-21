@@ -90,12 +90,72 @@ fn manager_with_task_path(
     Ok(command)
 }
 
+fn tool_paths(node: Option<&str>) -> Result<Vec<PathBuf>> {
+    let mut paths = manager_paths();
+    if let Some(value) = node.filter(|value| !value.is_empty()) {
+        let file = Path::new(value);
+        let dir = file.parent().context("FRONTEND_NODE_INVALID")?;
+        let expected = if cfg!(windows) { "node.exe" } else { "node" };
+        if !file.is_absolute()
+            || value.chars().any(char::is_control)
+            || !file
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(expected))
+            || executable("node", &[dir.to_owned()]).is_none()
+            || std::env::join_paths([dir]).is_err()
+        {
+            bail!("FRONTEND_NODE_INVALID");
+        }
+        paths.insert(0, dir.to_owned());
+    }
+    Ok(paths)
+}
+
+#[derive(Serialize)]
+pub struct NodeTools {
+    pub node: Option<PathBuf>,
+    pub managers: Vec<String>,
+}
+
+pub fn node_tools(node: Option<&str>) -> Result<NodeTools> {
+    let paths = tool_paths(node)?;
+    Ok(NodeTools {
+        node: executable("node", &paths),
+        managers: ["npm", "pnpm", "yarn", "bun"]
+            .into_iter()
+            .filter(|name| resolve_manager(name, &paths).is_ok())
+            .map(String::from)
+            .collect(),
+    })
+}
+
 pub fn manager_command(
     manager: &str,
     environment: &mut HashMap<String, String>,
+    node: Option<&str>,
 ) -> Result<(PathBuf, Vec<String>)> {
-    let paths = manager_paths();
-    if cfg!(target_os = "macos") {
+    let paths = tool_paths(node)?;
+    if node.is_some_and(|value| !value.is_empty()) {
+        // Pin the chosen Node directory before inherited paths, including for env-based launchers.
+        // 将指定的 Node 目录放在继承路径前，让通过 env 启动的脚本也使用它。
+        let mut entries = vec![paths[0].clone()];
+        if let Some(name) = environment
+            .keys()
+            .find(|key| key.eq_ignore_ascii_case("PATH"))
+            .cloned()
+        {
+            if let Some(existing) = environment.remove(&name) {
+                entries.extend(std::env::split_paths(&existing));
+            }
+        }
+        environment.insert(
+            "PATH".into(),
+            std::env::join_paths(entries)?
+                .to_string_lossy()
+                .into_owned(),
+        );
+        manager_with_task_path(manager, paths, environment)
+    } else if cfg!(target_os = "macos") {
         manager_with_task_path(manager, paths, environment)
     } else {
         resolve_manager(manager, &paths)
@@ -146,6 +206,10 @@ fn preferred_manager(root: &Path, value: &serde_json::Value) -> Option<String> {
 }
 
 pub fn project_in(base: &Path, root: &Path) -> Result<ProjectInfo> {
+    project_with_node(base, root, None)
+}
+
+pub fn project_with_node(base: &Path, root: &Path, node: Option<&str>) -> Result<ProjectInfo> {
     if !root.starts_with(base) {
         bail!("FRONTEND_PROJECT_INVALID");
     }
@@ -159,12 +223,7 @@ pub fn project_in(base: &Path, root: &Path) -> Result<ProjectInfo> {
                 .collect()
         })
         .unwrap_or_default();
-    let paths = manager_paths();
-    let managers: Vec<String> = ["npm", "pnpm", "yarn", "bun"]
-        .iter()
-        .filter(|m| resolve_manager(m, &paths).is_ok())
-        .map(|m| (*m).into())
-        .collect();
+    let tools = node_tools(node)?;
     let manager = preferred_manager(root, &value)
         .or_else(|| {
             root.ancestors()
@@ -176,10 +235,8 @@ pub fn project_in(base: &Path, root: &Path) -> Result<ProjectInfo> {
     Ok(ProjectInfo {
         scripts,
         manager,
-        managers,
-        node_version: executable("node", &paths)
-            .map(|_| "Node.js".into())
-            .unwrap_or_default(),
+        managers: tools.managers,
+        node_version: tools.node.map(|_| "Node.js".into()).unwrap_or_default(),
     })
 }
 
@@ -230,6 +287,36 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&path)?;
         Ok(Temp(path.canonicalize()?))
+    }
+
+    #[test]
+    fn configured_node_selects_its_own_package_manager_and_task_path() {
+        let root = tempdir().unwrap();
+        let bin = root.path().join("tools here");
+        std::fs::create_dir(&bin).unwrap();
+        let file = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        let node = file("node");
+        assert!(node_tools(node.to_str()).is_err());
+        for path in [&node, &file("pnpm")] {
+            std::fs::write(path, b"test").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        assert!(node_tools(file("pnpm").to_str()).is_err());
+        assert!(node_tools(Some("./node")).is_err());
+        let tools = node_tools(node.to_str()).unwrap();
+        assert_eq!(tools.node, Some(node.canonicalize().unwrap()));
+        assert!(tools.managers.iter().any(|m| m == "pnpm"));
+        let mut environment =
+            HashMap::from([("PATH".into(), root.path().to_str().unwrap().to_string())]);
+        let (program, _) = manager_command("pnpm", &mut environment, node.to_str()).unwrap();
+        assert_eq!(program, file("pnpm").canonicalize().unwrap());
+        let task_paths = std::env::split_paths(&environment["PATH"]).collect::<Vec<_>>();
+        assert_eq!(task_paths[0], bin);
+        assert_eq!(task_paths[1], root.path());
     }
 
     #[cfg(unix)]

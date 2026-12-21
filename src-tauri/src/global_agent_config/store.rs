@@ -165,6 +165,48 @@ impl Store {
         Ok(before)
     }
 
+    fn require_idle(&self, paths: &[&Path]) -> Result<()> {
+        // An unresolved write still needs its retained copies.
+        // 尚未解决的写入仍需要保留的副本。
+        if self.records()?.0.iter().any(|record| {
+            paths.contains(&record.path.as_path())
+                && matches!(record.phase, Phase::Staging | Phase::Prepared)
+        }) {
+            return Err(error("recovery"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_vacant(&self, path: &Path) -> Result<()> {
+        safe_path(path)?;
+        self.require_idle(&[path])?;
+        if metadata(path)?.is_some() {
+            return Err(error("skillOccupied"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn move_skill(
+        &self,
+        key: &Key,
+        source: &Path,
+        destination: &Path,
+        expected: &str,
+    ) -> Result<()> {
+        self.require_idle(&[source])?;
+        self.require_vacant(destination)?;
+        let parent = destination.parent().ok_or_else(|| error("path"))?;
+        private_directories(parent)?;
+        if fingerprint(self.read(key, source)?.as_ref()).as_deref() != Some(expected) {
+            return Err(error("conflict"));
+        }
+        // Keep the entire skill outside CLI discovery in a single no-replace rename.
+        // 使用一次不覆盖目标的重命名，整体切换技能目录是否在 CLI 扫描范围内。
+        install_new(source, destination, true)?;
+        sync_dir(parent)?;
+        sync_dir(source.parent().ok_or_else(|| error("path"))?)
+    }
+
     pub(super) fn replace(
         &self,
         key: &Key,
@@ -173,13 +215,7 @@ impl Store {
         current: Option<&Snapshot>,
         desired: Option<&Snapshot>,
     ) -> Result<Option<Snapshot>> {
-        // An unresolved write to this path needs its retained copies. Do not start another one.
-        // 该路径尚有未解决的写入，需要保留副本。暂不启动新的写入。
-        if self.records()?.0.iter().any(|record| {
-            record.path == path && matches!(record.phase, Phase::Staging | Phase::Prepared)
-        }) {
-            return Err(error("recovery"));
-        }
+        self.require_idle(&[path])?;
         let mut record = Record {
             id: Uuid::new_v4(),
             key: key.clone(),

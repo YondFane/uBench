@@ -31,7 +31,13 @@ import {
   type DatabaseChange,
   type DatabaseFilter,
 } from "../lib/database";
-import { sqlExecution, formatDatabaseSql, type SqlStatement } from "../lib/database-sql";
+import { Assist, useResource } from "./workbench/Bridge";
+import {
+  sqlStatements,
+  sqlExecution,
+  formatDatabaseSql,
+  type SqlStatement,
+} from "../lib/database-sql";
 import {
   databaseChangeCell,
   databaseDraftRows,
@@ -59,6 +65,88 @@ interface QueryTab {
   errorAt?: number;
   error?: string;
 }
+interface ActiveQuery {
+  tab: number;
+  command: string;
+  index: number;
+  count: number;
+  start: number;
+}
+function queryCommand(sql: string) {
+  return (
+    /^\s*(select|with|insert|update|delete|show|explain|describe|create|alter|drop|call|truncate|merge)\b/i
+      .exec(sql)?.[1]
+      .toUpperCase() ?? "SQL"
+  );
+}
+function QueryActivity({
+  item,
+  config,
+  cancel,
+  close,
+}: {
+  item: ActiveQuery | null;
+  config: DatabaseConfig;
+  cancel: () => void;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    if (!item) return;
+    setNow(performance.now());
+    const id = setInterval(() => setNow(performance.now()), 250);
+    return () => clearInterval(id);
+  }, [item]);
+  return (
+    <dialog
+      className="database-confirm-dialog db-query-activity"
+      aria-label={tx("活动查询")}
+      ref={ref}
+      onCancel={close}
+    >
+      <h3>{tx("活动查询")}</h3>
+      <p>
+        {[config.name, databaseNames[config.kind], config.database, config.username]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {item ? (
+        <>
+          <p>
+            <strong>
+              {tx("查询 {number}", { number: item.tab })} · {item.command}
+            </strong>{" "}
+            · {item.index} / {item.count} ·{" "}
+            <time>
+              {tx("{elapsed} 毫秒", { elapsed: Math.max(0, Math.round(now - item.start)) })}
+            </time>
+          </p>
+          <p>{tx("取消会关闭连接，写入结果可能未知。")}</p>
+          <button
+            onClick={() => {
+              close();
+              cancel();
+            }}
+          >
+            {tx("取消查询")}
+          </button>
+        </>
+      ) : (
+        <p>{tx("此连接当前没有正在执行的 SQL 查询。")}</p>
+      )}
+      <button type="button" onClick={close}>
+        {tx("关闭")}
+      </button>
+    </dialog>
+  );
+}
+
 interface QueryHistory {
   id: number;
   sql: string;
@@ -156,7 +244,18 @@ function SqlDatabaseWorkspace({
   changesRef.current = changes;
   const changeId = useRef(1);
   const [transactionView, setTransactionView] = useState(false);
-  const [querying, setQuerying] = useState(false);
+  const [querying, setQuerying] = useState<ActiveQuery | null>(null);
+  const [activity, setActivity] = useState(false);
+  function cancelQuery() {
+    if (!querying || cancelled.current || !current.current) return;
+    cancelled.current = true;
+    void disconnect(true)
+      .then(() => setError(databaseError("DB_CANCELLED")))
+      .catch((reason) => {
+        cancelled.current = false;
+        setError(databaseError(reason));
+      });
+  }
   const [browserWidth, setBrowserWidth] = useState(220);
   const [editorRatio, setEditorRatio] = useState(35);
   const [browserOpen, setBrowserOpen] = useState(true);
@@ -179,8 +278,8 @@ function SqlDatabaseWorkspace({
     pending,
     writable,
     run,
-    setMode: async (enabled, confirmation) => {
-      const value = await request({ op: "writable", enabled, confirmation });
+    setMode: async (enabled, confirmation, purpose) => {
+      const value = await request({ op: "writable", enabled, confirmation, purpose });
       setWritable(enabled);
       return value;
     },
@@ -380,12 +479,18 @@ function SqlDatabaseWorkspace({
     if (await invoke<boolean>("database_export_sql", { sql: copied })) setSaved(copied);
   }
   async function query(at = 0, text = sql) {
-    setQuerying(true);
+    setQuerying({
+      tab: queryId,
+      command: queryCommand(text),
+      start: performance.now(),
+      index: 1,
+      count: 1,
+    });
     try {
       const value = await request({ op: "query", sql: text, offset: at });
       patchQuery(queryId, { result: value, executed: text, offset: at });
     } finally {
-      setQuerying(false);
+      setQuerying(null);
     }
   }
   async function browseTable(
@@ -519,11 +624,18 @@ function SqlDatabaseWorkspace({
       errorAt: undefined,
     });
     setShowMessages(false);
-    setQuerying(true);
     try {
       for (const [index, statement] of statements.entries()) {
+        if (cancelled.current) throw Error("DB_CANCELLED");
         const executionSql: string = JSON.parse(JSON.stringify(statement.sql));
         const start = performance.now();
+        setQuerying({
+          tab: id,
+          command: queryCommand(executionSql),
+          start,
+          index: index + 1,
+          count: statements.length,
+        });
         let failed = false;
         try {
           const value = await request({
@@ -589,7 +701,7 @@ function SqlDatabaseWorkspace({
         }
       }
     } finally {
-      setQuerying(false);
+      setQuerying(null);
     }
   }
   function executeScope(selectedScope = scope) {
@@ -899,6 +1011,33 @@ function SqlDatabaseWorkspace({
       }}
     />
   );
+  const schema = () => ({
+    engine: config.kind,
+    environment: config.environment ?? "development",
+    production: protection.production,
+    connected: !!handle,
+    table: object?.name,
+    schema: object?.schema,
+    columns: (
+      objectResults.data?.table?.columns ??
+      objectResults.data?.columns ??
+      result?.columns ??
+      []
+    )
+      .slice(0, 150)
+      .map((c) => ({
+        name: c.name,
+        ...("type" in c ? { type: c.type } : { jdbcType: c.jdbcType }),
+      })),
+    duration: result?.elapsed,
+    rowsShown: result?.rows?.length,
+  });
+  const attachment = () => ({
+    page: "database" as const,
+    title: databaseNames[config.kind],
+    text: JSON.stringify(schema(), null, 2),
+  });
+  useResource("database", active && !!handle, { detail: schema, attachment });
   return (
     <section
       className="database-workspace"
@@ -1045,6 +1184,14 @@ function SqlDatabaseWorkspace({
       {error && (
         <p role="alert" className="redis-error">
           {error}
+          {handle &&
+            protection.production &&
+            !writable &&
+            error === databaseError("DB_READ_ONLY") && (
+              <button disabled={busy} onClick={protection.requestWrite}>
+                {tx("申请临时写入")}
+              </button>
+            )}
           {tab === "query" && activeQuery.errorAt !== undefined && (
             <button onClick={jumpToError}>{tx("定位失败语句")}</button>
           )}
@@ -1124,18 +1271,21 @@ function SqlDatabaseWorkspace({
                 {tx("执行 SQL")}
               </button>
               {querying && handle && (
-                <button
-                  title={tx("取消会关闭连接，写入结果可能未知。")}
-                  onClick={() => {
-                    cancelled.current = true;
-                    void disconnect(true)
-                      .then(() => setError(databaseError("DB_CANCELLED")))
-                      .catch((reason) => setError(databaseError(reason)));
-                  }}
-                >
+                <button title={tx("取消会关闭连接，写入结果可能未知。")} onClick={cancelQuery}>
                   {tx("取消查询")}
                 </button>
               )}
+              <button
+                disabled={!handle}
+                type="button"
+                onClick={() => setActivity(true)}
+                className="db-command"
+                title={tx("活动查询")}
+                aria-label={tx("活动查询")}
+              >
+                <ToolbarIcon name="history" />
+                <span>{tx("活动查询")}</span>
+              </button>
               <select
                 aria-label={tx("执行范围")}
                 value={scope}
@@ -1147,6 +1297,40 @@ function SqlDatabaseWorkspace({
                 <option value="selection">{tx("选中语句")}</option>
                 <option value="all">{tx("全部语句")}</option>
               </select>
+              <Assist
+                title={tx("生成查询")}
+                disabled={busy || queries.length >= 8}
+                request={() => ({
+                  title: tx("生成查询"),
+                  instruction: tx(
+                    "请根据以下结构和我的需求生成一条只读查询，仅输出 SQL，不执行。我的需求是",
+                  ),
+                  source: attachment(),
+                  plain: true,
+                  action: tx("插入新查询标签"),
+                  apply: (value) => {
+                    const statements = sqlStatements(value, config.kind);
+                    if (statements.length !== 1 || !statements[0].readonly)
+                      throw Error(tx("只接受一条只读查询。请在预览中检查并修改。"));
+                    addQuery(value);
+                  },
+                })}
+              />
+              <Assist
+                title={tx("分析查询")}
+                disabled={busy || !sql.trim()}
+                request={() => ({
+                  title: tx("分析查询"),
+                  instruction: tx("分析慢查询风险、索引和执行计划检查步骤。只给建议，不执行 SQL。"),
+                  source: {
+                    ...attachment(),
+                    text:
+                      attachment().text +
+                      "\n" +
+                      sql.replace(/'(?:''|[^'])*'/g, "'?'").replace(/\b\d{3,}\b/g, "?"),
+                  },
+                })}
+              />
               <button
                 className="db-command"
                 aria-label={tx("格式化 SQL")}
@@ -1603,6 +1787,14 @@ function SqlDatabaseWorkspace({
           {confirmationLabel || tx("确认")}
         </button>
       </dialog>
+      {activity && active && (
+        <QueryActivity
+          item={querying}
+          config={config}
+          close={() => setActivity(false)}
+          cancel={cancelQuery}
+        />
+      )}
       <dialog ref={historyDialog} className="database-history-dialog">
         <h3>{tx("查询历史（仅本次运行）")}</h3>
         <div className="db-history-tools">

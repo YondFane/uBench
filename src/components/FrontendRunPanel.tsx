@@ -5,6 +5,7 @@ import { displayLocalPath } from "../lib/file-target";
 import { isConnectionTimeout } from "../lib/session-sync";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { parseJavaArguments, parseJavaEnvironment, type JavaTask } from "../lib/java-build";
+import { runDefaults, toolsChanged } from "../lib/runtime-defaults";
 import { frontendError } from "../lib/frontend-run";
 import type { FrontendPackages } from "../lib/useRunCapabilities";
 import { projectRunRootKey, relativeRunDirectory } from "../lib/useProjectRunSummary";
@@ -40,7 +41,11 @@ interface PanelProps {
 }
 function rememberedFolder(directory: string) {
   try {
-    return localStorage.getItem(`frontend-directory:${directory}`) || null;
+    return (
+      localStorage.getItem(`frontend-directory:${directory}`) ||
+      runDefaults(directory).folder ||
+      null
+    );
   } catch {
     return null;
   }
@@ -140,7 +145,18 @@ function FrontendPackagePanel({
     if (!folder) return;
     setInfo(null);
     setError("");
-    void invoke<Info>("frontend_project", { directory, workingDirectory: folder })
+    let preferred;
+    try {
+      preferred = runDefaults(directory);
+    } catch (reason) {
+      setError(frontendError(reason));
+      return;
+    }
+    void invoke<Info>("frontend_project", {
+      directory,
+      workingDirectory: folder,
+      node: preferred.node || null,
+    })
       .then((value) => {
         if (disposed) return;
         setInfo(value);
@@ -149,7 +165,7 @@ function FrontendPackagePanel({
           saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
           localStorage.setItem(`frontend-directory:${directory}`, folder);
         } catch {}
-        setManager(saved.manager ?? value.manager);
+        setManager(saved.manager || preferred.manager || value.manager);
         setScript(
           saved.script && value.scripts[saved.script]
             ? saved.script
@@ -168,6 +184,14 @@ function FrontendPackagePanel({
       disposed = true;
     };
   }, [directory, folder, storageKey, reload]);
+  useEffect(() => {
+    const refresh = (event: Event) => {
+      const scope = (event as CustomEvent<string>).detail;
+      if (!scope || scope === directory) setReload((n) => n + 1);
+    };
+    window.addEventListener(toolsChanged, refresh);
+    return () => window.removeEventListener(toolsChanged, refresh);
+  }, [directory]);
   useEffect(() => {
     if (!info) return;
     try {
@@ -228,7 +252,17 @@ function FrontendPackagePanel({
             ? t.task.action === "frontend:install"
             : t.task.name === (scriptOverride ?? script)),
       );
+      const params = {
+        directory,
+        workingDirectory: folder,
+        node: runDefaults(directory).node || null,
+        manager,
+        script: install ? null : (scriptOverride ?? script),
+        arguments: install ? [] : parseJavaArguments(args),
+        environment: install ? {} : parseJavaEnvironment(environment),
+      };
       if (restart && target) {
+        await invoke("frontend_check_launch", params);
         await stop(target);
         let exited = false;
         for (let i = 0; i < 40; i++) {
@@ -241,14 +275,7 @@ function FrontendPackagePanel({
         }
         if (!exited) throw new Error(tx("任务尚未退出，请先强制停止后再运行。"));
       }
-      const task = await invoke<JavaTask>("frontend_start", {
-        directory,
-        workingDirectory: folder,
-        manager,
-        script: install ? null : (scriptOverride ?? script),
-        arguments: install ? [] : parseJavaArguments(args),
-        environment: install ? {} : parseJavaEnvironment(environment),
-      });
+      const task = await invoke<JavaTask>("frontend_start", params);
       if (!mounted.current) return;
       setTasks((previous) => [task, ...previous]);
       setSelectedId(task.spec.id);

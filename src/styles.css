@@ -1115,6 +1115,16 @@ select:focus-visible {
 .name-dialog label input {
   margin-top: 6px;
 }
+.name-dialog .project-paths {
+  width: 100%;
+  margin-top: 8px;
+  max-height: 42vh;
+  min-height: 60px;
+  resize: vertical;
+}
+.name-dialog .project-path-error {
+  overflow-wrap: anywhere;
+}
 .name-dialog .project-directory-picker {
   margin-top: 12px;
 }
@@ -2136,6 +2146,29 @@ select:focus-visible {
   color: var(--ui-muted);
   white-space: nowrap;
 }
+.agent-launch,
+.agent-reminders form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.agent-launch {
+  margin-bottom: 6px;
+}
+.agent-reminders {
+  margin: 10px 0;
+  font-size: 12px;
+}
+.agent-reminders summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.agent-reminders input {
+  min-width: 120px;
+  flex: 1;
+}
 .agent-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -3011,6 +3044,29 @@ select:focus-visible {
   padding: 0 0 8px;
   border-bottom: 1px solid var(--ui-border);
 }
+.settings-content .runtime-defaults {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.settings-content .runtime-defaults :is(p, h4, label) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.settings-content .runtime-defaults label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(108px, 30%) minmax(0, 1fr);
+  gap: 10px;
+}
+.settings-content .runtime-defaults :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.runtime-defaults .java-form-actions {
+  flex-wrap: wrap;
+}
 .workspace-manager {
   border-bottom: 1px solid var(--ui-border);
   padding-bottom: 16px;
@@ -3770,6 +3826,9 @@ select:focus-visible {
   user-select: none;
   outline: none;
 }
+.git-diff-divider[data-dragging] {
+  will-change: translate;
+}
 .git-diff-divider::before {
   content: "";
   position: absolute;
@@ -3785,6 +3844,15 @@ select:focus-visible {
   inset-block: 0;
   left: calc(var(--git-diff-split, 50) * 1%);
   transform: translateX(-50%);
+}
+/* Limit the moving line to the scroll port even when the table is hundreds of screens long.
+   即使表格有几百屏，预览线也只覆盖当前滚动视口。 */
+.git-side-diff[data-large] .git-diff-split-table > .git-diff-divider {
+  position: sticky;
+  inset: 0 auto auto;
+  height: var(--git-divider-height, 0px);
+  margin-inline-start: calc(var(--git-diff-split, 50) * 1%);
+  margin-bottom: calc(-1 * var(--git-divider-height, 0px));
 }
 .git-side-diff th {
   position: sticky;
@@ -3848,11 +3916,11 @@ select:focus-visible {
   padding-inline: 4px 8px;
   font: inherit;
   white-space: pre;
-  transform: translateX(var(--git-diff-offset, 0px));
+  transform: var(--git-diff-transform, none);
 }
 /* Keep text selectable. Offscreen code uses its last measured height until it needs wrapping.
    保留原生文本选择。屏外代码沿用上次测得的高度，接近视口时再换行。 */
-.git-linked-diff[data-large][data-wrap] .git-diff-line {
+.git-diff-scroll[data-large] .git-diff-line {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 1.6em;
 }
@@ -3955,7 +4023,7 @@ select:focus-visible {
 .git-linked-diff > .git-diff-divider::before {
   content: none;
 }
-.git-linked-diff[data-large] > .git-diff-divider[data-dragging]::before {
+.git-linked-diff > .git-diff-divider[data-dragging]::before {
   content: "";
 }
 .git-linked-diff > .git-diff-divider:focus-visible:not([data-dragging])::before {
@@ -5046,6 +5114,21 @@ textarea:focus-visible {
   background: var(--ui-sidebar);
   scrollbar-width: thin;
 }
+.workspace-tabs .workspace-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  width: var(--workspace-tab-height);
+  height: var(--workspace-tab-height);
+}
+.workspace-tabs .workspace-plus:hover {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+}
 .workspace-tab {
   display: flex;
   flex: 0 0 auto;
@@ -5324,6 +5407,18 @@ textarea:focus-visible {
   flex: 1 1 110px;
   min-width: 0;
 }
+.ssh-forward-confirm {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  color: var(--ui-fg);
+}
+.ssh-forward-confirm > span {
+  flex: 1 1 320px;
+}
+.ssh-forward-form select,
 .ssh-forward-form input {
   width: 100%;
   min-width: 0;
@@ -7760,6 +7855,10 @@ button:hover:not(:disabled) > .close-icon > circle {
 [data-resizing-run-dock] .run-dock-divider {
   background: var(--ui-hover);
 }
+.run-dock-divider[data-preview] {
+  will-change: transform;
+  background: linear-gradient(transparent 3px, var(--ui-accent) 3px 5px, transparent 5px);
+}
 [data-resizing-run-dock] {
   user-select: none;
   cursor: row-resize;
@@ -8474,6 +8573,10 @@ button:hover:not(:disabled) > .close-icon > circle {
   position: relative;
   cursor: col-resize;
   touch-action: none;
+}
+.git-dock-divider[data-dragging] {
+  will-change: transform;
+  z-index: 1;
 }
 .git-dock-divider::before {
   content: "";
@@ -10891,4 +10994,81 @@ button.git-extension-view:hover {
 }
 .db-audit b[data-success="false"] {
   color: var(--protection-color);
+}
+.git-pick-paths {
+  max-height: min(28vh, 220px);
+  overflow: auto;
+  padding: 9px 12px;
+  margin-block: 8px;
+  text-align: start;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.git-diff-table[data-batches],
+.git-diff-table[data-batches] :is(tbody, tr, td) {
+  display: block;
+}
+.git-diff-table[data-batches] tbody[data-segment] {
+  content-visibility: auto;
+}
+/* Avoid restyling every skipped token on a font change. Visible sections inherit the user's font immediately.
+   改字号时不必重算所有已跳过的标记样式。区段恢复显示时立即继承用户设置的字号。 */
+.git-linked-diff[data-wrap] .git-diff-table[data-batches] tbody[data-skipped] {
+  font-size: 14px;
+}
+.git-side-diff .git-diff-table[data-batches] colgroup {
+  display: none;
+}
+.git-side-diff .git-diff-table[data-batches] thead {
+  display: block;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+}
+.git-side-diff .git-diff-table[data-batches] th {
+  display: block;
+  position: static;
+  overflow: hidden;
+}
+.git-side-diff .git-diff-table[data-batches] tbody {
+  --git-diff-split: inherit;
+}
+.git-side-diff .git-diff-table[data-batches] tr {
+  display: grid;
+  grid-template-columns: calc(var(--git-diff-split, 50) * 1%) minmax(0, 1fr);
+}
+@supports (grid-template-columns: subgrid) {
+  /* Resolve the split once per section. Offscreen rows need no new column rules when the divider moves.
+     每个区段只计算一次分栏比例，拖动分隔条后屏外行无需重新计算分栏规则。 */
+  .git-side-diff .git-diff-table[data-batches] {
+    grid-template-columns: calc(var(--git-diff-split, 50) * 1%) minmax(0, 1fr);
+  }
+  .git-side-diff .git-diff-table[data-batches] tbody {
+    display: grid;
+    grid-template-columns: inherit;
+    --git-diff-split: initial;
+  }
+  .git-side-diff .git-diff-table[data-batches] tbody tr {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+}
+.git-side-diff .git-diff-table[data-batches] td {
+  min-width: 0;
+  --git-diff-split: initial;
+}
+.git-side-diff .git-diff-table[data-batches] td[colspan] {
+  grid-column: 1/-1;
+}
+.git-diff-scroll[data-large] .git-diff-table[data-batches] .git-diff-line {
+  content-visibility: visible;
+}
+.git-diff-scroll[data-large]:not([data-wrap]) .git-diff-table[data-batches] .git-diff-line {
+  height: 1.6em;
+}
+.git-diff-scroll[data-measuring][data-large] .git-diff-line,
+.git-diff-scroll[data-measuring] .git-diff-table[data-batches] tbody[data-segment] {
+  content-visibility: visible;
 }

@@ -87,6 +87,33 @@ test("forwarding rules require explicit start, retain failures and protect activ
     assert.equal(button("Remove forwarding").disabled, false);
     await act(async () => button("Remove forwarding").click());
     assert.equal(saved.length, 0);
+    const direction = document.querySelector(".ssh-forward-form select");
+    await act(async () => {
+      direction.value = "remote";
+      direction.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await change(ports[0], "8081");
+    await change(ports[1], "18080");
+    await submit();
+    assert.equal(saved[0].direction, "remote");
+    assert.equal(saved[0].remote_host, "127.0.0.1");
+    await change(ports[0], "8082");
+    await change(ports[1], "18080");
+    await submit();
+    assert.equal(saved.length, 1);
+    assert.match(
+      document.querySelector('[role="alert"]').textContent,
+      /duplicate remote listening port/,
+    );
+    await act(async () => button("Start forwarding").click());
+    assert.equal(starts, 2);
+    await act(async () => button("Cancel").click());
+    assert.equal(starts, 2);
+    await act(async () => button("Start forwarding").click());
+    await act(async () => button("Confirm remote forwarding").click());
+    assert.equal(starts, 3);
+    assert.match(document.body.textContent, /Remote forwarding confirmed/);
+    assert.equal(button("Remove forwarding").disabled, true);
   } finally {
     await act(async () => root.unmount());
     await server.close();

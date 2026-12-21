@@ -7,6 +7,7 @@ import {
   diffSourceLines,
   hasCurrentWorkingDiff,
   highlightDiffLines,
+  diffHighlightSides,
   isStaleWorkingDiffError,
   linkedDiffLayout,
   linkedScrollOffset,
@@ -294,4 +295,15 @@ test("renames highlight each side with its own parser and leave unknown sides pl
   assert.ok(after.get(lines[2]).some(({ text, classes }) => text === "const" && classes));
   assert.equal(highlightDiffLines(lines, ts, style, null).before.size, 0);
   assert.equal(highlightDiffLines(lines, null, style, python).after.size, 0);
+});
+
+test("full replacements do not share a syntax budget across both sides", () => {
+  const lines = parseGitDiff("@@ -1,2 +1,2 @@\n-abcdef\n+new\n same\n");
+  assert.deepEqual(diffHighlightSides(lines, 12), { before: true, after: true });
+  assert.deepEqual(diffHighlightSides(lines, 9), { before: false, after: true });
+  assert.deepEqual(diffHighlightSides(lines, 8), { before: false, after: false });
+  assert.deepEqual(diffHighlightSides([{ kind: "meta", text: "ignored" }], 99), {
+    before: false,
+    after: false,
+  });
 });

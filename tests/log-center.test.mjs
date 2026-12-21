@@ -171,6 +171,7 @@ test("log scope ignores other workspaces and non-run tasks and uses the exact gr
         services: [
           {
             id: "f",
+            port: 4938,
             name: "Web",
             language: "frontend",
             directory: "/api",
@@ -186,8 +187,10 @@ test("log scope ignores other workspaces and non-run tasks and uses the exact gr
   assert.equal(list.length, 1);
   assert.equal(list[0].title, "Web");
   assert.equal(list[0].group, "test");
+  assert.equal(list[0].port, 4938);
   book.bindings.f.generation = "b";
   assert.equal(logSources(tasks, workspace, book)[0].group, undefined);
+  assert.equal(logSources(tasks, workspace, book)[0].port, undefined);
 });
 
 test("stack links resolve Java, Python and frontend source strictly inside the service project", () => {

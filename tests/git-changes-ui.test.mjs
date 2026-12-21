@@ -87,6 +87,12 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     );
   try {
     setUiLanguage("en");
+    await render("default-inspector", "/repo", true);
+    const extensionSwitch = document.querySelector(".git-extension-view");
+    assert.equal(extensionSwitch.getAttribute("aria-pressed"), "true");
+    assert.ok(row("staged", "a/main.py").closest("details"));
+    await click(extensionSwitch);
+    assert.equal(localStorage.getItem(gitChangesViewKey), "list");
     await render("first");
     assert.equal(toggle().getAttribute("aria-pressed"), "false");
     assert.deepEqual(

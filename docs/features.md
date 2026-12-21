@@ -14,6 +14,7 @@ updated: 2026-12-20
 **Contents**
 
 - [Product scope](#product-scope)
+- [Development and AI workbenches](#development-and-ai-workbenches)
 - [Project website](#project-website)
 - [Installation](#installation)
 - [Workspaces and sessions](#workspaces-and-sessions)
@@ -39,6 +40,281 @@ uBench is a developer workbench for Windows and macOS. Local terminal and Agent 
 desktop, and SSH remote shells run on their servers.
 
 The interface supports Simplified Chinese and English.
+
+## Development and AI workbenches
+
+### Find a tool and switch modes
+
+The first workspace opens a local terminal in the home directory. Closing the last session reveals
+the welcome page with project, chat and connection actions. A saved empty workspace stays empty.
+
+Select the **uBench** logo or **All features** in the footer to open any of 20 development pages and
+eight AI pages. In Development, manage projects, sessions, connections and personal tools on the
+left. Open files, search and source control on the right. Use the bottom bar for project runs,
+service groups, logs and Git branches.
+
+| Action                                     | Windows        | macOS          |
+| ------------------------------------------ | -------------- | -------------- |
+| Switch workbench                           | Alt+A          | Option+A       |
+| Search features, tasks and project files   | Ctrl+K         | Command+K      |
+| Change pages with the footer pager focused | Left and Right | Left and Right |
+| Close a dismissible dialog                 | Esc            | Esc            |
+
+Both modes use the same project, Git working directory and branch. Switching keeps development
+pages, editor drafts, terminals and API requests open. Select **Back to development** to return.
+Arrow keys still work inside inputs, terminals and editors. Custom development shortcuts take
+precedence.
+
+### Inspect projects and background sessions
+
+Click the workspace name in the lower left or choose **Projects and sessions** under **All
+features**. The page lists projects, Worktrees and sessions in the current workspace. Open a project
+or switch to a Worktree from its row. Use the menu at the end of a row for project actions. Add
+multiple projects, add a directory workspace or create a Worktree for the current project. The
+settings icon opens workspace management.
+
+- Click **Discover sessions** to refresh local and SSH sessions immediately. Detaching a running
+  session leaves its process running. Reconnect to resume output and click the open button to return
+  to the session.
+- **Workspace resources** refreshes about every two seconds while visible. CPU uses two successive
+  system samples. 100% means all cores are busy. Memory estimates physical memory in use. Disk
+  reflects available space on the volume containing the selected project or, without a project, the
+  home directory. A dash indicates an unavailable sample.
+- **Connection categories** opens SSH, databases, Redis, Agent management or parallel development.
+
+### Chat with an Agent in a project
+
+1. Select a local project or Worktree and open **Agent chats** on the tab strip, or select **All
+   features → Agent sessions**. Pick a configured Agent. For an interactive CLI, choose **New
+   interactive session** or use the chat action in the sidebar.
+2. Enter a question. Use **Add context** to select an editor selection or terminal output, or paste
+   text. The attachment is sent directly with this question only. **Preview** the complete message
+   first, especially any logs and credentials.
+3. Press Enter to send or Shift+Enter for a line break. **Stop** keeps your input and attachment for
+   a retry. Choose **Assign task** or **Add to project memory** below a reply to inspect and edit
+   the content before saving.
+
+The local CLI runs in a temporary directory for each question. Drafts and the last 30 exchanges stay
+in memory per project directory and Agent until you quit. Switching modes or projects retains
+drafts. **New conversation** asks before clearing the current group. The CLI or provider may have
+separate retention policies.
+
+Questions allow 8,000 characters, attachments use the first 16,000 characters and replies retain up
+to 32,000 characters. You can exclude recent exchanges. If enabled, up to six complete exchanges fit
+within a budget of 12,000 UTF-16 code units. Previous replies may quote past attachments.
+
+### Assign a task from a tool
+
+1. Open the root of a local Git repository. In **Agent management**, enable an installed CLI that
+   supports non-interactive input and complete its login.
+2. Select **Assign task** from a file, terminal, Git view or log, or enter the goal and acceptance
+   criteria under **AI workbench → Tasks**. Review the selection, file paths, log excerpts and other
+   context. Add or remove text as needed.
+3. Save a plan, or ask the CLI to generate one. The goal and plan share a limit of 12,000 UTF-16
+   code units. Reference material has its own limit of 24,000. Generation immediately sends the goal
+   and context. Starting development is a separate action. Review the full prompt, branch, starting
+   commit, working directory and timeout before confirming.
+4. Check the timeline and output. Pausing stops the process and retains the directory. Continuing
+   starts a new process there after another prompt review. On reopening, interrupted tasks are saved
+   as paused. Inspect the directory and uncommitted changes before deciding whether to continue.
+
+Each development task creates its own `ai/` branch and Git worktree at the current committed `HEAD`.
+Changes and editor drafts in the original directory stay there. Attached text goes into the prompt
+only. The repository needs an initial commit and a checked-out local branch. Interactive terminals
+and Agent sessions remain available independently.
+
+**Parallel development** assigns independent goals to Agents in batches of up to four working
+directories. Inspect task relationships, output and overlapping files. Choose the integration order
+in **Change review**. The overlap check compares paths. Git can still report merge conflicts.
+
+Use **Pause all** to stop the current group's processes. Once the working directories are available,
+choose **Resume all**, review each branch, directory and prompt, then confirm to start. Resume up to
+four development tasks at once. Batch resumes omit shared memory. Run any paused checks separately
+in **Acceptance checks**.
+
+CLIs use the local account and their own network, tool and approval settings. Worktrees share Git
+objects and references. Use only trusted programs. Analysis requests run in temporary directories.
+Custom programs should read prompts from standard input and return text on standard output. Use
+regular sessions for interactive-only CLIs.
+
+### Project data and sharing
+
+Tasks, memory, check reports, tool settings and call history are keyed by local project directory
+under `workbench-v2` in the app data folder. Each project record can hold 12 MiB. When another
+window updates the record, the app keeps the draft. Export it before reloading and comparing
+changes. Background tasks can continue when you switch projects.
+
+- **Project memory** lets you create, search, categorize, edit, delete and export entries. Extract
+  text from Notepad or a task result, or generate a handoff summary from recent tasks and checks.
+- New entries await approval. Select the Agents, approve sharing and opt in to shared memory when
+  creating the task. The preview shows what will be used. A whole entry is skipped if it exceeds the
+  remaining budget of 12,000 UTF-16 code units. Revoking sharing affects future prompts.
+- Review the text before sending. The app filters common credential fields and sensitive file paths.
+  Other sensitive values may remain. Local project records are plain text. Keep secrets out of them.
+  Revocation cannot withdraw content already sent to a CLI.
+
+### Inspect data with MCP tools
+
+In **AI workbench → MCP tools**, choose an Agent or a manual call, then the service and tool.
+Built-in Git tools read the current branch, status and paths. Open the corresponding development
+tool first to inspect database schema and connection state, Redis type and TTL, API response
+metrics, log sources and counts, service status or SSH status. Built-in tools do not run SQL, write
+to Redis or return database result rows.
+
+1. Choose **Add tool** and select a local program or Streamable HTTP. For stdio, enter the absolute
+   path to a trusted program and up to 32 arguments. For HTTP, enter the URL of a running local
+   server, such as `http://127.0.0.1:3100/mcp`. Save, then confirm connection and discovery
+   separately.
+2. Set **Always ask**, **Read-only** or **Deny** for each project, service and Agent. The default is
+   to ask. Read-only access requires a tool declared read-only with no destructive hint.
+3. Select the tool, inspect its arguments and scope, and confirm one call. Copy the result or attach
+   it to a task. Call history shows the time, tool, duration and status.
+
+Local programs start in a temporary directory. Each HTTP operation opens a separate session. JSON
+and event stream responses are supported on `localhost`, `127.0.0.1` and `[::1]` only. Use a simple
+path on a service that requires no authentication. Omit credentials, secrets, queries and fragments.
+Requests bypass proxies and do not follow redirects. After stopping, check whether the service
+already performed the operation.
+
+Both transports check the tool definition again before calling. An exchange has a 45-second limit
+and accepts up to 2 MiB of responses. Discovery accepts up to 128 tools. Read-only hints come from
+the service. They cannot constrain its system access. These policies apply to calls made in the
+workbench and leave each CLI's own MCP configuration unchanged. Production database write grants are
+independent of MCP reads.
+
+### Correlate logs and retest an API
+
+Send a request in the **API client** and open **AI diagnostics**. You can also start from a
+terminal, logs or check output, or paste an error. Diagnostics matches the project's log entries by
+exact trace ID and shows evidence, timings and available source locations. Review the redacted text
+before asking a CLI for a diagnosis.
+
+Select **Related logs and API** in a terminal or run log toolbar. Use the selection or the most
+recent 70 lines. Check the trace ID and choose **View related logs**, or enter a URL and choose
+**Open in API client**. The draft keeps the HTTP or HTTPS origin and path. Queries and fragments are
+omitted. Review the GET request and send it manually.
+
+Confirming a fix pre-fills a development task. Run and verify it in a separate checkout. Review the
+changes and ensure that the target service has loaded the code before retesting. Creating a task
+leaves running services unchanged.
+
+- **Retry request** can reopen the original API tab. Choose the request manually if the tab was
+  closed or the project changed.
+- **Confirm replay** sends an unchanged, previously sent loopback GET or HEAD request. Only
+  `127.0.0.1`, `[::1]` and `localhost` pinned to loopback are eligible. The request must have no
+  query, custom headers or body. Replay bypasses system proxies and leaves redirects unfollowed.
+  Compare the results before using the latest response.
+- For other requests, check the environment, authentication and body before sending manually.
+  Cancelling stops the wait. Check whether the server already processed the request.
+
+### Run acceptance checks and inspect playback
+
+Use **Acceptance checks → Project checks** to run one command in the project or selected task
+checkout. Examples include `node --test`, `pnpm test`, `cargo test` and `python -m pytest`. Check
+the program, arguments, directory and timeout. Allowed subcommands can execute project scripts. Run
+only trusted projects. Review the exit status, output playback and retained logs, or send a failure
+to Diagnostics. If task files change during a check, run it again.
+
+Review output for sensitive details before exporting a check as JSON. Use **Import report** to read
+a project check from another device, filter by platform and play it back. Each project keeps up to
+24 local and 8 imported checks. Imported reports cannot populate the command input or count toward
+local task acceptance.
+
+Open the development page to measure, then select **Acceptance checks → Drag performance**.
+
+- Record actual drags manually or run one to five automatic round trips on visible splitters in the
+  current window. Keep the window visible. Press Esc or click to interrupt. Automatic checks use
+  in-app pointer events. Test physical input and the window system separately.
+- Inspect the path, frame interval graph and raw samples. Each drag needs frame data and the total
+  must reach ten frames. A pass requires a P95 frame interval of at most 20 ms, a maximum wait of 50
+  ms for two frames after release and no frame interval over 50 ms.
+- Export JSON or CSV and import drag JSON reports from other devices. Choose a baseline from the
+  same platform and input mode. Imported events are for comparison only and never drive local input.
+
+### Review, roll back and merge
+
+1. In **Change review**, select a task or the local comparison. Choose files by extension and
+   inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
+   open its acceptance results.
+2. Creating a checkpoint commits the confirmed changes to the task branch. Resolve mixed staged and
+   unstaged changes to the same file in Git first. Each review covers up to 2,000 files and 96 MiB
+   of pending files. Inspect links, submodules and nested repositories separately.
+3. With a clean task checkout, **Roll back task** detaches that checkout at the starting commit and
+   preserves its branch and checkpoints. **Restore task branch** returns it to the latest commit on
+   the branch. Both actions leave the original project directory intact.
+4. After human approval, select **Merge locally**. Check the target branch and commit and type the
+   branch name. Both working directories must be clean. Changes during checks require another
+   review. A potential overwrite of local files blocks the merge.
+5. Resolve conflicts in Development and continue the merge, or abort and retry. A task counts as
+   merged only when its original target branch contains the reviewed commit. You can also finish a
+   task and keep its branch. Push separately.
+
+### Check and publish a version
+
+**Releases** reads version files, Git changes and `release-notes/<tag>.md` from the current commit.
+Edit Chinese and English notes, keep a draft, export or write a local file. Review, commit and push
+the file yourself.
+
+- Select an update package in the project and enter the trusted public key to verify its adjacent
+  `.sig` and the signed version. A successful check shows the time, size and SHA-256 of the verified
+  file. Verify again if the file changes. Refreshing version details or failing a subsequent check
+  clears the previous success indicator. A remote signature attachment alone does not establish
+  local verification.
+- Sign in to GitHub CLI to read the github.com repository referenced by `origin`, releases, build
+  records and assets. Check the committed stable version and notes, working directory, remote
+  branch, tag, push checks for the same commit and published versions. Versions come from the root
+  `package.json`, `Cargo.toml` or Tauri configuration.
+- Checks cover up to 300 workflow runs on the commit. Release lookup stops at the matching tag or
+  last page and reads up to 400 records. Check GitHub directly if records are incomplete. Refreshing
+  clears your typed confirmation.
+- Type `owner/repository@tag` only when ready to publish. The app rechecks the conditions before
+  submitting. For uBench, use `release` to create `uBench-vX.Y.Z` or dispatch the release workflow
+  for an existing tag on that commit. For other eligible repositories this creates a published
+  `vX.Y.Z` GitHub Release. It can become public immediately.
+- Refresh remote records and inspect builds, signatures and publication status after submission.
+  Missing permissions, an unverified source, failed checks or a conflicting tag block publication.
+
+### Workbench validation
+
+- An isolated Linux x64 Tauri window opened all 20 development and 8 AI pages. Checks covered the
+  guide, shortcuts, mode changes, drafts and selections. Additional checks covered both languages,
+  light and dark themes and title bar layout down to 640 × 420.
+- Temporary Git repositories covered task checkouts, three concurrent jobs, batch pause and resume,
+  recovery after restart, check replay, manual review, rollback, restore, cherry-pick, integration
+  and conflict resolution. Parallel runs used local test programs.
+- Installed Codex and OpenCode CLIs used loopback Responses and Chat Completions fixtures
+  respectively. Both completed two chat turns, a plan and a confirmed run. An OpenCode file write
+  was checked in the task checkout and its review list. The source repository stayed clean. Fixed
+  responses do not validate live model quality, personal accounts or every CLI version.
+- Real local PostgreSQL, Redis, OpenSSH, SFTP and two Node.js services covered production
+  protection, key expiry, both forwarding directions, parallel and dependency-ordered startup,
+  restart, health checks and log filters. An HTTP fixture served 500 and then 200 to verify
+  diagnostics and replay. MCP checks covered stdio, loopback HTTP with JSON and event streams,
+  permissions, cancellation and session cleanup.
+- Isolated GitHub and GitLab CLI substitutes covered hosting and publication. Update checks used
+  temporary signing keys and sample files. No live release tags, publishing requests or installer
+  uploads were made.
+- Rust targets and test code were cross-checked for Windows x64, Intel macOS and Apple Silicon. The
+  macOS checks skipped the native notification build that needs the Apple SDK. Native windows, OS
+  integration and actual drag performance still need acceptance on Windows and macOS.
+- In the wrapped linked diff, checks changed the font to 18, 12, 24 and 14 px, then set it to 20 px
+  and scrolled to rows that had not been displayed. The 8,000-line sample kept the same top line.
+  The 2,000-line sample with Chinese and English text stayed within one line. Newly visible text on
+  both sides used the selected size.
+- The drag import test changed the summary in a JSON file. The view recalculated the P95 and verdict
+  from recorded frames, kept the local report and distinguished its source.
+- On Linux x64, WebKit used software rendering on a 1,440 × 900 virtual display. Nine large-file
+  runs covered 43 drags and 2,008 frame intervals, with 39 intervals above 50 ms. For 2,000 lines in
+  linked view the median was 16 ms, the P95 was 35 ms and the maximum delay from release to the
+  second frame was 320 ms. All nine runs passed the layout and content checks. None met all drag
+  performance criteria. Load and rendering mode affect the measurements.
+- All 42 Linux desktop scenarios passed. English and Chinese tests covered the first click on Retry,
+  the layout with no matching logs and loopback request replay.
+- The standard frontend suite passed 568 tests and skipped 11 due to environment requirements.
+  Separate database runs covered 10 of those. The Windows installer still needs a native check. The
+  session host passed 78 tests and the desktop backend passed 288. All 3 optional host tests and 11
+  optional desktop tests passed in separate runs. Types, localization, formatting, the Clippy
+  baseline and the Linux desktop debug build passed.
 
 ## Project website
 
@@ -774,6 +1050,10 @@ confirm Add to insert them into the workspace selected at confirmation.
 All directories are validated before the batch is saved; existing projects in that workspace are
 reused. Manual path entry replaces the multi-selection with a single path.
 
+Choose **Add multiple projects** from **+** in the sidebar. Paste one absolute directory path per
+line. Duplicate paths are combined. If any directory is invalid, correct it in the retained list and
+submit again.
+
 Native multi-selection interaction remains pending runtime acceptance.
 
 ### New chat working directory
@@ -796,6 +1076,20 @@ A timeout does not clear saved sessions.
 
 - Focused automated tests cover timeout suppression and visibility of other failures; live timeout
   recovery remains unverified.
+
+### Detach a terminal, switch tabs and set reminders
+
+In the terminal header, choose **Detach session** to suspend input and output in this window while
+the process keeps running. Choose **Reconnect** to resume available replay after the acknowledged
+position. Replay capacity still limits long detaches. **Close Session** terminates the session.
+
+New installations show terminals and chats from the same directory in the tab bar. Toggle this in
+Settings. Existing settings without this option keep it off. Use the plus button to create a
+session. Opening Terminal or Chat from All features prefers a matching existing session.
+
+In Agent management, select whether new sessions of each CLI retain terminal output after a
+successful exit. Set in-app reminders for completion, waiting for input or review readiness. Clear a
+reminder to disable it. The notification list can take you back to a session that still exists.
 
 ### Session grouping
 
@@ -956,15 +1250,19 @@ attachment continues to follow its existing lifecycle.
 Opening Port forwarding hides the remote file panel while preserving its connection. Opening Remote
 files hides the forwarding panel while leaving active forwards running.
 
-- Up to 16 rules can be saved per connection, with no duplicate local ports within that connection;
-  up to 16 forwards can run across the app. Ports must be 1–65535. Occupied ports and authentication
-  failures remain visible; startup waits up to 60 seconds.
+- Save up to 16 rules per connection. Listening ports must be unique within each direction and
+  connection. Up to 16 forwards can run across the app. Ports must be 1–65535. Occupied ports and
+  authentication failures remain visible; startup waits up to 60 seconds.
 - Automatic/key authentication requires trusted hosts and noninteractive keys/ssh-agent. Password
   authentication follows the existing password and fingerprint policy. The connection remains
   protected from editing or removal during startup or forwarding.
-- Local TCP forwarding is supported. Remote forwarding, dynamic SOCKS forwarding and automatic
-  startup are not exposed. Profiles that already contain OpenSSH forwarding rules are rejected for
-  this panel; use an alias without those rules to avoid opening unintended listeners.
+- Choose **Remote forwarding** to forward a loopback port on the SSH server to `127.0.0.1` on this
+  device. Confirm again before starting. Check the server's `GatewayPorts` setting and permissions
+  because they can expose the listener more widely. Remote confirmation only means that SSH accepted
+  the listener.
+
+- Both directions support TCP. This panel excludes dynamic SOCKS and automatic startup. Choose an
+  OpenSSH profile without existing forwarding rules to avoid unintended listeners.
 
 ### Connection workspace
 
@@ -1508,6 +1806,13 @@ limits, read-only access, BOM/line endings and save/conflict protection still ap
   gutter stays opaque, fixed horizontally and aligned vertically in Black and Paper themes. It also
   verified word wrap in a 640-pixel window. Windows and macOS interactive checks remain pending.
 
+### Export or duplicate a file
+
+Use **File actions** in the local text editor to copy the path, export the current file, open a copy
+in the same folder or choose a detected external editor. Export and duplication include current
+edits and refuse to overwrite existing files. External editors open the on-disk version. If the file
+changed on disk, compare it with the draft first.
+
 ### File structure
 
 Open a source file and select **File structure** in the left rail. The sidebar lists declarations
@@ -1839,6 +2144,17 @@ Branch action and remote branch read errors clear after about 12 seconds. Hover 
 notice to keep reading, or choose **Close** to dismiss it. **Refresh branches** retries the remote
 read. Local repository read errors remain visible while the read is failing.
 
+#### Cherry-pick a single commit and request conflict suggestions
+
+Choose a non-merge commit in branch history, preview the affected paths and confirm the cherry-pick.
+Use a clean repository root and a local branch. Existing commits, an operation in progress or
+overlapping untracked, ignored or unchecked paths block the action.
+
+Request an AI suggestion in the conflict editor. Review the excerpts before sending. Apply the
+suggestion to the result editor and inspect the complete file. Applying it does not stage it. After
+saving and marking resolved, continue the current merge or cherry-pick, or abort. Continuing a
+cherry-pick creates a local commit with one parent.
+
 #### Resolve merge conflicts visually
 
 1. Choose **Resolve conflicts** in **Changes** or **Review merge** in the branch tree. Select a
@@ -2078,9 +2394,9 @@ force or automatic tag pushing.
 ### Git changes list and directory tree
 
 Open **Git** on the right rail to see **Changes** for the selected project or Worktree. For a
-project opened inside a repository, only files under the selected folder appear. The list is the
-default. Use the tree icon to browse directories or **Ext** to group files by extension. Click
-**Ext** again to return to the list. The app restores your last view on restart. Switching views
+project opened inside a repository, only files under the selected folder appear. If no preference is
+saved, files are grouped by extension. Choose **Ext** to switch between groups and a flat list, or
+use the tree icon to browse directories. The app restores your last view on restart. Switching views
 keeps the selected file and its diff.
 
 Each extension group shows a file count. Click its heading to collapse or expand it. Groups use the
@@ -2118,6 +2434,11 @@ and End move focus. Previous and next file follow the current view's order and e
 destination folder or extension group. The panel reports any error saving your view preference.
 
 #### Changes-view validation
+
+An isolated Linux x64 Tauri window in both languages and light and dark themes verified initial
+grouping by extension, counts, collapsing a group and files without an extension. SQL, CSS and TSX
+files displayed language labels and colored tokens. Switching back to the list kept the selected
+file. Restoring groups preserved the unified diff.
 
 An isolated Linux x86_64 Tauri app with a temporary Git repository verified side-by-side diffs for
 untracked files, previous/next navigation, and staged and working changes for the same path. A
@@ -2388,11 +2709,17 @@ the middle divider to resize the columns, or double-click it to restore equal wi
 stays in place while browsing diffs in the same Git panel. In linked diff, the middle drag area is
 transparent. The pointer becomes a resize cursor over it.
 
-With 300 or more displayed diff lines, dragging the sidebar or inspector moves a guide. Release the
-pointer to apply the width. Canceling a drag restores the original width. The bottom panel previews
-its height and the code divider previews its position. In a wrapped linked diff, browsers that
-support deferred layout measure rows as they approach the viewport. The scrollbar may adjust as a
-result. A selection spanning multiple lines within one code column copies as plain text.
+In linked layout or with at least 300 displayed diff lines, dragging the sidebar, inspector, bottom
+panel or code divider previews the divider position. Release the pointer to apply the size. Dragging
+preserves editor focus. Press Esc to cancel and restore the original size. To resize with the
+keyboard, use Tab to focus the separator and press the arrow keys.
+
+Browsers with deferred layout support render long unwrapped files in groups of rows. In a wrapped
+linked diff each side with 1,000 or more lines also uses row groups. Groups outside the viewport
+retain their measured height. Wrapped groups without an earlier measurement reserve a fixed height.
+After a font change, individual lines use the selected size as they approach the viewport, which can
+adjust the scrollbar. A selection spanning multiple lines within one code column copies as plain
+text.
 
 Unified, side-by-side and linked diffs start with horizontal scrolling. Use the bottom scrollbar or
 Shift+wheel, or select **Word wrap** in the diff toolbar to wrap long lines. Line numbers and change
@@ -2405,14 +2732,25 @@ stronger background and underline mark the exact changes while preserving syntax
 changes and comparisons beyond the inline calculation limit use the row background.
 
 The diff header shows the detected language or file extension. When a rename changes the language,
-each side uses its own file name for syntax highlighting. Unknown types, binary messages and diffs
-at or above the editor's highlighting limit use plain text. **Copy diff** copies the original patch.
+each side uses its own file name for syntax highlighting. Unknown file types and binary notices use
+plain text. **Copy diff** copies the original patch.
+
+Each side has its own highlighting limit of 262,144 UTF-16 code units, including one newline per
+displayed code line. A side over the limit uses plain text. In long files, offscreen groups receive
+highlights as they approach the viewport. Highlighting waits for an active selection in that group
+to clear so copying can finish.
 
 Inspector-only display returns the diff to the inspector; closing the diff restores the previous
 central terminal/editor without terminating sessions or discarding file buffers. The inspector
 remains resizable in central display mode.
 
 #### Validation and limits
+
+- An isolated Linux x64 Tauri window with a real Git repository and mouse events verified column
+  resizing, unified diffs, linked scrolling and wrapping. Replacing 8,000 lines reached the
+  10,000-line patch limit. The split view kept 6,005 empty cells free of extra line numbers or text
+  containers. The final line aligned with the header and the column divider was still draggable at
+  the end. A native selection covered all 9,990 expected code lines across groups.
 
 - In Linux Chromium, a simulated 2,000-line TypeScript comparison was resized using the sidebar,
   inspector, bottom Git panel and diff divider. None of those drags measured individual text or
@@ -2421,11 +2759,11 @@ remains resizable in central display mode.
   Tauri window preserved the last row at 1,100 and 760 pixels. A 1,967-line selection copied to the
   system clipboard without missing lines.
 
-- [Native desktop checks](https://github.com/YondFane/uBench/actions/runs/50608130848) use optimized
-  instrumented builds on Windows Server 2025 x64 and macOS 15 ARM64. Each run compares generated
-  80-line and 2,000-line TypeScript files. The checks measure movement and the first two frames
-  after release separately. They check linked scrolling, selection and font changes. System
-  clipboard and high-DPI acceptance on those platforms remain manual.
+- [Native desktop checks](https://github.com/YondFane/uBench/actions/runs/50608130848) cover only
+  the linked builds. They use optimized instrumented builds on Windows Server 2025 x64 and macOS 15
+  ARM64. Each run compares generated 80-line and 2,000-line TypeScript files. The checks measure
+  movement and the first two frames after release separately. They check linked scrolling, selection
+  and font changes. System clipboard and high-DPI acceptance on those platforms remain manual.
 
 - Linux Chromium with simulated Git responses verified extension groups, TypeScript, Java and SQL
   highlighting, all three diff layouts in dark and light themes, and narrow headers in Chinese and
@@ -2575,18 +2913,20 @@ Middle clicks never close terminal or Agent sessions, and disabled transitions i
 
 ### Central tab bar
 
-The selected terminal or Agent session appears first, followed by Git diffs and open files. Tabs are
-28 px high and take the width they need for the name and controls. Tabs move to the next row when
-the current row runs out of room. A name is shortened only when the whole tab cannot fit on a row.
-The bar can use up to half the center pane's height. Scroll vertically to reach remaining rows.
+The tab bar shows sessions first, followed by Git diffs and open files. Supported local projects
+also offer **Agent chats**. Tabs are 28 px high and take the width they need for the name and
+controls. Tabs move to the next row when the current row runs out of room. A name is shortened only
+when the whole tab cannot fit on a row. The bar can use up to half the center pane's height. Scroll
+vertically to reach remaining rows.
 
 Selecting a tab, resizing the workspace or closing a background tab keeps the active tab visible.
-The bar appears when there is an open file or Git diff for the current directory. A terminal or
-Agent session alone keeps the bar hidden.
+The bar appears when a file, Git diff or Agent chat is open for the current directory.
 
-- Other running sessions remain in the sidebar and take no space in the central tab bar. Selecting a
-  different sidebar session replaces the session tab, including while a file is visible; the session
-  tab remains available to return from a file to that session.
+- With **Show tabs for all sessions in the same directory** on, you can switch sessions even when
+  only terminals are open. Select the plus button where available to open another terminal.
+- With this setting off, the bar stays hidden when only terminal or Agent sessions are open. While
+  viewing a file, selecting a different session in the sidebar replaces the session tab. Use that
+  tab to return to the session.
 
 - Opening another file adds a tab; reopening the same directory/path selects its existing tab. File
   tabs show an unsaved marker. File and Git diff close buttons appear when hovering over their tab
@@ -3086,6 +3426,16 @@ images also display. Missing files, paths outside the root and external URLs kee
   with Chinese characters and a space. Live SSH and native macOS and Windows previews remain
   unverified.
 
+### Hosted repositories and workflows
+
+Choose GitHub or GitLab in the right-hand hosting panel. Sign in using `gh` for github.com or `glab`
+for gitlab.com. Select a remote repository or enter the project path under **Link repository**. The
+association applies only to this project's panel. Git remotes stay unchanged.
+
+Inspect issues, pull or merge requests and diffs. Open **Workflows** to choose a build, inspect job
+results and open the provider page. Each build lists up to 100 jobs. Releases uses the GitHub
+`origin` remote. The Working directory panel can still open self-hosted GitLab in a browser.
+
 ### View on GitLab
 
 The Working directory panel places View on GitLab directly below View on GitHub. It opens a
@@ -3324,7 +3674,25 @@ uBench checks the current version when applying each operation. Backups are kept
 throughout the workflow. Editable files can be up to 2 MiB, and a whole skill can contain up to
 5,000 entries and 200 MiB.
 
+### Disable and re-enable global skills
+
+Open an editable Claude Code or Codex skill. Save or discard all its drafts, then select **Disable
+skill**. Check the source path and destination before confirming. The entire folder moves to
+`.ubench-disabled-skills` next to the original `skills` directory. Select the **Disabled skill**,
+choose **Enable skill** and start a new session. Existing sessions may continue to use a skill they
+already loaded.
+
+Disabling preserves scripts, attachments and subfolders. Moving does not create an edit backup.
+History stays associated with the original path. Name collisions, external changes, incomplete
+writes, links or moves across filesystems can block the operation. Read-only resources do not offer
+this action.
+
 ### Global configuration checks
+
+An isolated Linux x64 Tauri window created, edited, disabled and re-enabled a Codex skill under a
+temporary home directory. Checks covered unsaved drafts, canceling confirmation, the active
+directory and preserved text. Backend tests also covered auxiliary files, duplicate names, external
+changes and symbolic links.
 
 On 2026-11-20, an isolated Linux x64 Tauri window verified global path discovery, file filters,
 read-only entries, multi-file saves, external conflicts, history restores, and window-close actions.
@@ -3402,6 +3770,27 @@ pause and refresh on return.
 Each language and directory retains its configuration and log view during the app session. Closing
 the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
 discovers tasks still running on the host.
+
+### Choose development tool paths
+
+In **Settings → Development tools → Node.js / Python**, choose system-wide or current-project
+settings. Set the Node.js path, package manager, Python interpreter or virtual environment and
+working directories relative to the project root. Detect the tools to check the resolved paths,
+save, then reopen the run configuration. Detection and saving run the specified Python interpreter
+to read its version. Use trusted paths only.
+
+Blank project fields inherit the global values. Saved run configurations take precedence over these
+defaults. Restoring inheritance or automatic detection changes the current form until you save.
+
+### Inspect running services
+
+Close the run panel to see **Running** below the terminal. It lists services in the current
+workspace with this project first. Click the name to open the run panel or the icon at the end of
+the row to see logs for this run alone. Ports come from the matching service group configuration.
+While visible, the list samples CPU and resident memory across each process tree about every two
+seconds. A fully used core is 100%, so totals can exceed 100%. Shared memory pages may count more
+than once. A dash indicates missing data during initial sampling, after a process exits or with an
+unsupported host.
 
 ### Frontend working directory
 
@@ -3543,6 +3932,16 @@ for sensitive literals. Re-select files before sending a restored upload.
 
 The client leaves redirects for you to review. Binary bodies show a notice.
 
+#### Export requests and responses
+
+Use **Export request** to preview and copy a cURL command or export an `.http` template. Environment
+variables remain placeholders. Environment values, authentication tokens and uploaded files are
+omitted. Check the body and custom fields for sensitive data and supply the required parameters
+before use.
+
+Response export saves only the received body. It preserves sensitive data and cannot recover any
+truncated content.
+
 ### Start a group of services
 
 1. In **Services**, name a group and choose **Add service** for each local project or Worktree in
@@ -3559,9 +3958,11 @@ The client leaves redirects for you to review. Binary bodies show a notice.
    switch to **Logs** to see its output.
 
 Groups support up to 12 services each, with up to 40 groups per workspace. The group checks
-configuration, dependencies and port conflicts before starting. Services start sequentially, with
-prerequisites first. A port checks TCP readiness on loopback. Adding a path requires an HTTP GET
-that returns 2xx within the configured wait. Without a port, only process survival is checked.
+configuration, dependencies and port conflicts before starting. The default is sequential startup,
+with prerequisites first. Parallel startup batches up to four services whose dependencies are ready.
+If a service fails, later batches stay stopped. A port checks TCP readiness on loopback. Adding a
+path requires an HTTP GET that returns 2xx within the configured wait. Without a port, only process
+survival is checked.
 
 A failed check or cancellation stops the remaining steps and leaves services already started
 running. Late health responses cannot start the next service. The group checks the task and run IDs
@@ -3572,6 +3973,10 @@ configuration before stopping any process. An invalid entry point leaves the cur
 A service can still fail at launch after this check. Only processes started by that group with
 matching task and run IDs are stopped. Use the run panel for independently started tasks. Force stop
 requires confirmation.
+
+The service list displays health check results, uptime and resource use. Open a service's logs or
+confirm stopping just that service. Opening a configured HTTP health check in **API client**
+prepares a GET request. Verify the target, then click **Send**.
 
 ### Inspect aggregated logs
 
@@ -3712,15 +4117,17 @@ explicitly choose Reload saved configuration.
 
 ### Development tools in Settings
 
-Open **Settings → Development tools** to manage **Database components**, **Maven settings** and
-**Java development tools** in one place. The Database components tab opens first. Use the Left and
-Right arrow keys to move between focused tabs, or Home and End to select the first or last tab.
+Open **Settings → Development tools** to manage **Database components**, **Maven settings**, **Java
+development tools**, **Code navigation** and **Node.js / Python**. The Database components tab opens
+first. Use the Left and Right arrow keys to move between focused tabs, or Home and End to select the
+first or last tab.
 
 The component list starts below the current Java path or detection status. Expand **Installation
 notes** for database driver requirements, local Java selection, and download resumption.
 
 Switching between these tabs keeps the Maven draft and any component progress visible when you
-return. Maven saves and native path selection temporarily block tab changes.
+return. Saving Maven settings, selecting native paths and detecting or saving Node.js and Python
+settings temporarily block tab changes.
 
 #### Validation
 
@@ -5825,18 +6232,19 @@ runtime state.
 
 ### Interface themes
 
-Settings → Appearance → Interface theme offers Black (black and silver, the default), Sandstone
-(warm charcoal and sand), Ocean (navy and ice blue), Moss (forest green and mint), Paper (warm white
-and terracotta), and Clear Sky (cool white and sky blue), with preview cards. Paper and Clear Sky
-always use light interface colors without changing terminal color-mode preferences.
+Settings → Appearance → Interface theme offers Workbench (default for new installs), Black (black
+and silver), Sandstone (warm charcoal and sand), Ocean (navy and ice blue), Moss (forest green and
+mint), Paper (warm white and terracotta), and Clear Sky (cool white and sky blue), with preview
+cards. Paper and Clear Sky always use light interface colors without changing terminal color-mode
+preferences.
 
-- The other four support dark, light and system color modes. Selection applies immediately and saves
+- The other five support dark, light and system color modes. Selection applies immediately and saves
   automatically without changing terminal color selections or recreating sessions.
 
-- Preview cards keep their representative palettes as the color mode changes: Black, Sandstone,
-  Ocean and Moss show dark previews, and Paper and Clear Sky show light previews.
+- Preview cards keep their representative palettes as the color mode changes. Workbench, Black,
+  Sandstone, Ocean and Moss show dark previews. Paper and Clear Sky show light previews.
 
-- Missing interface-theme settings default to Black; invalid values are rejected.
+- Existing settings without an interface theme use Black. Invalid values are rejected.
 
 In Black's dark mode, the welcome page, file editor, toolbar and side panels share the same base
 background. Dividers, selected items and Git diff highlights still distinguish their respective
@@ -6481,10 +6889,13 @@ and workbench show Dev, Test or Prod. Profiles without a label behave as Dev. Ma
 connections explicitly. To remove the Prod label, disconnect and enter the original name. This
 setting covers SQL, MongoDB and Elasticsearch profiles.
 
-- Production connections start read-only. Choose **Allow writes** and type the connection name to
-  authorize this connection for ten minutes. The desktop checks access when each operation starts.
-  Expiry blocks new writes and commits. It does not cancel work in progress. A pending SQL
-  transaction stays open for rollback or renewal. Renewing keeps the transaction intact.
+- Production connections start read-only. Choose **Allow writes** or request temporary access from
+  the block notice. Enter the connection name and a purpose of 1–200 UTF-16 code units. Blank text
+  and control characters are rejected. The purpose is used only for confirmation and stays out of
+  history and database requests. Access lasts ten minutes and can be revoked earlier. The desktop
+  checks access when each operation starts. Expiry blocks new writes and commits. It does not cancel
+  work in progress. A pending SQL transaction stays open for rollback or renewal. Renewing keeps the
+  transaction intact.
 
 - The SQL engine checks the whole requested batch before running it in write mode. Each `UPDATE` or
   `DELETE` needs a `WHERE` in its own scope. Comments, quoted text and filters in subqueries do not
@@ -6494,9 +6905,9 @@ setting covers SQL, MongoDB and Elasticsearch profiles.
 
 - Columns and JSON properties with common credential, email, phone or identity names are masked in
   results, details, copies and result exports. **Reveal sensitive fields** requires the connection
-  name and shows original values for up to 60 seconds. Switching connections masks them again. Table
-  and document edits require both write access and visible values. Masking preserves the original
-  draft and prevents writing placeholders.
+  name and shows original values for up to 60 seconds. Switching connections or entering the AI
+  workbench masks them again. Table and document edits require both write access and visible values.
+  Masking preserves the original draft and prevents writing placeholders.
 
 - Ordinary PostgreSQL arrays such as `{orange,blue}` and log messages such as `[INFO] shipped` stay
   visible in non-sensitive columns. If a value looks like JSON but cannot be parsed, the whole cell
@@ -6759,6 +7170,21 @@ statement in a batch.
   a text column. Each worker keeps up to 50 boundaries for one table and filter set. Changing
   filters or reloading the first page resets the boundaries. Missing boundaries, unsupported keys,
   other engines, editable transactions and custom SQL use the bounded offset path.
+
+### Generate and analyze queries
+
+Select a database object, open **Generate query**, review the structure to share and describe the
+query. Check the returned statement before inserting it in a new query tab. This action accepts a
+single SQL statement classified as read-only. Review and run it manually. For document databases,
+confirm the generated JSON to replace the query draft.
+
+**Analyze query** prepares the structure and SQL with some literals replaced. Check identifiers,
+comments and other sensitive content before sending. Generation and analysis leave database
+execution to you.
+
+In **SQL → Active query**, view the current tab, statement category, batch progress and time elapsed
+for SQL issued by this workbench on this connection. Cancelling closes the connection. Check the
+server separately to determine the outcome of any write.
 
 ### Read-only workers and cancellation
 

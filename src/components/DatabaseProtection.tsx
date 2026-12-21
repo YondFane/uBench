@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { databaseEnvironmentLabel, type DatabaseConfig } from "../lib/database";
 import { tx } from "../lib/i18n";
+import { useOptionalDesk } from "./workbench/Bridge";
 
 type Operation = { time: number; action: string; success: boolean };
 type Prompt = "write" | "reveal" | "history";
@@ -43,7 +44,7 @@ function Countdown({ until }: { until: number }) {
 export function useDatabaseProtection({
   config,
   handle,
-  active,
+  active: visible,
   busy,
   writable,
   pending = false,
@@ -57,13 +58,20 @@ export function useDatabaseProtection({
   writable: boolean;
   pending?: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
-  setMode: (enable: boolean, confirmation?: string) => Promise<{ expiresAt?: number }>;
+  setMode: (
+    enable: boolean,
+    confirmation?: string,
+    purpose?: string,
+  ) => Promise<{ expiresAt?: number }>;
 }) {
+  const desk = useOptionalDesk();
+  const active = visible && !desk?.host.active;
   const production = config.environment === "production";
   const [writeUntil, setWriteUntil] = useState(0);
   const [showUntil, setShowUntil] = useState(0);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [name, setName] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [history, setHistory] = useState<Operation[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
   const autoLock = useRef(false);
@@ -87,7 +95,7 @@ export function useDatabaseProtection({
     }
     if (!handle || !active) {
       setShowUntil(0);
-      setPrompt(null);
+      dismiss();
     }
   }, [handle, active]);
   useEffect(() => {
@@ -120,17 +128,28 @@ export function useDatabaseProtection({
     });
   }, [expired, handle, busy, pending, run, setMode]);
 
+  const canAuthorize =
+    name === connectionName &&
+    !busy &&
+    (prompt !== "write" ||
+      (!!purpose.trim() && purpose.length <= 200 && !/[\x00-\x1f\x7f-\x9f]/.test(purpose)));
+  function dismiss() {
+    setPrompt(null);
+    setPurpose("");
+    setName("");
+  }
   function ask(action: Prompt) {
     setName("");
+    setPurpose("");
     setPrompt(action);
   }
   function authorize() {
-    if (!handle || !prompt || name !== connectionName || busy) return;
+    if (!handle || !prompt || !canAuthorize) return;
     const ticket = view.current;
-    setPrompt(null);
+    dismiss();
     void run(async () => {
       if (prompt === "write") {
-        const value = await setMode(true, name);
+        const value = await setMode(true, name, purpose.trim());
         if (handle !== current.current) return;
         autoLock.current = false;
         setWriteUntil(value.expiresAt ?? 0);
@@ -218,7 +237,7 @@ export function useDatabaseProtection({
         <dialog
           ref={dialog}
           className="database-confirm-dialog db-protection-dialog"
-          onCancel={() => setPrompt(null)}
+          onCancel={dismiss}
           onKeyDown={(event) => event.stopPropagation()}
         >
           <h3>
@@ -246,7 +265,7 @@ export function useDatabaseProtection({
                   </div>
                 ))}
               </div>
-              <button onClick={() => setPrompt(null)}>{tx("关闭")}</button>
+              <button onClick={dismiss}>{tx("关闭")}</button>
             </>
           ) : (
             <form
@@ -271,10 +290,25 @@ export function useDatabaseProtection({
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              <button type="button" onClick={() => setPrompt(null)}>
+              {prompt === "write" && (
+                <label className="db-typed-confirm">
+                  {tx("写入用途（仅用于本次确认，不保留）")}
+                  <input
+                    autoComplete="off"
+                    name="purpose"
+                    required
+                    maxLength={200}
+                    spellCheck={false}
+                    value={purpose}
+                    onChange={(event) => setPurpose(event.target.value)}
+                    placeholder={tx("简述变更原因，请勿填写敏感信息")}
+                  />
+                </label>
+              )}
+              <button type="button" onClick={dismiss}>
                 {tx("取消")}
               </button>
-              <button className="primary" disabled={name !== connectionName || busy}>
+              <button className="primary" disabled={!canAuthorize}>
                 {prompt === "write" ? tx("授权 10 分钟") : tx("显示 60 秒")}
               </button>
             </form>
@@ -288,5 +322,13 @@ export function useDatabaseProtection({
       {databaseEnvironmentLabel(config.environment)}
     </span>
   );
-  return { production, expired, masked, controls, badge, expire: () => setWriteUntil(0) };
+  return {
+    production,
+    expired,
+    masked,
+    controls,
+    badge,
+    requestWrite: () => ask("write"),
+    expire: () => setWriteUntil(0),
+  };
 }

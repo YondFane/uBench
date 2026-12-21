@@ -1,0 +1,736 @@
+use super::{background, id, project, storage, Result};
+use crate::git::automation::job_directory;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{sync_channel, RecvTimeoutError, SyncSender},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use tauri::{ipc::Channel, Manager};
+use utermd_local::BackgroundChild;
+
+const MAX_BYTES: usize = 256 * 1024;
+const LIMIT: usize = 8;
+const BUSY: &str = "该任务正在运行，请等待完成或先暂停。";
+
+#[derive(Clone, Default)]
+pub(crate) struct Jobs(Arc<Mutex<Pool>>);
+#[derive(Default)]
+struct Pool {
+    stopping: bool,
+    running: HashMap<String, Arc<Worker>>,
+}
+#[derive(Default)]
+struct Worker {
+    checkout: Option<String>,
+    cancelled: AtomicBool,
+    child: Mutex<Option<BackgroundChild>>,
+}
+impl Worker {
+    fn stop(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Ok(mut slot) = self.child.lock() {
+            slot.take();
+        }
+    }
+}
+
+pub(crate) struct Ticket {
+    pool: Jobs,
+    id: String,
+    worker: Arc<Worker>,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.worker.stop();
+        if let Ok(mut pool) = self.pool.0.lock() {
+            pool.running.remove(&self.id);
+        }
+    }
+}
+
+impl Jobs {
+    pub(crate) fn reserve(&self, key: &str, checkout: Option<&str>) -> Result<Ticket> {
+        id(key)?;
+        let mut state = self.0.lock().map_err(|e| e.to_string())?;
+        if state.stopping || state.running.len() >= LIMIT {
+            return Err("任务队列已满或应用正在退出。".into());
+        }
+        if state.running.contains_key(key)
+            || checkout.is_some()
+                && state
+                    .running
+                    .values()
+                    .any(|v| v.checkout.as_deref() == checkout)
+        {
+            return Err(BUSY.into());
+        }
+        let worker = Arc::new(Worker {
+            checkout: checkout.map(str::to_owned),
+            ..Worker::default()
+        });
+        state.running.insert(key.into(), worker.clone());
+        Ok(Ticket {
+            pool: self.clone(),
+            id: key.into(),
+            worker,
+        })
+    }
+
+    pub(crate) fn shutdown(&self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.stopping = true;
+            for worker in state.running.values() {
+                worker.stop();
+            }
+        }
+    }
+    fn stop(&self, key: &str) -> Result<()> {
+        let worker = self
+            .0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .running
+            .get(key)
+            .cloned();
+        if let Some(worker) = worker {
+            worker.stop()
+        }
+        Ok(())
+    }
+}
+impl Ticket {
+    pub(crate) fn cancelled(&self) -> bool {
+        self.worker.cancelled.load(Ordering::Acquire)
+    }
+    pub(crate) fn launch(
+        &self,
+        command: &mut Command,
+    ) -> Result<(
+        std::process::ChildStdin,
+        std::process::ChildStdout,
+        std::process::ChildStderr,
+    )> {
+        let mut slot = self.worker.child.lock().map_err(|e| e.to_string())?;
+        if self.cancelled() {
+            return Err("已取消任务。".into());
+        }
+        // OpenCode and package runners can prefer inherited directory variables to the OS cwd.
+        // OpenCode 和包管理器可能优先读取继承的目录变量，覆盖系统设置的工作目录。
+        if let Some(cwd) = command.get_current_dir().map(Path::to_path_buf) {
+            command
+                .env("PWD", &cwd)
+                .env("INIT_CWD", &cwd)
+                .env_remove("OLDPWD");
+        }
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = BackgroundChild::spawn(command).map_err(|e| e.to_string())?;
+        let io = (
+            child.take_stdin().ok_or("stdin")?,
+            child.take_stdout().ok_or("stdout")?,
+            child.take_stderr().ok_or("stderr")?,
+        );
+        *slot = Some(child);
+        Ok(io)
+    }
+    fn status(&self) -> Result<Option<std::process::ExitStatus>> {
+        let mut child = self.worker.child.lock().map_err(|e| e.to_string())?;
+        child
+            .as_mut()
+            .ok_or("已取消任务。")?
+            .try_wait()
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Request {
+    id: String,
+    directory: String,
+    task: Option<String>,
+    timeout_seconds: u64,
+    command: Job,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Job {
+    Agent {
+        agent: String,
+        prompt: String,
+    },
+    Consult {
+        agent: String,
+        prompt: String,
+    },
+    Check {
+        program: String,
+        arguments: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Frame {
+    pub(crate) elapsed_ms: u64,
+    pub(crate) stream: &'static str,
+    pub(crate) text: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Outcome {
+    pub(crate) success: bool,
+    code: Option<i32>,
+    cancelled: bool,
+    timed_out: bool,
+    truncated: bool,
+    elapsed_ms: u64,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+pub(crate) fn safe_command(program: &Path, arguments: &[String]) -> Result<Command> {
+    if !program.is_absolute()
+        || arguments.len() > 96
+        || arguments
+            .iter()
+            .any(|arg| arg.contains('\0') || arg.len() > 8192)
+    {
+        return Err("请检查工具路径和参数。".into());
+    }
+    #[cfg(windows)]
+    if program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+        && arguments
+            .iter()
+            .any(|arg| arg.contains(['\n', '\r', '&', '|', '<', '>', '^', '%', '!', '"']))
+    {
+        return Err("批处理启动器不支持这些参数，请选择可执行文件。".into());
+    }
+    let mut command = utermd_local::tool_command(program, arguments).map_err(|e| e.to_string())?;
+    command.env("NO_COLOR", "1").env("GIT_TERMINAL_PROMPT", "0");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG_COUNT",
+    ] {
+        command.env_remove(name);
+    }
+    Ok(command)
+}
+
+fn agent_args(agent: &str, reading: bool) -> &'static [&'static str] {
+    match agent {
+        "codex" if reading => &[
+            "exec",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "-",
+        ],
+        "codex" => &["exec", "--sandbox", "workspace-write", "-"],
+        "claude" if reading => &["--print", "--output-format", "text", "--tools", ""],
+        "claude" => &[
+            "--print",
+            "--output-format",
+            "text",
+            "--permission-mode",
+            "acceptEdits",
+        ],
+        "opencode" => &["run"],
+        "gemini" | "qwen" => &["--prompt", ""],
+        "kimi" | "grok" => &["--print"],
+        "pi" => &["-p"],
+        "copilot" => &["--no-color", "--silent"],
+        _ => &[],
+    }
+}
+
+fn agent_command(config: &Path, agent: &str, prompt: &str, reading: bool) -> Result<Command> {
+    if prompt.trim().is_empty() || prompt.len() > 128 * 1024 || prompt.contains('\0') {
+        return Err("任务描述为空或超过 128 KiB。".into());
+    }
+    let (exe, mut args) =
+        utermd_local::agents::resolve(config, agent).map_err(|e| e.to_string())?;
+    args.extend(agent_args(agent, reading).iter().map(|s| s.to_string()));
+    safe_command(&exe, &args)
+}
+
+fn verification(program: &str, args: &[String]) -> Result<Command> {
+    let first = args.first().map(String::as_str);
+    let allowed = match program {
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            matches!(first, Some("run" | "test" | "check" | "build" | "lint"))
+        }
+        "cargo" => matches!(first, Some("test" | "check" | "clippy" | "fmt" | "build")),
+        "node" => {
+            args.iter()
+                .all(|s| s == "--test" || s == "--experimental-strip-types" || !s.starts_with('-'))
+                && args.iter().any(|s| s == "--test")
+        }
+        "python" | "python3" => {
+            first == Some("-m")
+                && args
+                    .get(1)
+                    .is_some_and(|arg| matches!(arg.as_str(), "pytest" | "unittest" | "compileall"))
+        }
+        "pytest" => true,
+        "mvn" | "gradle" => matches!(
+            first,
+            Some("test" | "verify" | "check" | "package" | "build")
+        ),
+        "go" => matches!(first, Some("test" | "vet" | "build")),
+        "dotnet" => matches!(first, Some("test" | "build")),
+        "git" => args == ["diff", "--check"] || args == ["fsck", "--no-progress"],
+        _ => false,
+    };
+    if !allowed || args.iter().any(|a| a.contains(['\n', '\r'])) {
+        return Err("请选择受支持的检查程序和子命令。".into());
+    }
+    let path = utermd_local::resolve_program(program).map_err(|e| e.to_string())?;
+    let mut command = safe_command(&path, args)?;
+    command.env("CI", "1");
+    Ok(command)
+}
+
+struct Output {
+    stream: &'static str,
+    bytes: Vec<u8>,
+    partial: Vec<u8>,
+    truncated: bool,
+}
+impl Output {
+    fn new(stream: &'static str) -> Self {
+        Self {
+            stream,
+            bytes: vec![],
+            partial: vec![],
+            truncated: false,
+        }
+    }
+    fn push(&mut self, bytes: &[u8]) {
+        self.bytes.extend_from_slice(bytes);
+        self.partial.extend_from_slice(bytes);
+        if self.bytes.len() > MAX_BYTES {
+            self.bytes.drain(..self.bytes.len() - MAX_BYTES);
+            self.truncated = true;
+        }
+    }
+    fn flush(&mut self, elapsed_ms: u64, report: &mut impl FnMut(Frame), last: bool) {
+        if self.partial.is_empty() {
+            return;
+        }
+        let count = match std::str::from_utf8(&self.partial) {
+            Err(error) if !last && error.error_len().is_none() => error.valid_up_to(),
+            _ => self.partial.len(),
+        };
+        if count > 0 {
+            let text = String::from_utf8_lossy(&self.partial[..count]).into_owned();
+            self.partial.drain(..count);
+            report(Frame {
+                elapsed_ms,
+                stream: self.stream,
+                text,
+            });
+        }
+    }
+    fn text(self) -> String {
+        // Avoid returning a value separated from the credential name by a truncated prefix.
+        // 输出截断后，丢弃可能已失去凭据名称的首行残片。
+        let start = if self.truncated {
+            self.bytes
+                .iter()
+                .position(|b| *b == b'\n')
+                .map_or(self.bytes.len(), |pos| pos + 1)
+        } else {
+            0
+        };
+        String::from_utf8_lossy(&self.bytes[start..]).into_owned()
+    }
+}
+
+type Bytes = (usize, std::io::Result<Vec<u8>>);
+fn read(mut stream: impl Read + Send + 'static, index: usize, tx: SyncSender<Bytes>) {
+    std::thread::spawn(move || {
+        let mut buf = [0; 8192];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send((index, Ok(buf[..n].to_vec()))).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    let _ = tx.send((index, Err(e)));
+                    break;
+                }
+            }
+        }
+    });
+}
+
+pub(crate) fn execute(
+    ticket: &Ticket,
+    command: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    mut report: impl FnMut(Frame),
+) -> Result<Outcome> {
+    let start = Instant::now();
+    // Cancellation can arrive during repository checks, before a process exists.
+    // 取消请求可能在检查仓库时送达，此时尚未启动进程。
+    let (mut stdin, stdout, stderr) = match ticket.launch(command) {
+        Ok(pipes) => pipes,
+        Err(_) if ticket.cancelled() => {
+            return Ok(Outcome {
+                success: false,
+                code: None,
+                cancelled: true,
+                timed_out: false,
+                truncated: false,
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        }
+        Err(error) => return Err(error),
+    };
+    let (tx, rx) = sync_channel(16);
+    read(stdout, 0, tx.clone());
+    read(stderr, 1, tx.clone());
+    std::thread::spawn(move || {
+        if let Err(err) = stdin.write_all(&input) {
+            let _ = tx.send((0, Err(err)));
+        }
+    });
+    let mut streams = [Output::new("stdout"), Output::new("stderr")];
+    let mut last = Instant::now();
+    let mut ended = None;
+    let mut exit = None;
+    let mut disconnected = false;
+    let mut timed_out = false;
+    let mut pipe_error = None;
+    loop {
+        if ticket.cancelled() {
+            break;
+        }
+        if start.elapsed() >= timeout {
+            timed_out = true;
+            break;
+        }
+        if disconnected {
+            std::thread::sleep(Duration::from_millis(25));
+        } else {
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok((index, Ok(chunk))) => streams[index].push(&chunk),
+                Ok((_, Err(error))) => pipe_error = Some(error.to_string()),
+                Err(RecvTimeoutError::Disconnected) => disconnected = true,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        if last.elapsed() >= Duration::from_millis(100)
+            || streams.iter().any(|s| s.partial.len() >= 64 * 1024)
+        {
+            for stream in &mut streams {
+                stream.flush(start.elapsed().as_millis() as u64, &mut report, false)
+            }
+            last = Instant::now();
+            if exit.is_none() {
+                match ticket.status() {
+                    Ok(Some(status)) => {
+                        exit = Some(status);
+                        ended = Some(Instant::now())
+                    }
+                    Ok(None) => {}
+                    Err(_) if ticket.cancelled() => break,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if ended.is_some_and(|time| disconnected || time.elapsed() > Duration::from_millis(500)) {
+            break;
+        }
+    }
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+    for stream in &mut streams {
+        stream.flush(elapsed_ms, &mut report, true)
+    }
+    let [out, err] = streams;
+    let cancelled = ticket.cancelled();
+    if let Some(error) = pipe_error {
+        if !cancelled && !timed_out && exit.is_some_and(|s| s.success()) {
+            return Err(error);
+        }
+    }
+    Ok(Outcome {
+        success: !cancelled && !timed_out && exit.is_some_and(|s| s.success()),
+        code: exit.and_then(|s| s.code()),
+        cancelled,
+        timed_out,
+        truncated: out.truncated || err.truncated || !disconnected,
+        elapsed_ms,
+        stdout: out.text(),
+        stderr: err.text(),
+    })
+}
+
+fn run(
+    config: &Path,
+    folder: &Path,
+    job: Request,
+    ticket: &Ticket,
+    report: impl FnMut(Frame),
+) -> Result<Outcome> {
+    let mut scratch = None;
+    let (mut command, data) = match &job.command {
+        Job::Check { program, arguments } => (verification(program, arguments)?, vec![]),
+        Job::Agent { agent, prompt } => {
+            if job.task.is_none() {
+                return Err("开发任务需要独立工作目录。".into());
+            }
+            (
+                agent_command(config, agent, prompt, false)?,
+                prompt.as_bytes().to_vec(),
+            )
+        }
+        Job::Consult { agent, prompt } => {
+            if job.task.is_some() {
+                return Err("分析任务不接受工作目录。".into());
+            }
+            scratch = Some(tempfile::tempdir().map_err(|err| err.to_string())?);
+            (
+                agent_command(config, agent, prompt, true)?,
+                prompt.as_bytes().to_vec(),
+            )
+        }
+    };
+    let cwd: PathBuf = match (&job.task, &scratch) {
+        (_, Some(folder)) => folder.path().into(),
+        (Some(key), _) => job_directory(folder, &job.directory, key)?,
+        _ => project(&job.directory)?,
+    };
+    execute(
+        ticket,
+        command.current_dir(cwd),
+        data,
+        Duration::from_secs(job.timeout_seconds.clamp(1, 7200)),
+        report,
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_run(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jobs>,
+    job: Request,
+    output: Channel<Frame>,
+) -> Result<Outcome> {
+    let ticket = state.reserve(&job.id, job.task.as_deref())?;
+    let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    background(move || {
+        run(&config, &storage(&app)?, job, &ticket, |frame| {
+            let _ = output.send(frame);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_cancel(state: tauri::State<'_, Jobs>, id: String) -> Result<()> {
+    let jobs = state.inner().clone();
+    background(move || jobs.stop(&id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn unique() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn cancellation_before_spawn_returns_a_stopped_outcome() {
+        let jobs = Jobs::default();
+        let key = unique();
+        let ticket = jobs.reserve(&key, Some("one")).unwrap();
+        jobs.stop(&key).unwrap();
+        let result = execute(
+            &ticket,
+            &mut Command::new("missing-qa-command"),
+            Vec::new(),
+            Duration::from_secs(2),
+            |_| panic!("unexpected output"),
+        )
+        .unwrap();
+        assert!(result.cancelled && !result.timed_out && !result.success);
+        assert_eq!(result.code, None);
+    }
+    #[test]
+    fn only_one_writer_is_allowed_and_cancellation_does_not_spread() {
+        let pool = Jobs::default();
+        let key = unique();
+        let one = pool.reserve(&key, Some("task")).unwrap();
+        let other = pool.reserve(&unique(), Some("second")).unwrap();
+        assert!(pool.reserve(&unique(), Some("task")).is_err());
+        assert!(pool.reserve(&key, None).is_err());
+        pool.stop(&key).unwrap();
+        assert!(one.cancelled() && !other.cancelled());
+        drop(one);
+        assert!(pool.reserve(&unique(), Some("task")).is_ok());
+        pool.shutdown();
+        assert!(other.cancelled() && pool.reserve(&unique(), None).is_err());
+    }
+    #[test]
+    fn verify_only_accepts_known_check_commands() {
+        for (tool, arguments) in [
+            ("bash", vec!["-c", "true"]),
+            ("git", vec!["push"]),
+            ("node", vec!["--test", "--eval"]),
+            ("python", vec!["-c"]),
+            ("npm", vec!["install"]),
+            ("pnpm", vec!["run", "test\nx"]),
+        ] {
+            assert!(verification(
+                tool,
+                &arguments.into_iter().map(String::from).collect::<Vec<_>>()
+            )
+            .is_err());
+        }
+        assert!(verification("git", &["diff".into(), "--check".into()]).is_ok());
+    }
+    #[test]
+    fn streams_reassemble_unicode_frames_and_keep_a_bounded_tail() {
+        let mut output = Output::new("stdout");
+        let mut result = String::new();
+        let mut collect = |event: Frame| result.push_str(&event.text);
+        for byte in "工作区/a.ts 🔧".as_bytes().chunks(2) {
+            output.push(byte);
+            output.flush(12, &mut collect, false);
+        }
+        output.flush(23, &mut collect, true);
+        assert_eq!(result, "工作区/a.ts 🔧");
+        output.push(&vec![b'a'; MAX_BYTES + 350]);
+        assert!(output.truncated);
+        assert_eq!(output.bytes.len(), MAX_BYTES);
+        output.push(b"private-tail\nvisible");
+        assert_eq!(output.text(), "visible");
+    }
+    #[test]
+    fn child_uses_the_task_checkout_even_with_stale_parent_pwd() {
+        const FLAG: &str = "UBENCH_TEST_CWD_CHILD";
+        if let Some(expected) = std::env::var_os(FLAG) {
+            let actual = std::env::current_dir().unwrap().canonicalize().unwrap();
+            assert_eq!(actual, Path::new(&expected).canonicalize().unwrap());
+            assert_eq!(std::env::var_os("PWD").as_ref(), Some(&expected));
+            assert_eq!(std::env::var_os("INIT_CWD").as_ref(), Some(&expected));
+            assert!(std::env::var_os("OLDPWD").is_none());
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let checkout = temp.path().join("work tree 示例");
+        std::fs::create_dir(&checkout).unwrap();
+        let ticket = Jobs::default().reserve(&unique(), None).unwrap();
+        let result=execute(&ticket,Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","workbench::jobs::tests::child_uses_the_task_checkout_even_with_stale_parent_pwd"])
+            .current_dir(&checkout).env(FLAG,&checkout)
+            .env("PWD",temp.path()).env("INIT_CWD",temp.path()).env("OLDPWD",temp.path()),
+            vec![],Duration::from_secs(20),|_|{}).unwrap();
+        assert!(
+            result.success && result.stdout.contains("1 passed"),
+            "{} {}",
+            result.stdout,
+            result.stderr
+        );
+    }
+    #[test]
+    fn real_process_exit_success_and_failure() {
+        let pool = Jobs::default();
+        let ticket = pool.reserve(&unique(), None).unwrap();
+        let mut frames = vec![];
+        let result = execute(
+            &ticket,
+            Command::new("git").arg("--version"),
+            vec![],
+            Duration::from_secs(5),
+            |v| frames.push(v),
+        )
+        .unwrap();
+        assert!(result.success && result.stdout.starts_with("git version") && !frames.is_empty());
+        let result = execute(
+            &ticket,
+            Command::new("git").arg("--no-such-option"),
+            vec![],
+            Duration::from_secs(5),
+            |_| {},
+        )
+        .unwrap();
+        assert!(!result.success && !result.stderr.is_empty());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_and_deadline_reap_background_commands() {
+        let pool = Jobs::default();
+        let key = unique();
+        let hit = pool.reserve(&key, None).unwrap();
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        let result = execute(
+            &hit,
+            &mut command,
+            vec![],
+            Duration::from_millis(110),
+            |_| {},
+        )
+        .unwrap();
+        assert!(result.timed_out && !result.success);
+        drop(hit);
+        let hit = pool.reserve(&key, None).unwrap();
+        let handle = std::thread::spawn(move || {
+            execute(&hit, &mut command, vec![], Duration::from_secs(5), |_| {})
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        pool.stop(&key).unwrap();
+        let result = handle.join().unwrap().unwrap();
+        assert!(result.cancelled && !result.success && result.elapsed_ms < 4000);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn custom_agent_in_a_temporary_directory_gets_the_prompt_as_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let agent = utermd_local::resolve_program("cat").unwrap();
+        let json = serde_json::json!([{"name":"QA","id":"reader","program":agent,"arguments":[]}]);
+        std::fs::write(root.join("agents.json"), serde_json::to_vec(&json).unwrap()).unwrap();
+        let input = "review non-ASCII: 订单\n$(git status)\n";
+        let job = Request {
+            id: unique(),
+            directory: root.display().to_string(),
+            task: None,
+            timeout_seconds: 5,
+            command: Job::Consult {
+                agent: "reader".into(),
+                prompt: input.into(),
+            },
+        };
+        let ticket = Jobs::default().reserve(&job.id, None).unwrap();
+        let result = run(root, root, job, &ticket, |_| {}).unwrap();
+        assert!(result.success);
+        assert_eq!(result.stdout, input);
+    }
+}

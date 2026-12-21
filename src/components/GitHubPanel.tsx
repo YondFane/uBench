@@ -1,5 +1,14 @@
 import { localizeMessage } from "../lib/i18n";
 import { gitReadError } from "../lib/git-snapshot";
+import {
+  associationKey,
+  loadAssociation,
+  validIssueUrl,
+  validRepository,
+  type Hosting,
+} from "../lib/hosting";
+import { HostingRuns } from "./HostingRuns";
+import { useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
 import { githubStatus } from "../lib/github-i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
@@ -12,6 +21,7 @@ const markdown = new MarkdownIt({ html: false, linkify: false });
 markdown.renderer.rules.image = (tokens, index) =>
   tx("[图片：{p0}]", { p0: markdown.utils.escapeHtml(tokens[index].content) });
 interface Item {
+  limited?: boolean;
   number: number;
   title: string;
   url: string;
@@ -33,16 +43,7 @@ interface Item {
     status?: string;
   }[];
 }
-export function GitHubPanel({
-  resizeHandle,
-  headerActions,
-  directory,
-  associate,
-  canAssociate,
-  insert,
-  canInsert,
-  createSession,
-}: {
+interface Props {
   resizeHandle: ReactNode;
   headerActions: ReactNode;
   directory: string;
@@ -51,12 +52,158 @@ export function GitHubPanel({
   insert: (url: string) => Promise<void>;
   canInsert: boolean;
   createSession: (item: Item) => void;
-}) {
+}
+export function GitHubPanel(props: Props) {
+  return <HostingPanel key={props.directory} {...props} />;
+}
+function HostingPanel(props: Props) {
+  const { directory } = props;
+  const [pinned, setPinned] = useState(() => loadAssociation(directory));
+  const [provider, setProvider] = useState(pinned.provider);
+  const [linking, setLinking] = useState(false);
+  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
+  const gitlab = provider === "gitlab";
+  const override = pinned.provider === provider ? pinned.repository : "";
+  function save(repository: string) {
+    if (repository && !validRepository(provider, repository)) {
+      setError(tx("请填写有效的仓库路径，例如 team/project。"));
+      return;
+    }
+    const association = { provider, repository };
+    try {
+      const key = associationKey(directory);
+      if (repository) localStorage.setItem(key, JSON.stringify(association));
+      else localStorage.removeItem(key);
+      setPinned(association);
+      setLinking(false);
+      setError("");
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+  const menu = (
+    <>
+      <select
+        aria-label={tx("托管平台")}
+        value={provider}
+        onChange={(e) => {
+          setProvider(e.target.value as Hosting);
+          setLinking(false);
+          setError("");
+        }}
+      >
+        <option value="github">{"GitHub"}</option>
+        <option value="gitlab">{"GitLab"}</option>
+      </select>
+      <button
+        type="button"
+        aria-pressed={linking}
+        onClick={() => {
+          setLinking(!linking);
+          setPath(override);
+          setError("");
+        }}
+      >
+        {tx("关联仓库")}
+      </button>
+    </>
+  );
+  const editor = (
+    <>
+      {pinned.error && (
+        <p className="inspector-message" role="alert">
+          {pinned.error}
+        </p>
+      )}
+      {linking && (
+        <form
+          className="hosting-link"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(path.trim());
+          }}
+        >
+          <label>
+            {gitlab ? "gitlab.com/" : "github.com/"}
+            <input
+              autoFocus
+              required
+              maxLength={255}
+              aria-label={tx("仓库路径")}
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder={gitlab ? "team/group/project" : "owner/repo"}
+            />
+          </label>
+          <small>{tx("仅设置本项目的面板关联，不修改 Git 远程地址。")}</small>
+          {error && <p role="alert">{error}</p>}
+          <div className="agent-buttons">
+            <button type="button" onClick={() => setLinking(false)}>
+              {tx("取消")}
+            </button>
+            {(pinned.repository || pinned.error) && (
+              <button type="button" onClick={() => save("")}>
+                {tx("恢复自动识别")}
+              </button>
+            )}
+            <button disabled={!path.trim() || !!pinned.error}>{tx("保存")}</button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+  return (
+    <RepositoryPanel
+      {...props}
+      key={provider + "/" + override}
+      gitlab={gitlab}
+      menu={menu}
+      editor={editor}
+      override={override}
+    />
+  );
+}
+
+function read<T>(
+  gitlab: boolean,
+  options: {
+    directory: string;
+    repository: string;
+    kind: string;
+    number?: number;
+    state?: string;
+    query?: string;
+    limit?: number;
+    diff?: boolean;
+  },
+) {
+  const { directory, ...request } = options;
+  return gitlab
+    ? invoke<T>("gitlab_read", { directory, request })
+    : invoke<T>("github_read", options);
+}
+
+function RepositoryPanel({
+  resizeHandle,
+  headerActions,
+  directory,
+  associate,
+  canAssociate,
+  insert,
+  canInsert,
+  createSession,
+  menu,
+  editor,
+  gitlab,
+  override,
+}: Props & { menu: ReactNode; editor: ReactNode; gitlab: boolean; override: string }) {
+  const desk = useOptionalDesk();
   const uiLanguage = useUiLanguage();
 
   const [repositories, setRepositories] = useState<string[]>([]);
   const [repository, setRepository] = useState("");
-  const [kind, setKind] = useState<"issue" | "pr">("issue");
+  const [kind, setKind] = useState<"issue" | "pr" | "runs">("issue");
   const [state, setState] = useState("open");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(50);
@@ -65,6 +212,7 @@ export function GitHubPanel({
   const [detail, setDetail] = useState<Item | null>(null);
   const [showDiff, setShowDiff] = useState(false);
   const [diff, setDiff] = useState<string | null>(null);
+  const [limited, setLimited] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,7 +229,12 @@ export function GitHubPanel({
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     let disposed = false;
-    void invoke<string[]>("github_repositories", { directory })
+    if (override) {
+      setRepositories([override]);
+      setRepository(override);
+      return;
+    }
+    void invoke<string[]>(gitlab ? "gitlab_repositories" : "github_repositories", { directory })
       .then((value) => {
         if (!disposed) {
           setError("");
@@ -100,23 +253,29 @@ export function GitHubPanel({
     return () => {
       disposed = true;
     };
-  }, [directory, revision]);
+  }, [directory, revision, override, gitlab]);
   useEffect(() => {
     setSelected(null);
     setDetail(null);
     setDiff(null);
     setShowDiff(false);
     setItems([]);
+    setLimited(false);
     setNotice("");
     setLimit(50);
   }, [repository, kind, state, query]);
   useEffect(() => {
     if (!repository) return;
+    if (kind === "runs") {
+      setLoading(false);
+      setError("");
+      return;
+    }
     let disposed = false;
     setLoading(true);
     setError("");
     const timer = setTimeout(() => {
-      void invoke<Item[]>("github_read", { directory, repository, kind, state, query, limit })
+      void read<Item[]>(gitlab, { directory, repository, kind, state, query, limit })
         .then((value) => {
           if (!disposed) setItems(value);
         })
@@ -133,16 +292,19 @@ export function GitHubPanel({
     };
   }, [directory, repository, kind, state, query, limit, revision]);
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || kind === "runs") return;
     let disposed = false;
     setDetail(null);
     setDiff(null);
     setShowDiff(false);
     setLoading(true);
     setError("");
-    void invoke<Item>("github_read", { directory, repository, kind, number: selected })
+    void read<Item>(gitlab, { directory, repository, kind, number: selected })
       .then((value) => {
-        if (!disposed) setDetail(value);
+        if (!disposed) {
+          if (!validIssueUrl(value.url)) throw Error(tx("会话关联链接无效。"));
+          setDetail(value);
+        }
       })
       .catch((reason) => {
         if (!disposed) setError(String(reason));
@@ -157,7 +319,7 @@ export function GitHubPanel({
   useEffect(() => {
     if (!showDiff || !selected || kind !== "pr") return;
     let disposed = false;
-    void invoke<{ text: string }>("github_read", {
+    void read<{ text: string; limited?: boolean }>(gitlab, {
       directory,
       repository,
       kind,
@@ -165,7 +327,10 @@ export function GitHubPanel({
       diff: true,
     })
       .then((value) => {
-        if (!disposed) setDiff(value.text);
+        if (!disposed) {
+          setDiff(value.text);
+          setLimited(!!value.limited);
+        }
       })
       .catch((reason) => {
         if (!disposed) setError(String(reason));
@@ -208,15 +373,48 @@ export function GitHubPanel({
   function open(url: string) {
     void invoke("open_external", { url }).catch((reason) => setError(String(reason)));
   }
+  const attachment = () => ({
+    page: "hosting" as const,
+    title: repository + (detail ? " #" + detail.number + " " + detail.title : ""),
+    text: [
+      detail?.url,
+      detail?.body,
+      detail?.headRefName,
+      detail?.baseRefName,
+      detail?.statusCheckRollup
+        ?.map((check) =>
+          [check.name ?? check.context, check.conclusion ?? check.state ?? check.status].join(" "),
+        )
+        .join("\n"),
+      diff,
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 50000),
+  });
+  useResource("hosting", !!repository, {
+    attachment,
+    detail: () => ({ provider: gitlab ? "GitLab" : "GitHub", repository, number: detail?.number }),
+  });
   return (
-    <aside className="git-panel github-panel" aria-label={tx("GitHub 面板")}>
+    <aside
+      className="git-panel github-panel"
+      aria-label={gitlab ? tx("GitLab 面板") : tx("GitHub 面板")}
+    >
       {resizeHandle}
-      <header className="inspector-header">{headerActions}</header>
+      <header className="inspector-header hosting-head">
+        {headerActions}
+        {menu}
+        <button disabled={loading} onClick={() => refresh((r) => r + 1)}>
+          {tx("刷新")}
+        </button>
+      </header>
+      {editor}
       {repositories.length > 0 && (
         <label className="compare-picker">
           {tx("仓库")}
           <select
-            aria-label={tx("GitHub 仓库")}
+            aria-label={gitlab ? tx("GitLab 仓库") : tx("GitHub 仓库")}
             disabled={loading}
             value={repository}
             onChange={(e) => setRepository(e.target.value)}
@@ -234,7 +432,10 @@ export function GitHubPanel({
         <button aria-pressed={kind === "pr"} onClick={() => setKind("pr")}>
           {tx("合并请求")}
         </button>
-        {kind === "pr" && (
+        <button aria-pressed={kind === "runs"} onClick={() => setKind("runs")}>
+          {tx("工作流")}
+        </button>
+        {kind === "pr" && !gitlab && (
           <button disabled={!repository || loading} onClick={() => void prepare()}>
             {tx("新建 PR")}
           </button>
@@ -250,7 +451,10 @@ export function GitHubPanel({
           {localizeMessage(notice)}
         </p>
       )}
-      {!selected && (
+      {kind === "runs" && (
+        <HostingRuns key={repository} {...{ open, gitlab, directory, repository, revision }} />
+      )}
+      {kind !== "runs" && !selected && (
         <>
           <div className="github-filters">
             <select
@@ -263,8 +467,10 @@ export function GitHubPanel({
               <option value="all">{tx("全部")}</option>
             </select>
             <input
-              aria-label={tx("搜索 GitHub")}
-              placeholder={tx("搜索，或输入 assignee:@me、label:bug")}
+              aria-label={gitlab ? tx("搜索 GitLab") : tx("搜索 GitHub")}
+              placeholder={
+                gitlab ? tx("搜索标题和说明") : tx("搜索，或输入 assignee:@me、label:bug")
+              }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -297,7 +503,7 @@ export function GitHubPanel({
           </div>
         </>
       )}
-      {selected && (
+      {kind !== "runs" && selected && (
         <div className="github-detail">
           <button
             onClick={() => {
@@ -317,7 +523,9 @@ export function GitHubPanel({
                 {githubStatus(detail.state)} · {detail.author?.login}
               </p>
               <div className="agent-buttons">
-                <button onClick={() => open(detail.url)}>{tx("在 GitHub 打开")}</button>
+                <button onClick={() => open(detail.url)}>
+                  {gitlab ? tx("在 GitLab 打开") : tx("在 GitHub 打开")}
+                </button>
                 <button
                   disabled={!canAssociate}
                   onClick={() => {
@@ -338,6 +546,24 @@ export function GitHubPanel({
                   {tx("插入 Agent 输入")}
                 </button>
                 <button onClick={() => createSession(detail)}>{tx("新建关联会话")}</button>
+                {desk && (
+                  <>
+                    <button onClick={() => desk.assign(attachment())}>{tx("派任务")}</button>
+                    <button onClick={() => desk.go("git")}>{tx("打开本地变更")}</button>
+                    <button onClick={() => desk.go("branches")}>{tx("查看分支")}</button>
+                    <button onClick={() => desk.go("delivery")}>{tx("进入发布中心")}</button>
+                    <Assist
+                      title={tx("AI 审查")}
+                      request={() => ({
+                        title: tx("AI 审查"),
+                        instruction: tx(
+                          "审查当前远程条目和已打开的差异，指出影响、风险和验证建议。",
+                        ),
+                        source: attachment(),
+                      })}
+                    />
+                  </>
+                )}
               </div>
               {kind === "pr" && (
                 <>
@@ -364,15 +590,20 @@ export function GitHubPanel({
                       {tx("查看 Diff")}
                     </button>
                   </div>
-                  <details>
-                    <summary>{tx("更改文件（{p0}）", { p0: detail.files?.length ?? 0 })}</summary>
-                    {detail.files?.map((file) => (
-                      <p key={file.path}>
-                        {file.path} +{file.additions} −{file.deletions}
-                      </p>
-                    ))}
-                  </details>
+                  {detail.files && (
+                    <details>
+                      <summary>{tx("更改文件（{p0}）", { p0: detail.files?.length ?? 0 })}</summary>
+                      {detail.files?.map((file) => (
+                        <p key={file.path}>
+                          {file.path} +{file.additions} −{file.deletions}
+                        </p>
+                      ))}
+                    </details>
+                  )}
                 </>
+              )}
+              {(diff !== null ? limited : detail.limited) && (
+                <small>{tx("部分记录已省略，请在浏览器中查看完整内容。")}</small>
               )}
               {diff !== null ? (
                 <pre className="github-diff">{diff}</pre>

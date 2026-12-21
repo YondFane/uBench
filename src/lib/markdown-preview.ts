@@ -171,7 +171,13 @@ export function readMarkdownOutline(source: string) {
 
 export function renderMarkdownPreview(
   source: string,
-  options?: { tasks?: boolean; highlightFences?: boolean; noteBlocks?: boolean; outline?: boolean },
+  options?: {
+    tasks?: boolean;
+    highlightFences?: boolean;
+    noteBlocks?: boolean;
+    outline?: boolean;
+    links?: boolean;
+  },
 ) {
   const images: PreviewImage[] = [];
   const fenceHighlight: FenceHighlight | undefined = options?.highlightFences
@@ -183,7 +189,7 @@ export function renderMarkdownPreview(
   const html = DOMPurify.sanitize(markdown.renderer.render(tokens, markdown.options, env), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["img", "iframe", "style", "form"],
-    FORBID_ATTR: ["style"],
+    FORBID_ATTR: options?.links === false ? ["style", "href"] : ["style"],
   });
   return {
     markup: { __html: html },

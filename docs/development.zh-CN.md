@@ -201,6 +201,58 @@ Java 和 MySQL 检查使用仓库内置的 JDBC 进程。数据库与 Redis 工�
 
 Redis 客户端关闭默认可选功能，TLS 复用现有 rustls/ring，凭据访问使用系统原生 API。
 
+### 工作台桌面检查
+
+使用独立的 Linux 账号，准备 Tauri 工具链、Python 3、Git、Node.js、pnpm、带 `xauth`
+的 Xvfb、D-Bus、`xdotool`、ImageMagick 的 `import`
+和中文字体。先按锁文件安装依赖。测试脚本构建带探针的副本，应用标识为
+`sh.ubench.qa.workbench`。首次运行或修改应用、探针源码后加上 `--build`。
+
+```sh
+python3 qa/workbench/run.py navigation --build
+python3 qa/workbench/run.py routes
+python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
+python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
+python3 qa/workbench/run.py integration
+python3 qa/workbench/run.py dragging --layout linked --lines 2000
+python3 qa/workbench/run.py automatic
+```
+
+每次运行创建临时 Git 仓库、独立用户配置和虚拟显示器。查看脚本输出的 `OUTPUT` 目录内的 `trace.jsonl`
+和 PNG 截图。测试完成后可删除 `.qa-workbench.local/` 中的测试程序和产物。
+
+- 用 `routes` 打开导览中全部 28 个入口。`titlebar` 配合 `--titlebar windows` 或 `--titlebar macos`
+  在 Linux WebKit 中模拟标题栏布局并检查按钮可点击区域，未调用原生窗口操作。
+- 用 `extensions` 验证按后缀分组、文件计数、语言高亮和在不同视图之间保留选择。
+- 用 `terminal_links` 验证自动折行的地址、Trace ID 筛选、查询参数移除和未自动发送的 GET 草稿。
+- 用 `mcp_http` 验证本机 Streamable HTTP 服务、分段事件、会话请求头、取消调用和会话清理。
+- 用 `runner` 通过 pnpm 启动并重启前端服务，同时运行 Python 脚本，再分别停止进程。`skills`
+  在临时主目录新建 Codex 技能，验证草稿保护、停用和重新启用。
+- 用 `fresh`、`empty`、`projects`、`editor`、`chat` 和 `notes` 测试启动、会话、文件和记忆。用
+  `parallel`、`imports`、`assistance`、`replay`、`conflicts`、`cherry`
+  检查任务、API 与 Git 操作。Agent CLI 和 MCP 服务使用本地测试程序。
+- 通过 `UBENCH_QA_CODEX` 或 `UBENCH_QA_OPENCODE` 指定已安装的可执行文件，再运行可选的 `codex` 或
+  `opencode`
+  场景。请在没有外网访问的一次性环境中运行。测试程序提供临时 CLI 配置和本机回环模型响应，覆盖两轮对话、生成计划和确认执行。Codex 使用 Responses
+  API。OpenCode 使用 Chat
+  Completions 及一次真实的写文件工具调用，核对修改落在任务目录，原项目保持干净。无需个人账号，未评估模型能力。
+- `services` 启动两个回环地址上的 Node 服务。`redis` 和 `ssh`
+  场景需要本机 Redis 和 OpenSSH 服务端程序。SSH 使用临时密钥、回环监听和内置 SFTP。请以非 root 账号运行。`database`
+  需要 JDK、`pg_config` 能定位到的 PostgreSQL 服务端程序，以及指向组件目录清单所列 PostgreSQL JDBC
+  JAR 的 `UBENCH_QA_PG_DRIVER`。
+- `relaunch`
+  在任务执行期间退出应用，使用同一配置重新打开，检查进程退出、未提交文件、暂停记录和确认继续。`signatures`
+  使用临时密钥和示例更新包，验证签名、版本、文件内容及失败时的界面状态。
+- 用 `hosting`、`delivery`、`publish`、`tag`、`dispatch`
+  检查托管平台与发布操作。测试构建将 GitHub 请求限定在本机测试程序。后三项可核对 `offline-post.json`
+  中的请求记录，不会发起远程发布或运行 CI。
+- `dragging` 可选
+  `linked`、`wrap`、`split`、`unified`，文件长度可选 40、2,000、4,000 或 8,000 行。`--varied`
+  生成有中文注释的长短行。整段替换 8,000 行用于检查 10,000 行补丁上限和截断提示。功能检查和帧间隔、松手耗时需分开判断。`--profile`
+  分别记录事件处理、强制读取布局和前两帧的耗时。与 `--layout wrap`
+  一起使用时，依次切换 18、12、24 和 14 像素字号，采集两侧滚动位置和顶部可见行。`--render cairo`
+  可对照关闭合成后的 WebKit 表现。虚拟显示器的结果无法证明 Windows 或 macOS 上的性能。
+
 ### 原生拖动与启动检查
 
 工作流进入默认分支后，可在 Actions 中手动运行 **Native diff resize QA** 或查看每周任务。推送
@@ -268,6 +320,7 @@ Linux 公共检查和各平台打包任务使用经核验的同一个标签提�
 | `src-tauri/src/`         | 桌面命令和系统集成                        |
 | `crates/ubenchd-local/`  | 本地 PTY、输出回放和 Agent hooks          |
 | `components/database/`   | 内置 JDBC 进程源码/JAR 与固定组件下载目录 |
+| `qa/workbench/`          | Linux 隔离工作台场景、测试程序和桌面探针  |
 | `qa/native/`             | 一次性 CI 运行器使用的原生指针与启动探针  |
 | `tests/`                 | 前端和构建工具测试                        |
 | `scripts/`、`packaging/` | 构建、发布和文档工具                      |

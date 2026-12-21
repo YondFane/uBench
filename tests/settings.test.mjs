@@ -373,3 +373,33 @@ test("file and diff font sizes upgrade old settings and validate independently",
       assert.throws(() => readSettings(JSON.stringify({ ...defaults, [key]: value })));
   }
 });
+
+test("new workbench defaults leave earlier session navigation and terminal colors intact", () => {
+  const first = readSettings(null);
+  assert.equal(first.showSessionTabs, true);
+  assert.equal(first.darkTheme, "workbench-dark");
+  const legacy = { ...defaults, darkTheme: "default-dark", lightTheme: "default-light" };
+  delete legacy.showSessionTabs;
+  const restored = readSettings(JSON.stringify(legacy));
+  assert.equal(restored.showSessionTabs, false);
+  assert.equal(restored.darkTheme, "default-dark");
+  assert.equal(restored.lightTheme, "default-light");
+  assert.throws(() => readSettings(JSON.stringify({ ...legacy, showSessionTabs: "yes" })));
+});
+
+test("agent launch and reminder preferences preserve earlier defaults and reject malformed settings", () => {
+  const { terminalAgents, agentReminders, ...previous } = defaults;
+  const read = (patch) => readSettings(JSON.stringify({ ...previous, ...patch }));
+  assert.deepEqual(read({}).agentReminders, agentReminders);
+  assert.deepEqual(read({}).terminalAgents, terminalAgents);
+  const value = read({
+    agentReminders: { ...agentReminders, review: "Ready" },
+    terminalAgents: ["codex"],
+  });
+  assert.equal(value.agentReminders.review, "Ready");
+  assert.deepEqual(value.terminalAgents, ["codex"]);
+  for (const terminalAgents of ["codex", ["codex", "codex"], ["../other"], [1], null])
+    assert.throws(() => read({ terminalAgents }));
+  for (const review of ["x\n", "x".repeat(121), null, 1])
+    assert.throws(() => read({ agentReminders: { ...agentReminders, review } }));
+});

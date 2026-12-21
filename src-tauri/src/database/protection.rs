@@ -47,7 +47,14 @@ impl Grant {
                 return Err("DB_INVALID_REQUEST".into())
             }
             "reveal" | "writable" if action == "reveal" || request["enabled"] == true => {
-                if request["confirmation"].as_str() != Some(name.trim()) {
+                if request["confirmation"].as_str() != Some(name.trim())
+                    || (action == "writable"
+                        && !request["purpose"].as_str().is_some_and(|s| {
+                            !s.trim().is_empty()
+                                && s.encode_utf16().count() <= 200
+                                && !s.chars().any(char::is_control)
+                        }))
+                {
                     return Err("DB_PRODUCTION_CONFIRM".into());
                 }
             }
@@ -119,7 +126,34 @@ mod tests {
     #[test]
     fn grant_is_scoped_to_typed_confirmation_and_blocks_expired_writes_without_rolling_back() {
         let mut grant = Grant::default();
-        let enable = json!({"enabled":true,"confirmation":"customers"});
+        let enable =
+            json!({"enabled":true,"confirmation":"customers","purpose":"Correct an order"});
+        for invalid in [
+            Value::Null,
+            json!(" "),
+            json!("a\nb"),
+            json!("a".repeat(201)),
+            json!(123),
+        ] {
+            let mut denied = enable.clone();
+            denied["purpose"] = invalid;
+            for writable in [true, false] {
+                assert_eq!(
+                    grant
+                        .check("customers", "writable", &denied, writable)
+                        .unwrap_err(),
+                    "DB_PRODUCTION_CONFIRM"
+                );
+            }
+        }
+        grant
+            .check(
+                "customers",
+                "reveal",
+                &json!({"confirmation":"customers"}),
+                false,
+            )
+            .unwrap();
         assert_eq!(
             grant
                 .check("orders", "writable", &enable, false)

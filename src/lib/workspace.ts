@@ -1,5 +1,6 @@
 import { validDatabaseConfig, type DatabaseConfig } from "./database.ts";
 import { tx } from "./i18n.ts";
+import { validIssueUrl } from "./hosting.ts";
 import { isProjectColor, type ProjectColor } from "./project-colors.ts";
 import { validRedisConfig, type RedisConfig } from "./redis.ts";
 export interface SshOptions {
@@ -33,6 +34,7 @@ export interface SshConnection extends SshOptions {
 }
 export interface SshForward {
   id: string;
+  direction?: "local" | "remote";
   local_port: number;
   remote_host: string;
   remote_port: number;
@@ -58,18 +60,24 @@ export function validSshIpv6(host: string): boolean {
     return false;
   }
 }
+export function sshListener(rule: SshForward) {
+  return rule.direction === "remote" ? `remote:${rule.remote_port}` : `local:${rule.local_port}`;
+}
 export function validSshForward(value: unknown): value is SshForward {
   const rule = value as SshForward;
   return (
     !!rule &&
     Object.keys(rule).every((key) =>
-      ["id", "local_port", "remote_host", "remote_port"].includes(key),
+      ["id", "local_port", "remote_host", "remote_port", "direction"].includes(key),
     ) &&
     typeof rule.id === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rule.id) &&
     [rule.local_port, rule.remote_port].every(
       (port) => Number.isInteger(port) && port > 0 && port <= 65535,
     ) &&
+    (rule.direction === undefined ||
+      rule.direction === "local" ||
+      (rule.direction === "remote" && rule.remote_host === "127.0.0.1")) &&
     validSshHost(rule.remote_host) &&
     (!rule.remote_host.includes(":") || validSshIpv6(rule.remote_host)) &&
     !/[@\[\]]/.test(rule.remote_host)
@@ -164,6 +172,7 @@ export interface SessionConfig {
   name: string;
   shell: "default" | "cmd";
   agent?: string;
+  agentTerminal?: true;
   directory?: string;
   worktreeId?: string;
   pinned?: boolean;
@@ -474,6 +483,7 @@ export function readWorkspace(serialized: string | null): Workspace {
               "name",
               "shell",
               "agent",
+              "agentTerminal",
               "directory",
               "worktreeId",
               "pinned",
@@ -485,6 +495,8 @@ export function readWorkspace(serialized: string | null): Workspace {
         !text(session.name) ||
         !["default", "cmd"].includes(session.shell) ||
         (session.agent !== undefined && !/^[a-zA-Z0-9_-]{1,80}$/.test(session.agent)) ||
+        (session.agentTerminal !== undefined &&
+          (!session.agent || session.agentTerminal !== true)) ||
         (session.directory !== undefined && !text(session.directory)) ||
         (session.worktreeId !== undefined && !text(session.worktreeId)) ||
         (session.ssh !== undefined &&
@@ -495,10 +507,7 @@ export function readWorkspace(serialized: string | null): Workspace {
         throw new Error(tx("会话配置无效，原数据已保留。"));
       if (
         session.issue &&
-        (typeof session.issue.title !== "string" ||
-          !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(issues|pull)\/\d+$/.test(
-            session.issue.url,
-          ))
+        (typeof session.issue.title !== "string" || !validIssueUrl(session.issue.url))
       )
         throw new Error(tx("会话关联链接无效。"));
       return [
@@ -510,6 +519,7 @@ export function readWorkspace(serialized: string | null): Workspace {
           ...(session.ssh ? { ssh: session.ssh } : {}),
           ...(session.issue ? { issue: session.issue } : {}),
           ...(session.agent ? { agent: session.agent } : {}),
+          ...(session.agentTerminal ? { agentTerminal: true as const } : {}),
           ...(session.directory ? { directory: session.directory } : {}),
           ...(session.worktreeId ? { worktreeId: session.worktreeId } : {}),
         },
@@ -613,8 +623,7 @@ export function readWorkspace(serialized: string | null): Workspace {
             !connection.forwards.every(validSshForward) ||
             new Set(connection.forwards.map((rule: SshForward) => rule.id)).size !==
               connection.forwards.length ||
-            new Set(connection.forwards.map((rule: SshForward) => rule.local_port)).size !==
-              connection.forwards.length)) ||
+            new Set(connection.forwards.map(sshListener)).size !== connection.forwards.length)) ||
         !identifier(connection.id) ||
         !text(connection.name) ||
         !validSshHost(connection.host) ||

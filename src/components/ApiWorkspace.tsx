@@ -16,6 +16,7 @@ import {
   methods,
   missingVariables,
   prepareRequest,
+  localReplayTarget,
   readRequests,
   requestBodyEnabled,
   savedDraft,
@@ -24,11 +25,18 @@ import type { ImportedRequest } from "../lib/api-import";
 import type { OpenFile } from "../lib/file-document";
 import { ApiImport } from "./ApiImport";
 import { ToolbarIcon } from "./SidebarIcon";
+import { requestExport } from "../lib/api-export";
+import { useActions } from "./workbench/Common";
+import { useDesk, useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
+import { extractTrace, incident, redact } from "../lib/workbench/context";
 
 const savedKey = "ubench.api.favorites.v1";
 type Pane = "params" | "headers" | "body" | "auth" | "environment";
-type Drawer = "import" | "saved" | "history" | "save";
+type Drawer = "import" | "saved" | "history" | "save" | "export";
 type Tab = {
+  responded?: number;
+  replay?: { target: string; timeout: number };
+  sourceDirectory?: string;
   id: number;
   draft: ApiDraft;
   response?: ApiResponse;
@@ -158,7 +166,89 @@ function Fields({
   );
 }
 
-function Response({ response, busy }: { response?: ApiResponse; busy: boolean }) {
+function ApiExport({ tab, tabs }: { tab: Tab; tabs: Tab[] }) {
+  const { host } = useDesk();
+  const { copy, exportFile } = useActions();
+  const [mode, setMode] = useState<"curl" | "http" | "all" | "response">("curl");
+  const labels = {
+    curl: host.windows ? "cURL (PowerShell)" : "cURL",
+    http: tx("当前请求 .http"),
+    all: tx("全部标签 .http"),
+    response: tx("响应原文"),
+  };
+  const { text, error } = useMemo(() => {
+    if (mode === "response") return { text: !tab.response?.binary ? tab.response?.body : "" };
+    try {
+      return {
+        text: requestExport(
+          mode === "all" ? tabs.filter((t) => t.draft.url.trim()) : [tab],
+          mode === "curl" ? "curl" : "http",
+          host.windows,
+        ),
+      };
+    } catch (err) {
+      return { text: "", error: apiError(err) };
+    }
+  }, [mode, tab, tabs, host.windows]);
+  return (
+    <div className="api-import api-export">
+      <div className="flow-tabs">
+        {(["curl", "http", "all", "response"] as const).map((id) => (
+          <button
+            key={id}
+            aria-pressed={mode === id}
+            onClick={() => setMode(id)}
+            disabled={
+              id === "response" && (!tab.response || tab.response.binary || !tab.response.body)
+            }
+          >
+            {labels[id]}
+          </button>
+        ))}
+      </div>
+      <small>
+        {mode === "response"
+          ? tx("仅导出已接收的响应正文，内容未脱敏。请核对下方预览。")
+          : tx(
+              "导出请求模板，不包含环境值、认证令牌和上传文件。请核对预览中的私密信息并补全变量。",
+            )}
+      </small>
+      {mode === "response" && tab.response?.truncated && (
+        <small role="status">{tx("响应超过 2 MiB，仅显示开头部分。")}</small>
+      )}
+      {error && (
+        <div role="alert" className="flow-error">
+          {error}
+        </div>
+      )}
+      <textarea readOnly value={text ?? ""} aria-label={tx("导出预览")} spellCheck={false} />
+      <div className="flow-line">
+        <button disabled={!text} onClick={() => text && void copy(text)}>
+          {tx("复制")}
+        </button>
+        {mode !== "curl" && (
+          <button
+            className="flow-primary"
+            disabled={!text}
+            onClick={() => text && void exportFile(mode === "response" ? "response" : "http", text)}
+          >
+            {tx("导出文件")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Response({
+  response,
+  busy,
+  actions,
+}: {
+  response?: ApiResponse;
+  busy: boolean;
+  actions?: import("react").ReactNode;
+}) {
   const [view, setView] = useState<"pretty" | "raw" | "headers">("pretty");
   const [copy, setCopy] = useState("");
   const text = useMemo(() => {
@@ -199,6 +289,7 @@ function Response({ response, busy }: { response?: ApiResponse; busy: boolean })
         ) : (
           <b>{tx("响应")}</b>
         )}
+        {actions}
       </div>
       {response ? (
         <>
@@ -308,6 +399,7 @@ export function ApiWorkspace({
   };
   const drawers: Record<Drawer, string> = {
     import: tx("导入请求"),
+    export: tx("导出请求"),
     saved: tx("我的收藏"),
     history: tx("请求历史"),
     save: tx("收藏请求"),
@@ -320,7 +412,12 @@ export function ApiWorkspace({
     setTabs((old) => old.map((t) => (t.id === current ? { ...t, ...update } : t)));
   }
   function change(update: Partial<ApiDraft>) {
-    patch({ draft: { ...draft, ...update }, error: undefined, response: undefined });
+    patch({
+      draft: { ...draft, ...update },
+      error: undefined,
+      response: undefined,
+      replay: undefined,
+    });
   }
   function environment(update: Partial<ApiEnvironment>) {
     if (!env) return;
@@ -402,7 +499,7 @@ export function ApiWorkspace({
       return false;
     }
   }
-  async function execute() {
+  async function execute(replayTarget?: string, trackId?: (id: string) => void) {
     if (inFlight.current || !draft.url.trim()) return;
     if (!env) {
       environmentRef.current?.focus();
@@ -421,17 +518,39 @@ export function ApiWorkspace({
       patch({ error: apiError(error) });
       return;
     }
+    const local = localReplayTarget(request);
+    if (
+      replayTarget &&
+      (replayTarget !== local ||
+        tab.replay?.target !== local ||
+        tab.replay?.timeout !== request.timeout)
+    )
+      return;
     const id = crypto.randomUUID();
+    trackId?.(id);
     setBusy(id);
     inFlight.current = id;
-    patch({ error: undefined, response: undefined });
+    patch({ error: undefined, response: undefined, replay: undefined });
     let status: number | undefined;
+    const finish = (result: Pick<Tab, "response" | "error">) => {
+      const next: Partial<Tab> = {
+        ...result,
+        replay: local ? { target: local, timeout: request.timeout } : undefined,
+        responded: Date.now(),
+        sourceDirectory: directory,
+      };
+      patch(next);
+      if (replayTarget) return snapshot({ ...tab, ...next });
+    };
     try {
-      const response = await invoke<ApiResponse>("api_send", { id, request });
+      const response = await invoke<ApiResponse>("api_send", {
+        id,
+        request: replayTarget ? { ...request, localReplay: true } : request,
+      });
       status = response.status;
-      patch({ response });
+      return finish({ response, error: undefined });
     } catch (e) {
-      patch({ error: apiError(e) });
+      return finish({ error: apiError(e), response: undefined });
     } finally {
       const snap = savedDraft(draft);
       setHistory((prev) => {
@@ -459,6 +578,99 @@ export function ApiWorkspace({
   }
   const fail = (error: string) => patch({ error });
   const library = drawer === "history" ? history : saved.items;
+  const desk = useOptionalDesk();
+  const snapshot = (source: Tab = tab) => {
+    const response = source.response;
+    const body = response?.binary ? "" : (response?.body ?? source.error ?? "").slice(0, 20000);
+    const trace = extractTrace(
+      [
+        ...(response?.headers ?? [])
+          .filter(([k]) => /trace|correlation|request-id/i.test(k))
+          .map((pair) => pair.join(": ")),
+        body,
+      ].join("\n"),
+    );
+    const title = redact(draft.method + " " + savedDraft(draft).url.split("?")[0]);
+    return incident({
+      request: tab.id,
+      page: "api",
+      title,
+      trace,
+      at: source.responded ?? Date.now(),
+      duration: response?.elapsedMs,
+      status: response?.status,
+      body: response
+        ? [
+            response.status + " " + response.reason + " · " + response.elapsedMs + " ms",
+            redact(body),
+          ].join("\n")
+        : body,
+    });
+  };
+  const foreignResult = !!tab.responded && tab.sourceDirectory !== directory;
+  const attachment = () => {
+    const { title, body } = snapshot();
+    return { title, page: "api" as const, text: foreignResult ? "" : body };
+  };
+  useResource(
+    "api",
+    !!desk && !!draft.url.trim() && (!tab.responded || tab.sourceDirectory === directory),
+    {
+      attachment,
+      incident: () => snapshot(),
+      localReplay: (original) => {
+        if (
+          !env ||
+          busy ||
+          !tab.replay ||
+          !tab.responded ||
+          original.request !== tab.id ||
+          original.at !== tab.responded ||
+          original.page !== "api" ||
+          tab.sourceDirectory !== directory
+        )
+          return;
+        try {
+          const prepared = prepareRequest(draft, env, directory);
+          const title = localReplayTarget(prepared);
+          if (
+            !title ||
+            title !== tab.replay.target ||
+            prepared.timeout !== tab.replay.timeout ||
+            redact(title) !== title
+          )
+            return;
+          let ticket: string | undefined;
+          return {
+            title,
+            timeout: prepared.timeout,
+            execute: () =>
+              execute(title, (id) => {
+                ticket = id;
+              }),
+            cancel: async () => {
+              if (ticket && ticket === inFlight.current) await invoke("api_cancel", { id: ticket });
+            },
+          };
+        } catch {
+          return;
+        }
+      },
+      reopen: (id) => {
+        if (!tabs.some((t) => t.id === id && t.sourceDirectory === directory)) return false;
+        setCurrent(id);
+        setDrawer(undefined);
+        return true;
+      },
+      detail: () => ({
+        method: draft.method,
+        status: tab.response?.status,
+        elapsedMs: tab.response?.elapsedMs,
+        bytes: tab.response?.size,
+        trace: snapshot().trace,
+      }),
+    },
+  );
   return (
     <section
       className="api-workbench"
@@ -484,16 +696,29 @@ export function ApiWorkspace({
           <ToolbarIcon name="plus" />
           {tx("新建请求")}
         </button>
-        {(["import", "saved", "history"] as const).map((key) => (
-          <button
-            key={key}
-            disabled={!!busy}
-            aria-pressed={drawer === key}
-            onClick={() => menu(key)}
-          >
-            {drawers[key]}
-          </button>
-        ))}
+        {(["import", "saved", "history", "export"] as const).map((key) =>
+          key === "export" && !desk ? null : (
+            <button
+              key={key}
+              disabled={!!busy}
+              aria-pressed={drawer === key}
+              onClick={() => menu(key)}
+            >
+              {drawers[key]}
+            </button>
+          ),
+        )}
+        <Assist
+          title={tx("生成测试用例")}
+          disabled={!draft.url.trim() || !!busy}
+          request={() => ({
+            title: tx("生成测试用例"),
+            instruction: tx(
+              "根据接口方法、路径和响应生成成功、失败和边界测试。给出可执行的断言示例，不调用接口。",
+            ),
+            source: attachment(),
+          })}
+        />
         <select
           ref={environmentRef}
           className="push-end"
@@ -604,6 +829,8 @@ export function ApiWorkspace({
           </div>
           {drawer === "import" ? (
             <ApiImport directory={directory} file={file} open={open} />
+          ) : drawer === "export" && desk ? (
+            <ApiExport key={current} tab={tab} tabs={tabs} />
           ) : saved.error && drawer !== "history" ? (
             <div role="alert" className="flow-error">
               {saved.error}
@@ -962,7 +1189,33 @@ export function ApiWorkspace({
                 <small>{tx("不自动跟随重定向")}</small>
               </div>
             </fieldset>
-            <Response response={tab.response} busy={!!busy} />
+            <Response
+              response={tab.response}
+              busy={!!busy}
+              actions={
+                desk &&
+                (tab.response || tab.error) &&
+                (foreignResult ? (
+                  <small>{tx("响应来自其他项目，请在当前项目重新发送后再排障。")}</small>
+                ) : (
+                  <>
+                    <button
+                      className="push-end"
+                      onClick={() => {
+                        const item = snapshot();
+                        desk.resources.get("logs")?.trace?.(item.trace);
+                        desk.go("logs");
+                      }}
+                    >
+                      {tx("关联日志")}
+                    </button>
+                    <button className="wb-assist" onClick={() => desk.diagnose(snapshot())}>
+                      {tx("AI 排障")}
+                    </button>
+                  </>
+                ))
+              }
+            />
           </div>
         </>
       )}

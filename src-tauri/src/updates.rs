@@ -98,13 +98,25 @@ fn verify_file(
     version: &str,
     config: &tauri_plugin_updater::Config,
 ) -> Result<()> {
+    verify_file_with(path, signature, version, config, |_| {})
+}
+
+// Inspect exactly the bytes passed to the signature verifier. Use the result only after verification succeeds.
+// 仅处理交给验签器的同一批数据，验签成功后才能使用结果。
+pub(crate) fn verify_file_with(
+    path: &Path,
+    signature: &str,
+    version: &str,
+    config: &tauri_plugin_updater::Config,
+    mut inspect: impl FnMut(&[u8]),
+) -> Result<()> {
     let (key, signed) = signature_parts(signature, config)?;
     let mut verifier = match key.verify_stream(&signed) {
         Ok(verifier) => verifier,
         // Older unprehashed signatures still use the updater's compatible byte verifier.
         // 较早的非预哈希签名仍使用更新器兼容的整包字节验证。
         Err(minisign_verify::Error::UnsupportedLegacyMode) => {
-            return read_verified(path, signature, version, config).map(|_| ())
+            return read_verified(path, signature, version, config).map(|bytes| inspect(&bytes))
         }
         Err(error) => return Err(error.into()),
     };
@@ -121,6 +133,7 @@ fn verify_file(
             anyhow::bail!("DOWNLOAD_RESPONSE");
         }
         verifier.update(&buffer[..count]);
+        inspect(&buffer[..count]);
     }
     verifier.finalize()?;
     verify_version(&signed, version, config.require_signed_version)
@@ -430,6 +443,12 @@ mod tests {
         let path = directory.path().join("cached-update");
         std::fs::write(&path, bytes).unwrap();
         assert!(verify_file(&path, signature, "1.2.3", &config).is_ok());
+        let mut observed = Vec::new();
+        verify_file_with(&path, signature, "1.2.3", &config, |chunk| {
+            observed.extend_from_slice(chunk)
+        })
+        .unwrap();
+        assert_eq!(observed, bytes);
         assert_eq!(
             read_verified(&path, signature, "1.2.3", &config).unwrap(),
             bytes

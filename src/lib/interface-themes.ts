@@ -21,6 +21,31 @@ const skyPalette = {
 
 export const interfaceThemes = [
   {
+    id: "workbench",
+    name: "工作台",
+    description: "蓝灰底色，蓝色导航与紫色任务标记。",
+    dark: {
+      canvas: "#101116",
+      sidebar: "#16181e",
+      surface: "#1c1e27",
+      hover: "#252835",
+      border: "#2a2d37",
+      text: "#edf0f8",
+      muted: "#b0b7ca",
+      accent: "#78c6ff",
+    },
+    light: {
+      canvas: "#f6f7fa",
+      sidebar: "#f0f2f8",
+      surface: "#ffffff",
+      hover: "#e6eaf4",
+      border: "#d8ddea",
+      text: "#242838",
+      muted: "#454e65",
+      accent: "#205f97",
+    },
+  },
+  {
     id: "black",
     name: "暗黑",
     description: "纯黑与银灰，简洁沉浸。",

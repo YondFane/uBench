@@ -2,7 +2,7 @@ import { useState } from "react";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { sshError } from "../lib/file-target";
-import { validSshForward, type SshForward } from "../lib/workspace";
+import { sshListener, validSshForward, type SshForward } from "../lib/workspace";
 import type { SshTunnelStatus } from "../lib/ssh";
 
 export function SshTunnels({
@@ -21,6 +21,8 @@ export function SshTunnels({
   error?: string;
 }) {
   useUiLanguage();
+  const [remote, setRemote] = useState(false);
+  const [confirm, setConfirm] = useState<SshForward>();
   const [localPort, setLocalPort] = useState("");
   const [remoteHost, setRemoteHost] = useState("127.0.0.1");
   const [remotePort, setRemotePort] = useState("");
@@ -40,28 +42,42 @@ export function SshTunnels({
   }
   return (
     <section className="ssh-tunnels" aria-label={tx("端口转发")}>
-      <h3>{tx("本地端口转发")}</h3>
+      <h3>{tx("端口转发")}</h3>
       <p className="muted">
-        {tx(
-          "仅监听 127.0.0.1，远端地址由 SSH 服务器访问。手动启动，退出应用时停止；本地监听不代表远端服务可用。",
-        )}
+        {remote
+          ? tx(
+              "请求 SSH 服务器仅监听 127.0.0.1，转到此设备的本地服务。实际监听范围受服务器 GatewayPorts 设置影响。",
+            )
+          : tx(
+              "仅监听 127.0.0.1，远端地址由 SSH 服务器访问。手动启动，退出应用时停止；本地监听不代表远端服务可用。",
+            )}
       </p>
       <div className="ssh-forward-list">
         {rules.map((rule) => {
+          const reverse = rule.direction === "remote";
           const status = statuses.find((item) => item.id === rule.id);
           const active = status?.state === "running" || status?.state === "starting";
           return (
             <div className="ssh-forward" key={rule.id}>
+              <b>{reverse ? tx("远端转发") : tx("本地转发")}</b>
               <code>
-                127.0.0.1:{rule.local_port} →{" "}
-                {rule.remote_host.includes(":") ? `[${rule.remote_host}]` : rule.remote_host}:
-                {rule.remote_port}
+                {reverse ? (
+                  `127.0.0.1:${rule.remote_port} → 127.0.0.1:${rule.local_port}`
+                ) : (
+                  <>
+                    127.0.0.1:{rule.local_port} →{" "}
+                    {rule.remote_host.includes(":") ? `[${rule.remote_host}]` : rule.remote_host}:
+                    {rule.remote_port}
+                  </>
+                )}
               </code>
               <span role="status">
                 {status?.state === "starting"
                   ? tx("正在启动转发…")
                   : status?.state === "running"
-                    ? tx("本地端口正在监听")
+                    ? reverse
+                      ? tx("远端转发已确认")
+                      : tx("本地端口正在监听")
                     : status?.state === "error"
                       ? tx("转发失败")
                       : tx("已停止")}
@@ -69,7 +85,14 @@ export function SshTunnels({
               <div className="ssh-forward-actions">
                 <button
                   disabled={pending.includes(rule.id) || !!listError}
-                  onClick={() => void change(rule.id, () => (active ? stop(rule.id) : start(rule)))}
+                  onClick={() => {
+                    if (reverse && !active) {
+                      setConfirm(rule);
+                      return;
+                    }
+                    setConfirm(undefined);
+                    void change(rule.id, () => (active ? stop(rule.id) : start(rule)));
+                  }}
                 >
                   {active ? tx("停止转发") : tx("启动转发")}
                 </button>
@@ -84,6 +107,26 @@ export function SshTunnels({
                   {tx("移除转发")}
                 </button>
               </div>
+              {reverse && !active && confirm === rule && (
+                <div role="alert" className="ssh-forward-confirm">
+                  <span>
+                    {tx(
+                      "远端用户将可以访问本机端口 {port}。服务器可能扩大监听范围，请确认服务器配置和访问权限。",
+                      { port: rule.local_port },
+                    )}
+                  </span>
+                  <button onClick={() => setConfirm(undefined)}>{tx("取消")}</button>
+                  <button
+                    disabled={pending.includes(rule.id) || !!listError}
+                    onClick={() => {
+                      setConfirm(undefined);
+                      void change(rule.id, () => start(rule));
+                    }}
+                  >
+                    {tx("确认远端转发")}
+                  </button>
+                </div>
+              )}
               {status?.error && <p role="alert">{sshError(status.error)}</p>}
             </div>
           );
@@ -93,18 +136,23 @@ export function SshTunnels({
         className="ssh-forward-form"
         onSubmit={(event) => {
           event.preventDefault();
-          const rule = {
+          const rule: SshForward = {
+            direction: remote ? "remote" : "local",
             id: crypto.randomUUID(),
             local_port: Number(localPort),
-            remote_host: remoteHost.trim(),
+            remote_host: remote ? "127.0.0.1" : remoteHost.trim(),
             remote_port: Number(remotePort),
           };
           if (
             !validSshForward(rule) ||
             rules.length >= 16 ||
-            rules.some((item) => item.local_port === rule.local_port)
+            rules.some((item) => sshListener(item) === sshListener(rule))
           ) {
-            setError(tx("端口转发配置无效或本地端口重复。每个连接最多 16 条规则。"));
+            setError(
+              remote
+                ? tx("端口转发配置无效或远端监听端口重复。每个连接最多 16 条规则。")
+                : tx("端口转发配置无效或本地端口重复。每个连接最多 16 条规则。"),
+            );
             return;
           }
           if (save([...rules, rule])) {
@@ -115,7 +163,21 @@ export function SshTunnels({
         }}
       >
         <label>
-          {tx("本地端口")}
+          {tx("转发方向")}
+          <select
+            value={remote ? "remote" : "local"}
+            onChange={(e) => {
+              setRemote(e.target.value === "remote");
+              setError("");
+              setConfirm(undefined);
+            }}
+          >
+            <option value="local">{tx("本地转发")}</option>
+            <option value="remote">{tx("远端转发")}</option>
+          </select>
+        </label>
+        <label>
+          {remote ? tx("本地目标端口") : tx("本地端口")}
           <input
             required
             type="number"
@@ -130,12 +192,13 @@ export function SshTunnels({
           <input
             required
             maxLength={255}
-            value={remoteHost}
+            disabled={remote}
+            value={remote ? "127.0.0.1" : remoteHost}
             onChange={(event) => setRemoteHost(event.target.value)}
           />
         </label>
         <label>
-          {tx("远端端口")}
+          {remote ? tx("远端监听端口") : tx("远端端口")}
           <input
             required
             type="number"

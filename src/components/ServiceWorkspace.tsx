@@ -1,8 +1,10 @@
+import { keyOf } from "../lib/log-center";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { displayLocalPath } from "../lib/file-target";
-import { projectRunRootKey } from "../lib/useProjectRunSummary";
+import { Assist, useResource } from "./workbench/Bridge";
+import { projectRunRootKey, relativeRunDirectory } from "../lib/useProjectRunSummary";
 import type { JavaTask } from "../lib/java-build";
 import { runLabel } from "../lib/run-tabs";
 import type { Workspace } from "../lib/workspace";
@@ -30,6 +32,7 @@ import {
   type ServiceLibrary,
 } from "../lib/service-runtime";
 import { ToolbarIcon } from "./SidebarIcon";
+import { ServiceMonitor, type StageEntry } from "./ServiceMonitor";
 import { ServiceEditor } from "./ServiceEditor";
 
 type Props = {
@@ -38,8 +41,9 @@ type Props = {
   workspace: Workspace | null;
   library: ServiceLibrary;
   runTasks: ReturnType<typeof useRunTasks>;
-  logs: (groupId?: string) => void;
+  logs: (groupId?: string, service?: string) => void;
   configure: (s: Service) => void;
+  openUrl: (url: string) => void;
 };
 type Overrides = Record<string, Partial<Record<RunProfile, string>>>;
 
@@ -77,6 +81,7 @@ export function ServiceWorkspace({
   library,
   runTasks,
   logs,
+  openUrl,
   configure,
 }: Props) {
   const { snapshot: book } = library;
@@ -88,6 +93,13 @@ export function ServiceWorkspace({
   const [profiles, setProfiles] = useState<Overrides>({});
   const savedProfiles = useRef<Overrides>({});
   const [phases, setPhases] = useState<Record<string, Phase>>({});
+  const [overview, setOverview] = useState(!!book.groups[0]?.services.length);
+  const [history, setHistory] = useState<StageEntry[]>([]);
+  const stage = (s: Service, phase: Phase) => {
+    setPhases((old) => ({ ...old, [s.id]: phase }));
+    const entry = { at: Date.now(), service: s.name, phase };
+    setHistory((old) => [...old.slice(-79), entry]);
+  };
   const [busy, setBusy] = useState<Action | "adding">();
   const [confirm, setConfirm] = useState<"force" | "delete">();
   const [error, setError] = useState("");
@@ -106,6 +118,26 @@ export function ServiceWorkspace({
   const taskFor = (s: Service) => ownedTask(s, runTasks.tasks, book.bindings);
   const running = group.services.filter((s) => taskFor(s)?.running).length;
   const locked = !!busy || running > 0 || !runTasks.ready;
+  const detail = () => ({
+    strategy: group.strategy ?? "sequential",
+    services: group.services
+      .filter((s) => directory && relativeRunDirectory(directory, s.directory) !== null)
+      .map((s) => ({
+        name: s.name,
+        port: s.port,
+        language: s.language,
+        running: !!taskFor(s)?.running,
+        dependsOn: s.dependsOn.map(
+          (id) => group.services.find((service) => service.id === id)?.name,
+        ),
+      })),
+  });
+  const attachment = () => ({
+    page: "services" as const,
+    title: group.name,
+    text: JSON.stringify(detail()),
+  });
+  useResource("services", !!directory && group.services.length > 0, { attachment, detail });
   const variables = Object.fromEntries(
     group.services.map((s) => [s.id, profiles[overrideKey(s)]?.[profile] ?? ""]),
   );
@@ -135,10 +167,13 @@ export function ServiceWorkspace({
   function edit(next: ServiceGroup) {
     clear();
     setGroup(next);
+    setOverview(false);
+    setHistory([]);
     setPhases({});
   }
-  function select(next: ServiceGroup) {
+  function select(next: ServiceGroup, monitor = !!next.services.length) {
     edit(next);
+    setOverview(monitor);
     setProfiles(savedProfiles.current);
     setMember(next.services[0]?.id);
   }
@@ -204,6 +239,22 @@ export function ServiceWorkspace({
       setError(serviceError(e));
     }
   }
+  async function stopMember(service: Service) {
+    const task = taskFor(service);
+    if (!task?.running || busy || controller.current) return;
+    clear();
+    setBusy("stop");
+    stage(service, "stopping");
+    try {
+      await tStop(task, false);
+    } catch (reason) {
+      stage(service, "failed");
+      setError(serviceError(reason));
+    } finally {
+      setBusy(undefined);
+      runTasks.refresh();
+    }
+  }
   async function execute(action: Action) {
     if (controller.current || !!busy) return;
     clear();
@@ -211,6 +262,7 @@ export function ServiceWorkspace({
     const abort = new AbortController();
     controller.current = abort;
     setBusy(action);
+    setOverview(true);
     setPhases({});
     try {
       await runServiceGroup(
@@ -223,7 +275,7 @@ export function ServiceWorkspace({
           stop: tStop,
           now: () => performance.now(),
           wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-          phase: (s, phase) => setPhases((old) => ({ ...old, [s.id]: phase })),
+          phase: stage,
           link: (s, t) => {
             library.link(s, t);
             runTasks.refresh();
@@ -251,6 +303,15 @@ export function ServiceWorkspace({
   return (
     <section hidden={!active} className="service-workbench" aria-label={tx("服务组")}>
       <div className="flow-line service-tools">
+        <Assist
+          title={tx("分析编排")}
+          disabled={!group.services.length || !!busy}
+          request={() => ({
+            title: tx("分析编排"),
+            instruction: tx("核对服务依赖、端口冲突和启动顺序。不要执行命令。"),
+            source: attachment(),
+          })}
+        />
         <select
           value={group.id}
           disabled={!!busy || dirty}
@@ -271,14 +332,20 @@ export function ServiceWorkspace({
           <ToolbarIcon name="plus" />
           {tx("新建组")}
         </button>
-        <button disabled={!!busy || dirty || !saved} onClick={() => select(cloneGroup(group))}>
+        <button
+          disabled={!!busy || dirty || !saved}
+          onClick={() => select(cloneGroup(group), false)}
+        >
           {tx("复制组")}
         </button>
         <button className="primary" disabled={locked || !dirty} onClick={() => save()}>
           {tx("保存")}
         </button>
         {dirty ? (
-          <button disabled={!!busy} onClick={() => select(saved ?? book.groups[0] ?? newGroup())}>
+          <button
+            disabled={!!busy}
+            onClick={() => select(saved ?? book.groups[0] ?? newGroup(), false)}
+          >
             {tx("放弃更改")}
           </button>
         ) : (
@@ -286,7 +353,14 @@ export function ServiceWorkspace({
             {tx("删除组")}
           </button>
         )}
-        <button className="push-end" onClick={() => logs(saved?.id)}>
+        <button
+          className="push-end"
+          disabled={!group.services.length || !!busy}
+          onClick={() => setOverview((v) => !v)}
+        >
+          {overview ? tx("编辑编排") : tx("服务状态")}
+        </button>
+        <button onClick={() => logs(saved?.id)}>
           <ToolbarIcon name="logs" />
           {tx("聚合日志")}
         </button>
@@ -309,6 +383,17 @@ export function ServiceWorkspace({
         >
           <option value="development">{tx("开发环境")}</option>
           <option value="test">{tx("测试环境")}</option>
+        </select>
+        <select
+          aria-label={tx("启动策略")}
+          disabled={locked}
+          value={group.strategy ?? "sequential"}
+          onChange={(e) =>
+            edit({ ...group, strategy: e.target.value === "parallel" ? "parallel" : "sequential" })
+          }
+        >
+          <option value="sequential">{tx("依次启动")}</option>
+          <option value="parallel">{tx("并行启动")}</option>
         </select>
         <small>{tx("{p0}/{p1} 运行中", { p0: running, p1: group.services.length })}</small>
         {busy && busy !== "adding" ? (
@@ -393,7 +478,11 @@ export function ServiceWorkspace({
               {tx("添加服务")}
             </button>
           </div>
-          <small>{tx("按列表顺序启动，优先满足依赖。停止时顺序相反。")}</small>
+          <small>
+            {group.strategy === "parallel"
+              ? tx("依赖就绪后每批最多并行启动 4 个服务，失败后停止后续批次。")
+              : tx("按列表顺序启动，优先满足依赖。停止时顺序相反。")}
+          </small>
           <div className="service-rows">
             {!selected && (
               <div className="flow-empty">
@@ -445,13 +534,37 @@ export function ServiceWorkspace({
               >
                 {tx("下移")}
               </button>
+              <button
+                disabled={!saved || !book.bindings[selected.id] || !taskFor(selected)}
+                title={tx("此服务日志")}
+                aria-label={tx("此服务日志")}
+                onClick={() => logs(saved?.id, keyOf(book.bindings[selected.id]))}
+              >
+                <ToolbarIcon name="logs" />
+              </button>
               <button className="push-end" disabled={locked} onClick={remove}>
                 {tx("移除服务")}
               </button>
             </div>
           )}
         </section>
-        {selected ? (
+        {selected && overview ? (
+          <ServiceMonitor
+            key={group.id}
+            openUrl={openUrl}
+            group={group}
+            active={active}
+            busy={!!busy || !runTasks.ready}
+            current={taskFor}
+            selected={selected.id}
+            select={setMember}
+            status={(s) => choice(phases[s.id], taskFor(s), !!busy)}
+            label={(phase) => choice(phase, undefined, true).label}
+            history={history}
+            logs={(s) => logs(saved?.id, keyOf(book.bindings[s.id]))}
+            stop={(s) => void stopMember(s)}
+          />
+        ) : selected ? (
           <ServiceEditor
             key={selected.id}
             services={group.services}

@@ -398,6 +398,8 @@ test("service draft variables stay with their profile and target, and a failed r
       assert.match(get(".service-workbench .flow-error").textContent, /Shop API.*启动入口无效/);
       assert.match(get(".service-list").textContent, /仍在运行/);
       await click(controls, "停止");
+      assert.ok(get(".service-monitor"));
+      await click(".service-tools", "编辑编排");
       await pick(profile, "test");
       assert.equal(get(variables).value, "SAMPLE_OWNER=test-A");
       await pick(profile, "development");

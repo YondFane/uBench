@@ -49,6 +49,8 @@ function fitDialog(bounds: DialogBounds, resizing = false): DialogBounds {
   };
 }
 
+import { Assist } from "./workbench/Bridge";
+import { sensitivePath } from "../lib/workbench/context";
 type Snippet = { text: string; range: [number, number] | null };
 type Hit = Snippet & { path: string; line: number };
 type PreviewLine = Snippet & { line: number };
@@ -643,6 +645,23 @@ export function ProjectSearchDialog({
       >
         <h2 id={title}>{tx("项目搜索")}</h2>
         <span title={displayLocalPath(directory)}>{label}</span>
+        <Assist
+          title={tx("AI 分析结果")}
+          disabled={!hits.length}
+          request={() => ({
+            title: tx("分析搜索结果"),
+            instruction: tx("根据搜索命中梳理调用关系、影响范围和进一步需要核查的文件。"),
+            source: {
+              page: "search",
+              title: query,
+              text: hits
+                .filter((h) => !sensitivePath(h.path))
+                .slice(0, 100)
+                .map((h) => h.path + ":" + h.line + "  " + h.text)
+                .join("\n"),
+            },
+          })}
+        />
         <label className="project-search-scope">
           {tx("搜索范围")}
           <select

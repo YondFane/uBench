@@ -20,7 +20,9 @@ export function BranchSelector({
   onBusyChange,
   onPreview,
   previewOpen,
+  onCurrent,
 }: {
+  onCurrent?: (directory: string, current: string) => void;
   onPreview?: () => void;
   previewOpen?: boolean;
   directory: string;
@@ -48,6 +50,9 @@ export function BranchSelector({
   const revision = useRef(0);
   const remoteRequest = useRef(0);
 
+  useEffect(() => {
+    onCurrent?.(directory, branches?.current ?? "");
+  }, [branches?.current, directory, onCurrent]);
   async function readBranches() {
     const request = revision.current;
     const next = await invoke<Branches>("git_branches", { directory });

@@ -1,5 +1,9 @@
-export function autoCloseAgent(agent: string | undefined, code: number | null) {
-  return !!agent && code === 0;
+export function autoCloseAgent(
+  agent: string | undefined,
+  code: number | null,
+  keepTerminal = false,
+) {
+  return !keepTerminal && !!agent && code === 0;
 }
 
 export async function closeAttachedSession(

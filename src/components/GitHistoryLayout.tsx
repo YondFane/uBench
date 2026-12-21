@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { tx } from "../lib/i18n";
+import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
 
 type Widths = [number, number, number];
 type Boundary = 0 | 1;
@@ -31,6 +32,8 @@ export function GitHistoryLayout({
     x: number;
     widths: Widths;
     previous: Widths;
+    guide?: HTMLDivElement;
+    width: number;
   } | null>(null);
 
   function measure(): Widths {
@@ -38,8 +41,13 @@ export function GitHistoryLayout({
       (index) => columns.current[index]?.getBoundingClientRect().width ?? 0,
     ) as Widths;
   }
-  function resize(boundary: Boundary, start: Widths, change: number) {
-    const width = layout.current?.getBoundingClientRect().width ?? 0;
+  function resize(
+    boundary: Boundary,
+    start: Widths,
+    change: number,
+    width = layout.current?.getBoundingClientRect().width ?? 0,
+    guide?: HTMLDivElement,
+  ) {
     if (!width) return;
     const minimum = (index: number) =>
       Math.min(minimums[index][0], (width * minimums[index][1]) / 100);
@@ -48,6 +56,10 @@ export function GitHistoryLayout({
       minimum(boundary) - start[boundary],
       Math.min(change, start[after] - minimum(after)),
     );
+    if (guide) {
+      guide.style.transform = `translate3d(${delta}px,0,0)`;
+      return;
+    }
     const next: Widths = [...start];
     next[boundary] += delta;
     next[after] -= delta;
@@ -57,6 +69,7 @@ export function GitHistoryLayout({
     function finish(pointer: number, cancel: boolean, x = 0) {
       const start = drag.current;
       if (start?.boundary !== boundary || start.pointer !== pointer) return;
+      start.guide?.style.removeProperty("transform");
       drag.current = null;
       setDragging(null);
       if (cancel) setWidths(start.previous);
@@ -78,21 +91,24 @@ export function GitHistoryLayout({
         onPointerDown={(event) => {
           if (event.button !== 0 || drag.current) return;
           event.preventDefault();
-          event.currentTarget.focus();
-          event.currentTarget.setPointerCapture(event.pointerId);
+          capturePanel(event.currentTarget, event.nativeEvent);
           drag.current = {
             boundary,
             pointer: event.pointerId,
             x: event.clientX,
             widths: measure(),
             previous: widths,
+            width: layout.current?.getBoundingClientRect().width ?? 0,
+            guide: needsPanelGuide(event.currentTarget.closest(".app-shell"))
+              ? event.currentTarget
+              : undefined,
           };
           setDragging(boundary);
         }}
         onPointerMove={(event) => {
           const start = drag.current;
           if (start?.boundary === boundary && start.pointer === event.pointerId)
-            resize(boundary, start.widths, event.clientX - start.x);
+            resize(boundary, start.widths, event.clientX - start.x, start.width, start.guide);
         }}
         onPointerUp={(event) => finish(event.pointerId, false, event.clientX)}
         onPointerCancel={(event) => finish(event.pointerId, true)}

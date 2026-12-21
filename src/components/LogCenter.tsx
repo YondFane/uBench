@@ -27,6 +27,10 @@ import {
 } from "../lib/log-center";
 import { ToolbarIcon } from "./SidebarIcon";
 
+import { useOptionalDesk, useResource } from "./workbench/Bridge";
+import { relativeRunDirectory } from "../lib/useProjectRunSummary";
+import { extractTrace, incident, matchesTrace, redact } from "../lib/workbench/context";
+import type { LogSample } from "../lib/workbench/types";
 function logError(e: unknown) {
   switch (String(e)) {
     case "SERVICE_EXPORT_LIMIT":
@@ -61,7 +65,7 @@ type Props = {
   workspace: Workspace | null;
   runTasks: ReturnType<typeof useRunTasks>;
   book: ServiceBook;
-  filter?: { group?: string };
+  filter?: { group?: string; service?: string; trace?: string };
   source: (root: string, path: string, line: number) => void;
   openUrl: (url: string) => void;
 };
@@ -108,7 +112,15 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
     () => (foreign ? logSources(runTasks.tasks, workspace, book, foreign) : []),
     [runTasks.tasks, workspace, book, foreign],
   );
-  const viewFilter = useDeferredValue(filters);
+  // Never render or share the previous service's rows under a new service label.
+  // 切换服务或分组时立即收窄范围，避免在新标题下显示或分享原服务日志。
+  const deferred = useDeferredValue(filters);
+  const viewFilter =
+    filters.group !== deferred.group ||
+    filters.service !== deferred.service ||
+    filters.trace !== deferred.trace
+      ? filters
+      : deferred;
   const visible = useMemo(
     () => filterLines(stars ? pinned : lines, viewFilter),
     [lines, pinned, stars, viewFilter],
@@ -128,9 +140,14 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
     setSelected(undefined);
     setFollow(true);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (filter) {
-      change({ ...blankFilter, group: filter.group ?? "" });
+      change({
+        ...blankFilter,
+        group: filter.group ?? "",
+        service: filter.service ?? "",
+        trace: filter.trace ?? "",
+      });
       setStars(false);
     }
   }, [filter]);
@@ -251,6 +268,81 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
       setOpening(false);
     }
   }
+  const desk = useOptionalDesk();
+  const project = desk?.host.directory ?? "";
+  const inScope = (root: string) => !!project && relativeRunDirectory(project, root) !== null;
+  const toSample = (line: LogLine): LogSample => {
+    const position = sourceLocation(line.text, line.source.root);
+    const prefix = relativeRunDirectory(project, line.source.root);
+    const ms = line.text.match(/\b(\d+(?:\.\d+)?)\s*ms\b/i);
+    return {
+      at: line.time,
+      source: line.source.title,
+      level: line.level,
+      message: redact(line.text).slice(0, 2000),
+      path: position
+        ? (prefix && prefix !== "." ? prefix + "/" : "") + position.relative
+        : undefined,
+      line: position?.line,
+      ms: ms ? Number(ms[1]) : undefined,
+    };
+  };
+  const report = () => {
+    const focused = selected ?? visible.at(-1);
+    if (!focused || !inScope(focused.source.root)) return null;
+    const trace = focused.trace || extractTrace(focused.text);
+    const sample = toSample(focused);
+    const related = visible.filter(
+      (line) =>
+        inScope(line.source.root) &&
+        (trace
+          ? line.trace === trace || matchesTrace(line.text, trace)
+          : line.source.key === focused.source.key),
+    );
+    return incident({
+      page: "logs",
+      title: sample.source,
+      trace,
+      body: sample.message,
+      logs: related.slice(-180).map(toSample),
+      at: sample.at,
+      path: sample.path,
+      line: sample.line,
+    });
+  };
+  useResource("logs", !!project, {
+    attachment: () => {
+      const item = report();
+      return item
+        ? { title: item.title, page: "logs", text: item.logs.map((row) => row.message).join("\n") }
+        : null;
+    },
+    logs: () =>
+      lines
+        .filter((line) => inScope(line.source.root))
+        .slice(-400)
+        .map(toSample),
+    incident: report,
+    fetchLogs: async () => {
+      const own = sources.filter((s) => inScope(s.root)).slice(0, 16);
+      const buffer = new LogBuffer(),
+        cursors = buffer.cursors(own);
+      if (!cursors.length) return [];
+      const batch = await invoke<LogBatch[]>("service_logs", { cursors });
+      await buffer.receive(own, batch);
+      const error = batch.find((b) => b.error)?.error;
+      if (error) throw Error(logError(error));
+      return buffer.snapshot().slice(-500).map(toSample);
+    },
+    detail: () => ({
+      lines: lines.filter((line) => inScope(line.source.root)).length,
+      sources: sources.filter((s) => inScope(s.root)).map((s) => s.title),
+    }),
+    trace: (trace) => {
+      change({ ...blankFilter, trace });
+      setStars(false);
+    },
+  });
   const start = Math.max(0, Math.floor(position.top / rowHeight) - 8);
   const slice = visible.slice(start, start + Math.ceil(position.height / rowHeight) + 17);
   return (
@@ -281,6 +373,19 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
             </option>
           ))}
         </select>
+        {desk && (
+          <button
+            className="wb-assist"
+            disabled={!visible.length || filters !== viewFilter}
+            onClick={() => {
+              const item = report();
+              if (item) desk.diagnose(item);
+              else setNotice(tx("请选择当前项目的日志后再排障。"));
+            }}
+          >
+            {tx("AI 排障")}
+          </button>
+        )}
         <button className="push-end" aria-pressed={paused} onClick={() => setPaused(!paused)}>
           {paused ? tx("继续接收") : tx("暂停接收")}
         </button>

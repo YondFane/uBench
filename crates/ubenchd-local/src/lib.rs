@@ -10,7 +10,20 @@ mod task_output;
 pub mod tasks;
 
 mod process;
+pub mod resources;
 pub use process::{agent_program, resolve_program, shell_command, BackgroundChild};
+
+pub fn tool_command(program: &Path, arguments: &[String]) -> Result<std::process::Command> {
+    let mut command = std::process::Command::new(program);
+    let paths = process::command_path()
+        .into_iter()
+        .filter(|p| p.is_absolute());
+    process::sanitize_background(&mut command);
+    command
+        .args(arguments)
+        .env("PATH", std::env::join_paths(paths)?);
+    Ok(command)
+}
 
 use anyhow::{bail, Context, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};

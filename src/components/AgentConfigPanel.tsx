@@ -7,7 +7,13 @@ import { SidebarIcon } from "./SidebarIcon";
 import { localizeMessage, tx } from "../lib/i18n";
 import { renderMarkdownPreview } from "../lib/markdown-preview";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { configMessage, isSkill, resourceId, toolFor } from "../lib/useAgentConfig";
+import {
+  configMessage,
+  isSkill,
+  resourceId,
+  skillDestination,
+  toolFor,
+} from "../lib/useAgentConfig";
 import type {
   AgentConfig,
   Area,
@@ -33,6 +39,9 @@ function areaLabel(area: Area) {
     case "claudeSkill":
     case "codexSkill":
       return tx("技能");
+    case "claudeDisabledSkill":
+    case "codexDisabledSkill":
+      return tx("已停用技能");
     case "claudeMemory":
       return "CLAUDE.md";
     case "claudeRule":
@@ -50,6 +59,10 @@ function areaLabel(area: Area) {
 
 function noticeLabel(notice: ConfigNotice) {
   switch (notice) {
+    case "enabled":
+      return tx("技能已启用。请在新会话中使用。");
+    case "disabled":
+      return tx("技能已停用，文件已保留。");
     case "created":
       return tx("已创建全局资源。");
     case "saved":
@@ -480,6 +493,13 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
   const [showEditor, setShowEditor] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+  const [toggle, setToggle] = useState<{
+    key: ResourceKey;
+    expected: string;
+    enabled: boolean;
+    path: string;
+    directory: string;
+  } | null>(null);
   const [history, setHistory] = useState<HistoryRecord[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const queryText = query.trim().toLowerCase();
@@ -503,6 +523,11 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
   const text = edit?.text ?? document?.content;
   const readonly = selected?.readOnly;
   const draftCount = draft?.edits.size ?? 0;
+  const target = selected && !readonly ? skillDestination(selected.key) : undefined;
+  const destination =
+    target && config.inventory?.locations.find((item) => item.area === target.area);
+  const enable = target?.area === "claudeSkill" || target?.area === "codexSkill";
+  const toggleDirty = !!draftCount || !!(target && config.dirty(target));
 
   function clearFilters() {
     setTools("all");
@@ -667,6 +692,25 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
                       >
                         {tx("从磁盘重新读取")}
                       </button>
+                      {destination && (
+                        <button
+                          disabled={config.busy || toggleDirty}
+                          title={
+                            toggleDirty ? tx("请先保存或放弃此技能的草稿。") : destination.path
+                          }
+                          onClick={() =>
+                            setToggle({
+                              key: selected.key,
+                              expected: document.fingerprint,
+                              enabled: enable,
+                              path: selected.path,
+                              directory: destination.path,
+                            })
+                          }
+                        >
+                          {enable ? tx("启用技能") : tx("停用技能")}
+                        </button>
+                      )}
                       <button disabled={config.busy || !!draftCount} onClick={previewDelete}>
                         {tx("删除")}
                       </button>
@@ -718,6 +762,42 @@ export default function AgentConfigPanel({ config }: { config: AgentConfig }) {
             setShowEditor(true);
           }}
         />
+      )}
+      {toggle && (
+        <Dialog
+          title={toggle.enabled ? tx("启用技能") : tx("停用技能")}
+          close={() => {
+            if (!config.busy) setToggle(null);
+          }}
+        >
+          <p>
+            {toggle.enabled
+              ? tx("将整个技能目录移回全局技能目录。请在新会话中使用。")
+              : tx("将整个技能目录移出全局技能目录。正在运行的会话可能仍会使用已加载的技能。")}
+          </p>
+          <p className="agent-config-path">
+            <code>{toggle.path}</code>
+          </p>
+          <p>{tx("移至目录")}</p>
+          <p className="agent-config-path">
+            <code>{toggle.directory}</code>
+          </p>
+          {config.error && <p role="alert">{configMessage(config.error)}</p>}
+          <footer className="agent-config-actions">
+            <button disabled={config.busy} onClick={() => setToggle(null)}>
+              {tx("取消")}
+            </button>
+            <button
+              disabled={config.busy}
+              onClick={async () => {
+                if (await config.setSkillEnabled(toggle.key, toggle.expected, toggle.enabled))
+                  setToggle(null);
+              }}
+            >
+              {toggle.enabled ? tx("启用技能") : tx("停用技能")}
+            </button>
+          </footer>
+        </Dialog>
       )}
       {confirmReload && (
         <Dialog title={tx("放弃此资源的草稿？")} close={() => setConfirmReload(false)}>

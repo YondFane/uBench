@@ -7,7 +7,7 @@ import type {
   RefObject,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { TerminalView } from "./TerminalView";
+import { TerminalView, type SessionControls } from "./TerminalView";
 import {
   clampRatio,
   fullFrame,
@@ -32,6 +32,7 @@ const frameStyle = (frame: PaneFrame): CSSProperties => ({
 
 type WorkspaceProps = {
   contentVisible?: boolean;
+  controls?: SessionControls;
   sshLaunches?: ReadonlySet<string>;
   onSshRestart?: (id: string) => void;
   onTerminalStatus?: (id: string, status: TerminalStatus | null) => void;
@@ -81,9 +82,7 @@ const SessionPane = memo(function SessionPane({ actions, ...props }: SessionPane
     <TerminalView
       {...props}
       onSshRestart={() => actions.current.onSshRestart?.(id)}
-      onStatus={
-        props.session.ssh ? (status) => actions.current.onTerminalStatus?.(id, status) : undefined
-      }
+      onStatus={(status) => actions.current.onTerminalStatus?.(id, status)}
       onPaneDragStart={(event) => actions.current.startDrag(id, event)}
       onDetectedAgent={(agent) => actions.current.onDetectedAgent(id, agent)}
       onFocus={() => {
@@ -102,6 +101,7 @@ const SessionPane = memo(function SessionPane({ actions, ...props }: SessionPane
 
 export function TerminalWorkspace({
   contentVisible = true,
+  controls,
   workspace,
   sshLaunches,
   onSshRestart,
@@ -312,6 +312,7 @@ export function TerminalWorkspace({
         <SessionPane
           key={session.id}
           actions={paneActions}
+          controls={controls}
           directory={directory}
           session={session}
           allowSshCreate={sshLaunches?.has(session.id)}

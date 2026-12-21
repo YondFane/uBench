@@ -23,6 +23,8 @@ pub struct Requests(Mutex<HashMap<String, oneshot::Sender<()>>>);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApiRequest {
+    #[serde(default)]
+    local_replay: bool,
     method: String,
     url: String,
     headers: Vec<(String, String)>,
@@ -180,12 +182,33 @@ async fn send(input: ApiRequest) -> Result<ApiResponse, &'static str> {
     {
         return Err("API_METHOD");
     }
+    if input.local_replay
+        && (!matches!(method, Method::GET | Method::HEAD)
+            || !input.headers.is_empty()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+    {
+        return Err("API_REPLAY");
+    }
     let headers = request_headers(
         input.headers,
         matches!(input.body, Payload::Multipart { .. }),
     )?;
     let content_type = headers.contains_key(CONTENT_TYPE);
-    let client = Client::builder()
+    let mut client = Client::builder();
+    if input.local_replay {
+        // A local confirmation cannot authorize a system proxy or a DNS destination.
+        // 确认本地重放不代表允许使用系统代理或连接外部 DNS 目标。
+        client = client.no_proxy().resolve_to_addrs(
+            "localhost",
+            &[
+                std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+                std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+            ],
+        );
+    }
+    let client = client
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .timeout(Duration::from_secs(input.timeout.clamp(1, 120)))
@@ -457,6 +480,7 @@ mod tests {
 
     fn request(url: String, body: Payload) -> ApiRequest {
         ApiRequest {
+            local_replay: false,
             method: "POST".into(),
             url,
             body,
@@ -498,6 +522,37 @@ mod tests {
         (url, job)
     }
 
+    #[tokio::test]
+    async fn local_replay_is_a_single_loopback_read_without_custom_headers() {
+        let (url, job) = fixture("302 Found", vec![]).await;
+        let get = |target: String| {
+            let mut input = request(target, Payload::Empty);
+            input.local_replay = true;
+            input.headers.clear();
+            input.method = "GET".into();
+            input
+        };
+        let mut post = get(url.clone());
+        post.method = "POST".into();
+        let mut auth = get(url.clone());
+        auth.headers
+            .push(("Authorization".into(), "Bearer qa".into()));
+        for invalid in [
+            post,
+            auth,
+            get(format!("{url}?order=42")),
+            get("https://localhost.invalid/orders".into()),
+            get("http://192.0.2.4/".into()),
+        ] {
+            assert!(matches!(send(invalid).await, Err("API_REPLAY")));
+        }
+        let response = send(get(url.replace("127.0.0.1", "localhost")))
+            .await
+            .unwrap();
+        assert_eq!(response.status, 302);
+        let bytes = job.await.unwrap();
+        assert!(bytes.starts_with(b"GET /sample HTTP/1.1"));
+    }
     #[tokio::test]
     async fn body_headers_status_and_redirect_are_observable() {
         let (url, job) = fixture("422 Unprocessable Entity", br#"{"error":1}"#.to_vec()).await;

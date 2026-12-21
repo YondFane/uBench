@@ -1,5 +1,6 @@
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx, getUiLanguage, localizeMessage } from "../lib/i18n";
+import type { ReminderType } from "../lib/settings";
 import { useSettings } from "../lib/SettingsContext";
 import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -72,6 +73,8 @@ export function AgentSettings({
   const { settings, save: saveSettings } = useSettings();
   const [definitions, setDefinitions] = useState(runtime.agent_definitions);
   const [selected, setSelected] = useState(() => runtime.agents[0] ?? "claude");
+  const [trigger, setTrigger] = useState<ReminderType>("review");
+  const [reminders, setReminders] = useState(settings.agentReminders);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const detailId = useId();
@@ -266,6 +269,35 @@ export function AgentSettings({
                   <span>{runtime.agents.includes(id) ? tx("可用") : tx("未找到程序")}</span>
                 </header>
                 <code className="agent-program">{definition?.program ?? program}</code>
+                <label className="agent-launch">
+                  {tx("启动方式")}
+                  <select
+                    disabled={busy}
+                    value={settings.terminalAgents.includes(id) ? "terminal" : "interactive"}
+                    onChange={(event) => {
+                      const keep = event.target.value === "terminal";
+                      void perform(async () =>
+                        saveSettings(
+                          {
+                            ...settings,
+                            terminalAgents: keep
+                              ? [...settings.terminalAgents, id]
+                              : settings.terminalAgents.filter((a) => a !== id),
+                          },
+                          runtime.platform === "macos",
+                        ),
+                      );
+                    }}
+                  >
+                    <option value="interactive">{tx("交互会话")}</option>
+                    <option value="terminal">{tx("在终端中运行")}</option>
+                  </select>
+                </label>
+                <small className="muted">
+                  {settings.terminalAgents.includes(id)
+                    ? tx("新会话正常退出后保留终端和输出。")
+                    : tx("新会话正常退出后自动关闭。")}
+                </small>
                 <div className="agent-buttons">
                   {!runtime.agents.includes(id) && (
                     <button disabled={busy} onClick={() => setInstallTarget(id)}>
@@ -469,6 +501,45 @@ export function AgentSettings({
           {showUsage && activeId && <AgentUsage agent={usageAgent} runtime={runtime} />}
         </div>
       </div>
+      <details className="agent-reminders">
+        <summary>{tx("应用内提醒")}</summary>
+        <p className="muted">{tx("为每种事件设置一条提醒，留空即可关闭。提醒仅在应用内显示。")}</p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void perform(async () => {
+              const next = {
+                done: reminders.done.trim(),
+                waiting: reminders.waiting.trim(),
+                review: reminders.review.trim(),
+              };
+              saveSettings({ ...settings, agentReminders: next }, runtime.platform === "macos");
+              setReminders(next);
+              setNotice(tx("提醒已保存。"));
+            });
+          }}
+        >
+          <select
+            aria-label={tx("触发条件")}
+            value={trigger}
+            onChange={(e) => setTrigger(e.target.value as ReminderType)}
+          >
+            <option value="review">{tx("任务准备审查")}</option>
+            <option value="waiting">{tx("会话等待输入")}</option>
+            <option value="done">{tx("会话任务结束")}</option>
+          </select>
+          <input
+            aria-label={tx("提醒内容")}
+            value={reminders[trigger]}
+            placeholder={tx("提醒内容")}
+            maxLength={120}
+            onChange={(event) => setReminders({ ...reminders, [trigger]: event.target.value })}
+          />
+          <button type="submit" disabled={busy}>
+            {tx("保存提醒")}
+          </button>
+        </form>
+      </details>
       <label className="notification-toggle">
         <input
           type="checkbox"

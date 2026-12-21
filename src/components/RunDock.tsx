@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { displayLocalPath } from "../lib/file-target";
 import { tx } from "../lib/i18n";
+import { capturePanel, needsPanelGuide } from "../lib/workbench/panel-check";
 import type { JavaTask } from "../lib/java-build";
 import {
   isProjectLaunch,
@@ -45,11 +46,21 @@ export function RunDock({
   useUiLanguage();
   const dock = useRef<HTMLElement>(null);
   const divider = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; height: number; previous: string } | null>(null);
+  const drag = useRef<{
+    pointer: number;
+    y: number;
+    height: number;
+    previous: string;
+    preview: boolean;
+    maximum: number;
+  } | null>(null);
 
   function finishDrag(cancel: boolean) {
     if (!drag.current) return;
-    if (cancel) shell.current?.style.setProperty(requestedHeight, drag.current.previous);
+    if (cancel && !drag.current.preview)
+      shell.current?.style.setProperty(requestedHeight, drag.current.previous);
+    divider.current?.style.removeProperty("transform");
+    divider.current?.removeAttribute("data-preview");
     drag.current = null;
     shell.current?.removeAttribute("data-resizing-run-dock");
   }
@@ -103,29 +114,57 @@ export function RunDock({
               : tx("拖动调整运行面板高度，双击恢复默认高度")
           }
           onPointerDown={(event) => {
-            if (event.button !== 0 || !dock.current || !shell.current) return;
+            if (event.button !== 0 || drag.current || !dock.current || !shell.current) return;
             event.preventDefault();
-            event.currentTarget.focus();
-            event.currentTarget.setPointerCapture(event.pointerId);
+            capturePanel(event.currentTarget, event.nativeEvent);
+            const root = shell.current;
+            const preview = needsPanelGuide(root);
             drag.current = {
+              pointer: event.pointerId,
+              preview,
+              maximum: Math.max(156, root.clientHeight - 144),
               y: event.clientY,
               height: dock.current.offsetHeight,
               previous: shell.current.style.getPropertyValue(requestedHeight),
             };
-            shell.current.setAttribute("data-resizing-run-dock", "");
+            // The guide leaves the layout unchanged. Avoid freezing and remeasuring the entire diff.
+            // 参考线移动不会改变布局，无须冻结并重新测量整个对比区域。
+            if (preview) event.currentTarget.setAttribute("data-preview", "");
+            else shell.current.setAttribute("data-resizing-run-dock", "");
           }}
           onPointerMove={(event) => {
-            if (drag.current) resize(drag.current.height + drag.current.y - event.clientY);
+            const start = drag.current;
+            if (!start || start.pointer !== event.pointerId) return;
+            const height = start.height + start.y - event.clientY;
+            if (start.preview) {
+              const next = Math.min(
+                start.maximum,
+                Math.max(Math.min(156, window.innerHeight * 0.4), height),
+              );
+              event.currentTarget.style.transform = `translate3d(0,${start.height - next}px,0)`;
+            } else resize(height);
           }}
           onPointerUp={(event) => {
-            if (drag.current) resize(drag.current.height + drag.current.y - event.clientY);
+            if (!drag.current || drag.current.pointer !== event.pointerId) return;
+            resize(drag.current.height + drag.current.y - event.clientY);
             finishDrag(false);
           }}
-          onPointerCancel={() => finishDrag(true)}
-          onLostPointerCapture={() => finishDrag(true)}
+          onPointerCancel={(event) => {
+            if (drag.current?.pointer === event.pointerId) finishDrag(true);
+          }}
+          onLostPointerCapture={(event) => {
+            if (drag.current?.pointer === event.pointerId) finishDrag(true);
+          }}
           onDoubleClick={() => shell.current?.style.removeProperty(requestedHeight)}
           onKeyDown={(event) => {
             if (!dock.current || !shell.current) return;
+            if (drag.current) {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                finishDrag(true);
+              }
+              return;
+            }
             const height = dock.current.offsetHeight;
             const next =
               event.key === "ArrowUp"

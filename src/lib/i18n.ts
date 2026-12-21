@@ -1,4 +1,5 @@
 // uBench ships Simplified Chinese and English only. / uBench 仅提供简体中文与英文。
+import { workbenchMessages } from "./i18n-workbench.ts";
 import { workflowMessages } from "./i18n-workflows.ts";
 import { messages } from "./i18n-messages.ts";
 import { agentConfigMessages } from "./i18n-agent-config.ts";
@@ -41,6 +42,7 @@ export function activeLanguage(
 
 const strings: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   en: {
+    ...workbenchMessages,
     ...workflowMessages,
     ...messages,
     ...backendMessages,

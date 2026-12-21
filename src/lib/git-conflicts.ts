@@ -5,6 +5,7 @@ export type ConflictList = {
   branch: string;
   head: string;
   merge: string | null;
+  cherryPick?: boolean;
   message: string;
   token: string;
   conflicts: string[];

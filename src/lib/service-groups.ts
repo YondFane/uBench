@@ -19,7 +19,12 @@ export type Service = {
   path: string;
   timeout: number;
 };
-export type ServiceGroup = { id: string; name: string; services: Service[] };
+export type ServiceGroup = {
+  id: string;
+  name: string;
+  services: Service[];
+  strategy?: "sequential" | "parallel";
+};
 export type Binding = { id: string; generation: string };
 export type ServiceBook = {
   groups: ServiceGroup[];
@@ -86,6 +91,7 @@ export function cloneGroup(group: ServiceGroup): ServiceGroup {
   const ids = new Map(group.services.map((s) => [s.id, crypto.randomUUID()]));
   return {
     ...newGroup(),
+    ...(group.strategy ? { strategy: group.strategy } : {}),
     name: tx("{p0} 副本", { p0: group.name.slice(0, 60) }),
     services: group.services.map((s) => ({
       ...s,
@@ -160,6 +166,9 @@ export function validateGroup(group: ServiceGroup, roots?: Selection[]) {
   if (
     !validId(group?.id) ||
     !validName(group.name) ||
+    (group.strategy !== undefined &&
+      group.strategy !== "sequential" &&
+      group.strategy !== "parallel") ||
     !Array.isArray(group.services) ||
     !group.services.length ||
     group.services.length > 12
@@ -318,7 +327,9 @@ export async function runServiceGroup(plan: Plan, host: Hooks) {
   const bindings = { ...plan.bindings };
   const starters = new Map<string, () => Promise<JavaTask>>();
   let current: Service | undefined;
+  let failure: { service: Service; reason: unknown } | undefined;
   function check() {
+    if (failure) throw failure.reason;
     if (signal.aborted) throw Error(tx("已取消后续操作，已经启动的服务保留运行。"));
   }
   function select(service: Service, phase: Phase) {
@@ -406,7 +417,7 @@ export async function runServiceGroup(plan: Plan, host: Hooks) {
       }
       if (stopOnly) return;
     }
-    for (const s of order) {
+    async function start(s: Service) {
       select(s, "starting");
       const snapshot = await host.tasks();
       conflict(s, snapshot);
@@ -420,8 +431,35 @@ export async function runServiceGroup(plan: Plan, host: Hooks) {
         host.link(s, launched);
       }
       await ready(s);
-      started.push(s);
       select(s, "running");
+    }
+    const waiting = new Set(order);
+    const complete = new Set<string>();
+    while (waiting.size) {
+      // Freeze ready dependencies until the batch settles so a slow snapshot cannot miss a sibling.
+      // 同一批次共享已就绪的依赖列表，避免慢返回的快照误判同批服务已退出。
+      const batch = [...waiting]
+        .filter((s) => s.dependsOn.every((id) => complete.has(id)))
+        .slice(0, group.strategy === "parallel" ? 4 : 1);
+      await Promise.all(
+        batch.map(async (service) => {
+          try {
+            await start(service);
+          } catch (reason) {
+            if (!failure) failure = { service, reason };
+            else host.phase(service, "cancelled");
+          }
+        }),
+      );
+      if (failure) {
+        current = failure.service;
+        throw failure.reason;
+      }
+      for (const service of batch) {
+        waiting.delete(service);
+        complete.add(service.id);
+        started.push(service);
+      }
     }
     verifyStarted(await host.tasks());
   } catch (e) {

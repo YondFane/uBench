@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
+import { runDefaults } from "./runtime-defaults.ts";
 import { tx } from "./i18n.ts";
 import type { JavaTask, JavaConfiguration } from "./java-build.ts";
 import type { PythonConfiguration } from "./python-run.ts";
@@ -44,6 +45,7 @@ export function useServiceLibrary(scope: string) {
     previous.current = text;
     book.current = next;
     setSnapshot(next);
+    window.dispatchEvent(new window.Event("ubench-services-changed"));
   }
   function link(s: Service, t: JavaTask) {
     const next = linkService(book.current, s, t);
@@ -60,8 +62,9 @@ export function useServiceLibrary(scope: string) {
 export type ServiceLibrary = ReturnType<typeof useServiceLibrary>;
 
 export type FrontendInfo = { managers: string[]; manager: string; scripts: Record<string, string> };
-export function frontendInfo(s: Service) {
+export async function frontendInfo(s: Service, node = runDefaults(s.directory).node) {
   return invoke<FrontendInfo>("frontend_project", {
+    node: node || null,
     directory: s.directory,
     workingDirectory: s.folder,
   });
@@ -74,7 +77,11 @@ export async function initialService(root: Selection) {
   const language = runLanguages.find((v) => scan[v]);
   if (!language) throw Error(tx("项目中未识别到可运行的 Java、Python 或前端服务。"));
   const s = newService(root, language);
-  if (language === "frontend") s.folder = scan.frontend_packages?.directories[0] ?? ".";
+  if (language === "frontend") {
+    const prefs = runDefaults(s.directory);
+    s.folder = prefs.folder || scan.frontend_packages?.directories[0] || ".";
+    if (prefs.manager) s.manager = prefs.manager;
+  }
   return s;
 }
 export function serviceProbe(s: Service, available: boolean, budgetMs?: number) {
@@ -83,7 +90,8 @@ export function serviceProbe(s: Service, available: boolean, budgetMs?: number) 
 export async function savedLaunch(s: Service) {
   const directory = s.directory;
   if (s.language === "frontend") {
-    const info = await frontendInfo(s);
+    const node = runDefaults(directory).node;
+    const info = await frontendInfo(s, node);
     if (!info.managers.includes(s.manager) || !Object.hasOwn(info.scripts, s.script))
       throw Error("FRONTEND_SCRIPT_INVALID");
     return {
@@ -91,6 +99,7 @@ export async function savedLaunch(s: Service) {
       command: "frontend_start",
       params: {
         directory,
+        node: node || null,
         workingDirectory: s.folder,
         manager: s.manager,
         script: s.script,

@@ -334,3 +334,86 @@ test("a dependency lost during a port check, downstream wait or final snapshot p
     if (stage !== "port") assert.equal(snapshot[1].running, true);
   }
 });
+
+test("parallel groups start independent members together and respect dependency barriers", async () => {
+  const { group, web, api, host, plan, events } = fixture();
+  const service = { ...newService(roots[1], "python"), name: "Worker" };
+  group.services.push(service);
+  group.strategy = "parallel";
+  const clone = cloneGroup(group);
+  assert.equal(clone.strategy, "parallel");
+  assert.equal(
+    readServiceBook(JSON.stringify({ groups: [clone], bindings: {} })).groups[0].strategy,
+    "parallel",
+  );
+  assert.throws(() => validateGroup({ ...group, strategy: "unknown" }));
+  const original = host.prepare;
+  let release;
+  const barrier = new Promise((resolve) => (release = resolve));
+  let concurrent = 0;
+  host.prepare = async (s, env) => {
+    const invoke = await original(s, env);
+    return async () => {
+      if (s !== web) {
+        if (++concurrent === 2) release();
+        await barrier;
+      }
+      return invoke();
+    };
+  };
+  host.phase = (s, phase) => {
+    if (phase === "running") events.push("ready " + s.name);
+  };
+  await runServiceGroup(plan, host);
+  for (const name of [api.name, service.name])
+    assert.ok(events.indexOf("ready " + name) < events.indexOf("start Web"));
+  assert.ok(events.indexOf("start Worker") < events.indexOf("probe API"));
+});
+
+test("a parallel failure waits for sibling launches, retains their bindings and skips dependants", async () => {
+  const { group, api, web, host, bindings, plan, events } = fixture();
+  const service = { ...newService(roots[1], "python"), name: "Worker" };
+  group.services.push(service);
+  group.strategy = "parallel";
+  const original = host.prepare;
+  host.prepare = async (s, env) => {
+    const start = await original(s, env);
+    if (s === api)
+      return async () => {
+        throw Error("Unavailable");
+      };
+    return async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return start();
+    };
+  };
+  const phases = new Map();
+  host.phase = (s, phase) => phases.set(s, phase);
+  await assert.rejects(runServiceGroup(plan, host), /API · Unavailable/);
+  assert.ok(bindings[service.id]);
+  assert.equal(bindings[web.id], undefined);
+  assert.equal(phases.get(api), "failed");
+  assert.equal(phases.get(service), "cancelled");
+  assert.ok(!events.includes("start Web"));
+  assert.ok(!events.some((e) => e.startsWith("stop ")));
+});
+
+test("parallel preflight checks all services before any start, and cancellation skips waiting batches", async () => {
+  for (const cancel of [true, false]) {
+    const { group, host, plan, controller, events } = fixture();
+    group.strategy = "parallel";
+    const prepare = host.prepare;
+    host.prepare = async (s, env) => {
+      if (!cancel && s.name === "Web") throw Error("Invalid");
+      const launch = await prepare(s, env);
+      return async () => {
+        const task = await launch();
+        controller.abort();
+        return task;
+      };
+    };
+    await assert.rejects(runServiceGroup(plan, host));
+    assert.equal(events.includes("start API"), cancel);
+    assert.ok(!events.includes("start Web"));
+  }
+});

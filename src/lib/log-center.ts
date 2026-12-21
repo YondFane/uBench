@@ -20,6 +20,7 @@ export type Source = {
   title: string;
   created: number;
   group?: string;
+  port?: number;
   running: boolean;
 };
 export type LogBatch = {
@@ -113,6 +114,12 @@ export function logSources(
       root: t.task.root,
       title: label,
       group: alias?.group,
+      ...(alias &&
+      book.bindings[alias.service.id] &&
+      keyOf(book.bindings[alias.service.id]) === key &&
+      alias.service.port
+        ? { port: alias.service.port }
+        : {}),
       created: t.task.created,
       running: t.running,
     });

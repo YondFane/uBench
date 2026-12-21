@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useLayoutEffect } from "react";
 import { ServiceWorkspace } from "./ServiceWorkspace";
 import { LogCenter } from "./LogCenter";
 import { useServiceLibrary } from "../lib/service-runtime";
@@ -17,6 +17,10 @@ import "./developer-tools.css";
 export type ToolPage = "api" | "services" | "logs";
 interface Props {
   page: ToolPage | null;
+  logRequest?: { scope: string; group?: string; service?: string; trace?: string };
+  addressRequest?: { url: string };
+  embedded?: boolean;
+  suspended?: boolean;
   close: () => void;
   directory?: string;
   file: OpenFile | null;
@@ -29,6 +33,7 @@ interface Props {
 
 function ServiceTools({
   page,
+  logRequest,
   switchPage,
   workspace,
   runTasks,
@@ -38,7 +43,11 @@ function ServiceTools({
   request,
 }: Props & { request: (value: { url: string }) => void }) {
   const library = useServiceLibrary(workspace?.selectedWorkspace ?? "local");
-  const [filter, setFilter] = useState<{ group?: string }>();
+  const [filter, setFilter] = useState<{ group?: string; service?: string; trace?: string }>();
+  const scope = workspace?.selectedWorkspace ?? "local";
+  useLayoutEffect(() => {
+    if (logRequest?.scope === scope) setFilter(logRequest);
+  }, [logRequest, scope]);
   return (
     <>
       <ServiceWorkspace
@@ -48,8 +57,12 @@ function ServiceTools({
         runTasks={runTasks}
         workspace={workspace}
         configure={configure}
-        logs={(group) => {
-          setFilter({ group });
+        openUrl={(url) => {
+          request({ url });
+          switchPage("api");
+        }}
+        logs={(group, service) => {
+          setFilter({ group, service });
           switchPage("logs");
         }}
       />
@@ -72,22 +85,36 @@ function ServiceTools({
 export function DeveloperTools(props: Props) {
   const { page, close, directory, file, switchPage } = props;
   const [address, setAddress] = useState<{ url: string }>();
+  const { addressRequest } = props;
+  useLayoutEffect(() => {
+    if (addressRequest) setAddress(addressRequest);
+  }, [addressRequest]);
   useUiLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const backdrop = useDialogBackdrop(close);
-  const active = !!page;
+  const active = !!page && !props.suspended;
   useEffect(() => {
     const panel = dialog.current;
     if (!panel || !active) return;
-    if (!panel.open) panel.showModal();
+    if (!panel.open) {
+      if (props.embedded) panel.show();
+      else panel.showModal();
+    }
     panel.querySelector<HTMLButtonElement>('header button[aria-pressed="true"]')?.focus();
     return () => {
       if (panel.open) panel.close();
     };
-  }, [active]);
+  }, [active, props.embedded]);
   return (
     <dialog
       className="developer-tools"
+      data-embedded={props.embedded || undefined}
+      onKeyDown={(e) => {
+        if (props.embedded && e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          close();
+        }
+      }}
       ref={dialog}
       {...backdrop}
       aria-label={tx("开发工具")}

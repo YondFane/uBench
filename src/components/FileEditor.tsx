@@ -1,3 +1,6 @@
+import { EditorActions } from "./EditorActions";
+import { useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
+import { sensitivePath } from "../lib/workbench/context";
 import type { DocumentEdit } from "../lib/editor-drafts";
 import { localizeMessage } from "../lib/i18n";
 import { editorPhrases } from "../lib/editor-i18n";
@@ -531,8 +534,10 @@ export function FileEditor({
   repositoryRevision = 0,
   codeNavigation,
   onCaretChange,
+  copied,
 }: {
   editor: ReturnType<typeof useFileDocument>;
+  copied?: () => void;
   projectDirectory?: string | null;
   repositoryRevision?: number;
   codeNavigation?: CodeNavigation;
@@ -540,6 +545,8 @@ export function FileEditor({
 }) {
   const uiLanguage = useUiLanguage();
   const { settings, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
+  const [actions, setActions] = useState<number>();
+  useEffect(() => setActions(undefined), [editor.document?.id]);
   const [fontError, setFontError] = useState("");
   const [filePreferenceError, setFilePreferenceError] = useState("");
 
@@ -621,6 +628,35 @@ export function FileEditor({
       disposed = true;
     };
   }, [document?.directory, document?.path, document?.external, markdownPreview]);
+  const desk = useOptionalDesk();
+  const attachable =
+    !!document &&
+    document.kind === "text" &&
+    !document.external &&
+    !document.dependency &&
+    !!desk?.host.directory &&
+    desk.host.directory === document.directory &&
+    !sensitivePath(document.path);
+  const attachment = () => {
+    if (!attachable || !document) return null;
+    const current = view.current?.state;
+    const selection = current?.selection.main;
+    const selected = !!selection && !selection.empty && !!current;
+    const text = selected
+      ? current.sliceDoc(selection.from, Math.min(selection.to, selection.from + 32000))
+      : (editor.flushEdits().document?.text ?? document.text).slice(0, 32000);
+    const line = selected ? current.doc.lineAt(selection.from).number : 1;
+    return {
+      page: "files" as const,
+      title:
+        document.path +
+        (selected ? " · L" + line + "–L" + current.doc.lineAt(selection.to).number : ""),
+      path: document.path,
+      line,
+      text,
+    };
+  };
+  useResource("files", attachable, { attachment });
   if (!document) return null;
   const filePath = openFilePath(document);
   return (
@@ -666,6 +702,26 @@ export function FileEditor({
                   ? tx("只读")
                   : tx("已保存")}
         </span>
+        {attachable && desk && (
+          <>
+            <Assist
+              title={tx("解释代码")}
+              disabled={editor.transitioning || editor.pending}
+              request={() => ({
+                title: tx("解释代码"),
+                instruction: tx("解释当前选区或文件的职责、调用关系和风险，引用具体行。"),
+                source: attachment()!,
+              })}
+            />
+            <button
+              type="button"
+              disabled={editor.transitioning || editor.pending}
+              onClick={() => desk.assign(attachment())}
+            >
+              {tx("派任务")}
+            </button>
+          </>
+        )}
         {codeNavigation && <NavigationToolbar navigation={codeNavigation} />}
         {(isMarkdown || isHtml) && (
           <button
@@ -755,7 +811,29 @@ export function FileEditor({
             {tx("重新读取")}
           </button>
         )}
+        {!document.external && !document.dependency && !isRemoteDirectory(document.directory) && (
+          <button
+            type="button"
+            aria-label={tx("文件操作")}
+            title={tx("文件操作")}
+            disabled={editor.transitioning || editor.pending || editor.saving}
+            onClick={() => {
+              editor.flushEdits();
+              setActions(document.id);
+            }}
+          >
+            •••
+          </button>
+        )}
       </header>
+      {actions === document.id && (
+        <EditorActions
+          file={document}
+          editor={editor}
+          close={() => setActions(undefined)}
+          copied={copied}
+        />
+      )}
       {fontError && (
         <p className="editor-error" role="alert">
           {localizeMessage(fontError)}

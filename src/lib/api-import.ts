@@ -53,10 +53,14 @@ function curlWords(text: string) {
   let value = "",
     quote = "",
     pending = false;
+  const powershell = /^\s*curl\.exe\s/i.test(text);
   const line = text.replace(/\\\r?\n/g, " ").trim();
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (quote && c === quote) quote = "";
+    if (powershell && quote === "'" && c === "'" && line[i + 1] === "'") {
+      value += "'";
+      i++;
+    } else if (quote && c === quote) quote = "";
     else if (c === "\\" && quote !== "'") {
       const next = line[++i];
       if (!next) throw Error("API_IMPORT");
@@ -118,7 +122,8 @@ export function importCurl(input: string): ImportedRequest {
         break;
       }
       case "-F":
-      case "--form": {
+      case "--form":
+      case "--form-string": {
         const part = arg();
         const split = part.indexOf("=");
         if (split <= 0) throw Error("API_FIELD");
@@ -126,12 +131,13 @@ export function importCurl(input: string): ImportedRequest {
           value = part.slice(split + 1);
         draft.kind = "multipart";
         draft.fields.push(
-          value.startsWith("@") || value.startsWith("<")
+          flag !== "--form-string" && (value.startsWith("@") || value.startsWith("<"))
             ? { ...field(key), file: true }
             : field(key, value),
         );
         break;
       }
+      case "--globoff":
       case "--compressed":
       case "-s":
       case "--silent":

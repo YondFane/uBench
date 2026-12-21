@@ -43,6 +43,8 @@ export type CommandId = (typeof commands)[number][0];
 export type FontSizeSetting = "fontSize" | "fileFontSize" | "gitDiffFontSize" | "noteFontSize";
 export type ProjectSearchScope = "quick" | "standard" | "deep";
 export const defaultMonospaceFont = '"Cascadia Code", "SFMono-Regular", Consolas, monospace';
+export type ReminderType = "done" | "waiting" | "review";
+export type ReminderMessages = Record<ReminderType, string>;
 export interface Settings {
   automaticUpdates: boolean;
   fileTabLimit: number;
@@ -81,8 +83,11 @@ export interface Settings {
   defaultShell: "default" | "cmd";
   defaultAgent: string;
   enabledAgents: string[];
+  terminalAgents: string[];
+  agentReminders: ReminderMessages;
   projectOrder: "manual" | "name";
   projectSearchScope: ProjectSearchScope;
+  showSessionTabs: boolean;
   showSshConnections: boolean;
   showRedisConnections: boolean;
   showDatabaseConnections: boolean;
@@ -96,11 +101,11 @@ export const defaults: Settings = {
   fileTabLimit: 10,
   breakReminder: false,
   breakInterval: 60,
-  interfaceTheme: "black",
+  interfaceTheme: "workbench",
   activeIconColor: "",
   sidebarStyle: "navigation",
-  darkTheme: "default-dark",
-  lightTheme: "default-light",
+  darkTheme: "workbench-dark",
+  lightTheme: "workbench-light",
   customThemes: [],
   interfaceFont: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   interfaceSize: 13,
@@ -129,8 +134,11 @@ export const defaults: Settings = {
   defaultShell: "default",
   defaultAgent: "codex",
   enabledAgents: [],
+  terminalAgents: [],
+  agentReminders: { done: "", waiting: "", review: "" },
   projectOrder: "manual",
   projectSearchScope: "standard",
+  showSessionTabs: true,
   showSshConnections: true,
   showRedisConnections: true,
   showDatabaseConnections: true,
@@ -287,7 +295,11 @@ export function readSettings(raw: string | null): Settings {
       parsed.projectSearchScope === undefined
         ? defaults.projectSearchScope
         : parsed.projectSearchScope,
+    terminalAgents: parsed.terminalAgents === undefined ? [] : parsed.terminalAgents,
+    agentReminders:
+      parsed.agentReminders === undefined ? defaults.agentReminders : parsed.agentReminders,
     enabledAgents: parsed.enabledAgents === undefined ? [] : parsed.enabledAgents,
+    showSessionTabs: parsed.showSessionTabs === undefined ? false : parsed.showSessionTabs,
     showSshConnections:
       parsed.showSshConnections === undefined
         ? defaults.showSshConnections
@@ -304,8 +316,7 @@ export function readSettings(raw: string | null): Settings {
       parsed.breakReminder === undefined ? defaults.breakReminder : parsed.breakReminder,
     breakInterval:
       parsed.breakInterval === undefined ? defaults.breakInterval : parsed.breakInterval,
-    interfaceTheme:
-      parsed.interfaceTheme === undefined ? defaults.interfaceTheme : parsed.interfaceTheme,
+    interfaceTheme: parsed.interfaceTheme === undefined ? "black" : parsed.interfaceTheme,
     activeIconColor:
       parsed.activeIconColor === undefined ? defaults.activeIconColor : parsed.activeIconColor,
     sidebarStyle:
@@ -323,6 +334,7 @@ export function readSettings(raw: string | null): Settings {
     !v ||
     v.version !== 1 ||
     typeof v.automaticUpdates !== "boolean" ||
+    typeof v.showSessionTabs !== "boolean" ||
     typeof v.showSshConnections !== "boolean" ||
     typeof v.showRedisConnections !== "boolean" ||
     typeof v.showDatabaseConnections !== "boolean" ||
@@ -358,6 +370,17 @@ export function readSettings(raw: string | null): Settings {
     typeof v.copyOnSelect !== "boolean" ||
     !["default", "cmd"].includes(v.defaultShell) ||
     !/^[a-zA-Z0-9_-]{1,80}$/.test(v.defaultAgent) ||
+    !Array.isArray(v.terminalAgents) ||
+    !v.terminalAgents.every(
+      (id: unknown) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id),
+    ) ||
+    new Set(v.terminalAgents).size !== v.terminalAgents.length ||
+    !v.agentReminders ||
+    Object.keys(v.agentReminders).length !== 3 ||
+    !["done", "waiting", "review"].every((kind) => {
+      const text = v.agentReminders[kind];
+      return typeof text === "string" && text.length <= 120 && !/[\u0000-\u001f\u007f]/.test(text);
+    }) ||
     !Array.isArray(v.enabledAgents) ||
     !v.enabledAgents.every(
       (id: unknown) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(id),

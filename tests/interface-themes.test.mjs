@@ -8,9 +8,9 @@ import {
 import { defaults, readSettings } from "../src/lib/settings.ts";
 import { translate } from "../src/lib/i18n.ts";
 
-test("all six interface themes persist independently of terminal preferences", () => {
-  assert.equal(interfaceThemes.length, 6);
-  assert.equal(new Set(interfaceThemes.map((theme) => theme.id)).size, 6);
+test("the workbench and all six existing themes persist independently of terminal preferences", () => {
+  assert.equal(interfaceThemes.length, 7);
+  assert.equal(new Set(interfaceThemes.map((theme) => theme.id)).size, 7);
   for (const theme of interfaceThemes) {
     const settings = { ...defaults, interfaceTheme: theme.id, fontSize: 19 };
     assert.deepEqual(readSettings(JSON.stringify(settings)), settings);
@@ -18,8 +18,8 @@ test("all six interface themes persist independently of terminal preferences", (
     assert.notEqual(translate("en", theme.description), theme.description);
   }
 });
-test("new and absent settings use Black in dark mode; invalid choices are rejected", () => {
-  assert.equal(readSettings(null).interfaceTheme, "black");
+test("new workspaces use Workbench and legacy settings keep Black in dark mode", () => {
+  assert.equal(readSettings(null).interfaceTheme, "workbench");
   assert.equal(readSettings(null).appearance, "dark");
   const settings = { ...defaults, fontSize: 19 };
   delete settings.interfaceTheme;

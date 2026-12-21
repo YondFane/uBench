@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
-fn slug(value: &str) -> bool {
+pub(crate) fn slug(value: &str) -> bool {
     let parts: Vec<_> = value.split('/').collect();
     parts.len() == 2
         && parts.iter().all(|part| {
@@ -21,7 +21,14 @@ pub(crate) fn remote_slug(value: &str) -> Option<String> {
         .or_else(|| value.strip_prefix("ssh://git@github.com/"))?;
     slug(value).then(|| value.to_string())
 }
-fn gh(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn gh(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
+    gh_input(directory, arguments, None)
+}
+pub(crate) fn gh_input(
+    directory: &str,
+    arguments: &[&str],
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
     let mut command = Command::new("gh");
     command
         .current_dir(directory)
@@ -38,13 +45,13 @@ fn gh(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    let output = crate::git::run_command(command)?;
+    let output = crate::git::run_command_with_input(command, input)?;
     if output.len() > 2 * 1024 * 1024 {
         return Err("GitHub 响应超过 2 MB，请在浏览器中查看。".into());
     }
     Ok(output)
 }
-fn gh_json(directory: &str, arguments: &[&str]) -> Result<Value, String> {
+pub(crate) fn gh_json(directory: &str, arguments: &[&str]) -> Result<Value, String> {
     serde_json::from_slice(&gh(directory, arguments)?).map_err(|_| "无法解析 GitHub 响应。".into())
 }
 fn repositories(directory: &str) -> Result<Vec<String>, String> {

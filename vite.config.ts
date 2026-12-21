@@ -1,5 +1,5 @@
 import { defineConfig } from "vite";
-import { panelRetryScopes } from "./scripts/panel-retry";
+import { panelRetryScopes } from "./scripts/panel-retry.ts";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

@@ -352,3 +352,138 @@ fn linked_directories_and_auxiliary_files_cannot_be_written() {
         manifest("sample")
     );
 }
+
+fn set_enabled(store: &Store, key: Key, expected: &str, enabled: bool) -> Result<MutationResult> {
+    mutate(
+        store,
+        key,
+        Mutation::SetEnabled {
+            expected: expected.into(),
+            enabled,
+        },
+        Some("notes/README.md".into()),
+    )
+}
+
+#[test]
+fn skill_toggle_preserves_the_complete_directory_and_prevents_duplicate_creation() {
+    let temp = TempDir::new().unwrap();
+    let store = fixture(temp.path());
+    for area in [Area::ClaudeSkill, Area::CodexSkill] {
+        let source = key(area, "sample");
+        let disabled = source.counterpart().unwrap();
+        let path = store.roots.resolve(&source).unwrap();
+        let parked = store.roots.resolve(&disabled).unwrap();
+        put(&path.join("SKILL.md"), manifest("sample"));
+        put(&path.join("notes/README.md"), "example");
+        put(&path.join("assets/icon.bin"), [0, 255, 7]);
+        let fingerprint = store.read(&source, &path).unwrap().unwrap().fingerprint();
+        let moved = set_enabled(&store, source.clone(), &fingerprint, false).unwrap();
+        assert_eq!(moved.resource.key, disabled);
+        assert_eq!(moved.resource.path, parked);
+        assert!(!path.exists());
+        assert_eq!(moved.document.unwrap().selected_file, "notes/README.md");
+        assert!(store
+            .roots
+            .list(vec![])
+            .resources
+            .iter()
+            .any(|res| res.key == disabled));
+        assert_eq!(
+            mutate(
+                &store,
+                source.clone(),
+                Mutation::Create {
+                    content: manifest("sample")
+                },
+                None
+            )
+            .err()
+            .unwrap()
+            .code,
+            "skillOccupied"
+        );
+        let active = set_enabled(&store, disabled, &fingerprint, true).unwrap();
+        assert_eq!(active.resource.key, source);
+        assert_eq!(active.resource.path, path);
+        assert_eq!(active.document.unwrap().fingerprint, fingerprint);
+        assert!(!parked.exists());
+        assert_eq!(fs::read(path.join("assets/icon.bin")).unwrap(), [0, 255, 7]);
+    }
+}
+
+#[test]
+fn skill_toggle_fails_closed_for_stale_occupied_and_non_skill_paths() {
+    let temp = TempDir::new().unwrap();
+    let store = fixture(temp.path());
+    let source = key(Area::CodexSkill, "sample");
+    let path = store.roots.resolve(&source).unwrap();
+    let parked = store.roots.resolve(&source.counterpart().unwrap()).unwrap();
+    put(&path.join("SKILL.md"), manifest("sample"));
+    let fingerprint = store.read(&source, &path).unwrap().unwrap().fingerprint();
+    assert_eq!(
+        set_enabled(&store, source.clone(), &fingerprint, true)
+            .err()
+            .unwrap()
+            .code,
+        "conflict"
+    );
+    fs::create_dir_all(&parked).unwrap();
+    assert_eq!(
+        set_enabled(&store, source.clone(), &fingerprint, false)
+            .err()
+            .unwrap()
+            .code,
+        "skillOccupied"
+    );
+    assert!(parked.exists());
+    fs::remove_dir(&parked).unwrap();
+    put(&path.join("another.md"), "external change");
+    assert_eq!(
+        set_enabled(&store, source, &fingerprint, false)
+            .err()
+            .unwrap()
+            .code,
+        "conflict"
+    );
+    assert!(path.join("another.md").exists());
+    assert!(!parked.exists());
+    for locked in [
+        key(Area::ClaudeSyncedSkill, "sample"),
+        key(Area::CodexLegacySkill, "sample"),
+        key(Area::ClaudeMemory, "CLAUDE.md"),
+    ] {
+        assert_eq!(
+            set_enabled(&store, locked, &fingerprint, false)
+                .err()
+                .unwrap()
+                .code,
+            "readonly"
+        );
+    }
+    assert!(store
+        .roots
+        .resolve(&key(Area::ClaudeDisabledSkill, "synced"))
+        .is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn skill_toggle_refuses_linked_destination() {
+    let temp = TempDir::new().unwrap();
+    let store = fixture(temp.path());
+    let source = key(Area::ClaudeSkill, "sample");
+    let path = store.roots.resolve(&source).unwrap();
+    put(&path.join("SKILL.md"), manifest("sample"));
+    let fingerprint = store.read(&source, &path).unwrap().unwrap().fingerprint();
+    std::os::unix::fs::symlink(temp.path(), store.roots.base(Area::ClaudeDisabledSkill)).unwrap();
+    assert_eq!(
+        set_enabled(&store, source, &fingerprint, false)
+            .err()
+            .unwrap()
+            .code,
+        "linked"
+    );
+    assert!(path.is_dir());
+    assert!(!temp.path().join("sample").exists());
+}

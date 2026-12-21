@@ -1,5 +1,6 @@
 import {
   memo,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,10 +11,12 @@ import {
 import type { CSSProperties, Ref, RefObject } from "react";
 import type { Language, LanguageDescription } from "@codemirror/language";
 import { tx } from "../lib/i18n";
+import { capturePanel } from "../lib/workbench/panel-check";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { fileCodeHighlightStyle, fileHighlightLimit } from "../lib/file-code";
 import {
   highlightDiffLines,
+  diffHighlightSides,
   stageKey,
   linkedDiffLayout,
   foldDiff,
@@ -26,7 +29,7 @@ import {
 } from "../lib/git-diff";
 import { diffDisplayTokens, inlineDiffRanges, type DiffInlineRange } from "../lib/git-diff-inline";
 import { GitDiffRuler } from "./GitDiffRuler";
-import { GitLinkedDiff, type GitLinkedDiffHandle } from "./GitLinkedDiff";
+import { DiffDecoration, GitLinkedDiff, diffRows, type GitLinkedDiffHandle } from "./GitLinkedDiff";
 
 export type GitDiffContentHandle = GitLinkedDiffHandle & {
   sourceLine: () => number | undefined;
@@ -88,7 +91,7 @@ function DiffDivider({
   function resize(next: number, preview = false) {
     const bounded = Math.max(minimumSplit, Math.min(maximumSplit, next));
     setValue(bounded);
-    if (preview && viewport.current?.hasAttribute("data-large")) return;
+    if (preview && viewport.current?.matches("[data-large],.git-linked-diff")) return;
     split.current = bounded;
     viewport.current?.style.setProperty("--git-diff-split", String(bounded));
     onResize();
@@ -138,8 +141,7 @@ function DiffDivider({
         const width = view.clientWidth - bandWidth;
         if (width <= 0) return;
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
-        event.currentTarget.setPointerCapture(event.pointerId);
+        capturePanel(event.currentTarget, event.nativeEvent);
         drag.current = { pointer: event.pointerId, x: event.clientX, value, width };
         setDragging(true);
       }}
@@ -178,8 +180,30 @@ function DiffDivider({
   );
 }
 
+// ASCII in the unwrapped monospace view uses one advance per character. Keep every line
+// with tabs or possible fallback glyphs, which still requires a real browser measurement.
+// 不换行的等宽字体中，ASCII 字符占一个字宽。制表符和可能使用备用字体的行仍逐行实测。
+export function widthSamples(view: HTMLElement) {
+  const lines = view.querySelectorAll<HTMLElement>(".git-diff-text");
+  if (lines.length < 1000) return lines;
+  const candidates: HTMLElement[] = [];
+  const longest = new Map<string, { line: HTMLElement; length: number }>();
+  for (const line of lines) {
+    const value = line.textContent ?? "";
+    if (/[^\x20-\x7e]/.test(value)) {
+      candidates.push(line);
+      continue;
+    }
+    const side = line.closest("td")?.dataset.side ?? "unified";
+    if (value.length > (longest.get(side)?.length ?? -1))
+      longest.set(side, { line, length: value.length });
+  }
+  for (const { line } of longest.values()) candidates.push(line);
+  return candidates;
+}
+
 type StagePicker = { picks: ReadonlySet<string>; toggle: (key: string) => void };
-function CodeCell({
+const CodeCell = memo(function CodeCell({
   staging,
   line,
   side,
@@ -194,18 +218,16 @@ function CodeCell({
   changes?: readonly DiffInlineRange[];
   sourceLine?: number;
 }) {
-  const key = line && stageKey(line);
+  const decorated = useContext(DiffDecoration);
+  if (!line) return <td className="diff-empty" data-side={side} />;
+  const key = stageKey(line);
   const display =
-    line && (tokens || changes) ? diffDisplayTokens(line.text, tokens, changes) : null;
+    decorated && (tokens || changes) ? diffDisplayTokens(line.text, tokens, changes) : null;
   return (
-    <td
-      className={line ? `diff-${line.kind}` : "diff-empty"}
-      data-side={side}
-      data-source-line={sourceLine}
-    >
+    <td className={`diff-${line.kind}`} data-side={side} data-source-line={sourceLine}>
       <div className="git-diff-line">
-        {side !== "after" && <span className="git-diff-number">{line?.oldLine}</span>}
-        {side !== "before" && <span className="git-diff-number">{line?.newLine}</span>}
+        {side !== "after" && <span className="git-diff-number">{line.oldLine}</span>}
+        {side !== "before" && <span className="git-diff-number">{line.newLine}</span>}
         {key && staging ? (
           <input
             type="checkbox"
@@ -216,40 +238,37 @@ function CodeCell({
           />
         ) : (
           <span className="git-diff-sign" aria-hidden="true">
-            {line?.kind === "added" ? "+" : line?.kind === "removed" ? "−" : ""}
+            {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}
           </span>
         )}
         <div className="git-diff-code">
-          {line && (
-            <code className="git-diff-text">
-              {display
-                ? display.map(({ classes, text, changed }, index) =>
-                    classes || changed ? (
-                      <span
-                        className={changed ? `${classes} git-diff-inline` : classes}
-                        key={index}
-                      >
-                        {text}
-                      </span>
-                    ) : (
-                      text
-                    ),
-                  )
-                : line.text || " "}
-            </code>
-          )}
+          <code className="git-diff-text">
+            {display
+              ? display.map(({ classes, text, changed }, index) =>
+                  classes || changed ? (
+                    <span className={changed ? `${classes} git-diff-inline` : classes} key={index}>
+                      {text}
+                    </span>
+                  ) : (
+                    text
+                  ),
+                )
+              : line.text || " "}
+          </code>
         </div>
       </div>
     </td>
   );
-}
+});
 
 function useDiffParser(language: LanguageDescription | null) {
   const [loaded, setLoaded] = useState<{
     language: LanguageDescription;
     parser: Language["parser"];
   }>();
-  const parser = language === loaded?.language ? loaded?.parser : undefined;
+  const parser =
+    language?.support?.language.parser ??
+    (language === loaded?.language ? loaded?.parser : undefined);
   useEffect(() => {
     if (!language || parser) return;
     let active = true;
@@ -275,7 +294,6 @@ export const GitDiffContent = memo(function GitDiffContent({
   staging,
   activeBlock,
   onJump,
-  patchLength,
   sideBySide,
   layout: fullLayout,
   linked,
@@ -293,7 +311,6 @@ export const GitDiffContent = memo(function GitDiffContent({
   activeBlock: number;
   onJump: (index: number) => void;
   staging?: StagePicker;
-  patchLength: number;
   sideBySide: boolean;
   layout: LinkedDiffLayout;
   linked: boolean;
@@ -342,15 +359,14 @@ export const GitDiffContent = memo(function GitDiffContent({
     return starts;
   }, [layout, linked, sideBySide, paired]);
   const style = light ? diffStyles.light : diffStyles.dark;
-  const canHighlight = useMemo(
-    () => patchLength < fileHighlightLimit && lines.some(isDiffCodeLine),
-    [lines, patchLength],
+  const available = useMemo(() => diffHighlightSides(allLines, fileHighlightLimit), [allLines]);
+  const shared = originalLanguage === language;
+  const currentParser = useDiffParser(
+    available.after || (shared && available.before) ? language : null,
   );
-  const parser = useDiffParser(canHighlight ? language : null);
-  const originalParser = useDiffParser(
-    canHighlight && originalLanguage !== language ? originalLanguage : null,
-  );
-  const beforeParser = originalLanguage === language ? parser : originalParser;
+  const originalParser = useDiffParser(available.before && !shared ? originalLanguage : null);
+  const parser = available.after ? currentParser : null;
+  const beforeParser = available.before ? (shared ? currentParser : originalParser) : null;
   const highlights = useMemo(() => {
     if (!parser && !beforeParser) return null;
     try {
@@ -368,6 +384,7 @@ export const GitDiffContent = memo(function GitDiffContent({
 
   const viewport = useRef<HTMLDivElement>(null);
   const large = lines.length >= largeDiffLines;
+  const grouped = large && !wrap;
   useDiffResizePreview(viewport, large);
   const pickedSource = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -445,10 +462,11 @@ export const GitDiffContent = memo(function GitDiffContent({
     onJump(activeBlock);
   }, [folded, activeBlock, onJump]);
   function positionCode() {
-    viewport.current?.style.setProperty(
-      "--git-diff-offset",
-      `${-(scrollbar.current?.valueAsNumber ?? 0)}px`,
-    );
+    const value = scrollbar.current?.valueAsNumber;
+    const style = viewport.current?.style;
+    if (!style) return;
+    if (value) style.setProperty("--git-diff-transform", `translateX(${-value}px)`);
+    else style.removeProperty("--git-diff-transform");
   }
 
   function moveCode(pixels: number) {
@@ -470,24 +488,40 @@ export const GitDiffContent = memo(function GitDiffContent({
     // 不换行时文本有固有宽度，只有各列最宽的一行会决定横向滚动范围。
     let fontSize = "";
     const widest = new Map<string, { width: number; column: HTMLElement }>();
+    const handle =
+      large && sideBySide && !linked ? view.querySelector<HTMLElement>(".git-diff-divider") : null;
     let lastWidth = -1;
+    let lastHeight = -1;
     let lastLimit = -1;
     const measure = () => {
       const width = view.clientWidth;
       if (!width) return;
+      if (handle && lastHeight !== view.clientHeight) {
+        lastHeight = view.clientHeight;
+        handle.style.setProperty("--git-divider-height", `${lastHeight}px`);
+      }
       let overflow = 0;
       if (!wrap) {
         const size = window.getComputedStyle(view).fontSize;
         if (!widest.size || fontSize !== size) {
           fontSize = size;
           widest.clear();
-          for (const line of view.querySelectorAll<HTMLElement>(".git-diff-text")) {
-            const column = line.parentElement;
-            if (!column) continue;
-            const side = line.closest("td")?.dataset.side ?? "unified";
-            const intrinsic = line.getBoundingClientRect().width;
-            if (intrinsic > (widest.get(side)?.width ?? 0))
-              widest.set(side, { width: intrinsic, column });
+          // Reveal deferred lines together. Measuring each skipped subtree separately forces repeated table layout in WebKit.
+          // 将延迟排版的行一次性展开，避免 WebKit 逐行测量时反复布局整张表。
+          const samples = widthSamples(view);
+          const reveal = large && samples.length > 16;
+          if (reveal) view.setAttribute("data-measuring", "");
+          try {
+            for (const line of samples) {
+              const column = line.parentElement;
+              if (!column) continue;
+              const side = line.closest("td")?.dataset.side ?? "unified";
+              const intrinsic = line.getBoundingClientRect().width;
+              if (intrinsic > (widest.get(side)?.width ?? 0))
+                widest.set(side, { width: intrinsic, column });
+            }
+          } finally {
+            if (reveal) view.removeAttribute("data-measuring");
           }
         }
         for (const entry of widest.values())
@@ -534,7 +568,7 @@ export const GitDiffContent = memo(function GitDiffContent({
       observer?.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [wrap, lines, highlights, sideBySide, linked]);
+  }, [wrap, lines, highlights, sideBySide, linked, large]);
 
   useEffect(() => {
     const view = viewport.current;
@@ -663,7 +697,8 @@ export const GitDiffContent = memo(function GitDiffContent({
             </>
           ) : sideBySide ? (
             <div className="git-diff-split-table">
-              <table className="git-diff-table">
+              {divider}
+              <table className="git-diff-table" data-batches={grouped || undefined}>
                 <colgroup>
                   <col className="git-diff-split-before" />
                   <col />
@@ -674,8 +709,11 @@ export const GitDiffContent = memo(function GitDiffContent({
                     <th scope="col">{tx("修改后")}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {pairs.map((row, index) =>
+                {diffRows(
+                  pairs,
+                  grouped,
+                  (row) => row.kind === "pair",
+                  (row, index) =>
                     row.kind === "pair" ? (
                       <tr
                         key={index}
@@ -705,33 +743,26 @@ export const GitDiffContent = memo(function GitDiffContent({
                     ) : (
                       headerRow(row.kind, row.text, index, 2, row.count)
                     ),
-                  )}
-                </tbody>
+                )}
               </table>
-              {divider}
             </div>
           ) : (
-            <table className="git-diff-table">
-              <tbody>
-                {lines.map((line, index) =>
-                  isDiffCodeLine(line) ? (
-                    <tr key={index} data-change-block={changeStarts.get(line)}>
-                      <CodeCell
-                        staging={staging}
-                        line={line}
-                        sourceLine={sourceLines.get(line)}
-                        changes={inlineChanges.get(line)}
-                        tokens={(line.kind === "removed"
-                          ? highlights?.before
-                          : highlights?.after
-                        )?.get(line)}
-                      />
-                    </tr>
-                  ) : (
-                    headerRow(line.kind, line.text, index, 1, line.count)
-                  ),
-                )}
-              </tbody>
+            <table className="git-diff-table" data-batches={grouped || undefined}>
+              {diffRows(lines, grouped, isDiffCodeLine, (line, index) =>
+                isDiffCodeLine(line) ? (
+                  <tr key={index} data-change-block={changeStarts.get(line)}>
+                    <CodeCell
+                      staging={staging}
+                      line={line}
+                      sourceLine={sourceLines.get(line)}
+                      changes={inlineChanges.get(line)}
+                      tokens={highlights?.after.get(line) ?? highlights?.before.get(line)}
+                    />
+                  </tr>
+                ) : (
+                  headerRow(line.kind, line.text, index, 1, line.count)
+                ),
+              )}
             </table>
           )}
         </div>

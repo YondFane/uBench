@@ -8,11 +8,16 @@ import { openFileLocation, openFilePath, isDirty, type OpenFile } from "../lib/f
 import { setFileClipboard } from "../lib/file-clipboard";
 import type { SessionConfig } from "../lib/workspace";
 import { SessionIcon, ToolbarIcon } from "./SidebarIcon";
+import { Icon as WorkbenchIcon } from "./workbench/Icons";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { TransientError } from "./TransientError";
 
 export function WorkspaceTabs({
   sessions,
+  showSessions = false,
+  chatOpen = false,
+  openChat,
+  newTerminal,
   documents,
   activeFile,
   activeSession,
@@ -30,6 +35,10 @@ export function WorkspaceTabs({
   selectDiff?: () => void;
   closeDiff?: () => void;
   sessions: SessionConfig[];
+  showSessions?: boolean;
+  chatOpen?: boolean;
+  openChat?: () => void;
+  newTerminal?: () => void;
   documents: OpenFile[];
   activeFile: number | null;
   activeSession: string | null;
@@ -135,14 +144,28 @@ export function WorkspaceTabs({
       observer?.disconnect();
       if (!observer) window.removeEventListener("resize", reveal);
     };
-  }, [activeFile, activeSession, diff?.active, diff?.path, documents.length, language]);
-  const visibleSessions = sessions.filter((session) => session.id === activeSession);
+  }, [
+    activeFile,
+    activeSession,
+    diff?.active,
+    diff?.path,
+    documents.length,
+    sessions.length,
+    chatOpen,
+    showSessions,
+    language,
+  ]);
+  const visibleSessions = showSessions
+    ? sessions
+    : sessions.filter((session) => session.id === activeSession);
   const menuFiles = menu ? documents.filter((file) => file.directory === menu.file.directory) : [];
   const menuIndex = menuFiles.findIndex((file) => file.id === menu?.file.id);
-  if (!documents.length && !diff) return null;
-  const diffActive = !!diff?.active;
+  if (!chatOpen && !documents.length && !diff && (!showSessions || !visibleSessions.length))
+    return null;
+  const diffActive = !chatOpen && !!diff?.active;
   const diffFilename = diff?.path.replace(/\/$/, "").split("/").at(-1) ?? "";
   const hasActiveTab =
+    chatOpen ||
     diffActive ||
     documents.some((file) => file.id === activeFile) ||
     (activeFile === null && visibleSessions.some((session) => session.id === activeSession));
@@ -176,7 +199,8 @@ export function WorkspaceTabs({
         }}
       >
         {visibleSessions.map((session, index) => {
-          const active = !diff?.active && activeFile === null && activeSession === session.id;
+          const active =
+            !chatOpen && !diff?.active && activeFile === null && activeSession === session.id;
           return (
             <div className="workspace-tab" data-active={active || undefined} key={session.id}>
               <button
@@ -237,7 +261,7 @@ export function WorkspaceTabs({
           </div>
         )}
         {documents.map((file, index) => {
-          const active = !diff?.active && activeFile === file.id;
+          const active = !chatOpen && !diff?.active && activeFile === file.id;
           const filename = file.external
             ? openFileLocation(file).path
             : (file.path.split("/").at(-1) ?? file.path);
@@ -303,6 +327,35 @@ export function WorkspaceTabs({
             </div>
           );
         })}
+        {openChat && (showSessions || chatOpen) && (
+          <div className="workspace-tab workspace-chat-tab" data-active={chatOpen || undefined}>
+            <button
+              role="tab"
+              id="workspace-chat"
+              aria-controls="workspace-content"
+              aria-selected={chatOpen}
+              tabIndex={chatOpen ? 0 : -1}
+              title={tx("Agent 对话")}
+              disabled={disabled}
+              onClick={openChat}
+            >
+              <WorkbenchIcon name="sessions" size={15} />
+              <span>{tx("Agent 对话")}</span>
+            </button>
+          </div>
+        )}
+        {showSessions && newTerminal && (
+          <button
+            type="button"
+            className="workspace-plus"
+            disabled={disabled}
+            aria-label={tx("新建终端")}
+            title={tx("新建终端")}
+            onClick={newTerminal}
+          >
+            <ToolbarIcon name="plus" />
+          </button>
+        )}
       </div>
       {error && <TransientError key={error} message={error} />}
       {menu &&

@@ -17,6 +17,7 @@ mod frontend;
 mod git;
 mod github;
 mod global_agent_config;
+mod hosting;
 mod java;
 mod java_components;
 mod navigation;
@@ -33,6 +34,7 @@ mod ssh_auth;
 mod ssh_tunnels;
 mod taskbar;
 mod updates;
+mod workbench;
 
 #[tauri::command]
 async fn autostart_configure(app: tauri::AppHandle, enabled: Option<bool>) -> Result<bool, String> {
@@ -429,6 +431,7 @@ fn main() {
         .manage(api::Requests::default())
         .manage(files::EditorGuard::default())
         .manage(notes::NotesGuard::default())
+        .manage(workbench::jobs::Jobs::default())
         .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
         .manage(directory_workspaces::ProjectCopies::default())
@@ -453,6 +456,15 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(windows)]
             windows_system_menu,
+            workbench::resources::workbench_resources,
+            workbench::mcp::workbench_mcp,
+            workbench::delivery::workbench_delivery,
+            workbench::jobs::workbench_run,
+            workbench::jobs::workbench_cancel,
+            workbench::data::workbench_read,
+            workbench::data::workbench_save,
+            workbench::data::workbench_export,
+            git::automation::workbench_git,
             api::api_send,
             api::api_cancel,
             api::api_select_file,
@@ -460,10 +472,13 @@ fn main() {
             sessions::project_run_summary,
             sessions::project_run_list,
             frontend::frontend_project,
+            frontend::frontend_tools,
+            python::python_tool,
             frontend::project_run_capabilities,
             frontend::frontend_start,
             frontend::frontend_check_launch,
             frontend::project_task_list,
+            frontend::project_task_resources,
             services::service_probe,
             services::service_logs,
             services::service_export,
@@ -561,6 +576,7 @@ fn main() {
             files::file_open_dropped,
             files::file_import_dropped,
             files::file_reveal,
+            files::file_save_copy,
             files::file_read,
             files::file_save,
             files::files_search,
@@ -587,6 +603,9 @@ fn main() {
             notes::note_update,
             notes::note_import,
             notes::note_export,
+            hosting::hosting_runs,
+            hosting::gitlab_repositories,
+            hosting::gitlab_read,
             github::github_repositories,
             github::github_read,
             github::github_prepare_pr,
@@ -595,6 +614,8 @@ fn main() {
             git::git_branches,
             git::git_references,
             git::git_reference_action,
+            git::rewrite::git_pick_preview,
+            git::rewrite::git_pick_apply,
             git::rewrite::git_reset_preview,
             git::rewrite::git_reset_apply,
             git::rewrite::git_force_push_preview,
@@ -740,6 +761,7 @@ fn main() {
                 _ => {}
             }
             if matches!(event, tauri::RunEvent::Exit) {
+                handle.state::<workbench::jobs::Jobs>().shutdown();
                 handle.state::<navigation::Navigation>().stop_all();
                 handle.state::<ssh_tunnels::SshTunnels>().stop();
                 handle.state::<redis::RedisState>().stop();

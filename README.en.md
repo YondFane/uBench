@@ -53,6 +53,10 @@ If the Dock icon stays red after an update,
    bottom of the left rail. Review output below the editor and inspect changes in **Git** on the
    right.
 
+4. **Switch workbenches.** Click **AI workbench** or press Alt+A on Windows or Option+A on macOS.
+   Press the shortcut again to return to your terminal or editor with drafts intact. Use the
+   **uBench** logo for all features, or Ctrl+K / Command+K to search tools, tasks and files.
+
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
 definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
 below the editor as you jump between matches.
@@ -81,11 +85,27 @@ supported Agent to view its usage below the configuration controls. See
 Drag the lower-right corner of Settings to resize it. Open **Settings → General → Terminal** for
 cursor, scrollback and copy-on-selection preferences.
 
-Open **Settings → Development tools** for the Database components, Maven settings and Java
-development tools tabs. The Maven tab opens the system-wide form directly. Use the plus button
+Open **Settings → Development tools** for database components, Maven, Java, code navigation and
+Node.js / Python defaults. The Maven tab opens the system-wide form directly. Use the plus button
 beside **Databases** to add a connection.
 
 ## What you can do
+
+### Work with AI
+
+In a local project, open **Agent chats** to ask a question. Attach a selection, preview the message
+and send it to an enabled Agent. Turn a reply into a task or project memory. **New interactive
+session** opens the CLI directly.
+
+Start with a file selection, Git change, terminal output or failed API request. Review the context
+before sending it to a local Agent CLI. Plan tasks, run up to four in separate Git Worktrees, check
+results and review changes before merging into your local branch.
+
+Use project memory and MCP tools to control shared context. Trace requests across logs, replay
+checks and inspect release requirements. Check any prompt for sensitive data. CLI tools use your
+local permissions. Publishing to GitHub requires separate confirmation.
+
+[Workbenches, safeguards and limits](docs/features.md#development-and-ai-workbenches)
 
 ### Projects, terminals and agents
 
@@ -229,6 +249,9 @@ before committing.
 The development guide covers `pnpm test:services java`, `pnpm test:services mysql`,
 `pnpm test:services redis`, `pnpm check:clippy` and `pnpm report:bundle`. The native startup and
 resize workflow uses the probes in `qa/native/` on disposable Windows and macOS runners.
+
+An isolated Linux desktop check is available with `python3 qa/workbench/run.py navigation --build`.
+See [dependencies and scenarios](docs/development.md#workbench-desktop-checks).
 
 The repository skills cover [commits and pushes](.agents/skills/ubench-commit/SKILL.md) and
 [stable releases](.agents/skills/ubench-release/SKILL.md).

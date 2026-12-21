@@ -3,6 +3,7 @@ import { tx } from "./i18n.ts";
 
 export function frontendError(reason: unknown) {
   const text = String(reason);
+  if (text.includes("FRONTEND_NODE_INVALID")) return tx("请选择可执行的 node 或 node.exe 文件。");
   if (text.includes("FRONTEND_OUTSIDE_PROJECT"))
     return tx("工作目录必须位于当前项目内，不能经过链接目录。");
   if (text.includes("FRONTEND_PACKAGE_INVALID"))

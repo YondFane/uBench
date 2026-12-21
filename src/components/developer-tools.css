@@ -924,3 +924,28 @@ dialog.developer-tools {
     width: 118px;
   }
 }
+
+.api-import.api-export textarea {
+  min-height: 100px;
+  flex: 1;
+  font-family: var(--font-mono, monospace);
+}
+.api-export .flow-tabs {
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+@container (max-width: 880px) {
+  .developer-tools .api-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .developer-tools .api-actions :is(button, select):not(.dialog-close) {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .developer-tools .api-actions select {
+    flex-basis: 110px;
+  }
+}

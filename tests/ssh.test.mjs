@@ -89,6 +89,18 @@ test("SSH jump and forwarding settings survive storage without entering terminal
   const rule = profile.forwards[0];
   assert.equal(validSshForward({ ...rule, local_port: 0 }), false);
   assert.equal(validSshForward({ ...rule, remote_host: "user@host" }), false);
+  const remote = { ...rule, id: "12345678-1234-1234-1234-123456789def", direction: "remote" };
+  assert.equal(validSshForward(remote), true);
+  for (const remote_host of ["0.0.0.0", "localhost", "example", "::1"])
+    assert.equal(validSshForward({ ...remote, remote_host }), false);
+  assert.equal(validSshForward({ ...rule, direction: "invalid" }), false);
+  profile.forwards.push(remote);
+  assert.deepEqual(
+    readWorkspace(JSON.stringify(state)).groups[0].sshConnections[0].forwards,
+    profile.forwards,
+  );
+  profile.forwards.push({ ...remote, id: crypto.randomUUID(), local_port: 18081 });
+  assert.throws(() => readWorkspace(JSON.stringify(state)));
   const redis = { ssh_host: "old", ssh_target: { ...sshTargetFor(profile, "local"), port: 22 } };
   const current = resolveRedisSsh(redis, [{ ...profile, port: 2222 }], "local");
   assert.equal(current.ssh_host, "prod");

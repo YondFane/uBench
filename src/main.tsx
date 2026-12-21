@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { SettingsProvider } from "./lib/SettingsContext";
 import { App } from "./App";
 import "./styles.css";
+import "./components/workbench/workbench.css";
 import { activeLanguage, setUiLanguage } from "./lib/i18n";
 import { defaults, readSettings, settingsKey } from "./lib/settings";
 import { suppressBrowserContextMenu } from "./lib/context-menu";

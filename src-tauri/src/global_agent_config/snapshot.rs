@@ -374,13 +374,13 @@ impl Snapshot {
 }
 
 pub(super) fn create_private_directory(path: &Path) -> Result<()> {
-    let mut builder = DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        DirBuilder::new().mode(0o700).create(path)?;
     }
-    builder.create(path)?;
+    #[cfg(not(unix))]
+    DirBuilder::new().create(path)?;
     Ok(())
 }
 

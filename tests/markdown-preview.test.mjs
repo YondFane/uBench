@@ -257,7 +257,9 @@ test("notepad highlights labeled Markdown fences in the editor and the sanitized
       doc: source,
       extensions: [markdown({ codeLanguages: noteCodeLanguage })],
     });
-    const tree = ensureSyntaxTree(state, state.doc.length);
+    // Use the same parsing budget as the code editor tests when language packages load under contention.
+    // 语言包并发加载时，采用与代码编辑器测试相同的解析时限。
+    const tree = ensureSyntaxTree(state, state.doc.length, 1000);
     assert.ok(tree);
     const tokens = [];
     highlightTree(tree, classHighlighter, (from, to, classes) =>

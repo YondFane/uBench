@@ -1,9 +1,11 @@
+import { Assist } from "./workbench/Bridge";
 import { useId, useRef } from "react";
 import { localizeMessage, tx } from "../lib/i18n";
 import type { GitCommitDraft } from "../lib/git-commit";
 
 export function GitCommitForm({
   draft,
+  patch,
   branch,
   busy,
   blocked,
@@ -13,6 +15,7 @@ export function GitCommitForm({
   onSync,
 }: {
   draft: GitCommitDraft;
+  patch?: { path: string; text: string };
   branch: string;
   busy: boolean;
   blocked: string;
@@ -62,7 +65,33 @@ export function GitCommitForm({
             }
           }}
         >
-          <label htmlFor={message}>{tx("提交信息")}</label>
+          <div className="wb-row">
+            <label htmlFor={message}>{tx("提交信息")}</label>
+            <span className="wb-fill" />
+            <Assist
+              title={tx("AI 生成")}
+              disabled={!count || busy || !!indexError}
+              request={() => ({
+                title: tx("生成提交信息"),
+                instruction: tx(
+                  "基于选中文件以及可用差异拟写简体中文和英文对应的提交说明。只使用可见的事实。仅输出提交信息。",
+                ),
+                source: {
+                  page: "git",
+                  title: branch,
+                  text: [
+                    ...Array.from(draft.choices.values()).map(({ change, version }) =>
+                      [version, change.index + change.working, change.path].join(" "),
+                    ),
+                    patch && draft.choices.has(patch.path) ? patch.text : "",
+                  ].join("\n"),
+                },
+                action: tx("填入提交信息"),
+                plain: true,
+                apply: onMessage,
+              })}
+            />
+          </div>
           <textarea
             id={message}
             rows={3}

@@ -17,6 +17,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitFileViewButtons, GitExtensionGroups } from "./GitFileViews";
+import { useResource, Assist, useOptionalDesk } from "./workbench/Bridge";
+import { sensitivePath } from "../lib/workbench/context";
 import { fileLanguage } from "../lib/file-code";
 import { GitImageDiff } from "./GitImageDiff";
 import { GitBranchReview } from "./GitBranchReview";
@@ -165,7 +167,9 @@ function GitPanelContent({
   useUiLanguage();
 
   const [changesView, setChangesView] = useState<GitChangesView>(
-    reviewFiles || comparison?.mode === "reference-working" ? "extension" : readChangesView,
+    reviewFiles || comparison?.mode === "reference-working"
+      ? "extension"
+      : () => readChangesView(changesOnly ? "extension" : "list"),
   );
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
@@ -328,6 +332,27 @@ function GitPanelContent({
   const stagedPath = useRef<{ path: string; key: string } | null>(null);
   const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
+  const desk = useOptionalDesk();
+  const changeInfo = () => ({
+    page: "git" as const,
+    title:
+      comparison && selection
+        ? comparison.title + " · " + selection.path
+        : (selection?.path ?? snapshot?.branch ?? "Git"),
+    path: selection?.path,
+    text:
+      originalPath && sensitivePath(originalPath)
+        ? tx("敏感文件内容已排除。")
+        : patch || snapshot?.changes.map((change) => change.path).join("\n") || "",
+  });
+  useResource("comparison", !!comparison && diffVisible && !!selection, { attachment: changeInfo });
+  useResource("git", !!changesOnly, {
+    attachment: changeInfo,
+    detail: () => ({
+      branch: snapshot?.branch,
+      files: snapshot?.changes.map((change) => change.path),
+    }),
+  });
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
   const sourceLines = useMemo(() => diffSourceLines(diffLines), [diffLines]);
   const compactLines = useMemo(() => compactDiffFileHeader(diffLines), [diffLines]);
@@ -1422,6 +1447,21 @@ function GitPanelContent({
           </div>
         )}
         <div className="git-diff-actions">
+          {comparison && desk && (
+            <Assist
+              title={tx("审查当前文件")}
+              disabled={
+                !patch ||
+                sensitivePath(selection.path) ||
+                (!!originalPath && sensitivePath(originalPath))
+              }
+              request={() => ({
+                title: tx("AI 审查"),
+                instruction: tx("解释当前文件的代码变化，定位潜在问题并提出验收建议。"),
+                source: changeInfo(),
+              })}
+            />
+          )}
           {stageAvailable && (
             <button
               aria-pressed={!!picks}
@@ -1715,7 +1755,6 @@ function GitPanelContent({
               originalLanguage={originalLanguage}
               lines={visibleDiffLines}
               sourceLines={sourceLines}
-              patchLength={patch.length}
               sideBySide={sideBySide}
               split={diffSplit}
               wrap={wrap}
@@ -1870,6 +1909,27 @@ function GitPanelContent({
                   <ToolbarIcon name="git" />
                 </button>
               )}
+            </div>
+          )}
+          {changesOnly && desk && !!snapshot?.changes.length && (
+            <div className="wb-git-actions">
+              <Assist
+                title={tx("解释差异")}
+                disabled={
+                  !patch ||
+                  !selection ||
+                  sensitivePath(selection.path) ||
+                  (!!originalPath && sensitivePath(originalPath))
+                }
+                request={() => ({
+                  title: tx("解释差异"),
+                  instruction: tx("解释当前文件的代码变化，定位潜在问题并提出验收建议。"),
+                  source: changeInfo(),
+                })}
+              />
+              <button type="button" className="wb-assist" onClick={() => desk.go("review", null)}>
+                {tx("AI 审查")}
+              </button>
             </div>
           )}
           {!comparison && (
@@ -2086,6 +2146,14 @@ function GitPanelContent({
           </div>
           {changesOnly && snapshot && (
             <GitCommitForm
+              patch={
+                selection &&
+                patch &&
+                !sensitivePath(selection.path) &&
+                draft.choices.get(selection.path)?.version === selection.mode
+                  ? { path: selection.path, text: patch }
+                  : undefined
+              }
               draft={draft}
               branch={snapshot.branch}
               busy={committing || disabled || mutating}

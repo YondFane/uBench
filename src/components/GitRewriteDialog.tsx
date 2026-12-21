@@ -94,6 +94,73 @@ function RewriteDialog({
   );
 }
 
+export type PickPreview = { root: string; target: ResetTarget; paths: string[]; subject: string };
+export function GitPickDialog({
+  directory,
+  target,
+  hasDraft,
+  onPick,
+  onClose,
+}: {
+  directory: string;
+  target: ResetTarget;
+  hasDraft: (root: string) => boolean;
+  onPick: (item: PickPreview) => void;
+  onClose: () => void;
+}) {
+  const load = useCallback(
+    () => invoke<PickPreview>("git_pick_preview", { directory, target }),
+    [directory, target],
+  );
+  const { value, error } = usePreview(load);
+  const dirty = !!value && hasDraft(value.root);
+  return (
+    <RewriteDialog title={tx("拣选提交")} onClose={onClose}>
+      <div className="git-rewrite-target">
+        <strong>{branchName(target.reference)}</strong>
+        <code title={target.head}>{shortCommit(target.head)}</code>
+      </div>
+      <p>
+        {tx(
+          "把 {hash} 的改动应用到当前分支并新建本地提交。若有冲突，请在冲突编辑器中继续或中止。",
+          { hash: shortCommit(target.commit) },
+        )}
+      </p>
+      {error ? (
+        <p className="git-rewrite-warning" role="alert">
+          {localizeMessage(error)}
+        </p>
+      ) : value ? (
+        <>
+          <strong>{value.subject}</strong>
+          <p>{tx("提交涉及 {n} 个文件", { n: value.paths.length })}</p>
+          <pre className="git-pick-paths">{value.paths.join("\n")}</pre>
+          {dirty && (
+            <p className="git-rewrite-warning" role="alert">
+              {tx("请先保存或关闭未保存的文件。")}
+            </p>
+          )}
+        </>
+      ) : (
+        <p role="status">{tx("正在检查工作目录…")}</p>
+      )}
+      <div className="git-rollback-actions">
+        <button type="button" autoFocus onClick={onClose}>
+          {tx("取消")}
+        </button>
+        <button
+          className="primary"
+          type="button"
+          disabled={!value || dirty}
+          onClick={() => value && onPick(value)}
+        >
+          {tx("确认拣选")}
+        </button>
+      </div>
+    </RewriteDialog>
+  );
+}
+
 export function GitResetDialog({
   directory,
   target,

@@ -4,17 +4,28 @@ use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::sync::Arc;
 use utermd_local::daemon::{Client, Operation, Reply, SessionSpec, TaskSession};
-use utermd_local::frontend::{manager_command, project_in, script_arguments, ProjectInfo};
+use utermd_local::frontend::{
+    manager_command, node_tools, project_with_node, script_arguments, NodeTools, ProjectInfo,
+};
 use utermd_local::tasks::{Launch, Step, TaskInfo};
+
+#[tauri::command]
+pub async fn frontend_tools(node: Option<String>) -> Result<NodeTools, String> {
+    tauri::async_runtime::spawn_blocking(move || node_tools(node.as_deref()))
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())
+}
 
 #[tauri::command]
 pub async fn frontend_project(
     directory: String,
     working_directory: Option<String>,
+    node: Option<String>,
 ) -> Result<ProjectInfo, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (base, root) = packages::resolve(&directory, working_directory.as_deref())?;
-        project_in(&base, &root)
+        project_with_node(&base, &root, node.as_deref())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -23,18 +34,19 @@ pub async fn frontend_project(
 fn build_launch(
     directory: &str,
     working_directory: Option<&str>,
+    node: Option<&str>,
     manager: &str,
     script: Option<&str>,
     arguments: &[String],
     mut environment: HashMap<String, String>,
 ) -> Result<Launch> {
     let (base, root) = packages::resolve(directory, working_directory)?;
-    let info = project_in(&base, &root)?;
+    let info = project_with_node(&base, &root, node)?;
     if script.is_none() && !environment.is_empty() {
         bail!("FRONTEND_SCRIPT_INVALID");
     }
     let script_args = script_arguments(manager, script, &info.scripts, arguments)?;
-    let (program, mut args) = manager_command(manager, &mut environment)?;
+    let (program, mut args) = manager_command(manager, &mut environment, node)?;
     args.extend(script_args);
     let name = script.unwrap_or("install");
     let launch = Launch {
@@ -56,6 +68,7 @@ fn build_launch(
 pub async fn frontend_check_launch(
     directory: String,
     working_directory: Option<String>,
+    node: Option<String>,
     manager: String,
     script: Option<String>,
     arguments: Vec<String>,
@@ -65,6 +78,7 @@ pub async fn frontend_check_launch(
         build_launch(
             &directory,
             working_directory.as_deref(),
+            node.as_deref(),
             &manager,
             script.as_deref(),
             &arguments,
@@ -83,6 +97,7 @@ pub async fn frontend_start(
     state: tauri::State<'_, Arc<crate::sessions::Sessions>>,
     directory: String,
     working_directory: Option<String>,
+    node: Option<String>,
     manager: String,
     script: Option<String>,
     arguments: Vec<String>,
@@ -93,6 +108,7 @@ pub async fn frontend_start(
         let launch = build_launch(
             &directory,
             working_directory.as_deref(),
+            node.as_deref(),
             &manager,
             script.as_deref(),
             &arguments,
@@ -134,6 +150,7 @@ pub async fn frontend_start(
             spec,
             generation,
             task,
+            process_id: None,
             running: true,
             code: None,
         })
@@ -160,6 +177,17 @@ pub async fn project_task_list(app: tauri::AppHandle) -> Result<Vec<TaskSession>
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn project_task_resources(
+    app: tauri::AppHandle,
+) -> Result<HashMap<String, utermd_local::resources::Usage>, String> {
+    let tasks = project_task_list(app).await?;
+    tauri::async_runtime::spawn_blocking(move || utermd_local::resources::task_usage(&tasks))
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -203,6 +231,7 @@ mod tests {
         let error = frontend_check_launch(
             dir.path().to_string_lossy().into_owned(),
             Some(".".into()),
+            None,
             "npm".into(),
             Some("dev".into()),
             Vec::new(),

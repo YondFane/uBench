@@ -125,14 +125,18 @@ test("large change trees count loaded leaves once and retain distinct same-name 
 test("Git changes view defaults safely and restores only supported stored values", () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   try {
-    for (const value of [null, "list", "invalid"]) {
+    for (const value of [null, "extension", "list", "invalid"]) {
       globalThis.localStorage = {
         getItem(key) {
           assert.equal(key, gitChangesViewKey);
           return value;
         },
       };
-      assert.equal(readChangesView(), "list");
+      assert.equal(readChangesView(), value === "extension" ? "extension" : "list");
+      assert.equal(
+        readChangesView("extension"),
+        value === null || value === "extension" ? "extension" : "list",
+      );
     }
     globalThis.localStorage = {
       getItem() {

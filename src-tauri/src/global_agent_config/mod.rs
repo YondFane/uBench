@@ -73,22 +73,26 @@ pub(crate) fn agent_config_guard(app: AppHandle, active: bool) {
 #[serde(rename_all = "camelCase")]
 enum Area {
     ClaudeSkill,
+    ClaudeDisabledSkill,
     ClaudeSyncedSkill,
     ClaudeMemory,
     ClaudeRule,
     CodexSkill,
+    CodexDisabledSkill,
     CodexLegacySkill,
     CodexInstructions,
     CodexOverride,
 }
 
 impl Area {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::ClaudeSkill,
+        Self::ClaudeDisabledSkill,
         Self::ClaudeSyncedSkill,
         Self::ClaudeMemory,
         Self::ClaudeRule,
         Self::CodexSkill,
+        Self::CodexDisabledSkill,
         Self::CodexLegacySkill,
         Self::CodexInstructions,
         Self::CodexOverride,
@@ -97,8 +101,22 @@ impl Area {
     fn skill(self) -> bool {
         matches!(
             self,
-            Self::ClaudeSkill | Self::ClaudeSyncedSkill | Self::CodexSkill | Self::CodexLegacySkill
+            Self::ClaudeSkill
+                | Self::ClaudeDisabledSkill
+                | Self::ClaudeSyncedSkill
+                | Self::CodexSkill
+                | Self::CodexDisabledSkill
+                | Self::CodexLegacySkill
         )
+    }
+
+    fn disabled(self) -> bool {
+        matches!(self, Self::ClaudeDisabledSkill | Self::CodexDisabledSkill)
+    }
+
+    fn reserved(self, name: &str) -> bool {
+        matches!(self, Self::ClaudeSkill | Self::ClaudeDisabledSkill)
+            && name.eq_ignore_ascii_case("synced")
     }
 
     fn built_in(self) -> Option<&'static str> {
@@ -127,6 +145,20 @@ pub(crate) struct Key {
 }
 
 impl Key {
+    fn counterpart(&self) -> Option<Key> {
+        let area = match self.area {
+            Area::ClaudeSkill => Area::ClaudeDisabledSkill,
+            Area::ClaudeDisabledSkill => Area::ClaudeSkill,
+            Area::CodexSkill => Area::CodexDisabledSkill,
+            Area::CodexDisabledSkill => Area::CodexSkill,
+            _ => return None,
+        };
+        Some(Key {
+            area,
+            name: self.name.clone(),
+        })
+    }
+
     fn single_name(&self) -> &str {
         self.name.rsplit('/').next().unwrap_or(&self.name)
     }
@@ -179,10 +211,12 @@ impl Roots {
     fn base(&self, area: Area) -> PathBuf {
         match area {
             Area::ClaudeSkill => self.claude.join("skills"),
+            Area::ClaudeDisabledSkill => self.claude.join(".ubench-disabled-skills"),
             Area::ClaudeSyncedSkill => self.claude.join("skills").join("synced"),
             Area::ClaudeRule => self.claude.join("rules"),
             Area::ClaudeMemory => self.claude.clone(),
             Area::CodexSkill => self.agents.join("skills"),
+            Area::CodexDisabledSkill => self.agents.join(".ubench-disabled-skills"),
             Area::CodexLegacySkill => self.codex.join("skills"),
             Area::CodexInstructions | Area::CodexOverride => self.codex.clone(),
         }
@@ -192,8 +226,7 @@ impl Roots {
         let valid = if let Some(name) = key.area.built_in() {
             name == key.name
         } else if key.area.skill() {
-            valid_name(&key.name)
-                && !(key.area == Area::ClaudeSkill && key.name.eq_ignore_ascii_case("synced"))
+            valid_name(&key.name) && !key.area.reserved(&key.name)
         } else {
             Path::new(&key.name)
                 .extension()
@@ -288,7 +321,7 @@ impl Roots {
                 let info = fs::symlink_metadata(&path)?;
                 let is_link = linked(&info);
                 let modified = if area.skill() {
-                    if area == Area::ClaudeSkill && name.eq_ignore_ascii_case("synced") {
+                    if area.reserved(name) {
                         continue;
                     }
                     if is_link {
@@ -407,6 +440,10 @@ pub(crate) enum Mutation {
     Save {
         expected: String,
         edits: BTreeMap<String, String>,
+    },
+    SetEnabled {
+        expected: String,
+        enabled: bool,
     },
     Delete {
         expected: String,
@@ -568,7 +605,28 @@ fn mutate(
     let current = store.read(&key, &path)?;
     let fingerprint = current.as_ref().map(Snapshot::fingerprint);
     let (action, after) = match mutation {
+        Mutation::SetEnabled { expected, enabled } => {
+            let next = key.counterpart().ok_or_else(|| error("readonly"))?;
+            if key.area.disabled() != enabled || fingerprint.as_deref() != Some(&expected) {
+                return Err(error("conflict"));
+            }
+            let destination = store.roots.resolve(&next)?;
+            store.move_skill(&key, &path, &destination, &expected)?;
+            return Ok(MutationResult {
+                document: current
+                    .as_ref()
+                    .map(|value| document(value, file.as_deref(), &next)),
+                resource: Resource {
+                    key: next,
+                    path: destination,
+                    read_only: None,
+                },
+            });
+        }
         Mutation::Create { content } => {
+            if key.area.disabled() {
+                return Err(error("readonly"));
+            }
             if current.is_some() {
                 return Err(error("exists"));
             }
@@ -613,6 +671,11 @@ fn mutate(
             (Action::Restore, store.backup(&key, &record)?)
         }
     };
+    if current.is_none() && after.is_some() {
+        if let Some(other) = key.counterpart() {
+            store.require_vacant(&store.roots.resolve(&other)?)?;
+        }
+    }
     let next = store.replace(&key, &path, action, current.as_ref(), after.as_ref())?;
     Ok(MutationResult {
         resource: Resource {

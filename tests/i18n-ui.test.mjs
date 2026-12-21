@@ -48,6 +48,7 @@ test("real settings tabs, commands and panels render in both languages without u
               "@xterm/addon-search",
               "@xterm/addon-fit",
               "@xterm/addon-web-links",
+              "@xterm/addon-webgl",
               "pdfjs-dist",
             ].includes(id)
           )
@@ -55,7 +56,7 @@ test("real settings tabs, commands and panels render in both languages without u
         },
         load(id) {
           if (id.startsWith("\0test:@xterm/"))
-            return "export class Terminal {} export class SearchAddon {} export class FitAddon {} export class WebLinksAddon {}";
+            return "export class Terminal {} export class SearchAddon {} export class FitAddon {} export class WebLinksAddon {} export class WebglAddon {}";
           if (id === "\0test:pdfjs-dist")
             return "export const GlobalWorkerOptions = {}; export function getDocument() { throw new Error('PDF loading is not part of markup tests'); }";
         },
@@ -204,6 +205,15 @@ test("real settings tabs, commands and panels render in both languages without u
     },
     { shouldMockEvents: true },
   );
+  // Tauri's event API sends eventId, while its JS mock removes listeners using id.
+  // Tauri 事件接口用 eventId，JS 模拟库用 id 移除监听器。
+  const invokeMock = window.__TAURI_INTERNALS__.invoke;
+  window.__TAURI_INTERNALS__.invoke = (command, args, options) =>
+    invokeMock(
+      command,
+      command === "plugin:event|unlisten" ? { ...args, id: args.eventId } : args,
+      options,
+    );
   let root;
   const host = document.getElementById("root");
   async function mount(component, language) {
@@ -636,7 +646,7 @@ test("real settings tabs, commands and panels render in both languages without u
           onPaneDragStart: noop,
         };
         for (const language of ["en", "zh-Hans"]) {
-          i18n.setUiLanguage(language);
+          await act(async () => i18n.setUiLanguage(language));
           localStorage.setItem(settingsKey, JSON.stringify({ ...defaults, language }));
           const html = renderToStaticMarkup(
             React.createElement(
@@ -733,7 +743,7 @@ test("real settings tabs, commands and panels render in both languages without u
     await context.test(
       "settings navigation, localized Agent usage, and immediate language switching",
       async () => {
-        i18n.setUiLanguage("en");
+        await act(async () => i18n.setUiLanguage("en"));
         await mount(
           React.createElement(SettingsPanel, {
             runtime: {
@@ -965,10 +975,16 @@ test("real settings tabs, commands and panels render in both languages without u
         );
         await click("Development tools");
         const toolTabs = [...host.querySelectorAll('[role="tablist"] [role="tab"]')];
-        const [database, maven, java] = toolTabs;
+        const [database, maven, java, , runtimes] = toolTabs;
         assert.deepEqual(
           toolTabs.map((tab) => tab.textContent),
-          ["Database components", "Maven settings", "Java development tools", "Code navigation"],
+          [
+            "Database components",
+            "Maven settings",
+            "Java development tools",
+            "Code navigation",
+            "Node.js / Python",
+          ],
         );
         const navigation = [...host.querySelectorAll(".settings-layout nav button")];
         assert.ok(
@@ -1019,6 +1035,10 @@ test("real settings tabs, commands and panels render in both languages without u
           panel(maven).querySelector('input[aria-label="Maven home"]').value.replaceAll("\\", "/"),
           "C:/tools/maven",
         );
+        await press(maven, "End");
+        selected(runtimes);
+        assert.ok(panel(runtimes).querySelector('input[name="node"]'));
+        assert.ok(panel(runtimes).querySelector('input[name="python"]'));
         assertEnglish();
       },
     );

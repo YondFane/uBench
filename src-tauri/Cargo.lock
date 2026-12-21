@@ -2365,6 +2365,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173eb56ebc9c6be115dcacdefc557bd5f7d3692ea44e98dcfc0bd257c6292ab9"
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5309,6 +5315,7 @@ dependencies = [
  "globset",
  "ignore",
  "libc",
+ "mach2",
  "minisign-verify",
  "objc2",
  "objc2-app-kit",

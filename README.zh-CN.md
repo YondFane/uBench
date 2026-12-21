@@ -47,6 +47,10 @@ macOS 安装包未经 Apple 公证，首次启动可能需要在**系统设置 �
    **Java 构建与运行**、**Python 运行**或**前端运行**。在编辑器下方查看日志，从右侧 **Git**
    检查代码变更。
 
+4. **切换工作台**。点击
+   **AI 工作台**，或在 Windows 按 Alt+A、在 macOS 按 Option+A。再次使用快捷键回到终端或编辑器，草稿会保留。点击
+   **uBench** 标志查看全部功能，按 Ctrl+K 或 Command+K 搜索工具、任务和文件。
+
 在**设置 → 开发工具 → 代码导航**中按需安装 JDT
 LS 或 Pyright，即可在本地 Maven 和 Python 项目中跳转定义和查找用法。点击用法结果跳转时，编辑器下方的面板会继续显示。[代码导航指南](docs/features.zh-CN.md#java-与-python-代码导航)
 
@@ -65,9 +69,22 @@ Agent**中。选择支持用量查询的 Agent 后，可在配置按钮下方查
 
 拖动设置窗口右下角可调整大小。在**设置 → 通用**的**终端**分组中可调整光标、滚动历史和选中文本时复制。
 
-在**设置 → 开发工具**中可以切换数据库组件、Maven 设置和 Java 开发环境三个标签。Maven 设置直接打开系统全局表单。点击侧栏**数据库**标题旁的加号可添加连接。
+在**设置 → 开发工具**中可以配置数据库组件、Maven、Java、代码导航及 Node.js /
+Python 默认值。Maven 设置直接打开系统全局表单。点击侧栏**数据库**标题旁的加号可添加连接。
 
 ## 可以做什么
+
+### 使用 AI 工作台
+
+在本地项目中打开
+**Agent 对话**，可附加选区，预览后发给已启用的 Agent。回答可以转成任务或项目记忆。选择**新建交互会话**可直接使用 CLI。
+
+从文件选区、Git 变更、终端输出或失败的 API 请求开始。核对上下文后再交给本机 Agent
+CLI。可以先制定计划，在独立 Git Worktree 中并行执行最多四个任务，验收并审查变更后再合入本地分支。
+
+使用项目记忆与 MCP 工具控制共享内容。按日志追踪请求，回放检查结果，核对发布条件。请检查提示词中的敏感信息。CLI 使用本机账号权限。发布到 GitHub 需要单独确认。
+
+[双模式使用方法、保护与限制](docs/features.zh-CN.md#开发工作台与-ai-工作台)
 
 ### 项目、终端与 Agent
 
@@ -187,6 +204,9 @@ xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本�
 `pnpm test:services java`、`pnpm test:services mysql`、`pnpm test:services redis`、`pnpm check:clippy`
 和 `pnpm report:bundle` 的运行条件。原生启动与拖动工作流在一次性 Windows 和 macOS 运行器上使用
 `qa/native/` 中的探针。
+
+Linux 上可通过 `python3 qa/workbench/run.py navigation --build`
+执行隔离桌面检查。参见[依赖与测试场景](docs/development.zh-CN.md#工作台桌面检查)。
 
 仓库技能提供[提交与推送](.agents/skills/ubench-commit/SKILL.md)和[稳定版发布](.agents/skills/ubench-release/SKILL.md)的操作步骤。
 

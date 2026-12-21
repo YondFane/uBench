@@ -134,12 +134,32 @@ pub enum WorktreeDeletion {
 
 #[tauri::command]
 pub async fn delete_worktree(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, crate::workbench::jobs::Jobs>,
     directory: String,
     path: String,
     missing_only: bool,
     confirmation: Option<String>,
 ) -> Result<WorktreeDeletion, String> {
+    let jobs = jobs.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // The normal Worktree menu shares the same exclusion as task execution and review.
+        // 普通 Worktree 菜单与任务执行、审查操作共享同一互斥保护。
+        let root = crate::workbench::storage(&app)?.join("checkouts");
+        let checkout = std::path::Path::new(&path).canonicalize().ok();
+        let _ticket = if let (Some(tree), Ok(folder)) = (checkout, root.canonicalize()) {
+            if tree.parent() == Some(&folder) {
+                let id = tree
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or("Invalid worktree")?;
+                Some(jobs.reserve(&uuid::Uuid::new_v4().to_string(), Some(id))?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let _guard = crate::git::BRANCH_OPERATION
             .lock()
             .map_err(|error| error.to_string())?;
@@ -1192,7 +1212,7 @@ pub async fn directory_tools() -> Result<Vec<DirectoryTool>, String> {
     .map_err(|error| error.to_string())
 }
 
-fn gitlab_remote_url(value: &str) -> Option<String> {
+pub(crate) fn gitlab_remote_url(value: &str) -> Option<String> {
     let value = value.trim();
     let remote = if value.contains("://") {
         tauri::Url::parse(value).ok()?
@@ -1251,6 +1271,7 @@ pub async fn directory_open(
     app: tauri::AppHandle,
     directory: String,
     target: String,
+    file: Option<String>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_opener::OpenerExt;
@@ -1281,6 +1302,15 @@ pub async fn directory_open(
                 .map_err(|error| error.to_string());
         }
         let editor = editor_path(&target).ok_or("编辑器未安装或无法找到。")?;
+        let path = if let Some(file) = file {
+            let (_, file) = crate::files::resolve(&directory, &file)?;
+            if !file.is_file() {
+                return Err("仅支持普通文件。".into());
+            }
+            file
+        } else {
+            path
+        };
         let mut command = if cfg!(target_os = "macos") {
             let mut command = Command::new("/usr/bin/open");
             command.arg("-a").arg(editor).arg(&path);

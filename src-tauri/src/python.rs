@@ -597,6 +597,22 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| format!("{error:#}"))
 }
 #[tauri::command]
+pub async fn python_tool(path: String) -> Result<Interpreter, String> {
+    blocking(move || {
+        let mut target = PathBuf::from(path);
+        if target.is_dir() {
+            target = target.join(if cfg!(windows) {
+                "Scripts/python.exe"
+            } else {
+                "bin/python"
+            });
+        }
+        probe(&target, &[])
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn python_configuration(
     app: tauri::AppHandle,
     directory: String,
@@ -755,6 +771,7 @@ pub async fn python_start(
             spec,
             generation,
             task,
+            process_id: None,
             running: true,
             code: None,
         })

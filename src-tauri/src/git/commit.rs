@@ -108,7 +108,7 @@ fn checked_head(repository: &str) -> Result<(String, Option<String>), String> {
     Ok((reference, revision(repository, "HEAD").ok()))
 }
 
-fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
+pub(super) fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
     for marker in [
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
@@ -328,6 +328,31 @@ fn prepare_replacement(
         .sync_all()
         .map_err(|error| error.to_string())?;
     Ok(replacement)
+}
+
+pub(super) fn task_checkpoint(
+    directory: &str,
+    branch: &str,
+    head: &str,
+    changes: Vec<Change>,
+    message: &str,
+) -> Result<(), String> {
+    let choices: Vec<_> = changes
+        .into_iter()
+        .map(|change| {
+            let version = if change.working == " " {
+                Version::Staged
+            } else {
+                Version::Working
+            };
+            CommitSelection { change, version }
+        })
+        .collect();
+    let result = commit(directory, branch, Some(head), &choices, message)?;
+    match result.index_error {
+        Some(error) => Err(format!("{} · {}", result.oid, error)),
+        None => Ok(()),
+    }
 }
 
 fn commit(

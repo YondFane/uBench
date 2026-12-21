@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Assist, useResource } from "./workbench/Bridge";
 import { useDatabaseProtection } from "./DatabaseProtection";
 import { maskDatabaseJson } from "../lib/database-protection";
 import { invoke } from "@tauri-apps/api/core";
@@ -67,8 +68,8 @@ export function DocumentWorkspace({
     busy,
     writable,
     run,
-    setMode: async (enabled, confirmation) => {
-      const value = await request("writable", { enabled, confirmation });
+    setMode: async (enabled, confirmation, purpose) => {
+      const value = await request("writable", { enabled, confirmation, purpose });
       setWritable(enabled);
       return value;
     },
@@ -238,6 +239,19 @@ export function DocumentWorkspace({
         }),
     });
   }
+  const detail = () => ({
+    engine: config.kind,
+    environment: config.environment,
+    collection,
+    connected: !!handle,
+    documentsShown: documents.length,
+  });
+  const attachment = () => ({
+    title: databaseNames[config.kind],
+    page: "database" as const,
+    text: JSON.stringify(detail()),
+  });
+  useResource("database", active && !!handle, { attachment, detail });
   return (
     <section
       className="database-workspace document-workspace"
@@ -415,6 +429,24 @@ export function DocumentWorkspace({
         </aside>
         <div className="document-content">
           <div className="database-actions">
+            <Assist
+              title={tx("生成查询")}
+              disabled={busy}
+              request={() => ({
+                title: tx("生成查询"),
+                instruction: tx("请生成只读查询对象，使用示例结构，仅输出 JSON。我的需求是"),
+                source: {
+                  ...attachment(),
+                  text: attachment().text + "\n" + documentQuery(config.kind),
+                },
+                plain: true,
+                action: tx("替换查询草稿"),
+                apply: (value) => {
+                  if (!validDocumentJson(value)) throw Error(tx("请输入有效的 JSON 对象。"));
+                  setQuery(value);
+                },
+              })}
+            />
             <strong>
               {elastic ? "Query DSL" : tx("查询 JSON（filter 或 pipeline）")}
               {query !== savedQuery ? " •" : ""}

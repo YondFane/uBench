@@ -106,9 +106,10 @@ export function treeChanges(root: ChangeDirectory): GitChange[] {
   return result;
 }
 
-export function readChangesView(): GitChangesView {
+export function readChangesView(initial: GitChangesView = "list"): GitChangesView {
   try {
     const view = localStorage.getItem(gitChangesViewKey);
+    if (view === null) return initial;
     return view === "tree" || view === "extension" ? view : "list";
   } catch {
     return "list";

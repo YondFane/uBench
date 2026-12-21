@@ -44,6 +44,7 @@ type Connection = {
   closed: boolean;
   exited: boolean;
   replaying: boolean;
+  suspended?: boolean;
   replayViewport: number | null;
   queue: Promise<void>;
   bytes: number;
@@ -51,6 +52,37 @@ type Connection = {
 };
 const action = (id: string, action: string, values = {}) =>
   invoke<void>("session_action", { id, action, ...values });
+
+import { useOptionalDesk, useResource } from "./workbench/Bridge";
+import { incident } from "../lib/workbench/context";
+import { Icon as WorkbenchIcon } from "./workbench/Icons";
+function DiagnoseTerminal({ capture }: { capture: () => ReturnType<typeof incident> }) {
+  const desk = useOptionalDesk();
+  if (!desk) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="toolbar-icon-button wb-terminal-action"
+        aria-label={tx("关联日志与 API")}
+        title={tx("从选区或最近输出中提取 Trace ID 和地址")}
+        onClick={() => desk.edit({ kind: "terminalLinks", item: capture() })}
+      >
+        <WorkbenchIcon name="link" size={15} />
+      </button>
+      <button
+        type="button"
+        className="toolbar-icon-button wb-terminal-action"
+        aria-label={tx("AI 排障")}
+        title={tx("选择文本后排障，未选择时使用最近输出")}
+        onClick={() => desk.diagnose(capture())}
+      >
+        <WorkbenchIcon name="diagnosis" size={15} />
+      </button>
+    </>
+  );
+}
+export type SessionControls = Map<string, (suspend: boolean) => Promise<string | undefined>>;
 
 export function TerminalView({
   existingOnly = false,
@@ -61,6 +93,7 @@ export function TerminalView({
   allowSshCreate = false,
   onSshRestart,
   onStatus,
+  controls,
   session,
   active,
   visible,
@@ -83,6 +116,7 @@ export function TerminalView({
   allowSshCreate?: boolean;
   onSshRestart?: () => void;
   onStatus?: (status: TerminalStatus | null) => void;
+  controls?: SessionControls;
   agentState?: string;
   onPaneDragStart: PointerEventHandler<HTMLElement>;
   onAgentState: (state: string, initial: boolean, eventDriven?: boolean) => void;
@@ -202,6 +236,31 @@ export function TerminalView({
   }, [status]);
   useEffect(() => () => statusCallback.current?.(null), []);
   const [error, setError] = useState("");
+  const capture = () => {
+    const view = terminal.current;
+    let text = view?.getSelection() ?? "";
+    if (!text && view) {
+      const buffer = view.buffer.active;
+      for (let line = Math.max(0, buffer.length - 70); line < buffer.length; line++) {
+        const row = buffer.getLine(line);
+        if (row && !row.isWrapped && text) text += "\n";
+        text += row?.translateToString(true) ?? "";
+      }
+    }
+    return incident({
+      title: session.name,
+      page: logView ? "run" : session.ssh ? "ssh" : session.agent ? "sessions" : "terminal",
+      body: (error + "\n" + text).trim(),
+    });
+  };
+  useResource(logView ? "run" : session.ssh ? "ssh" : "terminal", !!active && !!visible, {
+    attachment: () => {
+      const item = capture();
+      return { title: item.title, page: item.page, text: item.body };
+    },
+    incident: capture,
+    detail: () => ({ status, remote: !!session.ssh, agent: session.agent }),
+  });
   const [activityError, setActivityError] = useState("");
 
   useEffect(() => {
@@ -303,7 +362,7 @@ export function TerminalView({
     const send = (data: Uint8Array) => {
       if (logView) return;
       const current = connection.current;
-      if (!current || current.closed || current.replaying) return;
+      if (!current || current.closed || current.suspended || current.replaying) return;
       if (current.bytes + data.length > 1024 * 1024) {
         setError(tx("输入过长，请分段粘贴。"));
         return;
@@ -470,6 +529,7 @@ export function TerminalView({
           await current.ready;
           if (
             !current.closed &&
+            !current.suspended &&
             (!logView || !current.exited) &&
             !current.replaying &&
             connection.current === current &&
@@ -540,7 +600,7 @@ export function TerminalView({
           current.exited = true;
           term.options.disableStdin = true;
           setStatus("exited");
-          if (!autoCloseAgent(session.agent, event.code))
+          if (!autoCloseAgent(session.agent, event.code, session.agentTerminal))
             term.writeln(tx("\r\n[会话已退出：{p0}]", { p0: event.code ?? tx("未知") }));
         }
         // Acknowledge after xterm consumes the bytes to keep output backpressure bounded.
@@ -553,7 +613,7 @@ export function TerminalView({
             // 仅在消费并确认最后的输出后关闭 Agent 聊天。
             if (
               event.exited &&
-              autoCloseAgent(session.agent, event.code) &&
+              autoCloseAgent(session.agent, event.code, session.agentTerminal) &&
               !event.error &&
               !current.closed &&
               connection.current === current
@@ -622,6 +682,53 @@ export function TerminalView({
       setError(session.ssh ? sshError(reason) : String(reason));
     }
   }
+
+  const [changingAttachment, setChangingAttachment] = useState(false);
+  async function suspend(value: boolean) {
+    const current = connection.current,
+      term = terminal.current;
+    if (!current || current.closed || current.exited || changingAttachment || !term)
+      return tx("请等待当前操作结束。");
+    setChangingAttachment(true);
+    const old = !!current.suspended;
+    current.suspended = true;
+    term.options.disableStdin = true;
+    try {
+      await current.queue;
+      if (current.closed || current.exited) return;
+      await action(current.id, value ? "suspend" : "resume");
+      if (current.closed || current.exited || connection.current !== current) return;
+      current.suspended = value;
+      setStatus((before) =>
+        before === "running" || before === "suspended" ? (value ? "suspended" : "running") : before,
+      );
+      if (!value) {
+        term.options.disableStdin = false;
+        current.resize.request({ rows: term.rows, cols: term.cols });
+        if (activeRef.current) term.focus();
+      }
+    } catch (reason) {
+      if (current.closed || current.exited || connection.current !== current) return;
+      current.suspended = old;
+      term.options.disableStdin = old;
+      const message = session.ssh ? sshError(reason) : String(reason);
+      setError(message);
+      return message;
+    } finally {
+      setChangingAttachment(false);
+    }
+  }
+
+  const changeAttachment = useRef(suspend);
+  changeAttachment.current = suspend;
+  useEffect(() => {
+    if (!controls) return;
+    const change = (value: boolean) => changeAttachment.current(value);
+    controls.set(session.id, change);
+    return () => {
+      if (controls.get(session.id) === change) controls.delete(session.id);
+    };
+  }, [session.id, controls]);
 
   async function reconnect() {
     const current = connection.current;
@@ -739,6 +846,7 @@ export function TerminalView({
             </button>
           </>
         )}
+        <DiagnoseTerminal capture={capture} />
         <div
           className="terminal-font-controls editor-font-controls"
           role="group"
@@ -808,6 +916,7 @@ export function TerminalView({
                 exited: tx("已退出"),
                 closing: tx("正在关闭"),
                 disconnected: tx("已断开"),
+                suspended: tx("会话已分离"),
               }[status]
             }
             title={
@@ -818,11 +927,24 @@ export function TerminalView({
                 exited: tx("已退出"),
                 closing: tx("正在关闭"),
                 disconnected: tx("已断开"),
+                suspended: tx("会话已分离"),
               }[status]
             }
           >
             <span />
           </span>
+        )}
+        {!existingOnly && !logView && (status === "running" || status === "suspended") && (
+          <button
+            type="button"
+            className="toolbar-icon-button wb-terminal-action"
+            aria-label={status === "running" ? tx("分离会话") : tx("重新连接")}
+            title={status === "running" ? tx("分离会话并保留后台进程") : tx("重新连接")}
+            disabled={changingAttachment}
+            onClick={() => void suspend(status === "running")}
+          >
+            <WorkbenchIcon name={status === "running" ? "pause" : "play"} size={15} />
+          </button>
         )}
         {status === "disconnected" && (
           <button
