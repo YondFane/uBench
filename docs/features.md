@@ -264,7 +264,8 @@ Open the development page to measure, then select **Acceptance checks → Drag p
 1. In **Change review**, select a task or the local comparison. Choose files by extension and
    inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
    open its acceptance results. Selecting the same file again keeps its diff open. If loading fails,
-   select it again to retry. A rename appears under both paths as a deletion and an addition.
+   select it again to retry. A rename appears as a deletion at the old path and an addition at the
+   new path, even when only the letter case changes.
 2. Creating a checkpoint commits the confirmed changes to the task branch. Resolve mixed staged and
    unstaged changes to the same file in Git first. Each review covers up to 2,000 files and 96 MiB
    of pending files. If the files or index change, refresh the review before retrying. An autosave
@@ -333,7 +334,9 @@ the file yourself.
   performance still need acceptance on Windows and macOS.
 - Four saves during Git index locking left the branch and index untouched and preserved the latest
   file. Checks also covered staged edits, renames, branch changes, repeated review clicks, and
-  changes to the working tree during acceptance.
+  changes to the working tree during acceptance. A separate test checks that a staged deletion and
+  an untracked replacement at the same path capture the replacement once and detect subsequent
+  edits.
 - Tests covered revoked memory, CLI prompt echoes, the 128 KiB prompt and 12 MiB project limits,
   archive cancellation and write conflicts. Components verified the retry gate after a failed
   workflow and the SQL columns sent to the Agent. A separate multipart parser confirmed the exported
@@ -354,9 +357,11 @@ the file yourself.
 - All 44 Linux desktop scenarios passed, including English and Chinese task review, archiving,
   diagnostics and loopback request replay.
 - The standard frontend suite passed 583 tests and skipped 11 due to environment requirements.
-  Separate database runs covered 10 of those. The Windows installer still needs a native check. The
-  session host passed 81 tests and the desktop backend passed 305, including optional tests. Types,
-  localization, formatting, the Clippy baseline and the Linux desktop debug build passed.
+  Separate database runs covered 10 of those. On Windows, the installer test verified download
+  retries, resuming, cache reuse and rejection of altered files. Interactive installation still
+  needs a manual check. The session host passed 81 tests and the desktop backend passed 305,
+  including optional tests. Types, localization, formatting, the Clippy baseline and the Linux
+  desktop debug build passed.
 
 ## Project website
 

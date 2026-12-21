@@ -276,6 +276,12 @@ fn fingerprint(
         if !commit::in_scope(relative, &root, &root) {
             return Err(INVALID.into());
         }
+        // An index deletion has no content. Its old spelling can still resolve to the renamed file.
+        // 暂存删除没有文件内容。仅修改大小写时，旧路径仍可能指向重命名后的文件。
+        if change.index == "D" && change.working == " " {
+            hash.update(b"deleted");
+            continue;
+        }
         let path = root.join(relative);
         let meta = match path.symlink_metadata() {
             Ok(m) => m,
@@ -722,6 +728,31 @@ mod tests {
         let saved = f.commit(review.token).unwrap();
         assert!(saved.pending.is_empty());
         assert_eq!(saved.files, review.files);
+    }
+
+    #[test]
+    fn an_index_deletion_does_not_capture_the_replacement_file_twice() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        run(&tree.path, &["rm", "--cached", "--", "readme"]).unwrap();
+        let file = Path::new(&tree.path).join("readme");
+        fs::write(&file, "replacement").unwrap();
+        let review = f.read();
+        assert!(review.pending.iter().any(|c| c.index == "D"));
+        assert!(review.pending.iter().any(|c| c.index == "?"));
+        let captured = tempfile::tempdir().unwrap();
+        review
+            .verify_pending(&tree.path, &review.pending, Some(captured.path()))
+            .unwrap();
+        assert_eq!(
+            fs::read(captured.path().join("readme")).unwrap(),
+            b"replacement"
+        );
+        fs::write(&file, "new content").unwrap();
+        assert!(review
+            .verify_pending(&tree.path, &review.pending, None)
+            .is_err());
+        assert_eq!(revision(&tree.path, "HEAD").unwrap(), f.base);
     }
 
     #[test]

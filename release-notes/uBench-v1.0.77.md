@@ -13,7 +13,7 @@
 
 - 在**自动验收 → 项目检查**中运行测试，回放输出。打开**变更审查**核对当前版本的验收结果和代码，确认后选择**合入本地分支**。已结束的任务可在**任务中心**导出并归档。
 
-- Git 变更默认按扩展名分组。打开对比后，拖动面板时参考线跟随鼠标，松开后代码重新排版，按 Esc 可取消。还可在提交历史中拣选单次提交，在冲突编辑器中请求 AI 建议。
+- Git 变更默认按扩展名分组。任务审查也能显示仅改大小写的重命名。打开对比后，拖动面板时参考线跟随鼠标，松开后代码重新排版，按 Esc 可取消。还可在提交历史中拣选单次提交，在冲突编辑器中请求 AI 建议。
 
 - 从 **API 调试**打开 **AI 排障**，按 Trace
   ID 查找相关日志和源码。收起运行面板后，可在**正在运行**中查看服务资源占用，打开单个服务的日志。
@@ -39,9 +39,10 @@
   current revision and its code in **Change review**, then choose **Merge locally**. Export and
   archive finished tasks under **Tasks**.
 
-- Git changes are grouped by extension by default. With a diff open, a guide follows the pointer
-  while you resize a panel. Release to reflow the code or press Esc to cancel. You can also
-  cherry-pick a commit from history and request AI suggestions in the conflict editor.
+- Git changes are grouped by extension by default. Task reviews show both paths for case-only
+  renames. With a diff open, a guide follows the pointer while you resize a panel. Release to reflow
+  the code or press Esc to cancel. You can also cherry-pick a commit from history and request AI
+  suggestions in the conflict editor.
 
 - Open **AI diagnosis** from the **API client** to find related logs and source code by trace ID.
   Close the run panel to check resource usage under **Running** and open logs for a single service.
