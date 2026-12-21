@@ -215,7 +215,6 @@ export function BranchSelector({
           openMenu("actions", event.clientX, event.clientY);
         }}
       >
-        <SidebarIcon name="branch" />
         <button
           ref={trigger}
           className="branch-trigger"
@@ -236,7 +235,10 @@ export function BranchSelector({
             }
           }}
         >
-          {current || tx("分支读取失败")} <span aria-hidden="true">⌄</span>
+          <SidebarIcon name="branch" />
+          <span>
+            {current || tx("分支读取失败")} <span aria-hidden="true">⌄</span>
+          </span>
         </button>
         <span className="branch-announcement" role="status">
           {busy ? tx("正在执行 {p0}…", { p0: busy }) : result}

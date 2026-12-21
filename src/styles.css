@@ -609,7 +609,7 @@ body,
 .app-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 main {
@@ -621,14 +621,6 @@ main {
 [data-file-drop-active] {
   outline: 2px solid var(--ui-accent);
   outline-offset: -2px;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 60px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--ui-border);
 }
 h1 {
   margin: 0;
@@ -1100,13 +1092,6 @@ select:focus-visible {
 .chat-usage-window small {
   color: var(--ui-muted);
 }
-.toolbar {
-  gap: 12px;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-bottom: none;
-}
-
 .name-dialog label {
   display: block;
   margin-top: 12px;
@@ -3491,18 +3476,6 @@ select:focus-visible {
   outline-offset: 0;
 }
 
-.workspace-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  overflow: hidden;
-}
-.workspace-heading h1 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .workspace-branch {
   display: inline-flex;
   align-items: center;
@@ -3526,13 +3499,6 @@ select:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-toolbar-content {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 4px 12px;
-}
 .toolbar-actions {
   min-width: 0;
   flex: 0 1 auto;
@@ -3543,7 +3509,6 @@ select:focus-visible {
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
-  margin-inline-start: auto;
 }
 .toolbar-actions .workspace-actions {
   min-width: 0;
@@ -3551,9 +3516,6 @@ select:focus-visible {
 
 .sidebar[hidden] {
   display: none;
-}
-.toolbar .toolbar-icon-button {
-  border-radius: 50%;
 }
 .inspector-switcher .toolbar-icon-button[data-collapse-hint] {
   color: var(--ui-accent);
@@ -4221,32 +4183,8 @@ select:focus-visible {
   :is(.app-shell > main:not([data-terminal-background]), .sidebar-rail) {
   background: var(--ui-canvas);
 }
-.toolbar {
-  min-height: var(--workspace-bar-size);
-  padding: 2px 18px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-canvas);
-}
-.platform-macos > .toolbar,
 .platform-macos > :is(.file-panel, .git-panel) > .inspector-header {
   background: var(--ui-sidebar);
-}
-.platform-macos > .sidebar::after {
-  content: "";
-  position: absolute;
-  top: calc(var(--workspace-header-height) - 1px);
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--ui-border);
-  pointer-events: none;
-}
-.workspace-heading {
-  gap: 10px;
-}
-.workspace-heading h1 {
-  font-size: 13px;
-  font-weight: 600;
 }
 .workspace-branch {
   padding: 3px 7px;
@@ -4290,7 +4228,6 @@ select:focus-visible {
   background: color-mix(in srgb, var(--ui-sidebar) 80%, var(--ui-hover));
 }
 .platform-macos .sidebar-rail {
-  margin-top: var(--workspace-bar-size);
   padding-top: 8px;
 }
 .sidebar[data-sidebar-style="navigation"][data-sidebar-collapsed] {
@@ -4773,10 +4710,6 @@ textarea:focus-visible {
   color: var(--ui-text);
 }
 @media (max-width: 760px) {
-  .toolbar {
-    padding-inline: 10px;
-    gap: 6px;
-  }
   .workspace-branch {
     max-width: min(50%, 140px);
   }
@@ -4948,42 +4881,13 @@ textarea:focus-visible {
 }
 
 .app-shell {
-  --workspace-header-height: var(--workspace-bar-size);
   position: relative;
 }
 .app-shell > .sidebar {
-  grid-area: 1 / 1 / 3 / 2;
-}
-.platform-macos > .sidebar > .sidebar-rail {
-  margin-top: var(--workspace-header-height);
+  grid-area: 1 / 1 / -1 / 2;
 }
 .app-shell > .sidebar > .sidebar-main {
-  margin-top: var(--workspace-header-height);
   padding-block-start: 8px;
-}
-.app-shell > .sidebar > .sidebar-resizer {
-  top: var(--workspace-header-height);
-}
-.app-shell > .toolbar {
-  position: relative;
-  z-index: 10;
-  grid-area: 1 / 1 / 2 / -1;
-  min-width: 0;
-  margin-inline-start: var(--workspace-bar-size);
-  padding-inline-start: 0;
-}
-.app-shell > .toolbar:has(.windows-window-controls) {
-  gap: 8px;
-  padding-inline-end: 0;
-}
-.toolbar:has(.windows-window-controls) > .workspace-toolbar-content {
-  align-self: stretch;
-}
-.windows-titlebar-drag-space {
-  align-self: stretch;
-  flex: 1 1 24px;
-  min-width: 20px;
-  app-region: drag;
 }
 .windows-window-controls {
   display: flex;
@@ -5024,21 +4928,6 @@ textarea:focus-visible {
   width: 16px;
   height: 16px;
 }
-.workspace-sidebar-toolbar {
-  display: flex;
-  align-self: stretch;
-  flex: 0 0 var(--sidebar-header-width);
-  margin-inline-end: 6px;
-  min-width: 0;
-}
-.workspace-sidebar-toolbar > .sidebar-header {
-  flex: 1;
-  margin-bottom: 0;
-  padding-inline: 15px 10px;
-}
-.platform-macos .workspace-sidebar-toolbar > .sidebar-header {
-  padding-left: 46px;
-}
 .deferred-panel {
   display: flex;
   flex-wrap: wrap;
@@ -5049,7 +4938,7 @@ textarea:focus-visible {
 }
 .app-shell > .deferred-panel[data-panel="SettingsPanel"] {
   position: fixed;
-  top: calc(var(--workspace-header-height) + 12px);
+  top: calc(var(--wb-header) + 12px);
   right: 12px;
   z-index: 20;
   border: 1px solid var(--ui-border);
@@ -5057,10 +4946,10 @@ textarea:focus-visible {
   background: var(--ui-sidebar);
 }
 .app-shell > main {
-  grid-area: 2 / 2;
+  grid-area: 1 / 2;
 }
 .app-shell.with-inspector > :is(.file-panel, .git-panel) {
-  grid-area: 2 / 3;
+  grid-area: 1 / 3;
 }
 .app-shell.sidebar-hidden.with-inspector > main {
   grid-column: 1;
@@ -7581,14 +7470,11 @@ button:hover:not(:disabled) > .close-icon > circle {
 
 .app-shell[data-tool-rail] {
   --run-dock-height: 0px;
-  grid-template-rows: auto minmax(0, 1fr) var(--run-dock-height);
+  grid-template-rows: minmax(0, 1fr) var(--run-dock-height);
 }
 .app-shell[data-tool-rail] > .sidebar,
 .app-shell[data-tool-rail] > .sidebar > :is(.sidebar-main, .sidebar-resizer) {
   --run-dock-height: inherit;
-}
-.app-shell[data-tool-rail] > .sidebar {
-  grid-row-end: 4;
 }
 .app-shell[data-tool-rail] > .sidebar > .sidebar-main {
   margin-bottom: var(--run-dock-height);
@@ -7597,7 +7483,7 @@ button:hover:not(:disabled) > .close-icon > circle {
   bottom: var(--run-dock-height);
 }
 .app-shell > .inspector-switcher {
-  grid-area: 2 / -2 / 4 / -1;
+  grid-area: 1 / -2 / -1 / -1;
   flex-direction: column;
   padding: 6px 4px;
   gap: 6px;
@@ -7668,8 +7554,8 @@ button:hover:not(:disabled) > .close-icon > circle {
   );
 }
 .app-shell[data-run-dock-expanded] {
-  --run-dock-height: calc(100vh - var(--workspace-bar-size));
-  grid-template-rows: auto 0 minmax(0, 1fr);
+  --run-dock-height: 100vh;
+  grid-template-rows: 0 minmax(0, 1fr);
 }
 .app-shell[data-run-dock-expanded] > main,
 .app-shell[data-run-dock-expanded] > .sidebar > .sidebar-main {
@@ -7677,7 +7563,7 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .run-dock {
   position: relative;
-  grid-area: 3 / 1 / 4 / -2;
+  grid-area: 2 / 1 / 3 / -2;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -7936,15 +7822,13 @@ button:hover:not(:disabled) > .close-icon > circle {
 .sidebar .project-list[hidden] {
   display: none;
 }
-.notes-toolbar-header {
-  flex: 0 0 auto;
-  align-items: flex-start;
-}
-.notes-toolbar-header .workspace-toolbar-content {
-  min-height: 30px;
-  flex-wrap: wrap;
-}
-.notes-toolbar-host {
+.notes-toolbar-host:not(:empty) {
+  padding: 5px 10px;
+  background: var(--ui-sidebar);
+  border-bottom: 1px solid var(--ui-border);
+  overflow-y: auto;
+  max-height: 35%;
+  flex: none;
   min-width: 0;
   max-width: 100%;
 }
@@ -10444,7 +10328,6 @@ button.git-extension-view:hover {
      在不支持 @property 的 WebView 中也限制变量继承。 */
   --run-dock-height: initial;
   --run-dock-requested-height: initial;
-  --workspace-header-height: initial;
   contain: strict;
   cursor: auto;
   user-select: text;

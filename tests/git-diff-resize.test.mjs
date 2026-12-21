@@ -520,12 +520,10 @@ test("panel guides keep repeated mouse, keyboard, cancel and collapse changes in
   let renders = 0;
   function Workspace() {
     renders++;
-    const shellElement = React.useRef(null),
-      toolbarElement = React.useRef(null);
+    const shellElement = React.useRef(null);
     const [sidebarVisible, setSidebarVisible] = React.useState(true);
     const panels = usePanelResize({
       shellElement,
-      toolbarElement,
       sidebarVisible,
       setSidebarVisible,
       inspectorVisible: true,
@@ -543,7 +541,6 @@ test("panel guides keep repeated mouse, keyboard, cancel and collapse changes in
           gridTemplateColumns: workspaceColumns(panels.sidebarWidth, panels.inspectorWidth, true),
         },
       },
-      h("header", { ref: toolbarElement }),
       panels.resizeGuide,
       panels.sidebarResizeHandle,
       h("div", { className: "git-diff-scroll" }),

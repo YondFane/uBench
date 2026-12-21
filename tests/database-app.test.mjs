@@ -220,7 +220,7 @@ test("App isolates Database views from inspectors, restores the selected tool an
     const before = calls.length;
     await openDatabase();
     assert.equal(document.querySelectorAll("main").length, 1);
-    assert.equal(document.querySelector(".app-shell > .toolbar h1").textContent, "Database App QA");
+    assert.equal(document.querySelector(".wb-top h1").textContent, "Database App QA");
     assert.equal(document.querySelector('section[aria-label="Database workbench"]').hidden, false);
     assert.equal(shell().classList.contains("with-inspector"), false);
     assert.ok(!inspector());

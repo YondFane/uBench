@@ -206,6 +206,7 @@ const toolbarPaths = {
   splitDown: "M3 4h18v16H3Zm0 8h18",
   maximize: "M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6",
   restore: "M3 9h6V3m6 0v6h6M9 21v-6H3m18 0h-6v6",
+  projectSearch: "M11 21H4V3h10l5 5v2M14 3v5h5M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-1 3 4 4",
   search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6",
   quick: "M5 3h10l4 4v14H5ZM14 3v5h5M8 12h7m-7 4h4",
   tree: "M4 3v14h4M4 7h4m3-3h9v6h-9Zm0 10h9v6h-9Z",

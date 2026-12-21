@@ -12,7 +12,6 @@ const defaultSidebarWidth = 248;
 
 export function usePanelResize({
   shellElement,
-  toolbarElement,
   sidebarVisible,
   setSidebarVisible,
   gitOpen,
@@ -22,7 +21,6 @@ export function usePanelResize({
   onCollapseInspector,
 }: {
   shellElement: RefObject<HTMLDivElement | null>;
-  toolbarElement: RefObject<HTMLElement | null>;
   sidebarVisible: boolean;
   setSidebarVisible: (value: boolean) => void;
   gitOpen: boolean;
@@ -70,21 +68,9 @@ export function usePanelResize({
   );
   useLayoutEffect(() => {
     const shell = shellElement.current;
-    const toolbar = toolbarElement.current;
-    if (!shell || !toolbar) return;
-    const updateToolbarHeight = () => {
-      shell.style.setProperty(
-        "--workspace-header-height",
-        `${toolbar.getBoundingClientRect().height}px`,
-      );
-    };
-    updateToolbarHeight();
-    const observer = new ResizeObserver(() => {
-      setShellWidth(shell.clientWidth);
-      updateToolbarHeight();
-    });
+    if (!shell) return;
+    const observer = new ResizeObserver(() => setShellWidth(shell.clientWidth));
     observer.observe(shell);
-    observer.observe(toolbar);
     return () => observer.disconnect();
   }, []);
   function dimensions() {
@@ -381,7 +367,6 @@ export function usePanelResize({
   return {
     sidebarWidth,
     inspectorWidth: inspectorSize.width,
-    sidebarHeaderWidth: sidebarLayout(shellWidth, defaultSidebarWidth).width - workspaceBarSize,
     resizingSidebar,
     resizingInspector,
     sidebarResizeHandle,

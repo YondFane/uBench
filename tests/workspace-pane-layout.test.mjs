@@ -271,9 +271,11 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(prefs.settings.inspectorPosition, undefined);
     assert.deepEqual(prefs.settings.shortcuts, { toggleSidebar: "Mod+KeyB" });
     assert.deepEqual(
-      [...document.querySelectorAll(".app-shell > .toolbar .toolbar-global-actions button")].map(
-        (button) => button.title,
-      ),
+      [
+        ...document.querySelectorAll(
+          ".wb-top .toolbar-global-actions button, .wb-top .wb-global-settings",
+        ),
+      ].map((button) => button.title),
       ["Project search (⌘+⇧+F)", "Agent", "Settings"],
     );
     assert.equal(
@@ -284,7 +286,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     Object.defineProperty(window.navigator, "clipboard", {
       value: { writeText: async (value) => copied.push(value) },
     });
-    const heading = document.querySelector(".app-shell > .toolbar .workspace-heading h1");
+    const heading = document.querySelector(".wb-top .wb-project");
     assert.equal(heading.title, "/test");
     const pathClick = new window.MouseEvent("contextmenu", {
       button: 2,
@@ -395,7 +397,10 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(document.querySelector(".editor-test").parentElement.hidden, false);
     await click(diffTab());
     assert.equal(document.querySelector(".git-panel").hasAttribute("data-diff-focused"), false);
-    assert.ok(document.querySelector(".app-shell > .toolbar"));
+    assert.equal(document.querySelector(".app-shell > .toolbar"), null);
+    assert.equal(document.querySelector(".wb-top .wb-project"), heading);
+    assert.equal(document.querySelectorAll(".wb-foot .wb-launch button").length, 10);
+    assert.equal(document.querySelectorAll(".wb-top .wb-global-settings").length, 1);
     assert.equal(swap(), null);
     await click(
       document.querySelector(
@@ -465,11 +470,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(calls.slice(callsBeforeSelectingFile).includes("file_read"), true);
 
     await act(async () => prefs.save({ ...prefs.settings, language: "zh-Hans" }, true));
-    assert.equal(
-      document.querySelector(".app-shell > .toolbar .toolbar-global-actions button:last-child")
-        .title,
-      "设置",
-    );
+    assert.equal(document.querySelector(".wb-top .wb-global-settings").title, "设置");
     const saved = JSON.parse(localStorage.getItem(settingsKey));
     assert.equal("inspectorPosition" in saved, false);
     assert.deepEqual(saved.shortcuts, { toggleSidebar: "Mod+KeyB" });
@@ -529,7 +530,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       );
     }
     let activity = 0;
-    const headerWidth = shell().style.getPropertyValue("--sidebar-header-width");
+    const header = document.querySelector(".wb-top .sidebar-header");
     for (const selector of [".sidebar-resizer", ".inspector-resizer"]) {
       const node = document.querySelector(selector);
       const initialWidth = track(selector);
@@ -543,7 +544,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
         if (index % 6 === 5) await paint();
       }
       assert.notEqual(track(selector), initialWidth);
-      assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
+      assert.equal(document.querySelector(".wb-top .sidebar-header"), header);
       assert.equal(globalThis.paneRenders, renders, "pointer moves must not render sessions");
       const preview = track(selector);
       await act(async () =>
@@ -557,7 +558,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       assert.equal(frames.size, 0, "release cancels the pending frame");
       await paint();
       assert.equal(track(selector), committed);
-      assert.equal(shell().style.getPropertyValue("--sidebar-header-width"), headerWidth);
+      assert.equal(document.querySelector(".wb-top .sidebar-header"), header);
       assert.equal(document.querySelector(".terminal-test"), retainedTerminal);
       assert.equal(
         Number(document.querySelector(selector).getAttribute("aria-valuenow")),
@@ -729,7 +730,6 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(frames.size, 0, "unmount cancels the pending preview");
     platform = "windows";
     await render();
-    const titlebar = document.querySelector(".app-shell > .toolbar");
     const shellBar = document.querySelector(".wb-top");
     const controls = shellBar.querySelector('[aria-label="Window Controls"]');
     const windowButton = (name) => controls.querySelector(`button[aria-label="${name}"]`);
@@ -738,8 +738,12 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await click(shellBar.querySelector(".wb-switch button:nth-child(2)"));
     assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
     assert.equal(document.querySelector(".windows-window-controls"), controls);
+    assert.equal(document.querySelector(".wb-launch"), null);
+    assert.ok(document.querySelector(".wb-foot .wb-switch-back"));
     await click(shellBar.querySelector(".wb-switch button:first-child"));
-    assert.ok(titlebar.querySelector(".windows-titlebar-drag-space[data-tauri-drag-region]"));
+    assert.ok(shellBar.querySelector(".wb-drag[data-tauri-drag-region]"));
+    assert.ok(shellBar.querySelector(".workspace-switcher"));
+    assert.ok(document.querySelector(".wb-foot .wb-launch"));
     assert.ok(railButton("All").querySelector(".sidebar-rail-logo"));
     assert.equal(railButton("All").getAttribute("aria-pressed"), "true");
     assert.equal(controls.querySelectorAll("[data-tauri-drag-region]").length, 0);

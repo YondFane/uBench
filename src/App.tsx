@@ -53,7 +53,7 @@ import { SshQuickConnect } from "./components/SshQuickConnect";
 import { SshTunnels } from "./components/SshTunnels";
 import type { SshFileStatus, TerminalStatus, SshTunnelStatus } from "./lib/ssh";
 import { RemoteFiles, RemoteTransferShelf } from "./components/RemoteFiles";
-import { displayLocalPath, displayProjectPath, fileTarget, sshError } from "./lib/file-target";
+import { displayLocalPath, fileTarget, sshError } from "./lib/file-target";
 import { subscribeTransfers, transferSnapshot } from "./lib/remote-transfers";
 import { UpdateInstallDialog } from "./components/UpdateInstallDialog";
 import { WorktreeUnlockDialog } from "./components/WorktreeUnlockDialog";
@@ -329,7 +329,6 @@ export function App() {
   }, []);
   const [gitDiffTarget, setGitDiffTarget] = useState<HTMLDivElement | null>(null);
   const shellElement = useRef<HTMLDivElement>(null);
-  const toolbarElement = useRef<HTMLElement>(null);
   const transfers = useSyncExternalStore(subscribeTransfers, transferSnapshot);
   const redisStatuses = useSyncExternalStore(subscribeRedis, redisSnapshot);
   const databaseStatuses = useSyncExternalStore(subscribeDatabase, databaseSnapshot);
@@ -2977,7 +2976,6 @@ export function App() {
   );
   const {
     sidebarWidth,
-    sidebarHeaderWidth,
     inspectorWidth,
     resizingSidebar,
     resizingInspector,
@@ -2987,7 +2985,6 @@ export function App() {
   } = usePanelResize({
     defaultRatio: settings.interfaceTheme === "workbench" ? 0.236 : undefined,
     shellElement,
-    toolbarElement,
     gitOpen,
     sidebarVisible,
     setSidebarVisible,
@@ -3349,6 +3346,129 @@ export function App() {
     attachment: benchAttachment,
     busy: editor.transitioning || !!editor.pending || gitBusy || !!menu || !runtime,
     running: runTasks.tasks.filter((task) => task.running).length,
+    workspacePicker: <div className="workspace-sidebar-toolbar" ref={setSidebarHeaderHost} />,
+    viewTitle: agentConfig.active
+      ? tx("全局配置")
+      : notes.active
+        ? tx("记事本")
+        : (categoryTitle ?? undefined),
+    copyDirectory:
+      showProjectTools && projectTitlePath
+        ? () => {
+            void navigator.clipboard
+              .writeText(clipboardPath(projectTitlePath))
+              .catch((reason) => setError(tx("复制失败：{p0}", { p0: String(reason) })));
+          }
+        : undefined,
+    fileDrop: !!localDropDirectory,
+    workspaceActions: (
+      <>
+        {showToolRail && roster && (chatUsage || (activeSessionId && activeGroup)) && (
+          <div className="toolbar-actions">
+            <div className="workspace-actions">
+              {chatUsage && (
+                <div className="chat-usage-control" ref={chatUsageDetailsRef}>
+                  <button
+                    type="button"
+                    className="chat-usage"
+                    data-percent={`${chatUsage.percent}%`}
+                    aria-label={tx("剩余 {p0}%", { p0: chatUsage.percent })}
+                    title={chatUsage.title}
+                    aria-expanded={chatUsageDetailsOpen}
+                    aria-controls="chat-usage-details"
+                    onClick={() => setChatUsageDetailsOpen((value) => !value)}
+                  >
+                    {tx("剩余 {p0}%", { p0: chatUsage.percent })}
+                  </button>
+                  {chatUsageDetailsOpen && (
+                    <div
+                      className="chat-usage-popover"
+                      id="chat-usage-details"
+                      role="region"
+                      aria-label={tx("{p0} 用量详情", {
+                        p0:
+                          agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
+                          activeSession?.agent ??
+                          "Agent",
+                      })}
+                    >
+                      <strong>
+                        {tx("{p0} 用量详情", {
+                          p0:
+                            agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
+                            activeSession?.agent ??
+                            "Agent",
+                        })}
+                      </strong>
+                      {chatUsage.windows.map((window, index) => (
+                        <div className="chat-usage-window" key={`${window.label}-${index}`}>
+                          <span>
+                            {window.seconds
+                              ? tx("{p0} 小时", { p0: window.seconds / 3600 })
+                              : localizeMessage(window.label)}
+                          </span>
+                          <b>{tx("剩余 {p0}%", { p0: window.percent })}</b>
+                          <progress max="100" value={window.percent} />
+                          {window.resetsAt && (
+                            <small>
+                              {tx("重置于 {p0}", {
+                                p0: new Date(
+                                  typeof window.resetsAt === "number"
+                                    ? window.resetsAt * 1000
+                                    : window.resetsAt,
+                                ).toLocaleString(getUiLanguage()),
+                              })}
+                            </small>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {activeSessionId && activeGroup && (
+                <button
+                  className="toolbar-icon-button"
+                  onClick={toggleZoom}
+                  aria-label={zoomed ? tx("还原窗格") : tx("放大窗格")}
+                  title={zoomed ? tx("还原窗格") : tx("放大窗格")}
+                >
+                  <ToolbarIcon name={zoomed ? "restore" : "maximize"} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="toolbar-global-actions">
+          {showProjectTools && (
+            <button
+              ref={searchButton}
+              type="button"
+              className="toolbar-icon-button project-search-trigger"
+              aria-label={tx("项目搜索")}
+              aria-haspopup="dialog"
+              title={tx("项目搜索") + (searchShortcut ? ` (${searchShortcut})` : "")}
+              disabled={!commandAvailable("search")}
+              onClick={() => runCommand("search")}
+            >
+              <ToolbarIcon name="projectSearch" />
+              <span>{tx("项目搜索")}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label="Agent"
+            title="Agent"
+            disabled={!runtime}
+            aria-haspopup="dialog"
+            onClick={() => setAgentOpen(true)}
+          >
+            <ToolbarIcon name="agent" />
+          </button>
+        </div>
+      </>
+    ),
     branchPicker: showProjectTools && runtime && fileDirectory && (
       <BranchSelector
         onCurrent={observeBranch}
@@ -3388,7 +3508,6 @@ export function App() {
             inspectorVisible ? inspectorWidth : null,
             showToolRail,
           ),
-          "--sidebar-header-width": `${sidebarHeaderWidth}px`,
           "--workspace-bar-size": `${workspaceBarSize}px`,
         } as CSSProperties
       }
@@ -3926,178 +4045,14 @@ export function App() {
         />
       )}
       {runtime && <RemoteTransferShelf />}
-      <header
-        ref={toolbarElement}
-        className={notes.active && !agentConfig.active ? "toolbar notes-toolbar-header" : "toolbar"}
-        data-file-drop-target={localDropDirectory ? "open" : undefined}
-        data-tauri-drag-region
-      >
-        <div
-          className="workspace-sidebar-toolbar"
-          ref={setSidebarHeaderHost}
-          data-tauri-drag-region
-        />
-        <div className="workspace-toolbar-content" data-tauri-drag-region>
-          <div className="workspace-heading" data-tauri-drag-region>
-            <h1
-              title={
-                showProjectTools && projectTitlePath
-                  ? displayLocalPath(projectTitlePath)
-                  : undefined
-              }
-              onContextMenu={
-                showProjectTools && projectTitlePath
-                  ? (event) => {
-                      event.preventDefault();
-                      void navigator.clipboard
-                        .writeText(clipboardPath(projectTitlePath))
-                        .catch((reason) => setError(tx("复制失败：{p0}", { p0: String(reason) })));
-                    }
-                  : undefined
-              }
-              data-tauri-drag-region
-            >
-              {agentConfig.active
-                ? tx("全局配置")
-                : notes.active
-                  ? tx("记事本")
-                  : (categoryTitle ??
-                    (activeDatabase
-                      ? (activeDatabaseConfig?.name ?? tx("数据库组件"))
-                      : activeRedis
-                        ? activeRedis.name
-                        : projectTitlePath
-                          ? displayProjectPath(projectTitlePath)
-                          : (activeSsh?.name ??
-                            selected?.name ??
-                            (roster?.kind === "chats" ? tx("聊天") : tx("终端")))))}
-            </h1>
-          </div>
-          {notes.active && !agentConfig.active && (
-            <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
-          )}
-          {windowsTitlebar && (
-            <div className="windows-titlebar-drag-space" data-tauri-drag-region />
-          )}
-        </div>
-        {showToolRail && roster && (
-          <div className="toolbar-actions">
-            <div className="workspace-actions">
-              {chatUsage && (
-                <div className="chat-usage-control" ref={chatUsageDetailsRef}>
-                  <button
-                    type="button"
-                    className="chat-usage"
-                    title={chatUsage.title}
-                    aria-expanded={chatUsageDetailsOpen}
-                    aria-controls="chat-usage-details"
-                    onClick={() => setChatUsageDetailsOpen((value) => !value)}
-                  >
-                    {tx("剩余 {p0}%", { p0: chatUsage.percent })}
-                  </button>
-                  {chatUsageDetailsOpen && (
-                    <div
-                      className="chat-usage-popover"
-                      id="chat-usage-details"
-                      role="region"
-                      aria-label={tx("{p0} 用量详情", {
-                        p0:
-                          agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
-                          activeSession?.agent ??
-                          "Agent",
-                      })}
-                    >
-                      <strong>
-                        {tx("{p0} 用量详情", {
-                          p0:
-                            agentNames[quotaAgent(activeSession?.agent) ?? ""] ??
-                            activeSession?.agent ??
-                            "Agent",
-                        })}
-                      </strong>
-                      {chatUsage.windows.map((window, index) => (
-                        <div className="chat-usage-window" key={`${window.label}-${index}`}>
-                          <span>
-                            {window.seconds
-                              ? tx("{p0} 小时", { p0: window.seconds / 3600 })
-                              : localizeMessage(window.label)}
-                          </span>
-                          <b>{tx("剩余 {p0}%", { p0: window.percent })}</b>
-                          <progress max="100" value={window.percent} />
-                          {window.resetsAt && (
-                            <small>
-                              {tx("重置于 {p0}", {
-                                p0: new Date(
-                                  typeof window.resetsAt === "number"
-                                    ? window.resetsAt * 1000
-                                    : window.resetsAt,
-                                ).toLocaleString(getUiLanguage()),
-                              })}
-                            </small>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {activeSessionId && activeGroup && (
-                <button
-                  className="toolbar-icon-button"
-                  onClick={toggleZoom}
-                  aria-label={zoomed ? tx("还原窗格") : tx("放大窗格")}
-                  title={zoomed ? tx("还原窗格") : tx("放大窗格")}
-                >
-                  <ToolbarIcon name={zoomed ? "restore" : "maximize"} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="toolbar-global-actions">
-          {showProjectTools && (
-            <button
-              ref={searchButton}
-              type="button"
-              className="toolbar-icon-button project-search-trigger"
-              aria-label={tx("项目搜索")}
-              aria-haspopup="dialog"
-              title={tx("项目搜索") + (searchShortcut ? ` (${searchShortcut})` : "")}
-              disabled={!commandAvailable("search")}
-              onClick={() => runCommand("search")}
-            >
-              <ToolbarIcon name="search" />
-              <span>{tx("项目搜索")}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="toolbar-icon-button"
-            aria-label="Agent"
-            title="Agent"
-            disabled={!runtime}
-            aria-haspopup="dialog"
-            onClick={() => setAgentOpen(true)}
-          >
-            <ToolbarIcon name="agent" />
-          </button>
-          <button
-            type="button"
-            className="toolbar-icon-button"
-            aria-label={tx("设置")}
-            title={tx("设置")}
-            disabled={!runtime}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <ToolbarIcon name="settings" />
-          </button>
-        </div>
-      </header>
       <main
         data-terminal-background={showTerminalBackground || undefined}
         data-file-drop-target={localDropDirectory ? "open" : undefined}
         data-file-drop-active={localDropDirectory && fileDropTarget === "open" ? "true" : undefined}
       >
+        {notes.active && !agentConfig.active && (
+          <div className="notes-toolbar-host" ref={setNotesToolbarHost} />
+        )}
         {updates.available?.version && ["available", "ready"].includes(updates.phase) && (
           <div role="status" className="editor-notice">
             {tx("新版本 uBench {p0} 可用。", { p0: updates.available.version })}

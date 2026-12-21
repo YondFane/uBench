@@ -116,9 +116,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     const shell = () => document.querySelector(".app-shell");
     const sidebar = () => document.querySelector("#workspace-sidebar");
     const content = () => document.querySelector(".sidebar-main");
-    const header = document.querySelector(".app-shell > .toolbar .sidebar-header");
-    const headerWidth = () => shell().style.getPropertyValue("--sidebar-header-width");
-    const expandedHeaderWidth = headerWidth();
+    const header = document.querySelector(".wb-top .sidebar-header");
     const add = header.querySelector(".sidebar-add");
     const width = () => Number.parseFloat(shell().style.gridTemplateColumns);
     const click = (selector) => act(async () => document.querySelector(selector).click());
@@ -163,13 +161,9 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
       assert.equal(shell().style.getPropertyValue("--workspace-bar-size"), "42px");
       assert.equal(shell().classList.contains("sidebar-hidden"), false);
       assert.equal(shell().dataset.sidebarCollapsed, "true");
-      assert.equal(document.querySelector(".app-shell > .toolbar .sidebar-add"), add);
-      assert.equal(headerWidth(), expandedHeaderWidth);
-      assert.ok(
-        document.querySelector(
-          '.app-shell > .toolbar .toolbar-global-actions [aria-label="Settings"]',
-        ),
-      );
+      assert.equal(document.querySelector(".wb-top .sidebar-add"), add);
+      assert.equal(document.querySelector(".wb-top .sidebar-header"), header);
+      assert.ok(document.querySelector('.wb-top [aria-label="Settings"]'));
       checkHeader();
     };
     checkHeader();
@@ -222,7 +216,7 @@ test("App keeps navigation and footer controls visible when only the sidebar lis
     await pointer("pointerup", 180);
     assert.equal(content().hidden, false);
     assert.equal(width(), 180);
-    assert.equal(headerWidth(), expandedHeaderWidth);
+    assert.equal(document.querySelector(".wb-top .sidebar-header"), header);
     await key("Home");
     await click('.sidebar-rail [aria-label="Projects and sessions"]');
     assert.equal(width(), 180);

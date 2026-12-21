@@ -44,6 +44,11 @@ export interface Host {
   mac: boolean;
   windows: boolean;
   controls?: ReactNode;
+  workspacePicker?: ReactNode;
+  workspaceActions?: ReactNode;
+  viewTitle?: string;
+  copyDirectory?: () => void;
+  fileDrop?: boolean;
   branchPicker?: ReactNode;
   agents: AgentInfo[];
   agent: string;

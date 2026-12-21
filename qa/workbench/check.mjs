@@ -2474,6 +2474,7 @@ async function routes() {
 }
 async function titlebar(options) {
   const top = document.querySelector(".wb-top");
+  const foot = document.querySelector(".wb-foot");
   const windows = options.titlebar === "windows";
   for (const mode of ["development", "tasks"]) {
     if (mode === "tasks") await ai("tasks");
@@ -2487,15 +2488,34 @@ async function titlebar(options) {
         "No space for macOS window controls",
       );
     await shot("title-" + options.titlebar + "-" + mode);
+    const bounds = (element) => element.getBoundingClientRect();
+    const viewport = bounds(root.querySelector(".wb-viewport"));
+    await record({
+      mode,
+      header: bounds(top).height,
+      footer: bounds(foot).height,
+      viewport: viewport.height,
+    });
+    check(viewport.top === 42 && innerHeight - viewport.bottom === 34, "Extra workbench rows");
     check(top.scrollWidth <= top.clientWidth + 1, "Title bar clipped");
-    for (const button of visible(".wb-top button")) {
+    check(foot.scrollWidth <= foot.clientWidth + 1, "Status bar clipped");
+    if (mode === "development") {
+      check(bounds(root.querySelector(".app-shell > main")).top === viewport.top, "Extra toolbar");
+      check(bounds(top.querySelector(".wb-drag")).width >= 20, "Window drag area lost");
+      const branch = top.querySelector(".branch-trigger");
+      if (branch) check(bounds(branch).width >= 28, "Branch trigger squeezed");
+      const launch = foot.querySelector(".wb-launch");
+      check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
+      check(visible(".wb-launch button").length === 10, "Missing shortcuts");
+    }
+    for (const button of visible(".wb-top button, .wb-foot button")) {
       if (button.closest(".branch-menu")) continue;
       const r = button.getBoundingClientRect(),
         x = r.x + r.width / 2,
         y = r.y + r.height / 2;
       check(
         document.elementFromPoint(x, y)?.closest("button") === button,
-        "Title bar hit test " + button.outerHTML.slice(0, 155),
+        "Workbench bar hit test " + button.outerHTML.slice(0, 155),
       );
     }
     if (windows)
@@ -2503,6 +2523,13 @@ async function titlebar(options) {
         Math.abs(controls.at(-1).getBoundingClientRect().right - innerWidth) <= 1,
         "Close button is not at the window edge",
       );
+    if (mode === "development") {
+      await press("Git 分支", ".wb-launch");
+      await wait(".git-history-dock");
+      const dock = await wait(".run-dock");
+      await shot("title-" + options.titlebar + "-branches");
+      check(Math.abs(bounds(dock).bottom - bounds(foot).top) <= 1, "Gap or overlap below Git dock");
+    }
   }
 }
 

@@ -22,13 +22,12 @@
   --wb-active-line: color-mix(in srgb, var(--wb-purple) 39%, var(--wb-line));
   --wb-blue-bg: color-mix(in srgb, var(--wb-blue) 13%, var(--wb-nav));
   --wb-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
-  --wb-header: clamp(43px, 5.65vh, 56px);
-  --wb-footer: 27px;
-  --wb-launch: 39px;
+  --wb-header: 42px;
+  --wb-footer: 34px;
   --wb-gap: clamp(12px, 1.2vw, 20px);
   --wb-inset: clamp(16px, 1.95vw, 32px);
   display: grid;
-  grid-template-rows: var(--wb-header) minmax(0, 1fr) var(--wb-launch) var(--wb-footer);
+  grid-template-rows: var(--wb-header) minmax(0, 1fr) var(--wb-footer);
   height: 100%;
   min-width: 0;
   background: var(--wb-canvas);
@@ -48,9 +47,6 @@
   --wb-amber: #975807;
   --wb-active: color-mix(in srgb, var(--wb-primary) 12%, var(--wb-card));
 }
-.dual-workbench[data-ai] {
-  grid-template-rows: var(--wb-header) minmax(0, 1fr) var(--wb-footer);
-}
 .dual-workbench > * {
   min-width: 0;
 }
@@ -64,9 +60,6 @@
   inset: 0;
 }
 .dual-workbench[data-ai] .wb-develop {
-  /* Keep the development viewport at its previous height while the launch bar is absent.
-     切换到 AI 工作台后启动栏隐藏，保持开发工作台原来的视口高度。 */
-  bottom: var(--wb-launch);
   visibility: hidden;
   pointer-events: none;
 }
@@ -84,13 +77,11 @@
   --run-dock-height: clamp(
     min(156px, 40vh),
     var(--run-dock-requested-height, 40vh),
-    max(156px, calc(100vh - var(--wb-header) - var(--wb-launch) - var(--wb-footer) - 144px))
+    max(156px, calc(100vh - var(--wb-header) - var(--wb-footer) - 144px))
   );
 }
 .wb-develop .app-shell[data-run-dock-expanded] {
-  --run-dock-height: calc(
-    100vh - var(--wb-header) - var(--wb-launch) - var(--wb-footer) - var(--workspace-bar-size)
-  );
+  --run-dock-height: calc(100vh - var(--wb-header) - var(--wb-footer));
 }
 .wb-develop .app-shell[data-run-dock-collapsed] {
   --run-dock-height: 36px;
@@ -98,7 +89,7 @@
 .wb-develop .app-shell > :is(.developer-tools[data-embedded][open], .wb-overview) {
   position: relative;
   inset: auto;
-  grid-area: 2 / 2 / -1 / -1;
+  grid-area: 1 / 2 / -1 / -1;
   z-index: 9;
   margin: 0;
   min-width: 0;
@@ -135,17 +126,17 @@
 }
 
 .wb-top,
-.wb-launch,
 .wb-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 clamp(9px, 1.2vw, 21px);
+  gap: 4px;
+  padding: 0 clamp(8px, 1vw, 16px);
   background: var(--wb-nav);
   user-select: none;
-  overflow: hidden;
 }
 .wb-top {
+  position: relative;
+  z-index: 25;
   border-bottom: 1px solid var(--wb-line);
 }
 .dual-workbench[data-os="macos"] .wb-top {
@@ -169,15 +160,15 @@
   gap: 9px;
 }
 .wb-brand img {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   filter: invert(1);
 }
 :root[data-appearance="light"] .wb-brand img {
   filter: none;
 }
 .wb-brand b {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--ui-text);
   letter-spacing: -0.65px;
 }
@@ -189,16 +180,17 @@
   display: flex;
   flex: none;
   align-items: stretch;
-  padding: 3px;
-  border-radius: 8px;
+  padding: 2px;
+  border-radius: 7px;
   background: var(--wb-canvas);
   border: 1px solid var(--wb-line);
 }
 .wb-switch > button {
   gap: 7px;
   border: 1px solid transparent;
-  height: 29px;
-  padding: 0 13px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 .wb-switch > button:first-child[aria-pressed="true"],
 .wb-launch > button[aria-pressed="true"] {
@@ -232,12 +224,64 @@
 }
 .wb-drag {
   height: 100%;
-  min-width: 18px;
+  min-width: 32px;
   align-self: stretch;
+  app-region: drag;
+}
+.wb-top .workspace-sidebar-toolbar {
+  flex: 0 1 auto;
+  min-width: 74px;
+  max-width: min(12vw, 180px);
+}
+.wb-top .sidebar-header {
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+.wb-top .workspace-switcher {
+  flex: 1 1 auto;
+  height: 30px;
+  padding-inline: 7px;
+  color: var(--ui-text);
+}
+.wb-top .workspace-switcher::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid var(--wb-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+  flex: none;
+}
+.wb-top .sidebar-add {
+  width: 28px;
+  height: 28px;
+  color: var(--wb-secondary);
+}
+.wb-top .wb-view-title {
+  font-size: 12px;
+  color: var(--ui-text);
+  max-width: 24vw;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wb-top .workspace-actions {
+  flex-wrap: nowrap;
+}
+.wb-top .toolbar-actions {
+  flex: none;
+}
+.wb-top .toolbar-global-actions {
+  color: var(--wb-secondary);
+}
+.wb-top .project-search-trigger {
+  height: 30px;
+  border-radius: 6px;
 }
 .wb-top .wb-project,
 .wb-top .wb-branch {
-  min-width: 46px;
+  min-width: 94px;
   flex: 0 1 auto;
   max-width: min(18vw, 270px);
 }
@@ -255,8 +299,8 @@
   background: var(--wb-canvas);
   border: 1px solid var(--wb-line);
   color: var(--wb-muted);
-  min-width: 122px;
-  width: min(19vw, 325px);
+  min-width: 152px;
+  width: min(18vw, 284px);
   flex: 0 1 auto;
   font-size: 12px;
 }
@@ -291,63 +335,59 @@
   background: #d4ccff;
   color: #252139;
 }
-.wb-launch,
-.wb-foot {
-  border-top: 1px solid var(--wb-line);
-  overflow-x: auto;
-}
-.wb-launch {
-  padding-left: max(10px, min(16vw, 255px));
-  gap: 4px;
-}
-.wb-launch > button {
-  font-size: 12px;
-  padding: 4px 9px;
-  height: 28px;
-  border: 1px solid transparent;
-}
-.wb-launch > button.wb-btn[data-tone="bare"] {
-  color: var(--wb-purple);
-  font-size: 12px;
-  min-height: 28px;
-}
 .wb-foot.wb-panel {
+  border-top: 1px solid var(--wb-line);
   font-size: 11px;
   gap: 3px;
   color: var(--wb-muted);
-  padding-inline: 10px;
+  padding-inline: 8px;
   font-variant-numeric: tabular-nums;
 }
 .wb-foot > button,
-.wb-pager > button {
-  gap: 6px;
-  border-radius: 4px;
-  padding: 2px 8px;
-  height: 22px;
+.wb-pager > button,
+.wb-launch > button {
+  gap: 5px;
+  border-radius: 5px;
+  padding: 0 7px;
+  height: 27px;
 }
-.wb-foot .wb-origin,
-.wb-foot .wb-foot-branch,
-.wb-foot .wb-switch-back {
-  display: block;
+.wb-launch {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+  container: launch / inline-size;
+  padding: 0 8px;
+  margin: 0 4px;
+  border-inline: 1px solid var(--wb-line);
+  color: var(--wb-secondary);
+}
+.wb-launch > button {
+  border: 1px solid transparent;
+  font-size: 12px;
+}
+.wb-launch > button.wb-btn[data-tone="bare"] {
+  color: var(--wb-purple);
+  min-height: 27px;
+}
+.wb-foot :is(.wb-origin, .wb-foot-branch, .wb-switch-back) {
+  max-width: 14vw;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  max-width: 17vw;
 }
-.wb-foot :is(.wb-origin, .wb-foot-branch, .wb-switch-back) > :is(.wb-icon, i) {
-  display: inline-block;
+.wb-foot .wb-foot-branch,
+.wb-foot .wb-switch-back {
+  display: block;
+}
+.wb-foot :is(.wb-foot-branch, .wb-switch-back) .wb-icon {
   margin-right: 6px;
   vertical-align: -2px;
 }
 .wb-foot .wb-switch-back {
   max-width: 26vw;
   color: var(--wb-blue);
-}
-[data-ai] .wb-foot .wb-switch-back {
-  color: var(--wb-blue);
-}
-.dual-workbench:not([data-ai]) .wb-switch-back {
-  color: var(--wb-purple);
 }
 .wb-foot kbd {
   font-size: 10px;
@@ -359,6 +399,9 @@
 .wb-foot .wb-record-stop {
   color: var(--wb-red);
 }
+.wb-foot :is(.wb-running, .wb-waiting) b {
+  display: none;
+}
 .wb-foot .wb-origin > i,
 .wb-nav button > i,
 .wb-status > i {
@@ -368,18 +411,16 @@
   flex: none;
   background: var(--wb-green);
 }
-.wb-foot .wb-origin > i {
-  vertical-align: 2px;
-}
 .wb-pager {
   display: flex;
   align-items: center;
   white-space: nowrap;
   font: 11px var(--wb-mono);
-  gap: 6px;
+  gap: 3px;
 }
 .wb-pager > button {
   font-size: 18px;
+  width: 25px;
 }
 .wb-nav {
   display: flex;
@@ -485,84 +526,10 @@
 .wb-foot button:focus-visible {
   outline-offset: -2px;
 }
-@media (max-width: 1240px) {
-  .wb-launch {
-    padding-inline: 10px;
-  }
-  .wb-top {
-    gap: 3px;
-  }
-  .wb-top .wb-brand .wb-icon {
-    display: none;
-  }
-  .wb-switch > button {
-    padding-inline: 9px;
-  }
-  .wb-top.wb-panel > .wb-find {
-    min-width: 32px;
-    width: 32px;
-    flex: none;
-  }
-  .wb-find :is(span, kbd) {
-    display: none;
-  }
-}
-@media (max-width: 1060px) {
-  .wb-ai {
-    grid-template-columns: 158px minmax(0, 1fr);
-  }
-  .wb-nav {
-    padding-inline: 7px;
-  }
-  .wb-launch > button {
-    padding-inline: 6px;
-  }
-  .wb-top.wb-panel > .wb-brand {
-    padding-right: 3px;
-  }
-  .wb-brand b,
-  .wb-sep {
-    display: none;
-  }
-  .wb-top.wb-panel > button:not(.wb-avatar) {
-    padding-inline: 6px;
-  }
-  .wb-top .wb-branch {
-    max-width: 12vw;
-  }
-  .wb-foot .wb-foot-branch {
-    display: none;
-  }
-}
-@media (max-width: 920px) {
-  .wb-top.wb-panel .wb-branch,
-  .wb-top .wb-history,
-  .wb-foot .wb-origin {
-    display: none;
-  }
-  .wb-switch > button {
-    padding-inline: 6px;
-  }
-  .wb-top .wb-avatar {
-    margin-left: 2px;
-  }
-}
-@media (max-width: 785px) {
-  .wb-top :is(.wb-global-settings, .wb-avatar),
-  .wb-switch button > span,
-  .wb-foot kbd {
-    display: none;
-  }
-  .wb-ai {
-    grid-template-columns: 142px minmax(0, 1fr);
-  }
-}
 @media (max-height: 620px) {
   .dual-workbench {
     --wb-gap: 10px;
     --wb-inset: 12px;
-    --wb-launch: 34px;
-    --wb-footer: 24px;
   }
   .wb-nav {
     gap: 6px;
@@ -577,8 +544,10 @@
 }
 
 .wb-top .workspace-branch {
-  flex: 0 1 auto;
-  max-width: min(15vw, 220px);
+  flex: 0 1.15 auto;
+  min-width: 30px;
+  max-width: min(18vw, 300px);
+  padding: 0;
   border: 0;
   color: var(--wb-muted);
   font: 12px var(--wb-mono);
@@ -586,21 +555,18 @@
   overflow: hidden;
 }
 .wb-top .workspace-branch .branch-trigger {
-  display: block;
-  text-align: left;
-  flex: 0 1 auto;
-  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 30px;
   max-width: 100%;
   padding: 5px;
+  height: 30px;
 }
 .wb-top .workspace-branch .sidebar-icon {
   flex: none;
   width: 15px;
   height: 15px;
-}
-.wb-top .branch-trigger > span {
-  display: inline-block;
-  vertical-align: middle;
 }
 .wb-top.wb-panel > button.git-preview-launcher {
   padding: 0;
@@ -613,13 +579,6 @@
 }
 .wb-top.wb-panel > button.git-preview-launcher:hover {
   background: var(--wb-hover);
-}
-.wb-develop .app-shell .workspace-heading h1[title] {
-  font: 12px var(--wb-mono);
-  color: var(--ui-muted);
-}
-.wb-develop .app-shell.platform-macos .sidebar-header {
-  padding-left: 0;
 }
 .wb-develop .app-shell > .inspector-switcher {
   display: flex;
@@ -704,15 +663,12 @@
 .wb-quick .wb-tasks-shortcut:disabled {
   opacity: 0.65;
 }
-:root[data-interface-theme="workbench"] .app-shell > .toolbar {
-  background: var(--ui-sidebar);
-}
 :root[data-interface-theme="workbench"] .app-shell > main:not([data-terminal-background]) {
   background: var(--ui-canvas);
 }
 :root[data-interface-theme="workbench"]
   .app-shell
-  :is(.sidebar, .inspector-switcher, .toolbar, .file-panel, .git-panel)
+  :is(.sidebar, .inspector-switcher, .file-panel, .git-panel)
   button:not(.wb-assist) {
   font-weight: 500;
 }
@@ -730,9 +686,6 @@
   .app-shell
   .sidebar-rail-button[aria-pressed="true"]::before {
   width: 0;
-}
-:root[data-interface-theme="workbench"] .app-shell > .toolbar .toolbar-global-actions {
-  gap: 7px;
 }
 :root[data-interface-theme="workbench"] .app-shell .sidebar .section-toggle {
   color: var(--wb-muted);
@@ -801,17 +754,6 @@
   }
   .wb-develop .app-shell > .inspector-switcher .toolbar-icon-button {
     height: 29px;
-  }
-}
-@media (max-width: 960px) {
-  .wb-top .workspace-branch,
-  .wb-top.wb-panel > button.git-preview-launcher {
-    display: none;
-  }
-}
-@media (min-width: 930px) {
-  .wb-develop .app-shell > .toolbar .toolbar-global-actions > button:last-child {
-    display: none;
   }
 }
 
@@ -934,48 +876,179 @@
   }
 }
 
-@media (max-width: 1100px) {
-  .dual-workbench:lang(en) .wb-launch > .wb-btn > span {
+@container launch (max-width: 1030px) {
+  .wb-launch:lang(en) > .wb-btn > span {
     display: none;
   }
-  .dual-workbench:lang(en) .wb-launch > .wb-btn {
-    width: 33px;
-    padding: 0;
-    justify-content: center;
-  }
 }
-@media (max-width: 815px) {
-  .wb-launch > .wb-btn > span {
+@container launch (max-width: 790px) {
+  .wb-launch > .wb-btn > span,
+  .wb-launch:lang(en) > button > span {
     display: none;
   }
-  .wb-launch > .wb-btn {
-    width: 33px;
-    padding: 0;
-    justify-content: center;
-  }
 }
-@media (max-width: 700px) {
+@container launch (max-width: 600px) {
   .wb-launch > button > span {
     display: none;
   }
-  .wb-launch > button {
-    min-width: 36px;
-    justify-content: center;
+  .wb-foot .wb-launch > button {
+    padding-inline: 5px;
+    min-width: 29px;
+  }
+}
+@media (max-width: 1520px) {
+  .wb-top .chat-usage {
+    font-size: 0;
+    padding-inline: 4px;
+  }
+  .wb-top .chat-usage::after {
+    content: attr(data-percent);
+    font-size: 11px;
+  }
+}
+@media (max-width: 1440px) {
+  .wb-top {
+    gap: 3px;
+  }
+  .wb-top .wb-brand .wb-icon {
+    display: none;
+  }
+  .wb-switch > button {
+    padding-inline: 9px;
+  }
+  .wb-top.wb-panel > .wb-find {
+    min-width: 32px;
+    width: 32px;
+    flex: none;
+  }
+  .wb-find :is(span, kbd) {
+    display: none;
+  }
+}
+@media (max-width: 1280px) {
+  .wb-top .project-search-trigger span {
+    display: none;
+  }
+  .wb-top .project-search-trigger {
+    width: 30px;
+    padding: 6px;
+  }
+}
+@media (max-width: 1200px) {
+  .wb-top .wb-switch > button > span {
+    display: none;
+  }
+  .wb-brand b,
+  .wb-sep {
+    display: none;
+  }
+  .wb-top.wb-panel > button:not(.wb-avatar) {
+    padding-inline: 6px;
+  }
+  .wb-top .wb-branch {
+    max-width: 12vw;
+  }
+  .wb-foot .wb-foot-branch {
+    display: none;
+  }
+}
+@media (max-width: 1140px) {
+  .wb-foot :is(.wb-all, .wb-running, .wb-waiting, .wb-record-stop) > span {
+    display: none;
+  }
+  .wb-foot :is(.wb-running, .wb-waiting) b {
+    display: inline;
+  }
+}
+@media (max-width: 1060px) {
+  .wb-ai {
+    grid-template-columns: 158px minmax(0, 1fr);
+  }
+  .wb-nav {
+    padding-inline: 7px;
   }
 }
 @media (max-width: 960px) {
-  .wb-top .workspace-branch {
-    display: flex;
-    min-width: 26px;
-    max-width: 14vw;
-  }
-  .wb-top .workspace-branch .branch-trigger {
-    min-width: 0;
-    max-width: 100%;
+  .wb-top.wb-panel > button.git-preview-launcher {
+    display: none;
   }
 }
-@media (max-width: 700px) {
-  .wb-top .workspace-branch .branch-trigger > span {
+@media (max-width: 920px) {
+  .wb-top.wb-panel .wb-branch,
+  .wb-top .wb-history {
+    display: none;
+  }
+  .wb-switch > button {
+    padding-inline: 6px;
+  }
+  .wb-top .wb-avatar {
+    margin-left: 2px;
+  }
+}
+@media (max-width: 900px) {
+  .wb-top .wb-avatar,
+  .wb-top .wb-switch b,
+  .wb-foot kbd {
+    display: none;
+  }
+  .wb-ai {
+    grid-template-columns: 142px minmax(0, 1fr);
+  }
+  .wb-foot .wb-origin {
+    max-width: 11vw;
+  }
+  .wb-foot > button {
+    padding-inline: 5px;
+  }
+  .wb-launch {
+    padding-inline: 4px;
+    margin-inline: 0;
+  }
+  .wb-top .workspace-sidebar-toolbar {
+    min-width: 64px;
+    max-width: 14vw;
+  }
+  .wb-top .workspace-switcher {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .wb-top.wb-panel > .wb-project {
+    min-width: 58px;
+    gap: 4px;
+  }
+  .wb-top .wb-drag {
+    min-width: 22px;
+  }
+  .wb-top .chat-usage-popover {
+    position: fixed;
+    top: var(--wb-header);
+    right: 8px;
+  }
+  .wb-top {
+    gap: 1px;
+  }
+  .wb-top.wb-panel > button:not(.wb-avatar) {
+    padding-inline: 4px;
+  }
+  .wb-top .wb-project .wb-icon:last-child {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .wb-foot .wb-pager span,
+  .wb-foot .wb-origin span {
+    display: none;
+  }
+  .wb-foot .wb-origin {
+    width: 22px;
+  }
+  .wb-foot .wb-saving {
+    max-width: 32px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wb-top .branch-trigger > span {
     display: none;
   }
 }

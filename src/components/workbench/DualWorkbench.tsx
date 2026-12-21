@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { tx } from "../../lib/i18n";
+import { displayLocalPath } from "../../lib/file-target";
 import { useUiLanguage } from "../../lib/useUiLanguage";
 import { listenDrags, recording, stopRecording } from "../../lib/workbench/reports";
 import { ProjectStore } from "../../lib/workbench/store";
@@ -267,7 +268,6 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
               </Suspense>
             </div>
           </div>
-          {!active && <LaunchBar />}
           <Foot />
           <Notice />
           {editor && (
@@ -332,7 +332,11 @@ function TopBar() {
     memories.some((m) => !m.shared);
   const search = () => edit({ kind: "search" });
   return (
-    <div className="wb-top wb-panel" data-tauri-drag-region>
+    <header
+      className="wb-top wb-panel"
+      data-tauri-drag-region
+      data-file-drop-target={!host.active && host.fileDrop ? "open" : undefined}
+    >
       <button
         type="button"
         className="wb-brand"
@@ -345,14 +349,21 @@ function TopBar() {
         <Icon name="workspace" size={15} />
       </button>
       <div className="wb-switch" role="group" aria-label={tx("工作台模式")}>
-        <button type="button" aria-pressed={!host.active} title={tx("开发工作台")} onClick={back}>
+        <button
+          type="button"
+          aria-pressed={!host.active}
+          aria-label={tx("开发工作台")}
+          title={tx("开发工作台")}
+          onClick={back}
+        >
           <Icon name="terminal" />
           <span>{tx("开发工作台")}</span>
         </button>
         <button
           type="button"
           aria-pressed={host.active}
-          title={tx("AI 工作台")}
+          aria-label={tx("AI 工作台")}
+          title={tx("AI 工作台") + (host.mac ? " (⌥ A)" : " (Alt+A)")}
           onClick={() => go(page)}
         >
           <Icon name="sparkle" />
@@ -361,17 +372,31 @@ function TopBar() {
         </button>
       </div>
       <span className="wb-sep" />
+      {!host.active && host.workspacePicker}
       <button
         type="button"
         className="wb-project"
         onClick={() => edit({ kind: "projects" })}
-        title={host.directory || tx("选择项目")}
+        title={displayLocalPath(host.directory) || tx("选择项目")}
+        onContextMenu={
+          host.copyDirectory
+            ? (event) => {
+                event.preventDefault();
+                host.copyDirectory?.();
+              }
+            : undefined
+        }
       >
         <Icon name="files" />
         <span>{host.project || tx("选择项目")}</span>
         <Icon name="down" size={13} />
       </button>
-      {host.branchPicker ||
+      {!host.active && host.viewTitle ? (
+        <h1 className="wb-view-title" title={host.viewTitle} data-tauri-drag-region>
+          {host.viewTitle}
+        </h1>
+      ) : (
+        host.branchPicker ||
         (host.directory && (
           <button
             type="button"
@@ -383,13 +408,21 @@ function TopBar() {
             <span>{host.branch || tx("分支")}</span>
             <Icon name="down" size={13} />
           </button>
-        ))}
+        ))
+      )}
       <span className="wb-fill wb-drag" data-tauri-drag-region />
-      <button type="button" className="wb-find" title={tx("搜索功能、任务或文件")} onClick={search}>
+      <button
+        type="button"
+        className="wb-find"
+        aria-label={tx("搜索功能、任务或文件")}
+        title={tx("搜索功能、任务或文件")}
+        onClick={search}
+      >
         <Icon name="search" size={15} />
         <span>{tx("搜索功能、任务或文件")}</span>
         <kbd>{host.mac ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
+      {!host.active && host.workspaceActions}
       <Btn
         tone="bare"
         icon="history"
@@ -424,7 +457,7 @@ function TopBar() {
         {Array.from(host.workspace || "U")[0]?.toUpperCase()}
       </button>
       {host.controls}
-    </div>
+    </header>
   );
 }
 
@@ -506,7 +539,7 @@ function LaunchBar() {
   const active = host.current;
   const pages = ["terminal", "run", "services", "logs", "branches"] as const;
   return (
-    <div className="wb-launch wb-panel">
+    <div className="wb-launch">
       {pages.map((p) => (
         <button
           key={p}
@@ -582,57 +615,89 @@ function Foot() {
   ).length;
   const index = allPages.indexOf(host.active ? page : host.current);
   return (
-    <div className="wb-foot wb-panel">
+    <footer className="wb-foot wb-panel">
       <button
         type="button"
         title={tx("工作区管理")}
         className="wb-origin"
+        aria-label={host.workspace || tx("本地工作区")}
         onClick={() => go("workspace")}
       >
         <i />
-        {host.workspace || tx("本地工作区")}
+        <span>{host.workspace || tx("本地工作区")}</span>
       </button>
-      {host.branch && (
+      {host.active && host.branch && (
         <button type="button" className="wb-foot-branch" onClick={() => go("branches")}>
           <Icon name="branches" size={13} />
           {host.branch}
         </button>
       )}
-      <button type="button" onClick={() => go("tasks")}>
+      <button
+        type="button"
+        className="wb-running"
+        onClick={() => go("tasks")}
+        title={tx("运行中 {n}", { n: running })}
+        aria-label={tx("运行中 {n}", { n: running })}
+      >
         <Icon name="clock" size={13} />
-        {tx("运行中 {n}", { n: running })}
+        <span>{tx("运行中 {n}", { n: running })}</span>
+        <b aria-hidden="true">{running}</b>
       </button>
       {waiting > 0 && (
         <button
           type="button"
           className="wb-waiting"
+          title={tx("{n} 个待处理", { n: waiting })}
+          aria-label={tx("{n} 个待处理", { n: waiting })}
           onClick={() => edit({ kind: "notifications" })}
         >
-          {tx("{n} 个待处理", { n: waiting })}
+          <span>{tx("{n} 个待处理", { n: waiting })}</span>
+          <b aria-hidden="true">! {waiting}</b>
         </button>
       )}
       {dragCount >= 0 && (
-        <button type="button" className="wb-record-stop" onClick={stopRecording}>
+        <button
+          type="button"
+          className="wb-record-stop"
+          title={tx("结束录制（{n}）", { n: dragCount })}
+          aria-label={tx("结束录制（{n}）", { n: dragCount })}
+          onClick={stopRecording}
+        >
           <Icon name="stop" size={14} />
-          {tx("结束录制（{n}）", { n: dragCount })}
+          <span>{tx("结束录制（{n}）", { n: dragCount })}</span>
         </button>
       )}
-      {saving && <span>{tx("正在保存…")}</span>}
-      <span className="wb-fill" />
+      {saving && (
+        <span className="wb-saving" role="status" title={tx("正在保存…")}>
+          {tx("正在保存…")}
+        </span>
+      )}
+      {host.active ? (
+        <>
+          <span className="wb-fill" />
+          <button
+            type="button"
+            className="wb-switch-back"
+            onClick={back}
+            title={tx("返回 {name}", { name: host.label || pageName(host.current) })}
+          >
+            <Icon name="back" size={14} />
+            {tx("返回 {name}", { name: host.label || pageName(host.current) })}
+            <kbd>{host.mac ? "⌥ A" : "Alt A"}</kbd>
+          </button>
+        </>
+      ) : (
+        <LaunchBar />
+      )}
       <button
         type="button"
-        className="wb-switch-back"
-        onClick={() => (host.active ? back() : go(page))}
+        className="wb-all"
+        onClick={guide}
+        title={tx("全部功能")}
+        aria-label={tx("全部功能")}
       >
-        <Icon name={host.active ? "back" : "sparkle"} size={14} />
-        {host.active
-          ? tx("返回 {name}", { name: host.label || pageName(host.current) })
-          : tx("切换到 AI 工作台")}
-        <kbd>{host.mac ? "⌥ A" : "Alt A"}</kbd>
-      </button>
-      <button type="button" onClick={guide}>
-        <Icon name="workspace" size={13} />
-        {tx("全部功能")}
+        <Icon name="workspace" size={14} />
+        <span>{tx("全部功能")}</span>
       </button>
       <div className="wb-pager">
         <button
@@ -642,7 +707,9 @@ function Foot() {
         >
           ‹
         </button>
-        {String(index + 1).padStart(2, "0")} / {allPages.length}
+        <span>
+          {String(index + 1).padStart(2, "0")} / {allPages.length}
+        </span>
         <button
           type="button"
           aria-label={tx("下一个功能")}
@@ -651,7 +718,7 @@ function Foot() {
           ›
         </button>
       </div>
-    </div>
+    </footer>
   );
 }
 function Notice() {

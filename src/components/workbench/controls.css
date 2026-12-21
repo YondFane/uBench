@@ -535,7 +535,7 @@
 .wb-notice,
 .wb-error {
   position: fixed;
-  bottom: calc(var(--wb-footer) + var(--wb-launch) + 8px);
+  bottom: calc(var(--wb-footer) + 8px);
   right: 18px;
   z-index: 50;
   display: flex;

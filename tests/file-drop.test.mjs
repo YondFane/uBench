@@ -122,7 +122,7 @@ test("native file drops use the live workspace zone and import only at the proje
     );
     document.elementFromPoint = (x, y) => {
       assert.equal(y, 25);
-      if (x === 300) return document.querySelector(".app-shell > .toolbar");
+      if (x === 300) return document.querySelector(".wb-top");
       if (x === 900) return document.querySelector(".file-options");
       return document.querySelector(".sidebar");
     };

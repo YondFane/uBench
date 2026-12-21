@@ -50,8 +50,13 @@ the welcome page with project, chat and connection actions. A saved empty worksp
 
 Select the **uBench** logo or **All features** in the footer to open any of 20 development pages and
 eight AI pages. In Development, manage projects, sessions, connections and personal tools on the
-left. Open files, search and source control on the right. Use the bottom bar for project runs,
-service groups, logs and Git branches.
+left. Open files, search and source control on the right.
+
+Use the top bar to switch between Development and AI. In Development, the 34 px bottom bar shows
+task counts and shortcuts to the terminal, project runs, service groups, logs and Git branches. On
+the right, assign a task, diagnose an issue, review changes, run checks or open the release center.
+In AI mode, use the bottom bar to return to the previous development page. Both modes keep All
+features and the page arrows available. Hover over an icon to see its action in a narrow window.
 
 | Action                                     | Windows        | macOS          |
 | ------------------------------------------ | -------------- | -------------- |
@@ -5683,14 +5688,8 @@ arrangement and full-screen menu.
 Closing hides the window while keeping sessions; the buttons remain usable above application
 dialogs.
 
-The title bar shares the sidebar background, including when the sidebar list is collapsed. In the
-Icon navigation sidebar, the rail background and divider start below the 42 px title bar, with an 8
-px gap before the first navigation button. The window buttons keep a continuous background and clear
-separation from navigation controls in both light and dark themes.
-
-The sidebar title bar has a 1 px bottom divider aligned with the main toolbar, separating the window
-controls and workspace name from the navigation and project lists. Collapsed and narrow sidebars
-reserve space for the native buttons in the adjacent toolbar.
+The 42 px top bar reserves space for the native window buttons even when the sidebar is collapsed. A
+1 px divider separates the bar from the navigation rail and project list below it.
 
 #### macOS window-button checks
 
@@ -5767,8 +5766,8 @@ uses a horizontal line with a circle in the middle. Working directory uses a cir
 mark. Select a tool to open its panel to the left of the rail. Select the highlighted tool again to
 hide it. The inspector shortcut reopens the last available tool. Add is at the top left.
 
-The main toolbar extends to the window’s right edge. The tool panel and rail start below it. Agent
-and Settings sit at the right end, with Settings last.
+The tool panel and rail start below the top bar. Find Agent and Settings on the right side of the
+bar.
 
 Other icons retain their normal colors. Connection visibility switches and the selected sidebar
 navigation icon use the same highlight color.
@@ -6085,19 +6084,22 @@ settings and restored defaults use the same navigation layout.
 
 ### Workspace header and sidebar width
 
-At normal widths, the sidebar header places the workspace name and Add button on one row, vertically
-centered with the main toolbar and to the right of the window controls on macOS. The sidebar header,
-main toolbar and tool-panel header use a compact 42 px height, matching the width of the left
-navigation rail and right tool rail.
+The 42 px top bar combines the workbench switch, workspace menu, Add button, project and branch
+selectors, search and settings. Drag the blank space between the project controls and search to move
+the window.
 
-- The main toolbar shows up to the last three directories of the selected local project or Worktree.
-  Hover over the title to see the full path and right-click it to copy the path. The branch button,
-  Agent and Settings remain available when the title is truncated. Settings is the rightmost button
-  in the main toolbar. Agent and Settings are also available in Notepad and Global configuration.
+- Select the project name to choose a project. For a local project or Worktree, hover over its name
+  to see the full path or right-click to copy it.
 
-- The workspace name appears as text without a field border or dropdown arrow. Clicking it opens a
-  244 px menu below the header, grouped by workspace type. The menu shows directory roots beneath
-  their names and supports keyboard activation and navigation.
+- The magnifying glass searches features, tasks and files. The document with a magnifying glass
+  opens project search. In narrow windows, labels collapse to icons. Select the branch icon to open
+  the branch menu.
+
+- Notepad and Global configuration keep Agent and Settings in the top bar. Formatting controls
+  appear inside the note editor.
+
+- Select the workspace name to open the 244 px menu grouped by workspace type. Directory workspaces
+  show the root beneath the name. The menu supports keyboard navigation and selection.
 
 - Long names are truncated in the header with their full name in a tooltip and wrap inside the menu.
   Drag the divider below the toolbar to resize the sidebar. The workspace controls and project title
@@ -6128,41 +6130,26 @@ navigation rail and right tool rail.
 
 #### Validation and limits
 
-- An isolated Linux desktop run used a local project and Git Worktree with spaces and Chinese
-  characters in their paths. At 1320 px in Black and 760 px in Paper, the top bar and both side
-  rails measured 42 px with the sidebar expanded or collapsed. The toolbar reached the right edge,
-  Settings stayed in place as Changes opened, closed or resized, and the expanded Git panel aligned
-  with the bars. Hover showed the full path, and right-click copied it verbatim. Checks also covered
-  Agent and Settings in document views, keyboard resizing and retaining active shortcuts when saving
-  older settings. Native checks of the toolbar on macOS and Windows remain pending.
+- The isolated Linux desktop app measures a 42 px top bar and a 34 px bottom bar in both modes.
+  Checks cover the ten development and AI shortcuts, window drag area and button hit targets.
+  Simulated macOS and Windows layouts check space for the window controls. Native verification on
+  both systems remains pending.
 
-- An isolated Linux desktop run at 1440 and 760 px verified that the sidebar divider starts under
-  the toolbar, and that the workspace controls and project title stay in place through drag,
-  collapse, restore and keyboard resizing. The divider ends above the open Git dock. In a 640 px
-  window it also stays below the wrapped Notepad toolbar. Native validation of this layout on macOS
-  and Windows remains pending.
+- Selecting Git branches in the bottom bar opens the Git dock directly above it. The Linux desktop
+  check verifies that the two edges meet. The frontend suite passed 586 tests with 11 skipped. The
+  production frontend and Linux debug desktop builds passed.
+
+- Interaction tests cover sidebar resizing and collapse, path copying, file drops and switching
+  modes. Chromium with simulated desktop commands checks English and Simplified Chinese layouts from
+  640 to 1920 px, including long names and concurrent status indicators.
 
 - An isolated Linux desktop run in a 1100 px window verified that the rail stays 42 px wide and that
   navigation and run buttons retain their size during drag previews, collapse, reopening and
   keyboard resizing. At 640 px, dragging still resizes the project list while keeping the rail and
   buttons at the same size.
 
-- An isolated Linux desktop run verified that the header contains Workspace and Add in both sidebar
-  states. Both menus open, and the list hides and reopens by dragging or pressing Ctrl+B. Clicking a
-  navigation category restores the previous list width.
-
-- The frontend suite passed 390 tests with 10 skipped. Source formatting, TypeScript, localization,
-  documentation and the production frontend and isolated Linux desktop builds passed.
-
-- Compact-header validation on macOS: focused sidebar and inspector checks, repository formatting,
-  TypeScript/production frontend build and an isolated desktop build pass. The production build
-  retains its large-chunk warning; tests report an occupied Vite WebSocket port without failures.
-
-- Native QA (`sh.uterm.desktop.qa.compacttitlebar`) uses the real App with temporary workspace data
-  and simulated desktop responses to verify aligned headers in Black/Paper themes, the workspace
-  menu, File/Git switching and sidebar-list collapse. The screen-capture badge obscures the native
-  window buttons; their placement still needs direct visual acceptance. Windows/Linux runtime
-  acceptance of the compact headers remains pending.
+- Workspace and Add remain available with the sidebar expanded or collapsed. Drag the divider or
+  press Ctrl+B to toggle the list. Selecting a navigation category restores the previous list width.
 
 - On macOS, nine focused sidebar tests, TypeScript/production build, repository formatting and
   localization checks pass. Regression coverage includes floating placement, unchanged Agent targets
