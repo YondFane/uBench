@@ -1,6 +1,6 @@
 [package]
 name = "uterm"
-version = "1.0.79"
+version = "1.0.80"
 edition = "2021"
 publish = false
 description = "uBench cross-platform desktop client"
