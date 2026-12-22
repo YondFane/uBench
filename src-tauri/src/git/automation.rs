@@ -91,12 +91,16 @@ pub(crate) enum Operation {
         token: String,
         expected: String,
         resolutions: Vec<String>,
+        #[serde(default)]
+        manual: bool,
     },
     Accept {
         id: String,
         token: String,
         expected: String,
         resolutions: Vec<String>,
+        #[serde(default)]
+        manual: bool,
         merged: String,
         message: String,
     },
@@ -438,16 +442,19 @@ fn perform(
             token,
             expected,
             resolutions,
-        } => return preview::prepare(folder, dir, &id, &token, &expected, &resolutions),
+            manual,
+        } => return preview::prepare(folder, dir, &id, &token, &expected, &resolutions, manual),
         Operation::Accept {
             id,
             token,
             expected,
             resolutions,
+            manual,
             merged,
             message,
         } => {
-            let prepared = preview::prepare(folder, dir, &id, &token, &expected, &resolutions)?;
+            let prepared =
+                preview::prepare(folder, dir, &id, &token, &expected, &resolutions, manual)?;
             let head = preview::accept(folder, dir, prepared, &expected, &merged, &message)?;
             let mut result = review(folder, dir, Some(&id))?;
             result.integrated_head = Some(head);
@@ -730,6 +737,7 @@ mod tests {
                 token: f.read().token,
                 expected: expected.to_string(),
                 resolutions: answers.to_vec(),
+                manual: false,
             })
             .unwrap();
         serde_json::to_value(r).unwrap()
@@ -746,8 +754,52 @@ mod tests {
             expected: expected.into(),
             merged: plan["proposal"]["merged"].as_str().unwrap().into(),
             resolutions: answers,
+            manual: false,
             message: "feat: reviewed result".into(),
         })
+    }
+
+    #[test]
+    fn local_approval_can_review_a_large_document_without_expanding_agent_input() {
+        let f = Fixture::new();
+        let task = f.create().checkout.unwrap();
+        let file = Path::new(&task.path).join("analysis.md");
+        let document = "Document a project component.\n".repeat(3500);
+        fs::write(&file, &document).unwrap();
+        let token = f.read().token;
+        let prepare = |manual, resolutions| {
+            f.op(Operation::Prepare {
+                id: f.key.clone(),
+                token: token.clone(),
+                expected: f.base.clone(),
+                resolutions,
+                manual,
+            })
+        };
+        assert!(prepare(false, vec![]).is_err());
+        assert!(prepare(true, vec!["replacement".into()]).is_err());
+        let plan = serde_json::to_value(prepare(true, vec![]).unwrap()).unwrap();
+        assert!(plan["proposal"]["patch"].as_str().unwrap().len() > 80 * 1024);
+        let apply = || {
+            f.op(Operation::Accept {
+                id: f.key.clone(),
+                token: token.clone(),
+                expected: f.base.clone(),
+                manual: true,
+                resolutions: vec![],
+                merged: plan["proposal"]["merged"].as_str().unwrap().into(),
+                message: "docs: review project".into(),
+            })
+        };
+        fs::write(&file, "late edit\n").unwrap();
+        assert!(apply().is_err());
+        assert!(!Path::new(&f.dir).join("analysis.md").exists());
+        fs::write(&file, &document).unwrap();
+        assert!(apply().unwrap().integration.unwrap().included);
+        assert_eq!(
+            fs::read_to_string(Path::new(&f.dir).join("analysis.md")).unwrap(),
+            document
+        );
     }
 
     #[test]

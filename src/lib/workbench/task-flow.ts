@@ -21,8 +21,12 @@ export const checkPresets = [
   "dotnet test",
 ];
 
-export type FlowOptions = { mode: "smart" | "auto" | "manual"; check: string; minutes: number };
-export const defaultFlow: FlowOptions = { mode: "smart", check: "git diff --check", minutes: 30 };
+export type FlowOptions = {
+  mode: "confirm" | "smart" | "auto" | "manual";
+  check: string;
+  minutes: number;
+};
+export const defaultFlow: FlowOptions = { mode: "confirm", check: "git diff --check", minutes: 30 };
 export function protectedTarget(branch: string) {
   return !branch || /^(?:main|master|production|prod|stable|release)(?:$|[\/._-])/i.test(branch);
 }
@@ -54,6 +58,20 @@ function object(text: string) {
   throw Error(tx("无法解析 AI 审查结果。请重试或手动审查。"));
 }
 
+export async function mergeTarget(api: Transport, directory: string, task: Task) {
+  const source = await api.git(directory, { action: "review", id: null });
+  if (
+    !source.head ||
+    !task.target ||
+    source.branch !== task.target ||
+    source.merge ||
+    source.detached ||
+    source.pending.length
+  )
+    throw Error(tx("请先切换到目标分支并处理所有未提交的变更。"));
+  return source.head;
+}
+
 export async function prepareMerge(
   api: Transport,
   directory: string,
@@ -66,17 +84,7 @@ export async function prepareMerge(
     snapshot.files.some((c) => sensitivePath(c.path) || (c.original && sensitivePath(c.original)))
   )
     throw manual();
-  const source = await api.git(directory, { action: "review", id: null });
-  const expected = source.head;
-  if (
-    !expected ||
-    !task.target ||
-    source.branch !== task.target ||
-    source.merge ||
-    source.detached ||
-    source.pending.length
-  )
-    throw Error(tx("请先切换到目标分支并处理所有未提交的变更。"));
+  const expected = await mergeTarget(api, directory, task);
   const { token } = snapshot;
   const prepare = async (resolutions: string[]) => {
     const response = await api.git(directory, {

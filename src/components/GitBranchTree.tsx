@@ -349,12 +349,17 @@ export function GitBranchTree({
     if (restore) trigger.current?.focus();
   }
   useLayoutEffect(() => {
-    if (!menu || !popup.current) return;
+    if (!menu) return;
+    if (disabled || busy) {
+      closeMenu();
+      return;
+    }
+    if (!popup.current) return;
     const rect = popup.current.getBoundingClientRect();
     popup.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8))}px`;
     popup.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - rect.height - 8))}px`;
-    popup.current.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [menu]);
+    popup.current.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [menu, disabled, busy]);
   useEffect(() => {
     if (!menu) return;
     const outside = (event: PointerEvent) => {
@@ -582,8 +587,8 @@ export function GitBranchTree({
         update: tx("切换后更新…"),
       }[form.kind]
     : "";
-  const actions: { label: string; disabled?: boolean; warning?: boolean; run: () => void }[] = [];
-  if (menu) {
+  const actions: { label: string; warning?: boolean; run: () => void }[] = [];
+  if (menu && !disabled && !busy) {
     const target = menu.node.reference;
     if (!target) {
       actions.push({
@@ -606,10 +611,26 @@ export function GitBranchTree({
           run: () => execute("fetch", undefined, { remote: menu.node.remote }),
         });
     } else {
-      if (target.kind === "local" || target.kind === "remote")
+      const local = target.kind === "local";
+      const remote =
+        target.kind === "remote" &&
+        !!target.branch &&
+        !!target.remote &&
+        catalog?.remotes.includes(target.remote);
+      // Switch and track reuses a same-named local branch only if it tracks this remote ref.
+      // 切换并跟踪仅在同名本地分支跟踪此远程引用时复用该分支。
+      const destination = remote
+        ? references.find((ref) => ref.kind === "local" && ref.name === target.branch)
+        : target;
+      const canSwitch =
+        !!menu.current &&
+        !catalog?.merge_in_progress &&
+        !destination?.current &&
+        !destination?.worktree &&
+        (!remote || !destination || destination.upstream === target.full_name);
+      if (canSwitch && ((local && target.oid) || remote))
         actions.push({
-          label: target.kind === "local" ? tx("切换到此分支") : tx("切换并跟踪"),
-          disabled: target.current || !!target.worktree,
+          label: local ? tx("切换到此分支") : tx("切换并跟踪"),
           run: () => execute("switch", target),
         });
       if (target.kind === "tag" || target.kind === "head")
@@ -620,88 +641,90 @@ export function GitBranchTree({
             closeMenu(true);
           },
         });
-      actions.push({
-        label: tx("新建分支"),
-        disabled: !target.oid,
-        run: () => openForm("create", target),
-      });
-      if (target.kind !== "head")
+      if (target.oid)
+        actions.push({ label: tx("新建分支"), run: () => openForm("create", target) });
+      if (target.oid && target.kind !== "head")
         actions.push({
           label: tx("与工作目录比较"),
-          disabled: !target.oid,
           run: () => {
             preview(target);
             callbacks.current.onCompare(target);
             closeMenu(true);
           },
         });
-      if (onCompareBranches && target.kind !== "head")
+      if (onCompareBranches && target.oid && target.kind !== "head" && !target.current)
         actions.push({
           label: tx("与当前分支对比"),
-          disabled: !target.oid || target.current,
           run: () => {
             callbacks.current.onCompareBranches?.(target);
             closeMenu(true);
           },
         });
-      if (target.kind === "local" || target.kind === "remote")
+      if (
+        (local || target.kind === "remote") &&
+        target.oid &&
+        menu.currentBranch?.oid &&
+        !target.current &&
+        !catalog?.merge_in_progress
+      )
         actions.push({
           label: tx("合入到当前分支…"),
-          disabled:
-            !target.oid || !menu.currentBranch?.oid || target.current || catalog?.merge_in_progress,
           run: () => openForm("merge", target),
         });
-      actions.push({
-        label: tx("新建 Worktree"),
-        disabled: !target.oid,
-        run: () => openForm("worktree", target),
-      });
-      if (target.kind === "local") {
-        actions.push({
-          label: tx("更新分支"),
-          disabled: !target.upstream || !!target.worktree,
-          run: () => execute(target.current ? "update" : "update_without_switch", target),
-        });
-        if (!target.current)
+      if (target.oid)
+        actions.push({ label: tx("新建 Worktree"), run: () => openForm("worktree", target) });
+      if (local && target.oid) {
+        if (
+          target.upstream &&
+          catalog?.remotes.length &&
+          !target.worktree &&
+          !(target.current && catalog.merge_in_progress)
+        ) {
           actions.push({
-            label: tx("切换后更新…"),
-            disabled: !target.upstream || !!target.worktree,
-            run: () => openForm("update", target),
+            label: tx("更新分支"),
+            run: () => execute(target.current ? "update" : "update_without_switch", target),
           });
-        actions.push({
-          label: tx("推送分支"),
-          run: () => (target.upstream ? execute("push", target) : openForm("push", target)),
-        });
-        actions.push({
-          label: tx("强制推送…"),
-          disabled: !target.upstream || !target.oid,
-          warning: true,
-          run: () => {
-            if (!target.upstream || !target.oid) return;
-            closeMenu();
-            setPushSource({ reference: target.full_name, oid: target.oid });
-          },
-        });
-        actions.push({
-          label: target.upstream ? tx("更换上游") : tx("设置上游"),
-          run: () => openForm("upstream", target),
-        });
+          if (canSwitch)
+            actions.push({
+              label: tx("切换后更新…"),
+              run: () => openForm("update", target),
+            });
+        }
+        if (catalog?.remotes.length) {
+          actions.push({
+            label: tx("推送分支"),
+            run: () => (target.upstream ? execute("push", target) : openForm("push", target)),
+          });
+          if (target.upstream)
+            actions.push({
+              label: tx("强制推送…"),
+              warning: true,
+              run: () => {
+                if (!target.upstream || !target.oid) return;
+                closeMenu();
+                setPushSource({ reference: target.full_name, oid: target.oid });
+              },
+            });
+          actions.push({
+            label: target.upstream ? tx("更换上游") : tx("设置上游"),
+            run: () => openForm("upstream", target),
+          });
+        }
         if (target.upstream)
           actions.push({ label: tx("取消上游"), run: () => execute("upstream", target) });
-        actions.push({
-          label: tx("重命名分支"),
-          disabled: !!target.worktree,
-          run: () => openForm("rename", target),
-        });
-        actions.push({
-          label: tx("删除分支…"),
-          disabled: target.current || !!target.worktree || !target.oid,
-          warning: true,
-          run: () => openForm("delete", target),
-        });
+        if (!target.worktree)
+          actions.push({
+            label: tx("重命名分支"),
+            run: () => openForm("rename", target),
+          });
+        if (!target.current && !target.worktree)
+          actions.push({
+            label: tx("删除分支…"),
+            warning: true,
+            run: () => openForm("delete", target),
+          });
       }
-      if (target.kind === "remote")
-        actions.push({ label: tx("更新分支"), run: () => execute("fetch", target) });
+      if (remote) actions.push({ label: tx("更新分支"), run: () => execute("fetch", target) });
       if (target.kind === "local" || target.kind === "remote")
         actions.push({
           label: favorites.has(target.full_name) ? tx("取消收藏") : tx("收藏分支"),
@@ -941,12 +964,14 @@ export function GitBranchTree({
         </details>
       )}
       {menu &&
+        actions.length > 0 &&
         createPortal(
           <div
             ref={popup}
             className="context-menu git-reference-menu"
             role="menu"
             aria-label={tx("引用操作")}
+            aria-description={nodeLabel(menu.node)}
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={(event) => {
@@ -958,9 +983,7 @@ export function GitBranchTree({
               if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
                 event.preventDefault();
                 const buttons = [
-                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                    "button:not(:disabled)",
-                  ),
+                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
                 ];
                 const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
                 buttons[
@@ -974,15 +997,11 @@ export function GitBranchTree({
               }
             }}
           >
-            <div className="branch-menu-heading" title={nodeLabel(menu.node)}>
-              {nodeLabel(menu.node)}
-            </div>
             {actions.map((action) => (
               <button
                 role="menuitem"
                 key={action.label}
                 className={action.warning ? "git-rewrite-menu-item" : undefined}
-                disabled={disabled || busy || action.disabled}
                 onClick={action.run}
               >
                 {action.label}

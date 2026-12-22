@@ -30,6 +30,7 @@ import {
 } from "./Common";
 import { Icon } from "./Icons";
 import { useTaskFlow, type Flow } from "./TaskFlow";
+import { useDelivery } from "./TaskDelivery";
 import { MergePreview, TaskResult, useTaskSnapshot } from "./TaskResult";
 import { unchanged } from "../../lib/workbench/task-flow";
 import { TaskMenu, TaskRemoval, type TaskMenuAnchor } from "./TaskRemoval";
@@ -225,6 +226,7 @@ function TaskDetail({
     }
   };
   const view = useTaskSnapshot(task);
+  const delivery = useDelivery(task, view.snapshot);
   const completed = !isBusy(task);
   const [tab, setTab] = useState<"result" | "steps" | "output">(completed ? "result" : "steps");
   const [feedback, write] = useState("");
@@ -235,13 +237,22 @@ function TaskDetail({
     !view.snapshot.detached &&
     !view.snapshot.merge &&
     unchanged(view.snapshot) &&
-    task.phase === "review";
+    ["review", "passed", "approved"].includes(task.phase);
+  const changes =
+    editable &&
+    !!view.snapshot &&
+    !view.snapshot.detached &&
+    !view.snapshot.merge &&
+    !view.snapshot.integration?.pending &&
+    !unchanged(view.snapshot);
+  const disabled = saving || delivery.busy || flow.pending || host.busy;
   const ready =
     !!view.snapshot && view.snapshot.token === task.result?.token && store.proposal(task);
   const manual =
     flow.options.mode === "manual" ||
     (task.phase === "paused" && !!task.path) ||
     task.phase === "rolledBack";
+  const revising = !manual && !!feedback.trim();
   const finish = async () => {
     if (saving || !resultOnly || !view.snapshot) return;
     save(true);
@@ -321,9 +332,11 @@ function TaskDetail({
                   {tx("会话选项")}
                 </Btn>
               )}
-              <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
-                {tx("审查变更")}
-              </Btn>
+              {!changes && (
+                <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
+                  {tx("审查变更")}
+                </Btn>
+              )}
             </>
           ) : (
             <TaskActions task={task} />
@@ -421,22 +434,24 @@ function TaskDetail({
         )}
       </div>
       <div className="wb-task-controls">
-        {editable && task.path && !manual && (
+        {editable && task.path && (!manual || changes || resultOnly) && (
           <>
             {ready && <MergePreview task={task} plan={ready} />}
-            <textarea
-              className="wb-feedback"
-              value={feedback}
-              aria-label={tx("补充修改意见")}
-              placeholder={tx("补充修改意见，继续当前任务…")}
-              onChange={(e) => write(e.target.value)}
-              rows={2}
-            />
+            {!manual && (
+              <textarea
+                className="wb-feedback"
+                value={feedback}
+                aria-label={tx("补充修改意见")}
+                placeholder={tx("补充修改意见，继续当前任务…")}
+                onChange={(e) => write(e.target.value)}
+                rows={2}
+              />
+            )}
             <div className="wb-row wb-wrap wb-main-actions">
-              {(feedback.trim() || task.phase === "failed") && (
+              {!manual && (feedback.trim() || task.phase === "failed") && (
                 <Btn
-                  tone="primary"
-                  disabled={flow.pending || saving}
+                  tone={feedback.trim() || !changes ? "primary" : "soft"}
+                  disabled={disabled}
                   icon="play"
                   onClick={() =>
                     void flow.start(
@@ -452,10 +467,7 @@ function TaskDetail({
                       : tx("继续修复")}
                 </Btn>
               )}
-              {feedback.trim() ||
-              (task.phase === "failed" &&
-                task.needsPlan &&
-                !view.snapshot?.files.length) ? null : resultOnly ? (
+              {resultOnly && !revising && (
                 <Btn
                   disabled={saving || flow.pending}
                   tone="primary"
@@ -464,23 +476,35 @@ function TaskDetail({
                 >
                   {tx("确认完成")}
                 </Btn>
-              ) : ready ? (
+              )}
+              {changes &&
+                (ready ? (
+                  <Btn
+                    disabled={disabled || revising}
+                    tone="soft"
+                    icon="sparkle"
+                    onClick={() => flow.merge(task)}
+                  >
+                    {tx("AI 确认并合入")}
+                  </Btn>
+                ) : (
+                  <Btn
+                    tone="soft"
+                    disabled={disabled || revising || !host.agents.some((a) => a.id === task.agent)}
+                    icon="sparkle"
+                    onClick={() => void flow.start(task, task, true)}
+                  >
+                    {tx("AI 审查")}
+                  </Btn>
+                ))}
+              {changes && (
                 <Btn
-                  disabled={host.busy || flow.pending}
                   tone="primary"
-                  icon="sparkle"
-                  onClick={() => flow.merge(task)}
+                  icon="branches"
+                  disabled={disabled || revising}
+                  onClick={() => delivery.open()}
                 >
-                  {tx("AI 确认并合入")}
-                </Btn>
-              ) : (
-                <Btn
-                  tone={task.phase === "failed" ? "soft" : "primary"}
-                  disabled={flow.pending || !view.snapshot}
-                  icon="review"
-                  onClick={() => void flow.start(task, task, true)}
-                >
-                  {tx("验收并审查")}
+                  {tx("人工确认合入")}
                 </Btn>
               )}
             </div>
@@ -496,7 +520,24 @@ function TaskDetail({
             {task.base ? tx("修复并重试") : tx("开始开发")}
           </Btn>
         )}
-        {editable && !manual && task.result ? (
+        {changes && (
+          <div className="wb-row wb-wrap wb-delivery-links">
+            {!manual && (
+              <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
+                {tx("审查变更")}
+              </Btn>
+            )}
+            <Btn
+              tone="bare"
+              icon="check"
+              disabled={disabled || revising}
+              onClick={() => delivery.open(true)}
+            >
+              {tx("仅确认完成")}
+            </Btn>
+          </div>
+        )}
+        {editable && !manual && (task.result || changes) ? (
           <details className="wb-task-more">
             <summary>{tx("更多操作")}</summary>
             {secondary}
@@ -505,6 +546,7 @@ function TaskDetail({
           secondary
         )}
       </div>
+      {delivery.dialog}
       {confirm && (
         <Sheet
           title={tx("导出并归档")}
@@ -705,14 +747,16 @@ export function TaskCenter() {
                   .join(" · ")}
                 onClick={flow.settings}
                 disabled={flow.pending}
-              />
+              >
+                {tx("高级设置")}
+              </Btn>
               <span className="wb-fill" />
               {flow.planning ? (
                 <Btn icon="stop" onClick={() => void store.cancel(flow.planning)}>
                   {tx("停止")}
                 </Btn>
               ) : (
-                <>
+                <div className="wb-row wb-start-actions">
                   <Btn
                     tone="soft"
                     title={tx("发送目标和上下文生成计划")}
@@ -729,7 +773,7 @@ export function TaskCenter() {
                   >
                     {flow.options.mode === "manual" ? tx("预览计划") : tx("开始开发")}
                   </Btn>
-                </>
+                </div>
               )}
             </div>
           </div>

@@ -162,9 +162,17 @@ export type GitAction =
     }
   | { action: "commit"; id: string; token: string; message: string }
   | { action: "rollback" | "restore"; id: string; token: string }
-  | { action: "prepare"; id: string; token: string; expected: string; resolutions: string[] }
+  | {
+      action: "prepare";
+      id: string;
+      token: string;
+      expected: string;
+      resolutions: string[];
+      manual?: boolean;
+    }
   | {
       action: "accept";
+      manual?: boolean;
       id: string;
       token: string;
       expected: string;

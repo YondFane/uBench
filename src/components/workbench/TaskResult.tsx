@@ -8,6 +8,7 @@ import type { GitChange } from "../../lib/git-snapshot";
 import { useBook, useDesk } from "./Bridge";
 import { Btn, Sheet } from "./Common";
 import { Icon } from "./Icons";
+import { MergePatch } from "./TaskDelivery";
 
 const CodeDiff = lazy(() => import("./Review").then((m) => ({ default: m.CodeDiff })));
 
@@ -260,16 +261,7 @@ export function MergePreview({ task, plan }: { task: Task; plan: ReadyMerge }) {
           subtitle={task.target + " · " + plan.result.expected.slice(0, 8)}
           close={() => enlarge(false)}
         >
-          <pre className="wb-output wb-patch">
-            {plan.patch.split("\n").map((line, index) => (
-              <span
-                key={index}
-                className={line.startsWith("+") ? "wb-green" : line.startsWith("-") ? "wb-red" : ""}
-              >
-                {line + "\n"}
-              </span>
-            ))}
-          </pre>
+          <MergePatch patch={plan.patch} />
         </Sheet>
       )}
     </div>

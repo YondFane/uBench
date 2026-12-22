@@ -201,6 +201,11 @@ test("branch tree previews without switching, isolates late history and applies 
         }),
       ),
     );
+    const popup = document.querySelector(".git-reference-menu");
+    assert.ok(popup, name);
+    assert.ok(popup.children.length);
+    assert.ok([...popup.children].every((item) => item.matches('button[role="menuitem"]:enabled')));
+    assert.equal(document.activeElement, popup.firstElementChild);
   }
   const action = (label) =>
     [...document.querySelectorAll('[role="menuitem"]')].find(
@@ -309,13 +314,17 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.equal(mutationCalls().length, 0);
     await click(row("refs/heads/main"));
     await menu("refs/remotes/origin/unfetched");
-    assert.equal(action("New branch").disabled, true);
+    assert.equal(action("New branch"), undefined);
+    assert.equal(action("Compare with working directory"), undefined);
+    assert.ok(action("Switch and track"));
+    assert.ok(action("Copy name"));
     await click(action("Update branch"));
     assert.equal(mutationCalls().at(-1).args.target.reference, "refs/remotes/origin/unfetched");
     assert.equal(mutationCalls().at(-1).args.target.action, "fetch");
     assert.equal(row("refs/remotes/origin/unfetched").getAttribute("aria-selected"), "true");
     assert.match(document.querySelector(".git-commit").textContent, /Newest on origin\/unfetched/);
     await menu("refs/remotes/origin/main");
+    assert.equal(action("Switch and track"), undefined);
     await click(action("Update branch"));
     assert.equal(mutationCalls().at(-1).args.target.reference, "refs/remotes/origin/main");
     assert.match(document.querySelector(".git-commit").textContent, /Newest on origin\/main/);
@@ -347,6 +356,12 @@ test("branch tree previews without switching, isolates late history and applies 
       await act(async () => window.dispatchEvent(new window.Event("focus")));
     }
     await switchCheckout("feature/中文/deep");
+    await menu("refs/remotes/origin/main");
+    assert.ok(action("Switch and track"));
+    await menu("refs/remotes/upstream/main");
+    assert.equal(action("Switch and track"), undefined);
+    assert.ok(action("Update branch"));
+    await key(document.activeElement, "Escape");
     const pinned = row("local").nextElementSibling;
     assert.equal(pinned.dataset.node, unmergedBranch);
     assert.equal(pinned.querySelector(".git-tree-name").textContent, "feature/中文/deep");
@@ -355,8 +370,17 @@ test("branch tree previews without switching, isolates late history and applies 
     await key(pinned, "ArrowLeft");
     assert.equal(document.activeElement, row("local"));
     await menu(unmergedBranch);
-    assert.equal(action("Switch to this branch").disabled, true);
-    assert.equal(action("Delete branch…").disabled, true);
+    assert.equal(
+      document.querySelector(".git-reference-menu").getAttribute("aria-description"),
+      "feature/中文/deep",
+    );
+    assert.equal(document.activeElement, action("New branch"));
+    assert.ok(action("Compare with working directory"));
+    assert.ok(action("Update branch"));
+    assert.ok(action("Rename branch"));
+    assert.ok(action("Force push…"));
+    assert.equal(action("Switch to this branch"), undefined);
+    assert.equal(action("Delete branch…"), undefined);
     await key(document.activeElement, "Escape");
     await switchCheckout("main");
     assert.equal(row("local").nextElementSibling, row("refs/heads/main"));
@@ -376,13 +400,17 @@ test("branch tree previews without switching, isolates late history and applies 
     );
     await key(document.activeElement, "End");
     assert.equal(document.activeElement.textContent, "Copy name");
+    await key(document.activeElement, "ArrowDown");
+    assert.equal(document.activeElement, action("New branch"));
     await key(document.activeElement, "Escape");
     assert.equal(document.activeElement, row("refs/heads/main"));
     await menu("refs/heads/occupied");
-    assert.equal(action("Rename branch").disabled, true);
-    assert.equal(action("Delete branch…").disabled, true);
-    assert.equal(action("Switch to this branch").disabled, true);
-    assert.equal(action("Update branch").disabled, true);
+    assert.ok(action("Compare with working directory"));
+    assert.ok(action("Push branch"));
+    assert.equal(action("Rename branch"), undefined);
+    assert.equal(action("Delete branch…"), undefined);
+    assert.equal(action("Switch to this branch"), undefined);
+    assert.equal(action("Update branch"), undefined);
     await menu("refs/tags/versions/v1");
     assert.equal(action("Delete branch…"), undefined);
     await click(action("New branch"));
@@ -397,7 +425,13 @@ test("branch tree previews without switching, isolates late history and applies 
     assert.equal(row("refs/heads/created/中文").getAttribute("aria-selected"), "true");
     assert.equal(catalog.current, "main");
     await menu("refs/heads/created/中文");
-    assert.equal(action("Update branch").disabled, true);
+    assert.equal(action("Update branch"), undefined);
+    assert.equal(action("Switch and update…"), undefined);
+    assert.equal(action("Force push…"), undefined);
+    assert.ok(action("Switch to this branch"));
+    assert.ok(action("Push branch"));
+    assert.ok(action("Set upstream"));
+    assert.ok(action("Delete branch…"));
     await input("Search branches or tags", "FEATURE/中文");
     await menu("refs/heads/feature/中文/deep");
     assert.ok(action("Switch and update…"));
@@ -527,11 +561,11 @@ test("branch tree previews without switching, isolates late history and applies 
     await refreshReferences(["HEAD", "refs/heads/main"], mergeHead);
     const mergeLabel = "Merge into current branch…";
     await menu("refs/heads/main");
-    assert.equal(action(mergeLabel).disabled, true);
-    assert.equal(action("Delete branch…").disabled, true);
+    assert.equal(action(mergeLabel), undefined);
+    assert.equal(action("Delete branch…"), undefined);
     await key(document.activeElement, "Escape");
     await menu("refs/remotes/upstream/main");
-    assert.equal(action(mergeLabel).disabled, true);
+    assert.equal(action(mergeLabel), undefined);
     await key(document.activeElement, "Escape");
     await menu("refs/remotes/origin/main");
     await click(action(mergeLabel));
@@ -551,8 +585,11 @@ test("branch tree previews without switching, isolates late history and applies 
     catalog = { ...catalog, merge_in_progress: true };
     await act(async () => window.dispatchEvent(new window.Event("focus")));
     assert.match(document.querySelector(".git-branch-tree").textContent, /git merge --abort/);
+    await menu("refs/heads/created/中文");
+    assert.equal(action("Switch to this branch"), undefined);
+    assert.ok(action("Compare with working directory"));
     await menu("refs/remotes/origin/main");
-    assert.equal(action(mergeLabel).disabled, true);
+    assert.equal(action(mergeLabel), undefined);
     assert.equal(action("Delete branch…"), undefined);
     await key(document.activeElement, "Escape");
 
@@ -623,6 +660,14 @@ test("branch tree previews without switching, isolates late history and applies 
     await menu("refs/heads/main");
     assert.ok(action("与工作目录比较"));
     assert.ok(action("设置上游") || action("更换上游"));
+    await key(document.activeElement, "Escape");
+    catalog = { ...catalog, remotes: [] };
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    await menu("refs/heads/main");
+    for (const label of ["推送分支", "强制推送…", "更换上游", "设置上游", "更新分支"]) {
+      assert.equal(action(label), undefined);
+    }
+    assert.ok(action("复制名称"));
   } finally {
     t.mock.timers.reset();
     await act(async () => root.unmount());

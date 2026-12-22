@@ -1697,10 +1697,6 @@ select:focus-visible {
   max-height: calc(100vh - 16px);
   overflow: auto;
 }
-.git-reference-menu .branch-menu-heading {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .git-reference-dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);

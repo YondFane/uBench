@@ -140,6 +140,17 @@ def project(parent, name, changes, lines=2000, varied=False):
     if changes:
         (path / "server.js").write_text("const port = 3000;\n")
         (path / "README.md").write_text("# Local order API\n")
+    if parent.name.startswith("branch_menu-") and name == "order-service":
+        remote = parent / "origin.git"
+        git("clone", "--quiet", "--bare", ".", str(remote))
+        git("--git-dir", str(remote), "branch", "incoming")
+        git("remote", "add", "origin", str(remote))
+        git("fetch", "--quiet", "origin")
+        git(
+            "switch", "--quiet", "-c", "feature/teacher-performance-evaluation-20261222",
+            "--track", "origin/release",
+        )
+        git("branch", "review")
     if parent.name.startswith("large_changes-") and name == "order-service":
         generated = path / "src" / "generated"
         for i in range(10):
@@ -551,6 +562,8 @@ def run(args):
                 not in (
                     "tasks",
                     "smart",
+                    "manual",
+                    "branch_menu",
                     "checkout",
                     "diagnostics",
                     "deletion",
@@ -706,6 +719,15 @@ def run(args):
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
     if args.suite == "smart":
         assert (project_root / "revision.txt").read_text().strip() == "feedback incorporated"
+    if args.suite == "manual":
+        assert (folder / "manual-reviews").read_text().splitlines() == ["review"]
+        for name in ("changes.md", "analysis.md"):
+            assert (project_root / name).read_text() == "QA document\n"
+        assert not (project_root / "notes.md").exists()
+        saved = list((folder / "data").rglob("checkouts/*/notes.md"))
+        assert len(saved) == 1 and saved[0].read_text() == "QA document\n"
+        for root in (project_root, saved[0].parent):
+            assert subprocess.check_output(["git", "status", "--porcelain"], cwd=root) == b""
     if args.suite in ("tasks", "smart", "integration"):
         assert (project_root / "codex.ts").read_text().strip() == "export const agent = 'codex';"
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""

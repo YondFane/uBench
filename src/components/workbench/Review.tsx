@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { invoke } from "@tauri-apps/api/core";
 import { localizeMessage, tx } from "../../lib/i18n";
 import { matchesReview } from "../../lib/workbench/reports";
+import { useDelivery } from "./TaskDelivery";
 import type { GitChange } from "../../lib/git-snapshot";
 import type { GitReview, Task } from "../../lib/workbench/types";
 import { isBusy, isFinished, sensitivePath, taskSeed } from "../../lib/workbench/context";
@@ -349,6 +350,7 @@ export default function Review() {
   const busy = !!task && isBusy(task);
   const id = task?.id ?? null;
   const snapshot = result && (result.checkout?.id ?? null) === id ? result : undefined;
+  const delivery = useDelivery(task, snapshot);
   const files = snapshot?.files ?? [];
   const layout = useMemo(() => changeLayout(files, "extension"), [files]);
   const change = files.find((c) => c.path === path) ?? layout.ordered[0];
@@ -586,7 +588,7 @@ export default function Review() {
               )}
             </div>
             <div className="wb-card wb-review-result">
-              <CardTitle title={tx("AI 审查意见")} icon="sparkle" />
+              <CardTitle title={tx("AI 审查意见（可选）")} icon="sparkle" />
               <div className="wb-scroll wb-pad">
                 {proposal ? (
                   <pre>{proposal}</pre>
@@ -666,10 +668,20 @@ export default function Review() {
                 )}
                 {task && !isFinished(task) && !snapshot.detached && (
                   <>
+                    {!!snapshot.files.length && !snapshot.integration?.pending && (
+                      <Btn
+                        tone="primary"
+                        icon="branches"
+                        disabled={readOnly || host.busy || delivery.busy}
+                        onClick={() => delivery.open()}
+                      >
+                        {tx("人工确认合入")}
+                      </Btn>
+                    )}
                     {snapshot.pending.length > 0 ? (
                       <Btn
                         icon="plus"
-                        tone="primary"
+                        tone="soft"
                         disabled={readOnly}
                         onClick={() => confirm("commit")}
                       >
@@ -689,7 +701,7 @@ export default function Review() {
                       ) : (
                         <Btn
                           icon="check"
-                          tone="primary"
+                          tone="soft"
                           disabled={readOnly}
                           onClick={() => confirm("approve")}
                         >
@@ -717,6 +729,7 @@ export default function Review() {
               </div>
             </div>
           </div>
+          {delivery.dialog}
           {action && task && (
             <Approval
               action={action}

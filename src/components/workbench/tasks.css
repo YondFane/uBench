@@ -61,6 +61,10 @@
 .wb-compose .wb-row {
   flex-wrap: wrap;
 }
+.wb-compose .wb-start-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
 .wb-table,
 .wb-task-info,
 .wb-task-record,
@@ -549,6 +553,21 @@
 .wb-task-info .wb-main-actions > .wb-btn {
   flex: auto;
 }
+.wb-task-info .wb-delivery-links {
+  justify-content: space-between;
+  gap: 2px;
+}
+.wb-delivery-branches strong {
+  overflow-wrap: anywhere;
+}
+.wb-panel .wb-delivery-patch {
+  min-height: 84px;
+  max-height: min(38vh, 490px);
+  white-space: pre;
+  font-family: var(--wb-mono);
+  tab-size: 4;
+  user-select: text;
+}
 .wb-task-more[open] {
   display: flex;
   flex-direction: column;
@@ -590,7 +609,12 @@
   }
 }
 .wb-task-info .wb-task-controls {
-  flex: none;
+  flex: 0 1 auto;
+  max-height: 50%;
+  overflow: auto;
+}
+.wb-task-info .wb-task-controls > * {
+  flex-shrink: 0;
 }
 .wb-task-info .wb-task-record[data-result] {
   min-height: clamp(160px, 28vh, 228px);
@@ -609,6 +633,13 @@
   overflow-wrap: anywhere;
 }
 @media (max-height: 800px) {
+  .wb-task-info:has(.wb-main-actions) .wb-task-record {
+    min-height: 118px;
+  }
+  .wb-task-info .wb-feedback:not(:focus):placeholder-shown {
+    height: 34px;
+    min-height: 34px;
+  }
   .wb-task-info .wb-task-heading,
   .wb-task-info .wb-task-controls,
   .wb-task-info .wb-task-record {

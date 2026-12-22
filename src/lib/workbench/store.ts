@@ -11,7 +11,15 @@ import {
   scopedContext,
   taskPrompt,
 } from "./context.ts";
-import { prepareMerge, unchanged, type FlowOptions, type ReadyMerge } from "./task-flow.ts";
+import {
+  checkPresets,
+  defaultFlow,
+  mergeTarget,
+  prepareMerge,
+  unchanged,
+  type FlowOptions,
+  type ReadyMerge,
+} from "./task-flow.ts";
 import {
   AgentFailure,
   agentWarnings,
@@ -93,6 +101,7 @@ const cancelledOutcome = (elapsedMs = 0): Outcome => ({
 });
 
 export class ProjectStore {
+  flowOptions = defaultFlow;
   readonly directory: string;
   readonly api: Transport;
   private state: State = {
@@ -1190,6 +1199,7 @@ export class ProjectStore {
     label: string,
     platform: string,
     timeout: number,
+    expectedToken?: string,
   ) {
     if (
       redact(label) !== label ||
@@ -1225,6 +1235,7 @@ export class ProjectStore {
         }
       };
       const token = before ? (await this.inspectTask(before)).token : await localToken();
+      if (expectedToken && expectedToken !== token) throw Error(tx("变更已更新，请重新审查。"));
       if (task) this.step(task, "checking", label, { approved: "" });
       const report: RunReport = {
         ...(await this.execute(command, task, label, timeout)),
@@ -1319,8 +1330,10 @@ export class ProjectStore {
       options.check,
       platform,
       options.minutes * 60,
+      snapshot.token,
     );
     if (
+      options.mode === "confirm" ||
       this.removing.has(id) ||
       !report.outcome.success ||
       !report.token ||
@@ -1406,23 +1419,151 @@ export class ProjectStore {
     }
   }
 
-  async acceptResult(task: Task, platform: string, automatic = false) {
+  private async deliverySnapshot(task: Task, token: string) {
     const { id } = task;
-    const plan = this.proposals.get(task);
     if (
-      !plan ||
-      this.task(id) !== task ||
-      (automatic && !plan.auto) ||
-      this.held.has(id) ||
+      !task.path ||
+      !token ||
+      isBusy(task) ||
+      isFinished(task) ||
       task.merging ||
-      task.phase !== "review" ||
+      task.phase === "rolledBack" ||
+      this.held.has(id) ||
+      this.removing.has(id) ||
+      this.task(id) !== task
+    )
+      throw Error(tx("变更已更新，请重新审查。"));
+    const current = await this.inspectTask(task);
+    if (
+      current.token !== token ||
+      this.task(id) !== task ||
+      this.held.has(id) ||
+      this.removing.has(id)
+    )
+      throw Error(tx("变更已更新，请重新审查。"));
+    return current;
+  }
+
+  async finishOnly(task: Task, token: string, message: string) {
+    const { id } = task;
+    const snapshot = await this.deliverySnapshot(task, token);
+    if (snapshot.pending.length && !message.trim()) throw Error(tx("请填写提交信息。"));
+    const saved = snapshot.pending.length
+      ? await this.act({ action: "commit", id, token, message: message.trim() })
+      : snapshot;
+    if (saved.pending.length || saved.checkout?.id !== id || saved.branch !== task.branch)
+      throw Error(tx("变更已更新，请重新审查。"));
+    await this.act({ action: "finish", id, token: saved.token });
+    await this.requireSaved();
+  }
+
+  private passedCheck(id: string, token: string, label: string) {
+    const last = this.state.book.reports.find((r) => r.task === id && r.source !== "import");
+    const command = parseCheck(label);
+    return (
+      !!last?.outcome.success &&
+      last.token === token &&
+      last.label === label &&
+      last.command?.program === command.program &&
+      JSON.stringify(last.command.arguments) === JSON.stringify(command.arguments)
+    );
+  }
+
+  async previewManual(task: Task, token: string, options: FlowOptions) {
+    const { id } = task;
+    const { check, minutes } = options;
+    const timeout = minutes * 60;
+    if (!checkPresets.includes(check) || !Number.isInteger(minutes) || minutes < 1 || minutes > 120)
+      throw Error(tx("请输入单条检查命令。"));
+    const snapshot = await this.deliverySnapshot(task, token);
+    if (unchanged(snapshot)) throw Error(tx("没有待审查的变更"));
+    const expected = await mergeTarget(this.api, this.directory, task);
+    // Human approval is bound to a fresh local preview, never a model's conflict resolution.
+    // 人工确认只绑定本次本地预览，不沿用模型生成的冲突解决方案。
+    const prepared = await this.api.git(this.directory, {
+      action: "prepare",
+      manual: true,
+      id,
+      token,
+      expected,
+      resolutions: [],
+    });
+    const proposal = prepared.proposal;
+    if (
+      this.task(id) !== task ||
+      prepared.checkout?.id !== id ||
+      prepared.token !== token ||
+      !proposal
+    )
+      throw Error(tx("变更已更新，请重新审查。"));
+    if (proposal.conflicts.length || !proposal.merged) throw Error(tx("冲突需要人工选择。"));
+    if (!proposal.patch.trim()) throw Error(tx("没有待审查的变更"));
+    const passed = this.passedCheck(id, token, check);
+    const confirm = async (message: string, platform: string) => {
+      if (!message.trim() || message.includes("\0") || message.length > 480)
+        throw Error(tx("请填写提交信息。"));
+      await this.deliverySnapshot(task, token);
+      if (
+        (await mergeTarget(this.api, this.directory, task)) !== expected ||
+        this.task(id) !== task
+      )
+        throw Error(tx("变更已更新，请重新审查。"));
+      if (!passed) {
+        const report = await this.check(id, parseCheck(check), check, platform, timeout, token);
+        if (!report.outcome.success || report.token !== token || this.task(id).phase !== "passed")
+          throw Error(tx("验收未通过或文件已变化，未合入。"));
+      }
+      const reviewed = this.task(id);
+      const plan: ReadyMerge = {
+        auto: false,
+        timeout,
+        merged: proposal.merged,
+        patch: proposal.patch,
+        resolutions: [],
+        result: {
+          token,
+          expected,
+          check,
+          message: message.trim(),
+          conflicts: 0,
+          summary: "",
+          review: "",
+          status: "clear",
+        },
+      };
+      // Acquire the editor guard only after the potentially long pre-merge check.
+      // 耗时的合入前验收结束后再获取编辑器变更保护。
+      return () => this.applyMerge(reviewed, plan, platform, "manual");
+    };
+    return { expected, patch: proposal.patch, check, passed, confirm };
+  }
+
+  async acceptResult(task: Task, platform: string, automatic = false) {
+    const plan = this.proposals.get(task);
+    if (!plan || task.phase !== "review" || (automatic && !plan.auto))
+      throw Error(tx("变更已更新，请重新审查。"));
+    return this.applyMerge(task, plan, platform, automatic ? "auto" : "smart");
+  }
+
+  private async applyMerge(
+    task: Task,
+    plan: ReadyMerge,
+    platform: string,
+    mode: "smart" | "auto" | "manual",
+  ) {
+    const { id } = task;
+    if (
+      this.task(id) !== task ||
+      this.held.has(id) ||
+      this.removing.has(id) ||
+      task.merging ||
+      isBusy(task) ||
+      isFinished(task) ||
       plan.result.status !== "clear"
     )
       throw Error(tx("变更已更新，请重新审查。"));
     const { token, expected, check, message } = plan.result;
-    const evidence = this.state.book.reports.find((r) => r.task === id && r.source !== "import");
-    if (!evidence?.outcome.success || evidence.token !== token || evidence.label !== check)
-      throw Error(tx("请重新验收。"));
+    if (!this.passedCheck(id, token, check)) throw Error(tx("请重新验收。"));
     this.reserve(id, taskBudget);
     this.held.add(id);
     let merged = false;
@@ -1432,12 +1573,13 @@ export class ProjectStore {
       this.step(
         id,
         "checking",
-        automatic ? tx("已按本次授权自动批准合入。") : tx("已确认结果，正在合入本地分支。"),
+        mode === "auto" ? tx("已按本次授权自动批准合入。") : tx("已确认结果，正在合入本地分支。"),
         { approved: token },
       );
       await this.requireSaved();
       const applied = await this.api.git(this.directory, {
         action: "accept",
+        ...(mode === "manual" ? { manual: true } : {}),
         id,
         token,
         expected,

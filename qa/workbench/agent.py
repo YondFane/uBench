@@ -83,6 +83,18 @@ if "QA_CODEX_RETRY" in prompt:
 if "QA_ANALYSIS_ONLY" in prompt:
     print("Read-only analysis complete.")
     sys.exit()
+if "QA_MANUAL" in prompt:
+    if '"lowRisk":false' in prompt:
+        with (Path(sys.argv[0]).resolve().parents[1] / "manual-reviews").open("a") as log:
+            log.write("review\n")
+        print(json.dumps({"approved": False, "summary": "Inspect documentation", "message": "AI message", "review": "QA_RISK_CHECK", "lowRisk": False}))
+    elif (Path.cwd() / ".git").is_file() and ".qa-workbench.local" in Path.cwd().parts:
+        path = "notes.md" if "KEEP_ONLY" in prompt else "analysis.md" if "BLOCKED" in prompt else "changes.md"
+        Path(path).write_text("QA document\n")
+        print("Created " + path)
+    else:
+        print("Prepare project documentation")
+    sys.exit()
 if "QA_SMART" in prompt and '"lowRisk":false' in prompt:
     assert "codex.ts" in prompt
     print('{"approved":true,"summary":"Order validation added.","message":"feat: validate order","review":"Review OK","lowRisk":false}')

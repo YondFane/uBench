@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { catalogStatus, validSettings } from "../src/lib/workbench/agent-diagnostics.ts";
 import { ProjectStore } from "../src/lib/workbench/store.ts";
+import { defaultFlow } from "../src/lib/workbench/task-flow.ts";
 import { matchesReview } from "../src/lib/workbench/reports.ts";
 import { taskSeed } from "../src/lib/workbench/context.ts";
 import { readBook, emptyBook } from "../src/lib/workbench/book.ts";
@@ -876,7 +877,7 @@ async function smartFixture({
     if (op.action === "accept") {
       assert.equal(op.expected, local);
       assert.equal(op.token, token);
-      assert.equal(op.message, "feat: add validation");
+      assert.equal(op.message, op.manual ? "docs: manual" : "feat: add validation");
       assert.equal(op.merged, "merged-tree");
       assert.deepEqual(op.resolutions, conflict ? ["both"] : []);
       tip = "committed";
@@ -934,11 +935,124 @@ async function smartFixture({
   return {
     ...test,
     id: task.id,
+    changeFiles: () => {
+      token = "edited";
+    },
     changeTarget: () => {
       local = "moved";
     },
   };
 }
+test("default delivery only checks until a person approves the local patch once", async () => {
+  const { store, id, git, jobs } = await smartFixture();
+  assert.equal(store.flowOptions.mode, "confirm");
+  await store.assess(id, defaultFlow, "linux");
+  const task = store.task(id);
+  assert.equal(task.phase, "passed");
+  assert.ok(!task.result);
+  const preview = await store.previewManual(task, "draft1", defaultFlow);
+  assert.ok(preview.passed);
+  assert.equal(preview.patch, "+validation");
+  assert.equal(preview.expected, "base");
+  assert.ok(!git.some((g) => g.action === "accept"));
+  const merge = await preview.confirm("docs: manual", "linux");
+  await (
+    await merge()
+  ).verification;
+  assert.equal(store.task(id).result.status, "verified");
+  await assert.rejects(merge());
+  assert.deepEqual(
+    jobs.map((j) => j.command.kind),
+    ["consult", "agent", "check", "check"],
+  );
+  assert.deepEqual(
+    git.filter((g) => g.manual).map((g) => g.action),
+    ["prepare", "accept"],
+  );
+});
+test("blocked or unreadable AI advice does not need a second model call to merge manually", async () => {
+  for (const opts of [{ approved: false }, { malformed: true }]) {
+    const { store, id, jobs } = await smartFixture(opts);
+    await store.assess(id, smartOptions, "linux");
+    const before = jobs.length;
+    const preview = await store.previewManual(store.task(id), "draft1", smartOptions);
+    assert.ok(preview.passed);
+    const merge = await preview.confirm("docs: manual", "linux");
+    await (
+      await merge()
+    ).verification;
+    assert.deepEqual(
+      jobs.slice(before).map((j) => j.command.kind),
+      ["check"],
+    );
+    assert.equal(store.task(id).result.status, "verified");
+  }
+});
+test("manual confirmation refuses conflicts, stale files, changed target and failed checks", async () => {
+  for (const problem of ["conflict", "files", "target", "failed"]) {
+    const { store, id, git, jobs, changeFiles, changeTarget } = await smartFixture({
+      conflict: problem === "conflict",
+      failed: problem === "failed",
+    });
+    const preview = store.previewManual(store.task(id), "draft1", defaultFlow);
+    if (problem === "conflict") await assert.rejects(preview);
+    else {
+      const result = await preview;
+      if (problem === "files") changeFiles();
+      if (problem === "target") changeTarget();
+      await assert.rejects(result.confirm("docs: manual", "linux"));
+    }
+    assert.deepEqual(
+      jobs.slice(2).map((j) => j.command.kind),
+      problem === "failed" ? ["check"] : [],
+    );
+    assert.ok(!git.some((g) => g.action === "accept"));
+  }
+});
+test("a different check requires fresh evidence, then a post-merge failure stays visible", async () => {
+  const { store, id, jobs } = await smartFixture({ regression: true });
+  await store.assess(id, defaultFlow, "linux");
+  const preview = await store.previewManual(store.task(id), "draft1", smartOptions);
+  assert.ok(!preview.passed);
+  const merge = await preview.confirm("docs: manual", "linux");
+  await (
+    await merge()
+  ).verification;
+  assert.equal(store.task(id).result.status, "regression");
+  assert.deepEqual(
+    jobs.slice(2).map((j) => j.command.program),
+    ["git", "node", "node"],
+  );
+});
+test("finish only checkpoints pending files on the task branch and rechecks the snapshot", async () => {
+  for (const dirtyAgain of [false, true]) {
+    const { store, api, git } = await fixture();
+    const id = await runTask(store);
+    const original = api.git;
+    let committed = false;
+    api.git = async (dir, op) => {
+      const row = await original(dir, op);
+      if (op.action === "commit") {
+        assert.equal(op.token, "token-1");
+        assert.equal(op.message, "docs: notes");
+        committed = true;
+      }
+      if (committed) row.token = "checkpoint";
+      if (!committed || (dirtyAgain && op.action === "review"))
+        row.pending = [{ path: "notes.md" }];
+      return row;
+    };
+    const task = store.task(id);
+    await assert.rejects(store.finishOnly(task, "token-1", " "));
+    await assert.rejects(store.finishOnly(task, "old", "docs: notes"));
+    const finish = store.finishOnly(task, "token-1", "docs: notes");
+    if (dirtyAgain) await assert.rejects(finish);
+    else await finish;
+    assert.equal(store.task(id).phase === "done", !dirtyAgain);
+    assert.equal(git.filter((g) => g.action === "commit").length, 1);
+    assert.ok(!git.some((g) => ["integrate", "accept"].includes(g.action)));
+  }
+});
 test("guided task plans once, verifies the result, then merges and rechecks locally", async () => {
   const { store, id, jobs, git } = await smartFixture({ conflict: true });
   assert.equal(jobs[0].owner, id);

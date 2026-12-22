@@ -130,43 +130,69 @@ within a budget of 12,000 UTF-16 code units. Previous replies may quote past att
 
 1. Open the root of a local Git repository. In **Agent management**, enable an installed CLI that
    supports non-interactive input and complete its login.
+
 2. Select **Assign task** from a file, terminal, Git view or log, or enter the goal and acceptance
    criteria under **AI workbench → Tasks**. Review the selection, file paths, log excerpts and other
    context. Add or remove text as needed.
+
 3. Choose **Get started**. Check the target, Agent, command and timeout before granting access. With
    a clean project, the same settings, Agent and branch can reuse this grant during the project
    session. The Agent prepares a plan, works in a separate checkout and reports progress. **Plan
    only** immediately sends the goal and context to the CLI and saves a draft. Start the saved plan
    from its details when ready.
-4. Open **Results** in the task details. Read the summary, checks and AI review. Select a file to
-   inspect its changes or open **View final merge diff** for the proposed result against the target.
-   Enter feedback and select **Revise** to keep working in the same checkout.
-5. Select **Confirm completion** for an analysis with no changes or commits. For code, select
-   **Confirm AI merge** once. uBench verifies both revisions, commits pending changes using the
-   proposed message, merges locally and repeats the check in the background. Expand the pre-merge
-   and post-merge reports separately in **Results**. If the second check fails, the merge stays in
-   place. Inspect the output before deciding what to do next. Push separately.
+
+4. Open **Results** in the task details to see the summary and local check. Select a file to inspect
+   changes. Enter feedback and select **Revise** to keep working in the same checkout.
+
+5. For a task with changes, select **Review and merge** at the bottom of the task details. Review
+   both branches, the commit message and the final diff. Select **Confirm merge** to commit pending
+   files to the task branch, merge locally and repeat the check in the background. Push separately.
+
+Expand the pre-merge and post-merge reports separately in **Results**. If the second check fails,
+the merge stays in place. Inspect the output before deciding what to do next.
+
+- To keep a document or analysis on the task branch, choose **Finish without merging**. Review the
+  files and confirm. Pending files become a checkpoint. The checkout and branch stay in place and
+  the target stays unchanged. For an analysis with no file changes or commits, choose **Confirm
+  completion**.
+
+- For a second opinion, choose **AI review**. Review what will be sent and select **Check and
+  review**. If the AI flags issues or fails to respond, you can still inspect the diff and merge
+  manually. After a positive review, you can also open **View final merge diff** and select
+  **Confirm AI merge**.
 
 #### Task settings and safeguards
 
-- **Advanced settings** applies to the current session. The default **AI-assisted merge** requires
-  confirmation. The default `git diff --check` checks whitespace. Choose a project command such as
-  `pnpm test` to run tests before and after merging. Commands can execute project scripts.
+- Select **Advanced settings** next to **Add context** below the task input. Settings apply to this
+  project session. The default **Review and merge** runs only local checks after development.
+  **AI-assisted merge** requests AI review automatically and waits for confirmation.
+
+- The default `git diff --check` checks whitespace. Choose a project command such as `pnpm test` to
+  run tests. Commands can execute project scripts. Manual merging reuses the latest local check only
+  if it passed on the same revision with the same command. Otherwise, confirmation runs the check
+  first. Failure stops the merge.
+
+- Manual merge previews up to 2 MiB of text locally. Clean the target checkout first. If files or
+  the target commit change after preview, review again. Use the separate steps in **Change review**
+  for binaries, larger diffs or unresolved conflicts.
+
 - **Automatic AI merge** needs a separate grant for each run. It can skip confirmation only on an
   unchanged target outside protected branch families such as `release` and `main`. The task must
   pass the check and receive a low-risk AI approval. Only small edits or additions to Markdown files
   directly under `docs/` or root README Markdown files qualify, up to five files and 12,000 diff
   characters, with no prior task commits, deletions, moves or conflicts.
-- The CLI receives the task, proposed diff and relevant conflict excerpts. Review can require
-  several calls and incur charges. AI can suggest replacements for simple text conflicts. Check the
-  final diff. Diverged branches require Git support for `merge-tree --write-tree --stdin`. Address
-  failed checks, uncertain resolutions, sensitive content or diffs over 80 KiB before retrying, or
-  open **Change review**. A changed revision or reopened project requires a fresh check and review
-  before AI merge.
-- Select **Manual review and merge** for the full prompt preview, checkpoints and manual approval.
-  Pause stops the process and keeps its checkout. After an interruption, inspect pending changes and
-  review the prompt before resuming. The goal and saved plan share a limit of 12,000 UTF-16 code
-  units. Reference material has its own limit of 24,000.
+
+- For AI review, the CLI receives the task, proposed diff and relevant conflict excerpts. Review can
+  require several calls and incur charges. AI can suggest replacements for simple text conflicts.
+  Check the final diff. Diverged branches require Git support for `merge-tree --write-tree --stdin`.
+  Address failed checks, uncertain resolutions, sensitive content or diffs over 80 KiB before
+  retrying, or open **Change review**. A changed revision or reopened project requires a fresh check
+  and review before AI merge.
+
+- Select **Step-by-step review and merge** for the full prompt preview, checkpoints and manual
+  approval. Pause stops the process and keeps its checkout. After an interruption, inspect pending
+  changes and review the prompt before resuming. The goal and saved plan share a limit of 12,000
+  UTF-16 code units. Reference material has its own limit of 24,000.
 
 The complete prompt for each run must fit in 128 KiB of UTF-8, including shared memory and any
 previous summary. If it is too long, shorten the inputs and preview it again. This check also
@@ -411,24 +437,30 @@ Open the development page to measure, then select **Acceptance checks → Drag p
 
 ### Review, roll back and merge
 
-For manual approval, checkpoints, rollback or parallel tasks, use **Change review**.
+Open **Change review** and select a task with changes. Choose **Review and merge** at the lower
+right. You can skip the separate checkpoint and AI review steps. To save a checkpoint separately,
+roll back or manage parallel tasks, follow these steps.
 
 1. In **Change review**, select a task or the local comparison. Choose files by extension and
    inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
    open its acceptance results. Selecting the same file again keeps its diff open. If loading fails,
    select it again to retry. A rename appears as a deletion at the old path and an addition at the
    new path, even when only the letter case changes.
+
 2. Creating a checkpoint commits the confirmed changes to the task branch. Resolve mixed staged and
    unstaged changes to the same file in Git first. Each review covers up to 2,000 files and 96 MiB
    of pending files. If the files or index change, refresh the review before retrying. An autosave
    after confirmation cannot add its new text to the approved snapshot. Inspect links, submodules
    and nested repositories separately.
+
 3. With a clean task checkout, **Roll back task** detaches that checkout at the starting commit and
    preserves its branch and checkpoints. **Restore task branch** returns it to the latest commit on
    the branch. Both actions leave the original project directory intact.
+
 4. After human approval, select **Merge locally**. Check the target branch and commit and type the
    branch name. Both working directories must be clean. Changes during checks require another
    review. A potential overwrite of local files blocks the merge.
+
 5. Resolve conflicts in Development and continue the merge, or abort and retry. A task counts as
    merged only when its original target branch contains the reviewed commit. You can also finish a
    task and keep its branch. Push separately.
@@ -495,11 +527,16 @@ the file yourself.
   for review without running the Agent. A separate Git test used a two-second deadline to trigger a
   timeout. Tests covered staged and unstaged changes, locks and mismatched bindings. Native Windows
   and macOS recovery remain unverified.
-- Linux x64 desktop tests with a simulated CLI and temporary Git repositories covered starting saved
-  plans, revising in the same checkout, inspecting diffs, merging locally, checking the result and
-  completing analysis without file changes. Runs used Chinese and English. A simulated text conflict
-  retained both changes and both parents of the merge commit. Git tests covered changed revisions.
-  Real model decisions and this flow on Windows and macOS remain unverified.
+- Linux x64 desktop tests in English and Chinese used a simulated CLI and temporary Git
+  repositories. They covered Advanced settings, cancelling a preview, manual merge and post-merge
+  checks. Only the explicitly requested review called the simulated reviewer. A negative review
+  still allowed manual merging from Change review. Finishing without merging kept the document on
+  the task branch and left the target unchanged.
+- The same environment covered starting saved plans, revising in the same checkout, inspecting
+  diffs, AI-assisted merging and completing analysis without file changes. A simulated text conflict
+  retained both changes and both parents of the merge commit. Git tests covered changed revisions
+  and local document diffs over 80 KiB. Live model decisions and this flow on Windows and macOS
+  remain unverified.
 - An isolated Linux x64 Tauri window opened all 20 development and 8 AI pages. Checks covered the
   guide, shortcuts, mode changes, drafts and selections. Additional checks covered both languages,
   light and dark themes and title bar layout down to 640 × 420.
@@ -2325,10 +2362,18 @@ views and GitHub empty list without fatal diagnostics. TypeScript/production and
 builds, localization, formatting and documentation checks pass. This checks local reads and UI;
 credential-dependent GitHub operations and macOS/Linux runtime acceptance remain outside this check.
 
-Tree navigation supports arrows and Home/End. Right-click or Shift+F10 opens a menu headed by the
-full target name. Menu actions use that target, including when another reference is previewed.
-Escape returns focus to its tree row; menus stay within the window and close on outside clicks, tree
-scroll, window resize or loss of focus.
+Right-click a tree row or focus it and press Shift+F10. The menu lists only available actions and
+omits the branch name heading. Hover over the row to see the full name or choose **Copy name** from
+the menu.
+
+The current branch menu hides switching to itself, comparing or merging it with itself, and
+deletion. If a local branch has the same name as a remote branch but does not track it, the remote
+branch menu hides **Switch and track**.
+
+Actions apply to the row that opened the menu even when another reference is previewed. Use the
+arrow keys and Home/End in the tree or menu. Escape returns focus to the original row. The menu
+stays within the window and closes on outside clicks, tree scrolling, window resize or loss of
+focus.
 
 ### Branch and Worktree actions
 
@@ -2521,6 +2566,13 @@ Use **Refresh comparison** after a branch moves. To include local edits, use **C
 directory** instead.
 
 #### Branch tree validation and limits
+
+An isolated Linux desktop with a temporary repository and a local bare remote verified menus for the
+current branch, another local branch and a remote branch in Chinese dark and English light themes.
+Checks covered the absence of headings and unavailable actions, Shift+F10 and focus return on
+Escape. Component tests also covered branches checked out in another Worktree, unfetched remote
+branches, missing upstreams, repositories without remotes and merges in progress. Native Windows and
+macOS checks of these menus are pending.
 
 An isolated Linux desktop with a real repository verified preview without switching, both comparison
 modes, swapping sides, reviewing a unique commit and returning to the comparison. The preview and

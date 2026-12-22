@@ -144,6 +144,7 @@ async function main(options) {
       tasks,
       integration: tasks,
       smart,
+      manual,
       checkout,
       diagnostics,
       deletion,
@@ -158,6 +159,7 @@ async function main(options) {
       services,
       runner,
       extensions,
+      branch_menu: branchMenu,
       large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
@@ -567,10 +569,91 @@ async function checkout(options) {
   );
   await shot("32-checkout-recovered");
 }
+async function manual(options) {
+  await ai("tasks");
+  const compose = ".wb-page-tasks .wb-compose";
+  const panel = ".wb-task-info";
+  await input(compose + " select", "codex");
+  await wait(compose + " button", (el) => el.innerText.trim() === tx("高级设置"));
+  await press("高级设置", compose);
+  const mode = await wait(".wb-sheet select:has(option[value=confirm])");
+  check(mode.value === "confirm", "AI review must be opt-in");
+  await shot("161-manual-settings");
+  await press("完成");
+  const start = async (goal, grant = false) => {
+    await input(compose + " textarea", goal);
+    await press("开始开发", compose);
+    if (grant) await press("授权并开始开发");
+    await wait(
+      async () => {
+        const item = (await book(options)).tasks[0];
+        if (item?.phase === "failed") throw Error(item.steps.at(-1).note);
+        return item?.goal === goal && item.phase === "passed" && !item.result;
+      },
+      undefined,
+      30000,
+    );
+    await wait(".wb-result-file");
+  };
+  const verified = () =>
+    wait(
+      async () => {
+        const item = (await book(options)).tasks[0];
+        return item?.phase === "integrated" && item.result?.status === "verified";
+      },
+      undefined,
+      30000,
+    );
+  await start("QA_MANUAL Review document", true);
+  await shot("162-manual-ready");
+  await press("人工确认合入", panel);
+  await wait(".wb-delivery-patch", (el) => el.innerText.includes("changes.md"));
+  await shot("163-manual-preview");
+  await press("取消");
+  check((await book(options)).tasks[0].phase === "passed", "Dismissal approved a task");
+  await press("人工确认合入", panel);
+  await input(".wb-sheet[open] input", "docs: record changes");
+  await press("确认并合入");
+  await verified();
+  await shot("164-manual-merged");
+  await start("QA_MANUAL BLOCKED");
+  await press("AI 审查", panel);
+  await press("验收并审查");
+  await wait(".wb-result", (el) => el.innerText.includes("QA_RISK_CHECK"), 30000);
+  await press("人工确认合入", panel);
+  await wait(".wb-sheet[open] .wb-caution", (el) => el.innerText.includes("QA_RISK_CHECK"));
+  await shot("165-manual-warning");
+  await press("取消");
+  await press("审查变更", panel);
+  await wait(".wb-review-actions button", (el) => el.innerText.trim() === tx("人工确认合入"));
+  await shot("167-manual-review");
+  await press("人工确认合入", ".wb-review-actions");
+  await wait(".wb-delivery-patch", (el) => el.innerText.includes("analysis.md"));
+  await press("确认并合入");
+  await verified();
+  await ai("tasks");
+  await input(compose + " textarea", "QA_MANUAL KEEP_ONLY");
+  await press("开始开发", compose);
+  await wait(
+    () =>
+      visible(".wb-sheet[open]").length > 0 ||
+      visible(".wb-monitor").length > 0 ||
+      visible(".wb-checkout").length > 0,
+  );
+  if (visible(".wb-sheet[open]").length) await press("授权并开始开发");
+  await savedTask(options, "passed");
+  await press("仅确认完成", panel);
+  await shot("166-manual-finish");
+  await press("仅确认完成");
+  await savedTask(options, "done");
+}
 async function smart(options) {
   await ai("tasks");
   const compose = ".wb-page-tasks .wb-compose";
   await input(compose + " select", "codex");
+  await press("高级设置", compose);
+  await input(".wb-sheet select:has(option[value=smart])", "smart");
+  await press("完成");
   await input(compose + " textarea", "QA_SMART Validate orders");
   await press("开始开发", compose);
   await press("授权并开始开发");
@@ -2618,6 +2701,64 @@ async function database(options) {
     await wait(() => !tab.disabled && !tab.innerText.includes("•"));
   }
   await wait(() => visible(".database-query-tab").every((e) => !e.innerText.includes("•")));
+}
+
+async function branchMenu() {
+  await guide("branches");
+  const inspect = async (ref, present, absent, shotName, keyboard = false) => {
+    const row = await wait('.git-history-dock .git-tree-row[data-node="' + ref + '"]');
+    row.scrollIntoView({ block: "nearest" });
+    await pause();
+    const rect = row.getBoundingClientRect();
+    if (keyboard) key(row, "F10", { shiftKey: true });
+    else
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.right - 8,
+          clientY: rect.top + 5,
+        }),
+      );
+    const menu = await wait(".git-reference-menu");
+    const entries = [...menu.children];
+    check(
+      entries.every((e) => e.matches('button[role="menuitem"]:enabled')),
+      "Unexpected title or disabled entry",
+    );
+    const labels = entries.map((e) => e.innerText.trim());
+    for (const item of present) check(labels.includes(tx(item)), "Missing " + item);
+    for (const item of absent) check(!labels.includes(tx(item)), "Unavailable " + item);
+    check(document.activeElement === entries[0], "First action must receive focus");
+    await shot(shotName);
+    key(document.activeElement, "Escape");
+    await wait(() => !visible(".git-reference-menu").length && document.activeElement === row);
+  };
+  await inspect(
+    "refs/heads/feature/teacher-performance-evaluation-20261222",
+    ["新建分支", "与工作目录比较", "更新分支", "重命名分支", "复制名称"],
+    ["切换到此分支", "与当前分支对比", "合入到当前分支…", "删除分支…"],
+    "171-current",
+  );
+  await inspect(
+    "refs/heads/review",
+    ["切换到此分支", "与当前分支对比", "合入到当前分支…", "删除分支…", "设置上游"],
+    ["强制推送…", "更新分支", "切换后更新…", "取消上游"],
+    "172-local",
+    true,
+  );
+  await inspect(
+    "refs/remotes/origin/incoming",
+    ["切换并跟踪", "更新分支", "与当前分支对比", "复制名称"],
+    ["删除分支…", "重命名分支", "推送分支"],
+    "173-remote",
+  );
+  await inspect(
+    "refs/remotes/origin/release",
+    ["更新分支", "与当前分支对比", "复制名称"],
+    ["切换并跟踪"],
+    "174-remote-name-conflict",
+  );
 }
 
 async function cherry() {

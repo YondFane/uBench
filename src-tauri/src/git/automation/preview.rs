@@ -39,10 +39,10 @@ fn target(dir: &str, name: &str, expected: &str) -> Result<()> {
     Ok(())
 }
 
-fn patch(dir: &str, from: &str, to: &str) -> Result<String> {
+fn patch(dir: &str, from: &str, to: &str, limit: usize) -> Result<String> {
     let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
     let raw = run(dir, &[&args[..], &["--binary", from, to, "--"]].concat())?;
-    if raw.len() > MAX || raw.is_empty() {
+    if raw.len() > limit || raw.is_empty() {
         return Err(MANUAL.into());
     }
     let diff = String::from_utf8(raw).map_err(|_| MANUAL)?;
@@ -240,7 +240,14 @@ pub(super) fn prepare(
     token: &str,
     expected: &str,
     answers: &[String],
+    manual: bool,
 ) -> Result<Review> {
+    // Larger diffs stay local and must never use generated conflict replacements.
+    // 大差异仅限本地预览，禁止使用自动生成的冲突替换内容。
+    if manual && !answers.is_empty() {
+        return Err(MANUAL.into());
+    }
+    let limit = if manual { super::LIMIT } else { MAX };
     let (task, mut state) = checked(folder, dir, id, token, false)?;
     target(dir, &task.source_branch, expected)?;
     if state
@@ -263,7 +270,7 @@ pub(super) fn prepare(
     rewrite::guard_task_paths(dir, &state.base, &tree)?;
     let (merged, conflicts) = candidate(dir, &state.head, &tree, expected, answers)?;
     let diff = if merged.is_empty() {
-        patch(dir, &state.base, &tree)?
+        patch(dir, &state.base, &tree, limit)?
     } else {
         rewrite::guard_task_paths(dir, expected, &merged)?;
         run(
@@ -279,7 +286,7 @@ pub(super) fn prepare(
             ],
         )
         .map_err(|_| "合入预检未通过，请检查空白错误和冲突标记。")?;
-        patch(dir, expected, &merged)?
+        patch(dir, expected, &merged, limit)?
     };
     state.proposal = Some(Proposal {
         tree,

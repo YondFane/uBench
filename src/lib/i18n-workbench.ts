@@ -1,4 +1,28 @@
 export const workbenchMessages = {
+  人工确认合入: "Review and merge",
+  仅确认完成: "Finish without merging",
+  确认并合入: "Confirm merge",
+  最终合入差异: "Final merge diff",
+  "开发后只运行本地验收。可随时选择 AI 审查。":
+    "Run local checks after development. Request AI review whenever needed.",
+  "启动前预览完整提示词，之后可逐步审查或直接人工确认合入。":
+    "Preview the full prompt before starting, then review step by step or confirm a local merge.",
+  "开发后自动请求 AI 审查，也可以自行确认合入。":
+    "Request AI review automatically after development. You can also review and merge manually.",
+  "开发完成后只运行本地验收，不自动请求 AI 审查。检查可运行项目脚本，不自动推送。":
+    "After development, only local checks run. AI review is optional. Checks can run project scripts. Nothing is pushed automatically.",
+  "请填写提交信息。": "Enter a commit message.",
+  "将全部未提交文件保存为任务分支上的检查点。保留工作目录，不合入、不推送。":
+    "Save all pending files as a checkpoint on the task branch. The worktree stays in place. Nothing is merged or pushed.",
+  "AI 审查未通过，请先核对意见和差异。":
+    "AI review flagged issues. Check the feedback and diff before merging.",
+  "本次验收已通过，合入后重新运行。": "This check passed and will run again after merging.",
+  "确认后先验收，通过后合入并再次运行。":
+    "Run the check on confirmation. If it passes, merge and repeat it.",
+  "检查可运行项目脚本。未提交文件会自动创建检查点，仅合入本地分支。":
+    "Checks can run project scripts. Pending files will be committed to the task branch before merging locally.",
+  "验收未通过或文件已变化，未合入。":
+    "The check did not pass or files changed. Nothing was merged.",
   进程已启动: "Process started",
   会话已建立: "Session opened",
   已开始本轮请求: "Turn started",
@@ -137,7 +161,7 @@ export const workbenchMessages = {
   合入模式: "Merge mode",
   "AI 智能合入": "AI-assisted merge",
   "AI 全自动合入": "Automatic AI merge",
-  手动审查合入: "Manual review and merge",
+  逐步审查合入: "Step-by-step review and merge",
   "使用原有的计划预览、检查点和人工审批流程。":
     "Preview the plan, create checkpoints and approve changes manually.",
   验收与合入后回归: "Check before and after merging",
@@ -878,7 +902,7 @@ export const workbenchMessages = {
   展开对比: "Expand diff",
   已回到起始提交: "Returned to the starting commit",
   没有待审查的变更: "No changes to review",
-  "AI 审查意见": "AI review",
+  "AI 审查意见（可选）": "AI review (optional)",
   "选择文件并确认发送范围后，获取具体的风险与补测建议。":
     "Select a file and confirm what to send for risk analysis and test recommendations.",
   审查当前文件: "Review this file",

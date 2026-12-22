@@ -8,12 +8,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { tx } from "../../lib/i18n";
 import { prepareSeed, checkedPrompt, taskSeed, redact } from "../../lib/workbench/context";
-import {
-  checkPresets,
-  defaultFlow,
-  protectedTarget,
-  type FlowOptions,
-} from "../../lib/workbench/task-flow";
+import { checkPresets, protectedTarget, type FlowOptions } from "../../lib/workbench/task-flow";
 import type { Seed, Task } from "../../lib/workbench/types";
 import { useDesk } from "./Bridge";
 import { Btn, Sheet, Field } from "./Common";
@@ -36,7 +31,12 @@ export function useTaskFlow(clear: () => void) {
   const { host, store, select, agent, edit } = useDesk();
   const [codex, setCodex] = useState(defaults);
   const [planFailure, showFailure] = useState<AgentFailure>();
-  const [options, configure] = useState(defaultFlow);
+  const [options, setOptions] = useState(store.flowOptions);
+  const configure = (value: FlowOptions) => {
+    store.flowOptions = value;
+    setOptions(value);
+    grant.current = "";
+  };
   const [settings, showSettings] = useState(false);
   const [confirmation, confirm] = useState<Request>();
   const [planning, setPlanning] = useState("");
@@ -47,6 +47,7 @@ export function useTaskFlow(clear: () => void) {
   latest.current = host;
   useEffect(() => {
     alive.current = true;
+    setOptions(store.flowOptions);
     return () => {
       alive.current = false;
       grant.current = "";
@@ -82,7 +83,7 @@ export function useTaskFlow(clear: () => void) {
       )
         throw Error(tx("上下文已改变。请重新确认。"));
       if (previous?.failureLog) store.tell("");
-      grant.current = request.grant;
+      if (!request.retry) grant.current = request.grant;
       if (
         previous &&
         (!request.retry || JSON.stringify(previous.codex) !== JSON.stringify(seed.codex)) &&
@@ -135,9 +136,11 @@ export function useTaskFlow(clear: () => void) {
       const config = {
         ...options,
         mode:
-          options.mode === "auto" && !protectedTarget(target) && !retry
-            ? ("auto" as const)
-            : ("smart" as const),
+          !retry && options.mode === "confirm"
+            ? ("confirm" as const)
+            : options.mode === "auto" && !protectedTarget(target) && !retry
+              ? ("auto" as const)
+              : ("smart" as const),
       };
       const key = JSON.stringify([store.directory, plan.agent, plan.codex, target, config]);
       const request: Request = {
@@ -157,7 +160,7 @@ export function useTaskFlow(clear: () => void) {
         previous &&
         ((previous.phase === "failed" && previous.path) ||
           (retry && previous.failureLog?.stage === "review"));
-      if (!failed && grant.current === key && config.mode !== "auto" && !request.dirty)
+      if (!retry && !failed && grant.current === key && config.mode !== "auto" && !request.dirty)
         begin(request);
       else confirm(request);
     } catch (err) {
@@ -231,50 +234,52 @@ export function useTaskFlow(clear: () => void) {
                 configure({ ...options, mode: e.target.value as FlowOptions["mode"] })
               }
             >
+              <option value="confirm">{tx("人工确认合入")}</option>
               <option value="smart">{tx("AI 智能合入")}</option>
               <option value="auto">{tx("AI 全自动合入")}</option>
-              <option value="manual">{tx("手动审查合入")}</option>
+              <option value="manual">{tx("逐步审查合入")}</option>
             </select>
           </Field>
-          {options.mode === "manual" ? (
-            <p>{tx("使用原有的计划预览、检查点和人工审批流程。")}</p>
-          ) : (
-            <>
-              <Field label={tx("验收与合入后回归")}>
-                <select
-                  value={options.check}
-                  onChange={(e) => configure({ ...options, check: e.target.value })}
-                >
-                  {checkPresets.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={tx("超时（分钟）")}>
-                <select
-                  value={options.minutes}
-                  onChange={(e) => configure({ ...options, minutes: Number(e.target.value) })}
-                >
-                  {[5, 10, 15, 30, 60, 90, 120].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </Field>
-              <small>
-                {tx("设置仅在本次项目会话中生效。默认仅检查差异中的空白错误，项目测试需自行选择。")}
-              </small>
-              {options.mode === "auto" && (
-                <div className="wb-caution">
-                  {tx("仅对单次授权的小型纯文档任务自动合入。重要分支、冲突或其他变更仍需确认。")}
-                </div>
-              )}
-            </>
+          <small>
+            {options.mode === "confirm"
+              ? tx("开发后只运行本地验收。可随时选择 AI 审查。")
+              : options.mode === "manual"
+                ? tx("启动前预览完整提示词，之后可逐步审查或直接人工确认合入。")
+                : tx("开发后自动请求 AI 审查，也可以自行确认合入。")}
+          </small>
+          <Field label={tx("验收与合入后回归")}>
+            <select
+              value={options.check}
+              onChange={(e) => configure({ ...options, check: e.target.value })}
+            >
+              {checkPresets.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={tx("超时（分钟）")}>
+            <select
+              value={options.minutes}
+              onChange={(e) => configure({ ...options, minutes: Number(e.target.value) })}
+            >
+              {[5, 10, 15, 30, 60, 90, 120].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </Field>
+          <small>
+            {tx("设置仅在本次项目会话中生效。默认仅检查差异中的空白错误，项目测试需自行选择。")}
+          </small>
+          {options.mode === "auto" && (
+            <div className="wb-caution">
+              {tx("仅对单次授权的小型纯文档任务自动合入。重要分支、冲突或其他变更仍需确认。")}
+            </div>
           )}
         </Sheet>
       )}
       {confirmation && (
         <Sheet
-          title={confirmation.retry ? tx("验收并审查") : tx("确认执行计划")}
+          title={confirmation.retry ? tx("AI 审查") : tx("确认执行计划")}
           subtitle={store.directory}
           close={() => confirm(undefined)}
           footer={
@@ -341,17 +346,19 @@ export function useTaskFlow(clear: () => void) {
             <div className="wb-caution">
               {tx("仅对单次授权的小型纯文档任务自动合入。重要分支、冲突或其他变更仍需确认。")}
             </div>
-          ) : (
+          ) : !confirmation.retry ? (
             <p>
               {tx(
                 "本次会话允许同一项目、目标分支、Agent 和检查设置直接执行。合入本地分支前仍需确认。",
               )}
             </p>
-          )}
+          ) : null}
           <div className="wb-caution">
-            {tx(
-              "仅使用可信项目与 CLI。将向 Agent 提供任务内容、代码差异及相关冲突片段。检查可运行项目脚本，不自动推送。",
-            )}
+            {confirmation.options.mode === "confirm"
+              ? tx("开发完成后只运行本地验收，不自动请求 AI 审查。检查可运行项目脚本，不自动推送。")
+              : tx(
+                  "仅使用可信项目与 CLI。将向 Agent 提供任务内容、代码差异及相关冲突片段。检查可运行项目脚本，不自动推送。",
+                )}
           </div>
           {!confirmation.retry && (
             <details>
