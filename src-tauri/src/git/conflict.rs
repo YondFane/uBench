@@ -19,7 +19,7 @@ const UNSUPPORTED: &str = "GIT_CONFLICT_UNSUPPORTED";
 const OUTSIDE: &str = "GIT_CONFLICT_OUTSIDE";
 const BINARY: &str = "GIT_CONFLICT_BINARY";
 const BUSY: &str = "GIT_CONFLICT_BUSY";
-const LIMIT_MESSAGE: &str = "GIT_CONFLICT_LIMIT";
+pub(super) const LIMIT_MESSAGE: &str = "GIT_CONFLICT_LIMIT";
 const MERGE_BLOCKED: &str = "GIT_MERGE_BLOCKED";
 
 #[derive(Serialize, Debug)]
@@ -218,9 +218,6 @@ fn list(directory: &str) -> Result<ConflictList, String> {
     }
     hash_item(&mut hash, &data);
     let changes = status(&data)?;
-    if changes.len() > 2000 {
-        return Err(LIMIT_MESSAGE.into());
-    }
     let mut conflicts = Vec::new();
     let mut staged = Vec::new();
     let mut outside = 0;

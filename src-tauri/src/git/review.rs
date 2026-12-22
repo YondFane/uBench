@@ -413,7 +413,7 @@ mod tests {
         fs::write(child.join("code"), "two\n").unwrap();
         fs::write(tmp.path().join("old.txt"), "unrelated\n").unwrap();
         let directory = child.to_str().unwrap();
-        let changes = super::super::read_working_changes(directory, true).unwrap();
+        let changes = super::super::snapshot_in(directory, true).unwrap().changes;
         let stats = working_stats(directory, &changes);
         assert_eq!(stats.working, Stats::from([("app/code".into(), [1, 1])]));
         assert_eq!(stats.staged, Stats::from([("app/code".into(), [1, 0])]));

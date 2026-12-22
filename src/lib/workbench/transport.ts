@@ -11,7 +11,16 @@ export const transport: Transport = {
   async read(directory) {
     return isTauri() ? invoke<Snapshot>("workbench_read", { directory }) : browserRead(directory);
   },
-  async save(directory, revision, data) {
+  async save(directory, revision, data, cleanup) {
+    if (cleanup?.length) {
+      if (!isTauri()) throw Error(tx("请在桌面应用中清理任务分支和工作目录。"));
+      return invoke<string>("workbench_remove_with_cleanup", {
+        directory,
+        revision,
+        data,
+        cleanup,
+      });
+    }
     if (isTauri()) return invoke<string>("workbench_save", { directory, revision, data });
     const current = browserRead(directory);
     if (current.revision !== revision)

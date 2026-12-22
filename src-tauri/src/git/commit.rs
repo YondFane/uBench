@@ -1,6 +1,6 @@
 use super::{
-    git_command, revision, root, run, run_command_with_input, status, text, Change,
-    BRANCH_OPERATION, LIMIT,
+    git_command, revision, root, run, run_command_with_input, text, working_changes, Change,
+    StatusScope, BRANCH_OPERATION, LIMIT,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -109,6 +109,10 @@ fn checked_head(repository: &str) -> Result<(String, Option<String>), String> {
 }
 
 pub(super) fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
+    checked_status(repository, StatusScope::Page(0))
+}
+
+fn checked_status(repository: &str, scope: StatusScope) -> Result<Vec<Change>, String> {
     for marker in [
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
@@ -121,22 +125,14 @@ pub(super) fn status_for_commit(repository: &str) -> Result<Vec<Change>, String>
             return Err("Git 操作进行中，请在终端完成后再提交。".into());
         }
     }
-    let output = run(
-        repository,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-    )?;
-    if output.len() > LIMIT {
-        return Err("变更列表过大，请在终端中查看 git status。".into());
-    }
-    let changes = status(&output)?;
-    if changes.iter().any(|change| {
-        change.index == "U"
-            || change.working == "U"
-            || (change.index == change.working && matches!(change.index.as_str(), "A" | "D"))
-    }) {
+    let result = working_changes(repository, false, scope)?;
+    if result.conflicts > 0 {
         return Err("请先解决 Git 冲突再提交。".into());
     }
-    Ok(changes)
+    if result.page.is_some() {
+        return Err(super::automation::TOO_LARGE.into());
+    }
+    Ok(result.changes)
 }
 
 pub(super) fn in_scope(path: &str, repository: &Path, directory: &Path) -> bool {
@@ -250,7 +246,7 @@ fn index_entries(
         entries.extend(with_index(repository, index, &arguments, None)?);
     }
     if entries.len() > LIMIT {
-        return Err("变更列表过大，请在终端中查看 git status。".into());
+        return Err("所选文件的索引过大，请分批提交。".into());
     }
     for record in entries
         .split(|byte| *byte == 0)
@@ -395,7 +391,7 @@ fn commit_selected(
     review: Option<&super::automation::Review>,
 ) -> Result<CommitResult, String> {
     if choices.is_empty()
-        || choices.len() > 2000
+        || choices.len() > super::status::PAGE_SIZE
         || message.is_some_and(|message| {
             message.trim().is_empty() || message.len() > LIMIT || message.contains('\0')
         })
@@ -428,7 +424,18 @@ fn commit_selected(
             pending.remove(&index);
         }
     }
-    let current = status_for_commit(&repository)?;
+    let read_status = || {
+        if review.is_some() {
+            status_for_commit(&repository)
+        } else {
+            let selected = choices
+                .iter()
+                .map(|item| item.change.path.clone())
+                .collect();
+            checked_status(&repository, StatusScope::Paths(selected))
+        }
+    };
+    let current = read_status()?;
     let paths = selected_paths(choices, &current, &canonical, &selected)?;
 
     let common = text(run(
@@ -548,7 +555,7 @@ fn commit_selected(
     if fingerprint(&index)? != original {
         return Err(INDEX_CHANGED.into());
     }
-    let latest = status_for_commit(&repository)?;
+    let latest = read_status()?;
     selected_paths(choices, &latest, &canonical, &selected)?;
     if let Some(review) = review {
         review.verify_pending(&repository, &latest, None)?;
@@ -744,7 +751,7 @@ fn stage_lines(directory: &str, selection: LineSelection) -> Result<(), String> 
     if checked_head(&repo)? != expected {
         return Err(BRANCH_CHANGED.into());
     }
-    if !status_for_commit(&repo)?
+    if !checked_status(&repo, StatusScope::Paths([path.to_owned()].into()))?
         .iter()
         .any(|c| c.path == path && c.working == "M" && c.original.is_none())
     {
@@ -824,6 +831,63 @@ mod tests {
                 version: *version,
             })
             .collect()
+    }
+
+    #[test]
+    fn large_status_keeps_late_changes_available_for_diff_rollback_and_commit() {
+        let temp = fixture(&["base.txt"]);
+        let repo = temp.path().to_str().unwrap();
+        let blob = text(run(repo, &["rev-parse", "HEAD:base.txt"]).unwrap());
+        let mut input = Vec::new();
+        let prefix = "x".repeat(140);
+        for n in 0..14_000 {
+            write!(input, "100644 {blob}\tbulk/{prefix}-{n:05}.txt\0").unwrap();
+        }
+        run_command_with_input(
+            git_command(repo, &["update-index", "-z", "--index-info"]),
+            Some(input),
+        )
+        .unwrap();
+        fs::write(temp.path().join("late.txt"), "after the limit\n").unwrap();
+        fs::write(temp.path().join("other.txt"), "keep\n").unwrap();
+        let first = super::super::snapshot(repo).unwrap();
+        assert!(first.truncated);
+        assert_eq!(first.changes.len(), 2000);
+        assert_eq!(first.page.unwrap().total, 14_002);
+        let tree = super::super::file_status(repo).unwrap().unwrap();
+        assert!(tree.truncated);
+        assert_eq!(tree.changes, first.changes);
+        let last = super::super::snapshot_page(repo, true, 7).unwrap();
+        let page = last.page.unwrap();
+        assert_eq!((page.index, page.count), (7, 8));
+        let [late, other] = last.changes.as_slice() else {
+            panic!("unexpected page")
+        };
+        assert_eq!(late.path, "late.txt");
+        assert_eq!(other.path, "other.txt");
+        let diff = super::super::diff(repo, "late.txt", "working", None, None, true).unwrap();
+        assert!(diff.text.contains("+after the limit"));
+        let selected = CommitSelection {
+            change: late.clone(),
+            version: Version::Working,
+        };
+        let result = commit(repo, "main", last.head.as_deref(), &[selected], "selected").unwrap();
+        assert!(result.index_error.is_none());
+        assert_eq!(
+            text(run(repo, &["show", "HEAD:late.txt"]).unwrap()),
+            "after the limit"
+        );
+        assert_eq!(
+            text(run(repo, &["ls-tree", "--name-only", "HEAD"]).unwrap()),
+            "base.txt\nlate.txt"
+        );
+        super::super::rollback_file(repo, other, Some(&result.oid)).unwrap();
+        assert!(!temp.path().join("other.txt").exists());
+        let refreshed = super::super::snapshot_page(repo, true, 7).unwrap();
+        let page = refreshed.page.unwrap();
+        assert_eq!((page.index, page.count, page.total), (6, 7, 14_000));
+        assert_eq!(refreshed.changes.len(), 2000);
+        assert!(refreshed.changes.iter().all(|change| change.index == "A"));
     }
 
     #[test]

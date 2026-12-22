@@ -151,8 +151,8 @@ export const backendMessages: Record<string, string> = {
     "Content exceeds 2 MB or contains binary characters. It was not saved.",
   "删除失败，部分内容可能已删除：{error}":
     "Deletion failed; some contents may already have been deleted: {error}",
-  "变更列表过大，请在终端中查看 git status。":
-    "The change list is too large. Run git status in a terminal.",
+  "所选文件的索引过大，请分批提交。":
+    "The selected index entries are too large. Commit fewer files at a time.",
   "同名文件或目录已存在。": "A file or directory with this name already exists.",
   "无法新建文件：同名目录已存在。": "Cannot create file: a folder with this name already exists.",
   "无法新建文件：同名文件或链接已存在。":

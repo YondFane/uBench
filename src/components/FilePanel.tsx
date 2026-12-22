@@ -846,7 +846,7 @@ export function FilePanel({
       )}
       {gitStatus.truncated && (
         <p className="inspector-message" role="status">
-          {tx("仅标记前 2,000 项 Git 变更，更多变更请在终端中查看。")}
+          {tx("仅标记前 2,000 项 Git 变更，可在 Git 面板翻页查看全部。")}
         </p>
       )}
       {mode !== "tree" && (

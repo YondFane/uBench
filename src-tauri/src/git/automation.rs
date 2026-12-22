@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+pub(crate) mod cleanup;
 mod preview;
 mod worktree;
 use crate::workbench::jobs::Jobs;
@@ -12,7 +13,7 @@ use crate::workbench::jobs::Jobs;
 const STALE: &str = "任务目录或分支已改变。请刷新后重新检查。";
 const DIRTY: &str = "工作目录存在未提交的变更，请先创建检查点或在 Git 中处理。";
 const INVALID: &str = "任务工作目录已失效，无法执行此操作。";
-const TOO_LARGE: &str = "变更超出任务审查范围。请在 Git 面板中逐项处理。";
+pub(super) const TOO_LARGE: &str = "变更超出任务审查范围。请在 Git 面板中逐项处理。";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -633,6 +634,93 @@ mod tests {
                 message: "task checkpoint".into(),
             })
         }
+    }
+
+    fn cleanup_book(tree: &Checkout) -> String {
+        serde_json::json!({"tasks":[{"id":tree.id,"path":tree.path,"target":tree.source_branch,
+            "branch":tree.branch,"base":tree.base,"phase":"failed"}]})
+        .to_string()
+    }
+
+    #[test]
+    fn task_cleanup_verifies_all_bindings_and_running_jobs_before_removal() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        let book = cleanup_book(&tree);
+        let empty = r#"{"tasks":[]}"#;
+        let jobs = Jobs::default();
+        let ids = std::slice::from_ref(&tree.id);
+        let remove =
+            |prev: &str, next: &str| cleanup::remove(&f.folder, &f.dir, &jobs, prev, next, ids);
+        let active = jobs
+            .reserve(&uuid::Uuid::new_v4().to_string(), Some(&tree.id))
+            .unwrap();
+        assert!(remove(&book, empty).is_err());
+        drop(active);
+        assert!(remove(&book, &book).is_err());
+        assert!(remove(&book.replace("ai/test-1", "ai/other"), empty).is_err());
+        assert!(cleanup::remove(
+            &f.folder,
+            &f.dir,
+            &jobs,
+            &book,
+            empty,
+            &[tree.id.clone(), uuid::Uuid::new_v4().to_string()]
+        )
+        .is_err());
+        run(&f.dir, &["worktree", "lock", &tree.path]).unwrap();
+        assert!(remove(&book, empty).is_err());
+        run(&f.dir, &["worktree", "unlock", &tree.path]).unwrap();
+        assert!(Path::new(&tree.path).join("readme").is_file());
+        remove(&book, empty).unwrap();
+        assert!(!Path::new(&tree.path).exists());
+        assert!(!file_for(&f.folder, &tree.id).unwrap().exists());
+        assert!(revision(&f.dir, "refs/heads/ai/test-1").is_err());
+        assert_eq!(revision(&f.dir, "HEAD").unwrap(), f.base);
+    }
+
+    #[test]
+    fn task_cleanup_preserves_ignored_untracked_hidden_and_unmerged_work() {
+        let f = Fixture::new();
+        let tree = f.create().checkout.unwrap();
+        let book = cleanup_book(&tree);
+        let remove = || {
+            cleanup::remove(
+                &f.folder,
+                &f.dir,
+                &Jobs::default(),
+                &book,
+                r#"{"tasks":[]}"#,
+                std::slice::from_ref(&tree.id),
+            )
+        };
+        let dir = Path::new(&tree.path);
+        fs::write(dir.join("notes"), "mine").unwrap();
+        assert!(remove().is_err());
+        fs::write(common(&f.dir).unwrap().join("info/exclude"), "notes\n").unwrap();
+        assert!(remove().is_err());
+        assert_eq!(fs::read(dir.join("notes")).unwrap(), b"mine");
+        fs::remove_file(dir.join("notes")).unwrap();
+        run(
+            &tree.path,
+            &["update-index", "--assume-unchanged", "readme"],
+        )
+        .unwrap();
+        fs::write(dir.join("readme"), "edit").unwrap();
+        assert!(remove().is_err());
+        run(
+            &tree.path,
+            &["update-index", "--no-assume-unchanged", "readme"],
+        )
+        .unwrap();
+        run(&tree.path, &["add", "readme"]).unwrap();
+        assert!(remove().is_err());
+        run(&tree.path, &["commit", "-m", "task checkpoint"]).unwrap();
+        assert!(remove().unwrap_err().contains("尚未合入"));
+        assert_eq!(fs::read(dir.join("readme")).unwrap(), b"edit");
+        run(&f.dir, &["merge", "--ff-only", "ai/test-1"]).unwrap();
+        remove().unwrap();
+        assert_eq!(fs::read(Path::new(&f.dir).join("readme")).unwrap(), b"edit");
     }
 
     fn preview(f: &Fixture, expected: &str, answers: &[String]) -> serde_json::Value {

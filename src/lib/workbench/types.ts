@@ -306,7 +306,7 @@ export type Snapshot = { data: string | null; revision: string };
 export interface Transport {
   codexModels?: (id: string) => Promise<Catalog>;
   read: (directory: string) => Promise<Snapshot>;
-  save: (directory: string, revision: string, data: string) => Promise<string>;
+  save: (directory: string, revision: string, data: string, cleanup?: string[]) => Promise<string>;
   git: (
     directory: string,
     operation: GitAction,

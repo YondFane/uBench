@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { GitChange } from "../lib/git-snapshot";
 import type { GitChangesView } from "../lib/git-changes";
 import { tx } from "../lib/i18n";
@@ -43,14 +43,74 @@ export function GitFileViewButtons({
   );
 }
 
+type ChangeRowsProps = {
+  files: GitChange[];
+  selectedPath?: string;
+  renderFile: (file: GitChange) => ReactNode;
+};
+
+function DeferredRows({ files, renderFile, selectedPath }: ChangeRowsProps) {
+  const [loaded, setLoaded] = useState(false);
+  const placeholder = useRef<HTMLDivElement>(null);
+  const selected = !!selectedPath && files.some((file) => file.path === selectedPath);
+  useLayoutEffect(() => {
+    const node = placeholder.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setLoaded(true);
+      },
+      { root: node.closest(".git-list-area"), rootMargin: "640px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loaded, selected]);
+  // Navigation must find the selected row synchronously, even in a collapsed group.
+  // 即使分组折叠，导航也需要立即找到选中行。
+  if (loaded || selected) return files.map(renderFile);
+  return <div ref={placeholder} aria-hidden="true" style={{ height: files.length * 28 }} />;
+}
+
+export function GitChangeRows({
+  files,
+  renderFile,
+  selectedPath,
+  paged,
+}: ChangeRowsProps & { paged?: boolean }) {
+  const batchSize = 50;
+  if (!paged || files.length <= batchSize * 3 || typeof IntersectionObserver === "undefined")
+    return files.map(renderFile);
+  // Keep both ends available for keyboard entry and retain mounted rows for focus and menus.
+  // 两端始终保留键盘入口，加载过的行不再卸载，以保持焦点和菜单。
+  const rows: ReactNode[] = [];
+  for (let start = 0; start < files.length; start += batchSize) {
+    const batch = files.slice(start, start + batchSize);
+    rows.push(
+      start === 0 || start + batchSize >= files.length ? (
+        <Fragment key={start}>{batch.map(renderFile)}</Fragment>
+      ) : (
+        <DeferredRows
+          key={start}
+          files={batch}
+          renderFile={renderFile}
+          selectedPath={selectedPath}
+        />
+      ),
+    );
+  }
+  return rows;
+}
+
 export function GitExtensionGroups({
   groups,
   selectedPath,
   renderFile,
+  paged,
 }: {
   groups: [string, GitChange[]][];
   selectedPath?: string;
   renderFile: (file: GitChange) => ReactNode;
+  paged?: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -75,7 +135,12 @@ export function GitExtensionGroups({
             </span>
             <span className="git-change-count">{files.length}</span>
           </summary>
-          {files.map(renderFile)}
+          <GitChangeRows
+            files={files}
+            selectedPath={selectedPath}
+            renderFile={renderFile}
+            paged={paged}
+          />
         </details>
       ))}
     </div>

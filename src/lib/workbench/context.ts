@@ -222,6 +222,11 @@ export function newBranch() {
 export function taskSeed(agent = "", origin: Page = "tasks", goal = "", context = ""): Seed {
   return { agent, goal, origin, context: redact(context).slice(0, 24000), branch: newBranch() };
 }
+export function isMergingTask(task: Task) {
+  // Automatic integration holds the approved snapshot while Git runs.
+  // 自动合入时，Git 操作会占用已批准的快照。
+  return !!task.merging || (task.phase === "checking" && !!task.approved);
+}
 export function isBusy(task: Task) {
   return ["running", "creating", "stopping", "checking"].includes(task.phase);
 }

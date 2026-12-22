@@ -140,6 +140,19 @@ def project(parent, name, changes, lines=2000, varied=False):
     if changes:
         (path / "server.js").write_text("const port = 3000;\n")
         (path / "README.md").write_text("# Local order API\n")
+    if parent.name.startswith("large_changes-") and name == "order-service":
+        generated = path / "src" / "generated"
+        for i in range(10):
+            generated /= f"module-{i}-" + "orders-" * 14
+        generated.mkdir(parents=True)
+        for i in range(1999):
+            (generated / f"order-{i:04}.ts").write_text(f"export const order = {i};\n")
+        (path / "summary.md").write_text("# Orders by region\n")
+        (path / "订单.sql").write_text("SELECT * FROM orders;\n")
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=path
+        )
+        assert len(status) > 2 * 1024 * 1024 and status.count(b"\0") == 2004
     if parent.name.startswith("picker-") and name == "web":
         git("worktree", "add", "-b", "preview", str(parent / "web-preview"))
     if parent.name.startswith("extensions-") and name == "order-service":
@@ -540,6 +553,7 @@ def run(args):
                     "smart",
                     "checkout",
                     "diagnostics",
+                    "deletion",
                     "integration",
                     "relaunch",
                     "conflicts",
@@ -646,6 +660,14 @@ def run(args):
     if not log.exists() or json.loads(log.read_text().splitlines()[-1]).get("result") != "passed":
         raise RuntimeError("Desktop scenario failed")
     project_root = Path(settings["projects"][0])
+    if args.suite == "deletion":
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        removed = next(event for event in events if "removed" in event)
+        kept = next(event for event in events if "retained" in event)
+        branches = subprocess.check_output(["git", "branch", "--format=%(refname:short)"], cwd=project_root, text=True).splitlines()
+        assert not Path(removed["removed"]).exists() and removed["branch"] not in branches
+        assert Path(kept["retained"], "codex.ts").is_file() and kept["branch"] in branches
+        assert "release" in branches
     if args.suite == "opencode":
         assert not (project_root / "ubench-qa-local.txt").exists()
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""

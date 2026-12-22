@@ -4,6 +4,8 @@ import { createWorkspaceGroup, emptyWorkspace, workspaceKey } from "../../src/li
 import { defaults, settingsKey } from "../../src/lib/settings";
 import { aiPages, devPages } from "../../src/lib/workbench/types";
 import { tx, setUiLanguage } from "../../src/lib/i18n";
+import { emptyBook } from "../../src/lib/workbench/book";
+import { taskSeed } from "../../src/lib/workbench/context";
 import { dragSummary, exportDrag } from "../../src/lib/workbench/reports";
 
 const record = (value, screen) => invoke("qa_event", { message: JSON.stringify(value), screen });
@@ -143,6 +145,7 @@ async function main(options) {
       smart,
       checkout,
       diagnostics,
+      deletion,
       codex: installedCli,
       opencode: installedCli,
       parallel,
@@ -154,6 +157,7 @@ async function main(options) {
       services,
       runner,
       extensions,
+      large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
       mcp_http: httpTool,
@@ -204,6 +208,32 @@ export async function launch() {
   if (options.suite === "recover") {
     setTimeout(() => main(options), 950);
     return;
+  }
+  if (options.suite === "deletion") {
+    const data = emptyBook();
+    data.tasks = [
+      ["failed", "Missing checkout"],
+      ["paused", "Batch A"],
+      ["done", "Batch B"],
+      ["draft", "Keep"],
+    ].map(([phase, goal]) => ({
+      ...taskSeed("codex", "tasks", goal),
+      id: crypto.randomUUID(),
+      phase,
+      created: Date.now(),
+      updated: Date.now(),
+      path: phase === "draft" ? "" : options.projects[0] + "/missing-" + phase,
+      base: "",
+      target: "release",
+      approved: "",
+      summary: "",
+      steps: [],
+    }));
+    await invoke("workbench_save", {
+      directory: options.projects[0],
+      revision: "",
+      data: JSON.stringify(data),
+    });
   }
   const workspace = emptyWorkspace();
   workspace.projects = options.projects.map((directory, i) => ({
@@ -318,6 +348,86 @@ async function savedTask(options, phase) {
   await record({ phase, branch: task.branch, hasWorktree: !!task.path });
   return task;
 }
+async function deletion(options) {
+  await ai("tasks");
+  const row = ".wb-task-item .wb-task-row";
+  const count = async (n) =>
+    wait(
+      async () => (await book(options)).tasks.length === n && visible(row).length === n,
+      undefined,
+      30000,
+    );
+  const openDelete = () => press("删除任务", ".wb-task-heading");
+  const toggleCleanup = () => click(".wb-sheet[open] .wb-check input");
+  const selected = async () =>
+    click(
+      await wait(
+        ".wb-table-footer button",
+        (el) => el.textContent.trim() === tx("删除 ({n})", { n: 2 }),
+      ),
+    );
+  await count(4);
+  await shot("50-task-actions");
+  await openDelete();
+  check(!(await wait(".wb-sheet[open] .wb-check input")).checked, "Cleanup must be opt-in");
+  await press("取消", ".wb-modal-actions");
+  await count(4);
+  const first = await wait(row);
+  first.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: innerWidth - 10,
+      clientY: innerHeight - 6,
+    }),
+  );
+  await wait(".wb-delete-menu");
+  await shot("51-menu");
+  await press("删除任务", ".wb-delete-menu");
+  await shot("52-confirm");
+  await press("删除记录", ".wb-modal-actions");
+  await count(3);
+  await press("查找任务", ".wb-table-heading");
+  await input(".wb-table > input", "Batch");
+  await wait(() => visible(row).length === 2);
+  await press("批量删除", ".wb-table-footer");
+  await click(".wb-table-footer input");
+  await shot("53-batch");
+  await selected();
+  await shot("54-batch-confirm");
+  await press("删除记录", ".wb-modal-actions");
+  await wait(async () => (await book(options)).tasks.length === 1);
+  check((await book(options)).tasks[0].goal === "Keep", "Filter lost a hidden task");
+  await press("查找任务", ".wb-table-heading");
+  await count(1);
+  await press("新建任务", ".wb-page-tasks");
+  await taskForm("QA_CANCEL");
+  await startJobs();
+  const live = await savedTask(options, "running");
+  await wait(".wb-task-info", (el) => el.innerText.includes("QA_CANCEL"));
+  await openDelete();
+  await toggleCleanup();
+  await shot("55-stop");
+  await press("停止并删除", ".wb-modal-actions");
+  await count(1);
+  await record({ removed: live.path, branch: live.branch });
+  await press("新建任务", ".wb-page-tasks");
+  await taskForm("QA_KEEP_FILE");
+  await startJobs();
+  const dirty = await savedTask(options, "review");
+  await openDelete();
+  await toggleCleanup();
+  await press("删除并清理", ".wb-modal-actions");
+  await wait(".wb-sheet[open] [role=alert]", (el) => !!el.innerText, 20000);
+  await shot("56-guard");
+  await count(2);
+  await toggleCleanup();
+  await press("删除记录", ".wb-modal-actions");
+  await count(1);
+  await record({ retained: dirty.path, branch: dirty.branch });
+  await shot("57-done");
+}
+
 async function diagnostics(options) {
   await wait(".sidebar-project-scope");
   check(!document.querySelector(".wb-sidebar-links"), "Duplicate project shortcuts");
@@ -1443,6 +1553,75 @@ async function hosting(options) {
   check(preview.value.includes("order missing"), "Missing original response");
   await guide("hosting");
   await wait(".hosting-head select", (el) => el.value === "gitlab");
+}
+
+async function largeChanges() {
+  await guide("git");
+  const pages = ".git-change-pages";
+  const page = (index) =>
+    wait(
+      pages,
+      (el) => el.getAttribute("aria-busy") === "false" && el.innerText.includes(index + " / 2"),
+    );
+  const count = () => document.querySelectorAll(".git-commit-checkbox:checked").length;
+  const checkWidths = () => {
+    for (const selector of [
+      pages,
+      ".git-panel .inspector-header",
+      ".git-batch-actions",
+      ".git-commit-toggle",
+    ]) {
+      const node = document.querySelector(selector);
+      check(node.scrollWidth <= node.clientWidth + 1, "Overflow in " + selector);
+    }
+    check(document.querySelector(pages).clientHeight <= 60, "Excessive pager wrapping");
+  };
+  const first = await page(1);
+  check(first.innerText.includes("2,004"), "Incomplete status");
+  checkWidths();
+  check(first.querySelector("button").disabled, "Unexpected previous page");
+  await shot("160-large-changes");
+  const list = document.querySelector(".git-panel .git-list-area");
+  check(list.querySelectorAll(".git-file").length < 500, "Mounted the entire page");
+  await click(".git-changes-select-all");
+  await wait(".git-commit-count", (element) => element.innerText.includes("2000"));
+  for (const position of [0.5, 1]) {
+    list.scrollTop = list.scrollHeight * position;
+    await wait(() => {
+      const bounds = list.getBoundingClientRect();
+      return [...list.querySelectorAll(".git-checkable-row")].find((row) => {
+        const rect = row.getBoundingClientRect();
+        return (
+          rect.top >= bounds.top &&
+          rect.bottom <= bounds.bottom &&
+          row.querySelector("input").checked
+        );
+      });
+    });
+  }
+  list.scrollTop = 0;
+  await click(".git-changes-select-all");
+  await click(".git-commit-checkbox");
+  check(count() === 1, "First page not selected");
+  await click(pages + " button:last-child");
+  const last = await page(2);
+  check(last.querySelector("button:last-child").disabled, "Unexpected next page");
+  check(count() === 0, "Selection leaked from the first page");
+  await click(".git-changes-select-all");
+  check(count() === 4, "Selection not limited to current page");
+  await click(".git-changes-refresh");
+  await pause(900);
+  await page(2);
+  check(count() === 4, "Refresh lost page selection");
+  await click('.git-file[data-path="订单.sql"]');
+  await wait(".git-side-diff", (el) => el.innerText.includes("orders"));
+  checkWidths();
+  await shot("161-last-page");
+  const start = performance.now();
+  await click(pages + " button:first-of-type");
+  await page(1);
+  await record({ pageReturnMs: Math.round(performance.now() - start) });
+  check(!count() && !visible(".git-side-diff").length, "Stale state after paging");
 }
 
 async function extensions() {

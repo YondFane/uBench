@@ -3655,6 +3655,7 @@ select:focus-visible {
   flex-shrink: 0;
 }
 .git-panel[data-diff-focused] .git-navigation,
+.git-panel[data-diff-focused] .git-change-pages,
 .git-panel[data-diff-focused] .git-branch-tree,
 .git-panel[data-diff-focused] .git-list-area {
   display: none;
@@ -9580,6 +9581,9 @@ dialog.project-search-dialog > footer {
 }
 .git-batch-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: 4px;
   margin-inline-start: auto;
 }
@@ -9591,6 +9595,39 @@ dialog.project-search-dialog > footer {
 }
 .git-batch-actions > button:hover:not(:disabled) {
   background: var(--ui-selected);
+}
+.git-change-pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  flex: none;
+  align-items: center;
+  gap: 0 4px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.git-change-pages > :first-child {
+  flex: 1 0 auto;
+  max-width: 100%;
+  padding-inline: 3px;
+  font-size: 11px;
+  text-wrap: balance;
+}
+.git-change-pages > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.git-change-pages button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
 }
 button.git-extension-view {
   flex: none;
@@ -9664,6 +9701,10 @@ button.git-extension-view:hover {
   min-width: 0;
   padding-inline: 8px;
 }
+.git-change-pages + .git-list-area .git-checkable-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 28px;
+}
 .git-checkable-row .git-file {
   flex: 1;
   min-width: 0;
@@ -9704,7 +9745,8 @@ button.git-extension-view:hover {
   margin-inline-start: auto;
   color: var(--ui-muted);
   font-size: 11px;
-  white-space: nowrap;
+  text-align: end;
+  text-wrap: balance;
 }
 .git-commit-form {
   display: flex;

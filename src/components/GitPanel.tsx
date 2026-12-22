@@ -16,7 +16,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
-import { GitFileViewButtons, GitExtensionGroups } from "./GitFileViews";
+import { GitFileViewButtons, GitExtensionGroups, GitChangeRows } from "./GitFileViews";
 import { useResource, Assist, useOptionalDesk } from "./workbench/Bridge";
 import { sensitivePath } from "../lib/workbench/context";
 import { fileLanguage } from "../lib/file-code";
@@ -123,7 +123,7 @@ function GitPanelContent({
   onOpenFile,
   mac = false,
   onExpandedChange,
-  disabled = false,
+  disabled: panelDisabled = false,
   beforeMutation = (action) => void action(),
   onChanged,
   light = false,
@@ -174,6 +174,14 @@ function GitPanelContent({
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const page = snapshot?.page;
+  const pageIndex = useRef(0);
+  const [paging, setPaging] = useState(false);
+  const disabled = panelDisabled || paging;
+  useEffect(() => {
+    pageIndex.current = 0;
+    setPaging(false);
+  }, [directory]);
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
   const localDrafts = useRef(new Map<string, GitCommitDraft>());
   const drafts = commitDrafts ?? localDrafts.current;
@@ -462,9 +470,9 @@ function GitPanelContent({
     committing ||
     branchBusy;
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const conflicts = scopedChanges.filter(
-    (change) => changeStatus(change, "working").state === "conflict",
-  ).length;
+  const conflicts =
+    page?.conflicts ??
+    scopedChanges.filter((change) => changeStatus(change, "working").state === "conflict").length;
   const commitBlocked = error
     ? localizeMessage(error)
     : snapshot?.merge_in_progress || conflicts
@@ -494,6 +502,13 @@ function GitPanelContent({
   // 工作目录差异在快照成功后再刷新，避免重复读取。
   const diffRefresh = tab === "changes" ? diffRevision : revision;
   const refresh = () => setRevision((value) => value + 1);
+  function switchPage(index: number) {
+    if (!page || changing.current || confirmation || paging) return;
+    closeMenu();
+    pageIndex.current = index;
+    setPaging(true);
+    refresh();
+  }
   function previewReference(reference: GitReference, navigate = true) {
     setPreview(reference);
     if (!navigate) return;
@@ -673,6 +688,8 @@ function GitPanelContent({
     if (comparison) return;
     let disposed = false,
       busy = false;
+    let switching = paging;
+    const previousPage = page?.index ?? 0;
     async function load() {
       if (disposed || busy || changing.current || branchBusy || document.hidden) return;
       busy = true;
@@ -680,19 +697,29 @@ function GitPanelContent({
         const next = await invoke<Snapshot>("git_snapshot", {
           directory,
           ...(changesOnly ? { selectedOnly: true } : {}),
+          ...(pageIndex.current ? { page: pageIndex.current } : {}),
         });
         if (!disposed) {
+          pageIndex.current = next.page?.index ?? 0;
+          if (switching) {
+            setSelection(null);
+            setDiff(null);
+            if (listArea.current) listArea.current.scrollTop = 0;
+          }
           setSnapshot((previous) => (sameGitSnapshot(previous ?? null, next) ? previous : next));
           if (changesOnly && !changing.current) {
             const key = JSON.stringify([directory, next.branch]);
             const saved = drafts.get(key);
             if (saved) {
-              const choices = reconcileGitChoices(saved.choices, next.changes);
+              const choices =
+                switching && saved.choices.size
+                  ? new Map<string, GitCommitChoice>()
+                  : reconcileGitChoices(saved.choices, next.changes);
               if (choices !== saved.choices)
                 setDraft(key, {
                   ...saved,
                   choices,
-                  error: tx("部分 Git 变更已改变，请重新勾选。"),
+                  error: switching ? undefined : tx("部分 Git 变更已改变，请重新勾选。"),
                 });
             }
             const queued = stagedPath.current;
@@ -721,6 +748,7 @@ function GitPanelContent({
         }
       } catch (reason) {
         if (!disposed) {
+          if (switching) pageIndex.current = previousPage;
           const message = gitReadError(reason);
           setError(message);
           if (!message) {
@@ -738,6 +766,10 @@ function GitPanelContent({
         }
       } finally {
         busy = false;
+        if (switching && !disposed) {
+          switching = false;
+          setPaging(false);
+        }
       }
     }
     void load();
@@ -1301,11 +1333,14 @@ function GitPanelContent({
     mode: string,
     group = mode,
   ) {
+    const paged = !!page && tab === "changes" && changesOnly;
+    const selectedPath = selection?.mode === mode ? selection.path : undefined;
     if (groups)
       return (
         <GitExtensionGroups
           groups={groups}
-          selectedPath={selection?.mode === mode ? selection.path : undefined}
+          selectedPath={selectedPath}
+          paged={paged}
           renderFile={(change) => fileRow(change, mode)}
         />
       );
@@ -1342,7 +1377,16 @@ function GitPanelContent({
           {directoryRows(tree, mode, group)}
         </ul>
       );
-    return <div className="git-files">{changes.map((change) => fileRow(change, mode))}</div>;
+    return (
+      <div className="git-files">
+        <GitChangeRows
+          files={changes}
+          paged={paged}
+          selectedPath={selectedPath}
+          renderFile={(change) => fileRow(change, mode)}
+        />
+      </div>
+    );
   }
   function changeSection(
     group: "staged" | "working" | "untracked",
@@ -1803,6 +1847,7 @@ function GitPanelContent({
             <button
               type="button"
               className="git-changes-select-all"
+              title={page ? tx("仅选择本页文件") : undefined}
               disabled={
                 !selectableFiles.size ||
                 disabled ||
@@ -1825,7 +1870,7 @@ function GitPanelContent({
                 editDraft({ choices, error: undefined, result: undefined });
               }}
             >
-              {allFilesSelected ? tx("取消全选") : tx("全选")}
+              {allFilesSelected ? tx("取消全选") : page ? tx("全选本页") : tx("全选")}
             </button>
             <button
               type="button"
@@ -1965,6 +2010,48 @@ function GitPanelContent({
             </h3>
           )}
           <div className="git-content">
+            {tab === "changes" && page && (
+              <div className="git-change-pages" aria-busy={paging}>
+                <span role="status">
+                  {paging
+                    ? tx("正在读取…")
+                    : draft.choices.size
+                      ? tx("翻页会清除勾选")
+                      : tx("共 {p0} 项变更", { p0: page.total.toLocaleString(getUiLanguage()) })}
+                </span>
+                <div>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={tx("上一页")}
+                    title={tx("上一页")}
+                    disabled={!page.index || disabled || mutating || committing || branchBusy}
+                    onClick={() => switchPage(page.index - 1)}
+                  >
+                    <ToolbarIcon name="previous" />
+                  </button>
+                  <span>
+                    {page.index + 1} / {page.count}
+                  </span>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={tx("下一页")}
+                    title={tx("下一页")}
+                    disabled={
+                      page.index + 1 >= page.count ||
+                      disabled ||
+                      mutating ||
+                      committing ||
+                      branchBusy
+                    }
+                    onClick={() => switchPage(page.index + 1)}
+                  >
+                    <ToolbarIcon name="next" />
+                  </button>
+                </div>
+              </div>
+            )}
             <div ref={listArea} className="git-list-area" hidden={commitComparison && !reviewFiles}>
               {reviewFiles && (
                 <>
@@ -1974,7 +2061,7 @@ function GitPanelContent({
               )}
               {tab === "changes" && snapshot && (
                 <>
-                  {snapshot.truncated && (
+                  {snapshot.truncated && !page && (
                     <p className="inspector-message">{tx("仅显示前 2,000 个文件。")}</p>
                   )}
                   {!scopedChanges.length && (

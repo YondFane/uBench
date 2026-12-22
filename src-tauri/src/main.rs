@@ -464,6 +464,7 @@ fn main() {
             workbench::jobs::workbench_cancel,
             workbench::data::workbench_read,
             workbench::data::workbench_save,
+            workbench::data::workbench_remove_with_cleanup,
             workbench::data::workbench_export,
             git::automation::workbench_git,
             api::api_send,
