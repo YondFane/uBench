@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { positionRowMenu, rowMenuHandlers } from "../lib/context-menu";
 import { displayLocalPath } from "../lib/file-target";
 import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -590,11 +591,9 @@ export function GitHistoryDock({
   useLayoutEffect(() => {
     if (!menu || !menuElement.current) return;
     const element = menuElement.current;
-    const rect = element.getBoundingClientRect();
-    element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - rect.width - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - rect.height - 4))}px`;
+    positionRowMenu(element, menu);
     element.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [menu]);
+  }, [menu, disabled]);
   useEffect(() => {
     if (!menu) return;
     const dismiss = () => setMenu(null);
@@ -655,7 +654,7 @@ export function GitHistoryDock({
     });
   }
   function showCommitMenu(commit: GitCommit, button: HTMLButtonElement, x: number, y: number) {
-    if (disabled) return;
+    if (menu && trigger.current === button) return;
     setSelection((previous) =>
       previous.ids.has(commit.id) ? previous : { ids: new Set([commit.id]), anchor: commit.id },
     );
@@ -900,15 +899,16 @@ export function GitHistoryDock({
                   data-in-current-branch={item.in_current_branch}
                   aria-pressed={selection.ids.has(item.id)}
                   aria-haspopup="menu"
-                  title={`${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`}
+                  title={
+                    menu?.commit.id === item.id
+                      ? undefined
+                      : `${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`
+                  }
                   onClick={(event) => {
                     if (!menu && event.button === 0)
                       selectCommit(index, event.shiftKey, event.metaKey || event.ctrlKey);
                   }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    showCommitMenu(item, event.currentTarget, event.clientX, event.clientY);
-                  }}
+                  {...rowMenuHandlers((row, x, y) => showCommitMenu(item, row, x, y))}
                   onKeyDown={(event) => {
                     const toggle = event.metaKey || event.ctrlKey;
                     if (
@@ -936,10 +936,14 @@ export function GitHistoryDock({
                   {labels.has(item.id) && (
                     <span
                       className="git-ref-labels"
-                      title={labels
-                        .get(item.id)
-                        ?.map((ref) => ref.full_name)
-                        .join("\n")}
+                      title={
+                        menu?.commit.id === item.id
+                          ? undefined
+                          : labels
+                              .get(item.id)
+                              ?.map((ref) => ref.full_name)
+                              .join("\n")
+                      }
                     >
                       {labels
                         .get(item.id)
@@ -1144,7 +1148,7 @@ export function GitHistoryDock({
             >
               {tx("查看提交差异")}
             </button>
-            {guardReset && onPick && (
+            {!disabled && guardReset && onPick && (
               <button
                 type="button"
                 role="menuitem"
@@ -1163,7 +1167,7 @@ export function GitHistoryDock({
                 {tx("拣选到当前分支…")}
               </button>
             )}
-            {guardReset && (
+            {!disabled && guardReset && (
               <button
                 type="button"
                 role="menuitem"

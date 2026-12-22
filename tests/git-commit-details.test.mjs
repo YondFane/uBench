@@ -194,6 +194,7 @@ test("Git history shows full messages, metadata and files without stale commit r
       return this.matches(".git-diff-scroll") ? 400 : clientHeight.call(this);
     });
     context.mock.method(window.HTMLElement.prototype, "getBoundingClientRect", function () {
+      if (this.matches(".context-menu")) return new window.DOMRect(0, 0, 220, 84);
       if (this.matches(".git-diff-scroll")) return new window.DOMRect(0, 50, 600, 400);
       if (this.dataset.changeBlock === "0") {
         const viewport = this.closest(".git-diff-scroll");
@@ -291,6 +292,89 @@ test("Git history shows full messages, metadata and files without stale commit r
     assert.equal(document.querySelector(".git-commit-details"), null);
     await act(async () => render("/repo"));
     assert.equal(document.querySelector(".git-commit-details"), null);
+
+    await context.test("branch and history menus stay usable during a guarded merge", async () => {
+      await act(async () => setUiLanguage("en"));
+      comparisonHead = commits[0].id;
+      const comparisons = [];
+      const noop = () => {};
+      const renderDock = (disabled) =>
+        act(async () =>
+          root.render(
+            React.createElement(GitHistoryDock, {
+              directory: "/repo",
+              name: "repo",
+              filesView: "tree",
+              revision: 0,
+              disabled,
+              dock: { expanded: false, toggleExpanded: noop, close: noop },
+              beforeMutation: assert.fail,
+              guardReset: assert.fail,
+              onPick: assert.fail,
+              onBusyChange: noop,
+              onComparison: (request) => comparisons.push(request),
+            }),
+          ),
+        );
+      const mouse = (row, type, button = 2) =>
+        act(async () => {
+          row.dispatchEvent(
+            new window.MouseEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              button,
+              clientX: window.innerWidth - 2,
+              clientY: window.innerHeight - 50,
+            }),
+          );
+        });
+      const labels = () =>
+        Array.from(document.querySelectorAll('[role="menuitem"]'), (item) => item.textContent);
+      const branchRow = () =>
+        document.querySelector('[data-node="refs/heads/topic"] .git-tree-name');
+      const commitRow = () =>
+        document.querySelector(".git-commit:nth-child(2) .git-dock-commit-subject");
+      await renderDock(true);
+      assert.equal(branchRow().closest("button").title, "topic");
+      await mouse(branchRow(), "contextmenu");
+      assert.equal(branchRow().closest("button").title, "");
+      assert.deepEqual(labels(), ["Preview history", "Copy name"]);
+      const popup = document.querySelector(".git-reference-menu");
+      assert.equal(popup.style.top, `${window.innerHeight - 50 - 84}px`);
+      assert.equal(popup.style.left, `${window.innerWidth - 220 - 8}px`);
+      await click(".git-reference-menu button:last-child");
+      assert.equal(copied.at(-1), "topic");
+      assert.equal(branchRow().closest("button").title, "topic");
+      await mouse(commitRow(), "contextmenu");
+      assert.equal(commitRow().closest("button").title, "");
+      assert.deepEqual(labels(), ["View commit diff"]);
+      await click(".context-menu button");
+      assert.equal(comparisons[0].reference, commits[1].id);
+      assert.match(commitRow().closest("button").title, /Empty commit/);
+      await renderDock(false);
+      await mouse(branchRow(), "mousedown", 0);
+      assert.deepEqual(labels(), []);
+      await mouse(branchRow(), "mousedown");
+      assert.ok(labels().includes("Switch to this branch"));
+      const first = document.activeElement;
+      await mouse(branchRow(), "contextmenu");
+      assert.equal(document.activeElement, first);
+      await mouse(commitRow(), "pointerdown");
+      await mouse(commitRow(), "mousedown");
+      assert.ok(labels().includes("View commit diff"));
+      assert.equal(document.querySelectorAll('[role="menu"]').length, 1);
+      assert.ok(document.querySelectorAll('[role="menuitem"]').length > 1);
+      await renderDock(true);
+      assert.deepEqual(labels(), ["View commit diff"]);
+      await mouse(branchRow(), "pointerdown");
+      await mouse(branchRow(), "mousedown");
+      assert.deepEqual(labels(), ["Preview history", "Copy name"]);
+      await renderDock(false);
+      assert.deepEqual(labels(), ["Preview history", "Copy name"]);
+      await mouse(document.body, "pointerdown", 0);
+      assert.deepEqual(labels(), []);
+      comparisonHead = undefined;
+    });
 
     await context.test(
       "the three-column dock combines selected commits into one file tree",

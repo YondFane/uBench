@@ -613,8 +613,34 @@ async function manual(options) {
   check((await book(options)).tasks[0].phase === "passed", "Dismissal approved a task");
   await press("人工确认合入", panel);
   await input(".wb-sheet[open] input", "docs: record changes");
-  await press("确认并合入");
+  // Hold the result of the real merge while the workbench still protects the checkout.
+  // 暂缓返回真实合入结果，检查工作台仍保护工作目录时的菜单。
+  const git = transport.git;
+  let merged = false;
+  let resume;
+  const held = new Promise((resolve) => (resume = resolve));
+  transport.git = async (...args) => {
+    const result = await git(...args);
+    if (args[1].action === "accept") {
+      merged = true;
+      await held;
+    }
+    return result;
+  };
+  try {
+    await press("确认并合入");
+    await wait(() => merged, undefined, 30000);
+    await click(".wb-switch button:first-child");
+    await click(".git-history-launcher");
+    await checkHistoryMenus("during-merge", true);
+  } finally {
+    transport.git = git;
+    resume();
+  }
   await verified();
+  await checkHistoryMenus("after-merge");
+  await click(".git-history-launcher");
+  await ai("tasks");
   await shot("164-manual-merged");
   await start("QA_MANUAL BLOCKED");
   await press("AI 审查", panel);
@@ -2703,23 +2729,49 @@ async function database(options) {
   await wait(() => visible(".database-query-tab").every((e) => !e.innerText.includes("•")));
 }
 
+async function rightClickRow(row) {
+  row.scrollIntoView({ block: "nearest" });
+  await pause();
+  const rect = row.getBoundingClientRect();
+  const x = Math.round(rect.left + Math.min(rect.width / 2, 65));
+  const y = Math.round(rect.top + rect.height / 2);
+  check(row.contains(document.elementFromPoint(x, y)), "Git row is covered");
+  await invoke("qa_right_click", { x, y: y + screen.height - innerHeight });
+}
+async function checkHistoryMenus(name, readOnly = false) {
+  const branch = await wait('.git-history-dock .git-tree-row[aria-current="true"]');
+  await rightClickRow(branch);
+  const actions = await wait(".git-reference-menu");
+  check(actions.innerText.includes(tx("复制名称")), "Cannot copy the branch name");
+  check(actions.innerText.includes(tx("新建分支")) === !readOnly, "Unexpected branch write access");
+  if (readOnly) {
+    await shot("during-merge-branch");
+    await press("预览历史", ".git-reference-menu");
+    await wait(() => !visible(".git-reference-menu").length);
+  }
+  const commit = await wait(".git-history-dock .git-commit");
+  await rightClickRow(commit);
+  const menu = await wait(".context-menu", (e) => e.innerText.includes(tx("查看提交差异")));
+  check(!visible(".git-reference-menu").length, "Two Git menus are open");
+  check(commit.getAttribute("aria-pressed") === "true", "Menu did not select the commit");
+  check(menu.contains(document.activeElement), "Missing commit menu focus");
+  await shot(name);
+  if (readOnly) {
+    check(menu.querySelectorAll("button").length === 1, "Unexpected commit write access");
+    await press("查看提交差异", ".context-menu");
+    await wait(".git-main-diff .git-diff-path", (el) => el.innerText.includes("changes.md"));
+    return;
+  }
+  key(document.activeElement, "Escape");
+  await wait(() => !visible(".context-menu").length && document.activeElement === commit);
+}
 async function branchMenu() {
-  await guide("branches");
+  await click(".git-history-launcher");
+  await checkHistoryMenus("170-commit");
   const inspect = async (ref, present, absent, shotName, keyboard = false) => {
     const row = await wait('.git-history-dock .git-tree-row[data-node="' + ref + '"]');
-    row.scrollIntoView({ block: "nearest" });
-    await pause();
-    const rect = row.getBoundingClientRect();
     if (keyboard) key(row, "F10", { shiftKey: true });
-    else
-      row.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: rect.right - 8,
-          clientY: rect.top + 5,
-        }),
-      );
+    else await rightClickRow(row);
     const menu = await wait(".git-reference-menu");
     const entries = [...menu.children];
     check(

@@ -2619,7 +2619,9 @@ export function App() {
     setGitDockOpen(false);
   }
   function openGitComparison(request: GitComparison) {
-    if (editor.transitioning || editor.pending || gitBusy) return;
+    // A commit diff reads an immutable object even while a task updates the checkout.
+    // 任务更新工作目录时，提交差异仍只读取不可变的 Git 对象。
+    if (request.mode !== "commit" && (editor.transitioning || editor.pending || gitBusy)) return;
     setGitPreview(false);
     if (request.mode === "compare") setRunDockExpanded(false);
     setPanePage("git");

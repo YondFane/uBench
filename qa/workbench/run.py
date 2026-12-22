@@ -73,7 +73,7 @@ def build():
     inject(
         "src-tauri/src/main.rs",
         "            runtime_info,",
-        "            qa_settings, qa_event, qa_resize, qa_finish, runtime_info,",
+        "            qa_settings, qa_event, qa_resize, qa_right_click, qa_finish, runtime_info,",
     )
     # Publication scenarios can only invoke the offline fixture, even if a real gh is installed.
     # 即使已安装真实 gh，发布场景也只能运行离线测试程序。

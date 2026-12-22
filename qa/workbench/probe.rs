@@ -37,6 +37,19 @@ async fn qa_event(message: String, screen: Option<String>) {
 }
 
 #[tauri::command]
+async fn qa_right_click(x: i32, y: i32) {
+    tauri::async_runtime::spawn_blocking(move || {
+        assert!(std::process::Command::new("xdotool")
+            .args(["mousemove", &x.to_string(), &y.to_string(), "click", "3"])
+            .status()
+            .unwrap()
+            .success());
+    })
+    .await
+    .unwrap();
+}
+
+#[tauri::command]
 async fn qa_resize(x: i32, y: i32, dx: i32, dy: i32) {
     tauri::async_runtime::spawn_blocking(move || {
         let mut drag = std::process::Command::new("xdotool");

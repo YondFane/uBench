@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { positionRowMenu, rowMenuHandlers } from "../lib/context-menu";
 import { localizeMessage, tx } from "../lib/i18n";
 import { gitReadError } from "../lib/git-snapshot";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -105,6 +106,7 @@ export function GitBranchTree({
   const [revision, setRevision] = useState(0);
   const [menu, setMenu] = useState<{
     node: ReferenceNode;
+    readOnly: boolean;
     current: string | null;
     currentBranch?: GitReference;
     x: number;
@@ -348,18 +350,28 @@ export function GitBranchTree({
     setMenu(null);
     if (restore) trigger.current?.focus();
   }
+  // Do not replace a preview under the pointer with a checkout after a merge finishes.
+  // 合入结束后，避免鼠标下的预览操作变成切换分支。
+  const readOnly = disabled || busy || !!menu?.readOnly;
+  function showMenu(node: ReferenceNode, row: HTMLButtonElement, x: number, y: number) {
+    if (menu && trigger.current === row) return;
+    trigger.current = row;
+    setFocused(node.id);
+    setMenu({
+      node,
+      readOnly: disabled || busy,
+      current: catalog?.current ?? null,
+      currentBranch: currentReference,
+      x,
+      y,
+    });
+  }
   useLayoutEffect(() => {
-    if (!menu) return;
-    if (disabled || busy) {
-      closeMenu();
-      return;
-    }
-    if (!popup.current) return;
-    const rect = popup.current.getBoundingClientRect();
-    popup.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - rect.width - 8))}px`;
-    popup.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - rect.height - 8))}px`;
+    if (!menu || !popup.current) return;
+    if (readOnly && !menu.readOnly) setMenu({ ...menu, readOnly: true });
+    positionRowMenu(popup.current, menu);
     popup.current.querySelector<HTMLButtonElement>("button")?.focus();
-  }, [menu, disabled, busy]);
+  }, [menu, readOnly]);
   useEffect(() => {
     if (!menu) return;
     const outside = (event: PointerEvent) => {
@@ -588,7 +600,7 @@ export function GitBranchTree({
       }[form.kind]
     : "";
   const actions: { label: string; warning?: boolean; run: () => void }[] = [];
-  if (menu && !disabled && !busy) {
+  if (menu) {
     const target = menu.node.reference;
     if (!target) {
       actions.push({
@@ -598,19 +610,20 @@ export function GitBranchTree({
           closeMenu(true);
         },
       });
-      actions.push({
-        label: tx("刷新分支"),
-        run: () => {
-          closeMenu(true);
-          refreshBranches();
-        },
-      });
-      if (menu.node.remote)
+      if (!readOnly)
+        actions.push({
+          label: tx("刷新分支"),
+          run: () => {
+            closeMenu(true);
+            refreshBranches();
+          },
+        });
+      if (!readOnly && menu.node.remote)
         actions.push({
           label: tx("获取远程分支"),
           run: () => execute("fetch", undefined, { remote: menu.node.remote }),
         });
-    } else {
+    } else if (!readOnly) {
       const local = target.kind === "local";
       const remote =
         target.kind === "remote" &&
@@ -632,14 +645,6 @@ export function GitBranchTree({
         actions.push({
           label: local ? tx("切换到此分支") : tx("切换并跟踪"),
           run: () => execute("switch", target),
-        });
-      if (target.kind === "tag" || target.kind === "head")
-        actions.push({
-          label: tx("预览历史"),
-          run: () => {
-            preview(target);
-            closeMenu(true);
-          },
         });
       if (target.oid)
         actions.push({ label: tx("新建分支"), run: () => openForm("create", target) });
@@ -730,6 +735,16 @@ export function GitBranchTree({
           label: favorites.has(target.full_name) ? tx("取消收藏") : tx("收藏分支"),
           run: () => favorite(target),
         });
+    }
+    if (target) {
+      if ((readOnly && target.oid) || target.kind === "tag" || target.kind === "head")
+        actions.unshift({
+          label: tx("预览历史"),
+          run: () => {
+            preview(target);
+            closeMenu(true);
+          },
+        });
       if (target.kind !== "head")
         actions.push({
           label: tx("复制名称"),
@@ -818,38 +833,20 @@ export function GitBranchTree({
                   }
                   className="git-tree-row"
                   style={{ paddingLeft: 8 + (node.level - 1) * 14 }}
-                  title={title}
+                  title={menu?.node.id === node.id ? undefined : title}
                   onFocus={() => setFocused(node.id)}
                   onClick={(event) => {
                     if (menu || event.button !== 0) return;
                     if (item) preview(item);
                     else toggle(node);
                   }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    trigger.current = event.currentTarget;
-                    setFocused(node.id);
-                    setMenu({
-                      node,
-                      current: catalog?.current ?? null,
-                      currentBranch: currentReference,
-                      x: event.clientX,
-                      y: event.clientY,
-                    });
-                  }}
+                  {...rowMenuHandlers((row, x, y) => showMenu(node, row, x, y))}
                   onKeyDown={(event) => {
                     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
                       event.preventDefault();
                       event.stopPropagation();
-                      trigger.current = event.currentTarget;
                       const rect = event.currentTarget.getBoundingClientRect();
-                      setMenu({
-                        node,
-                        current: catalog?.current ?? null,
-                        currentBranch: currentReference,
-                        x: rect.left,
-                        y: rect.bottom,
-                      });
+                      showMenu(node, event.currentTarget, rect.left, rect.bottom);
                       return;
                     }
                     if (

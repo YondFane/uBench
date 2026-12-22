@@ -2367,6 +2367,10 @@ Right-click a tree row or focus it and press Shift+F10. The menu lists only avai
 omits the branch name heading. Hover over the row to see the full name or choose **Copy name** from
 the menu.
 
+While a task merges or the editor saves changes before a Git operation, you can still copy a branch
+name and preview the history of a fetched branch. Reopen the menu after the operation finishes to
+switch branches or make other changes.
+
 The current branch menu hides switching to itself, comparing or merging it with itself, and
 deletion. If a local branch has the same name as a remote branch but does not track it, the remote
 branch menu hides **Switch and track**.
@@ -2570,10 +2574,15 @@ directory** instead.
 
 An isolated Linux desktop with a temporary repository and a local bare remote verified menus for the
 current branch, another local branch and a remote branch in Chinese dark and English light themes.
-Checks covered the absence of headings and unavailable actions, Shift+F10 and focus return on
-Escape. Component tests also covered branches checked out in another Worktree, unfetched remote
-branches, missing upstreams, repositories without remotes and merges in progress. Native Windows and
-macOS checks of these menus are pending.
+Checks used right-click and Shift+F10 and covered hidden headings and unavailable actions, as well
+as focus return on Escape. With a simulated agent and a real local Git merge, delaying the merge
+response verified that branch previews and commit diffs stayed available while write actions were
+hidden. Reopening the menu after the merge restored write actions.
+
+Linux Chromium tests with simulated Git responses verified right-clicks on branches and commits with
+and without a `contextmenu` event, both during a write and when idle. Component tests also covered
+branches checked out in another Worktree, unfetched remote branches, missing upstreams, repositories
+without remotes and merges in progress. Native Windows and macOS checks of these menus are pending.
 
 An isolated Linux desktop with a real repository verified preview without switching, both comparison
 modes, swapping sides, reviewing a unique commit and returning to the comparison. The preview and
@@ -2846,8 +2855,9 @@ The combined view merges repeated edits and consecutive renames. A file disappea
 changes restore its original state. The view includes only files touched by the selected commits.
 
 To open the commit comparison, right-click the commit or press Shift+F10 and choose **View commit
-diff**. For a branch, use **Compare with current branch** or **Compare with working directory** in
-the branch menu.
+diff**. This works even while a task is merging. Cherry-pick and reset stay hidden until the
+operation finishes. For a branch, use **Compare with current branch** or **Compare with working
+directory** in the branch menu.
 
 Right-click a changed file in **Commit details** or press Shift+F10 for **Open file**, **Copy file
 name**, and **Copy file path**. **Open file** opens the working copy in the editor. The path command
