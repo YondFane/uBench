@@ -535,8 +535,9 @@ the file yourself.
 - The same environment covered starting saved plans, revising in the same checkout, inspecting
   diffs, AI-assisted merging and completing analysis without file changes. A simulated text conflict
   retained both changes and both parents of the merge commit. Git tests covered changed revisions
-  and local document diffs over 80 KiB. Live model decisions and this flow on Windows and macOS
-  remain unverified.
+  and local document diffs over 80 KiB. Linux tests with Git line ending conversion enabled and
+  disabled confirmed that merging preserved the contents of a 3,500-line document. Live model
+  decisions and desktop interaction on Windows and macOS remain unverified.
 - An isolated Linux x64 Tauri window opened all 20 development and 8 AI pages. Checks covered the
   guide, shortcuts, mode changes, drafts and selections. Additional checks covered both languages,
   light and dark themes and title bar layout down to 640 × 420.

@@ -797,7 +797,9 @@ mod tests {
         fs::write(&file, &document).unwrap();
         assert!(apply().unwrap().integration.unwrap().included);
         assert_eq!(
-            fs::read_to_string(Path::new(&f.dir).join("analysis.md")).unwrap(),
+            fs::read_to_string(Path::new(&f.dir).join("analysis.md"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             document
         );
     }
