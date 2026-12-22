@@ -20,6 +20,7 @@ export interface GitSnapshot {
   references: string[];
   changes: GitChange[];
   truncated: boolean;
+  page?: { index: number; count: number; total: number; conflicts: number };
 }
 
 export function gitFilePath(directory: string, root: string, path: string): string | null {
@@ -49,6 +50,10 @@ export function sameGitSnapshot(previous: GitSnapshot | null, next: GitSnapshot)
     previous.head !== next.head ||
     previous.merge_in_progress !== next.merge_in_progress ||
     previous.truncated !== next.truncated ||
+    previous.page?.index !== next.page?.index ||
+    previous.page?.total !== next.page?.total ||
+    previous.page?.count !== next.page?.count ||
+    previous.page?.conflicts !== next.page?.conflicts ||
     JSON.stringify(previous.stats) !== JSON.stringify(next.stats) ||
     previous.references.length !== next.references.length
   ) {

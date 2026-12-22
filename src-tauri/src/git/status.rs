@@ -1,0 +1,169 @@
+use super::{git_command, run_reading, Change, LIMIT};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::io::{BufRead, BufReader, Read};
+
+pub(super) const PAGE_SIZE: usize = 2_000;
+
+#[derive(Serialize)]
+pub(super) struct Page {
+    pub index: usize,
+    pub count: usize,
+    pub total: usize,
+    pub conflicts: usize,
+}
+
+pub(super) enum StatusScope {
+    Page(usize),
+    Paths(HashSet<String>),
+}
+
+#[derive(Default)]
+pub(super) struct WorkingChanges {
+    pub changes: Vec<Change>,
+    pub page: Option<Page>,
+    pub conflicts: usize,
+}
+
+fn field<'a>(input: &mut impl BufRead, buffer: &'a mut Vec<u8>) -> Result<Option<&'a str>, String> {
+    buffer.clear();
+    let size = input
+        .take((LIMIT + 1) as u64)
+        .read_until(0, buffer)
+        .map_err(|error| error.to_string())?;
+    if size == 0 {
+        return Ok(None);
+    }
+    if buffer.pop() != Some(0) || buffer.is_empty() {
+        return Err("Git 状态格式无效。".into());
+    }
+    std::str::from_utf8(buffer)
+        .map(Some)
+        .map_err(|_| "Git 路径包含无法显示的字符。".into())
+}
+
+fn parse(mut input: impl BufRead, scope: StatusScope) -> Result<WorkingChanges, String> {
+    let mut result = WorkingChanges::default();
+    let mut record = Vec::new();
+    let mut source = Vec::new();
+    let mut total: usize = 0;
+    while let Some(entry) = field(&mut input, &mut record)? {
+        let bytes = entry.as_bytes();
+        if bytes.len() < 4 || !bytes[..2].is_ascii() || bytes[2] != b' ' {
+            return Err("Git 状态格式无效。".into());
+        }
+        let (index, working, path) = (&entry[..1], &entry[1..2], &entry[3..]);
+        let original = if matches!(index, "R" | "C") || matches!(working, "R" | "C") {
+            Some(field(&mut input, &mut source)?.ok_or("重命名路径缺失。")?)
+        } else {
+            None
+        };
+        // Always check conflicts across the entire repository before filtering commit paths.
+        // 过滤提交路径前，始终检查整个仓库的冲突。
+        if index == "U" || working == "U" || matches!(&entry[..2], "AA" | "DD") {
+            result.conflicts += 1;
+        }
+        let keep = match &scope {
+            StatusScope::Page(requested) => {
+                // Keep the last available page if a refresh removes the requested page.
+                // 刷新后请求页消失时，保留最后一个可用页。
+                let current = total / PAGE_SIZE;
+                if current <= *requested && total.is_multiple_of(PAGE_SIZE) {
+                    result.changes.clear();
+                }
+                current <= *requested
+            }
+            StatusScope::Paths(paths) => paths.contains(path),
+        };
+        if keep {
+            result.changes.push(Change {
+                path: path.into(),
+                original: original.map(str::to_owned),
+                index: index.into(),
+                working: working.into(),
+            });
+        }
+        total += 1;
+    }
+    if let StatusScope::Page(requested) = scope {
+        let count = total.div_ceil(PAGE_SIZE);
+        if count > 1 {
+            result.page = Some(Page {
+                index: requested.min(count - 1),
+                count,
+                total,
+                conflicts: result.conflicts,
+            });
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn status(bytes: &[u8]) -> Result<Vec<Change>, String> {
+    let result = parse(bytes, StatusScope::Page(0))?;
+    if result.page.is_some() {
+        return Err(super::conflict::LIMIT_MESSAGE.into());
+    }
+    Ok(result.changes)
+}
+
+pub(super) fn working_changes(
+    directory: &str,
+    selected_only: bool,
+    scope: StatusScope,
+) -> Result<WorkingChanges, String> {
+    let mut args = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
+    if selected_only {
+        args.extend(["--", "."]);
+    }
+    run_reading(git_command(directory, &args), None, move |stdout| {
+        parse(BufReader::new(stdout), scope)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_count_rename_pairs_once_even_across_buffer_boundaries() {
+        let mut data = " M a\0".repeat(PAGE_SIZE - 1);
+        data.push_str("R  中文\n新路径\0old\nname\0");
+        let exact = parse(data.as_bytes(), StatusScope::Page(0)).unwrap();
+        assert!(exact.page.is_none());
+        assert_eq!(exact.changes.len(), PAGE_SIZE);
+        data.push_str(" C copied\0中文\n新路径\0DD gone\0");
+        let read = |index| {
+            parse(
+                BufReader::with_capacity(2, data.as_bytes()),
+                StatusScope::Page(index),
+            )
+            .unwrap()
+        };
+        let first = read(0);
+        assert_eq!(first.conflicts, 1);
+        let renamed = first.changes.last().unwrap();
+        assert_eq!(renamed.path, "中文\n新路径");
+        assert_eq!(renamed.original.as_deref(), Some("old\nname"));
+        let last = read(1);
+        assert_eq!(last.page.unwrap().total, PAGE_SIZE + 2);
+        assert_eq!(last.changes.len(), 2);
+        assert_eq!(last.changes[0].original.as_deref(), Some("中文\n新路径"));
+        assert_eq!(last.changes[1].path, "gone");
+    }
+
+    #[test]
+    fn rejected_records_and_conflicts_are_not_hidden_by_path_selection() {
+        let selected = || StatusScope::Paths(["keep".to_owned()].into());
+        let filtered = parse(&b" M keep\0AA other\0UU conflict\0"[..], selected()).unwrap();
+        assert_eq!(filtered.conflicts, 2);
+        assert_eq!(filtered.changes.len(), 1);
+        for tail in ["R  new\0", "?? bad", "?? \0", "中 path\0", "??xname\0"] {
+            let data = format!(" M keep\0{tail}");
+            assert!(parse(data.as_bytes(), selected()).is_err());
+        }
+        assert!(parse(&b"?? \xff\0"[..], selected()).is_err());
+        let too_long = format!("?? {}\0", "x".repeat(LIMIT));
+        assert!(parse(too_long.as_bytes(), selected()).is_err());
+    }
+}

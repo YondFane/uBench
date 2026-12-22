@@ -157,6 +157,7 @@ async function main(options) {
       services,
       runner,
       extensions,
+      large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
       mcp_http: httpTool,
@@ -1552,6 +1553,75 @@ async function hosting(options) {
   check(preview.value.includes("order missing"), "Missing original response");
   await guide("hosting");
   await wait(".hosting-head select", (el) => el.value === "gitlab");
+}
+
+async function largeChanges() {
+  await guide("git");
+  const pages = ".git-change-pages";
+  const page = (index) =>
+    wait(
+      pages,
+      (el) => el.getAttribute("aria-busy") === "false" && el.innerText.includes(index + " / 2"),
+    );
+  const count = () => document.querySelectorAll(".git-commit-checkbox:checked").length;
+  const checkWidths = () => {
+    for (const selector of [
+      pages,
+      ".git-panel .inspector-header",
+      ".git-batch-actions",
+      ".git-commit-toggle",
+    ]) {
+      const node = document.querySelector(selector);
+      check(node.scrollWidth <= node.clientWidth + 1, "Overflow in " + selector);
+    }
+    check(document.querySelector(pages).clientHeight <= 60, "Excessive pager wrapping");
+  };
+  const first = await page(1);
+  check(first.innerText.includes("2,004"), "Incomplete status");
+  checkWidths();
+  check(first.querySelector("button").disabled, "Unexpected previous page");
+  await shot("160-large-changes");
+  const list = document.querySelector(".git-panel .git-list-area");
+  check(list.querySelectorAll(".git-file").length < 500, "Mounted the entire page");
+  await click(".git-changes-select-all");
+  await wait(".git-commit-count", (element) => element.innerText.includes("2000"));
+  for (const position of [0.5, 1]) {
+    list.scrollTop = list.scrollHeight * position;
+    await wait(() => {
+      const bounds = list.getBoundingClientRect();
+      return [...list.querySelectorAll(".git-checkable-row")].find((row) => {
+        const rect = row.getBoundingClientRect();
+        return (
+          rect.top >= bounds.top &&
+          rect.bottom <= bounds.bottom &&
+          row.querySelector("input").checked
+        );
+      });
+    });
+  }
+  list.scrollTop = 0;
+  await click(".git-changes-select-all");
+  await click(".git-commit-checkbox");
+  check(count() === 1, "First page not selected");
+  await click(pages + " button:last-child");
+  const last = await page(2);
+  check(last.querySelector("button:last-child").disabled, "Unexpected next page");
+  check(count() === 0, "Selection leaked from the first page");
+  await click(".git-changes-select-all");
+  check(count() === 4, "Selection not limited to current page");
+  await click(".git-changes-refresh");
+  await pause(900);
+  await page(2);
+  check(count() === 4, "Refresh lost page selection");
+  await click('.git-file[data-path="订单.sql"]');
+  await wait(".git-side-diff", (el) => el.innerText.includes("orders"));
+  checkWidths();
+  await shot("161-last-page");
+  const start = performance.now();
+  await click(pages + " button:first-of-type");
+  await page(1);
+  await record({ pageReturnMs: Math.round(performance.now() - start) });
+  check(!count() && !visible(".git-side-diff").length, "Stale state after paging");
 }
 
 async function extensions() {

@@ -15,6 +15,8 @@ pub(crate) mod review;
 pub(crate) mod rewrite;
 pub(crate) mod selection;
 pub(crate) mod source;
+mod status;
+use status::{status, working_changes, StatusScope};
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     run_command(git_command(directory, arguments))
@@ -61,34 +63,49 @@ pub(crate) fn run_command(command: Command) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn run_command_with_input(
-    mut command: Command,
+    command: Command,
     input: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, String> {
+    run_reading(command, input, |stream| {
+        capture(stream).map_err(|e| e.to_string())
+    })
+}
+
+fn capture(mut stream: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    stream
+        .by_ref()
+        .take((LIMIT + 1) as u64)
+        .read_to_end(&mut output)?;
+    std::io::copy(&mut stream, &mut std::io::sink())?;
+    Ok(output)
+}
+
+fn run_reading<T: Send + 'static>(
+    mut command: Command,
+    input: Option<Vec<u8>>,
+    read: impl FnOnce(&mut std::process::ChildStdout) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
     let mut child = command
         .spawn()
         .map_err(|error| format!("无法运行本地工具：{error}"))?;
-    fn capture(mut stream: impl Read) -> std::io::Result<Vec<u8>> {
-        let mut output = Vec::new();
-        let mut bytes = [0; 8192];
-        loop {
-            let count = stream.read(&mut bytes)?;
-            if count == 0 {
-                break;
-            }
-            let remaining = (LIMIT + 1).saturating_sub(output.len());
-            output.extend_from_slice(&bytes[..count.min(remaining)]);
-        }
-        Ok(output)
-    }
-    let stdout = child.stdout.take().ok_or("无法读取命令输出。")?;
+    let mut stdout = child.stdout.take().ok_or("无法读取命令输出。")?;
     let stderr = child.stderr.take().ok_or("无法读取命令错误。")?;
     let input = input
         .zip(child.stdin.take())
         .map(|(bytes, mut stdin)| std::thread::spawn(move || stdin.write_all(&bytes)));
-    let output = std::thread::spawn(move || capture(stdout));
+    let output = std::thread::spawn(move || {
+        let result = read(&mut stdout);
+        if result.is_err() {
+            // Drain the pipe so a parse error cannot block Git or turn into a broken pipe.
+            // 排空管道，避免解析失败阻塞 Git 或引发管道断开错误。
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        }
+        result
+    });
     let errors = std::thread::spawn(move || capture(stderr));
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
@@ -105,10 +122,7 @@ pub(crate) fn run_command_with_input(
             }
         }
     };
-    let output = output
-        .join()
-        .map_err(|_| "命令输出线程退出。")?
-        .map_err(|error| error.to_string())?;
+    let output = output.join().map_err(|_| "命令输出线程退出。")?;
     let errors = errors
         .join()
         .map_err(|_| "命令错误线程退出。")?
@@ -122,7 +136,7 @@ pub(crate) fn run_command_with_input(
             .map_err(|_| "命令输入线程退出。")?
             .map_err(|error| error.to_string())?;
     }
-    Ok(output)
+    output
 }
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
@@ -152,31 +166,6 @@ pub struct Change {
     index: String,
     working: String,
 }
-fn status(bytes: &[u8]) -> Result<Vec<Change>, String> {
-    let raw = std::str::from_utf8(bytes).map_err(|_| "Git 路径包含无法显示的字符。")?;
-    let mut fields = raw.split('\0').filter(|field| !field.is_empty());
-    let mut changes = vec![];
-    while let Some(field) = fields.next() {
-        if field.len() < 4 || !field.is_char_boundary(3) {
-            return Err("Git 状态格式无效。".into());
-        }
-        let index = field[..1].to_string();
-        let working = field[1..2].to_string();
-        let original =
-            if ["R", "C"].contains(&index.as_str()) || ["R", "C"].contains(&working.as_str()) {
-                Some(fields.next().ok_or("重命名路径缺失。")?.to_string())
-            } else {
-                None
-            };
-        changes.push(Change {
-            path: field[3..].into(),
-            original,
-            index,
-            working,
-        });
-    }
-    Ok(changes)
-}
 #[derive(Serialize)]
 pub struct Snapshot {
     root: String,
@@ -187,23 +176,8 @@ pub struct Snapshot {
     stats: Option<review::WorkingStats>,
     changes: Vec<Change>,
     truncated: bool,
-}
-fn read_working_changes(directory: &str, selected_only: bool) -> Result<Vec<Change>, String> {
-    let mut arguments = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
-    if selected_only {
-        arguments.extend(["--", "."]);
-    }
-    let raw = run(directory, &arguments)?;
-    if raw.len() > LIMIT {
-        return Err("变更列表过大，请在终端中查看 git status。".into());
-    }
-    status(&raw)
-}
-fn working_changes(directory: &str, selected_only: bool) -> Result<(Vec<Change>, bool), String> {
-    let mut changes = read_working_changes(directory, selected_only)?;
-    let truncated = changes.len() > 2000;
-    changes.truncate(2000);
-    Ok((changes, truncated))
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<status::Page>,
 }
 #[derive(Serialize)]
 pub struct FileStatus {
@@ -228,21 +202,27 @@ fn file_status(directory: &str) -> Result<Option<FileStatus>, String> {
         return Ok(None);
     }
     let root = root(directory)?;
-    let (changes, truncated) = working_changes(directory, true)?;
+    let result = working_changes(directory, true, StatusScope::Page(0))?;
     Ok(Some(FileStatus {
         root,
-        changes,
-        truncated,
+        changes: result.changes,
+        truncated: result.page.is_some(),
     }))
 }
 fn snapshot(directory: &str) -> Result<Snapshot, String> {
     snapshot_in(directory, false)
 }
 fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String> {
+    snapshot_page(directory, selected_only, 0)
+}
+fn snapshot_page(directory: &str, selected_only: bool, page: usize) -> Result<Snapshot, String> {
     let root = root(directory)?;
     let branch = text(run(&root, &["branch", "--show-current"])?);
-    let (changes, truncated) =
-        working_changes(if selected_only { directory } else { &root }, selected_only)?;
+    let result = working_changes(
+        if selected_only { directory } else { &root },
+        selected_only,
+        StatusScope::Page(page),
+    )?;
     let references = text(run(
         &root,
         &[
@@ -271,8 +251,9 @@ fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String>
         },
         references,
         stats: None,
-        changes,
-        truncated,
+        changes: result.changes,
+        truncated: result.page.is_some(),
+        page: result.page,
     })
 }
 #[derive(Serialize)]
@@ -294,7 +275,12 @@ fn diff_patch(
     let root = root(directory)?;
     let bytes = match mode {
         "working" | "staged" => {
-            let changes = snapshot(&root)?.changes;
+            let changes = working_changes(
+                &root,
+                false,
+                StatusScope::Paths(HashSet::from([path.to_owned()])),
+            )?
+            .changes;
             let change = changes
                 .iter()
                 .find(|change| change.path == path)
@@ -672,7 +658,7 @@ fn validate_rollback_modes(
 fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> Result<(), String> {
     let stale = "文件状态已改变，请刷新后重试。";
     let head_changed = "当前提交已改变，请刷新后重试。";
-    if expected.is_empty() || expected.len() > 2000 {
+    if expected.is_empty() || expected.len() > status::PAGE_SIZE {
         return Err(stale.into());
     }
     let selected = Path::new(directory)
@@ -685,7 +671,11 @@ fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> R
     if revision(&repository, "HEAD").ok().as_deref() != head {
         return Err(head_changed.into());
     }
-    let changes = read_working_changes(&repository, false)?;
+    let requested = expected
+        .iter()
+        .flat_map(|change| std::iter::once(change.path.clone()).chain(change.original.clone()))
+        .collect();
+    let changes = working_changes(&repository, false, StatusScope::Paths(requested))?.changes;
     let mut current = HashMap::new();
     for change in &changes {
         current.entry(change.path.as_str()).or_insert(change);
@@ -1095,9 +1085,14 @@ pub async fn git_file_status(directory: String) -> Result<Option<FileStatus>, St
 pub async fn git_snapshot(
     directory: String,
     selected_only: Option<bool>,
+    page: Option<usize>,
 ) -> Result<Snapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut snapshot = snapshot_in(&directory, selected_only.unwrap_or_default())?;
+        let mut snapshot = snapshot_page(
+            &directory,
+            selected_only.unwrap_or_default(),
+            page.unwrap_or_default(),
+        )?;
         if selected_only == Some(true) && !snapshot.truncated && !snapshot.changes.is_empty() {
             snapshot.stats = Some(review::working_stats(&directory, &snapshot.changes));
         }

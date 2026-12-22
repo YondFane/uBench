@@ -2089,9 +2089,9 @@ The file tree and sidebar Git changes share a pending read for the same director
 change, the tree waits for an older sidebar read to finish and requests fresh status. The sidebar
 scans the selected project or Worktree first.
 
-Only the first 2,000 selected-root Git changes are marked. A notice identifies truncated results.
-Read failures clear stale colors and show an error while leaving the file list usable. Git change
-colors apply to the local Git file tree.
+The tree marks the first 2,000 changes under the selected root. If there are more, use the page
+controls in **Git → Changes** to browse them. Read failures clear stale colors and show an error
+while leaving the file list usable. Git change colors apply to the local Git file tree.
 
 #### Validation and limits
 
@@ -2165,9 +2165,9 @@ In Git → Changes, right-click a file in Staged or Working directory (or focus 
 Shift+F10), choose Roll back file, review the path and confirm. This restores both the file's staged
 and working changes to HEAD.
 
-- **Select All** checks every selectable file, including collapsed groups. For a file with two
-  versions, it keeps your choice or defaults to the staged version. **Deselect all** clears the
-  selection.
+- **Select All** checks every selectable file, including collapsed groups. When the list spans
+  several pages, **Select page** checks only the current page. For a file with two versions, it
+  keeps your choice or defaults to the staged version. **Deselect all** clears the selection.
 - To roll back several files, check them under **Changes** and choose **Roll back selected** in the
   header. Review the file list and choose **Confirm rollback**. The action uses the same rollback
   rules for each checked file and keeps unchecked files and the commit message draft.
@@ -2611,7 +2611,17 @@ and unstaged edits appears in both groups, using each group's own status.
 Staged, Changes and Untracked files have separate trees and loaded-file counts. Folders appear
 before files at each level and show their changed-file count with a neutral name and icon. Folders
 start collapsed; the selected file's ancestors expand when entering tree view or navigating to it.
-Counts use only loaded entries, retaining the existing 2,000-change snapshot limit and its notice.
+Group and folder counts apply to the current page.
+
+When the selected folder has more than 2,000 changes, use **Previous page** and **Next page** above
+the list. Each page holds up to 2,000 changes, even when the full Git status output exceeds 2 MiB. A
+rename counts as one change. In large lists and extension groups, rows load as you scroll. **Select
+page** includes files outside the visible area.
+
+Switching pages clears the file selection and closes the open diff. It keeps the commit message.
+Refresh keeps valid selections and returns to the last available page if the current page
+disappears. Commit and rollback use only checked files. Conflicts elsewhere in the repository still
+block commits.
 
 In all three views, left-click to review a diff, middle-click to open an editor tab or right-click
 for file actions. In the tree, use Enter, Space or the arrow keys to expand folders. Up, Down, Home
@@ -2619,6 +2629,14 @@ and End move focus. Previous and next file follow the current view's order and e
 destination folder or extension group. The panel reports any error saving your view preference.
 
 #### Changes-view validation
+
+An isolated Linux x64 desktop with 2,004 changes verified paging, refresh and the diff of a SQL file
+with a Chinese name on the last page. In both languages, selecting the first page checked all 2,000
+files, including rows that appeared only after scrolling to the middle and bottom.
+
+A backend test with 14,002 changes verified diff, commit and rollback on page eight and preserved
+the other 14,000 staged files. Both fixtures produced more than 2 MiB of Git status output. Native
+Windows and macOS checks for paging are pending.
 
 An isolated Linux x64 Tauri window in both languages and light and dark themes verified initial
 grouping by extension, counts, collapsing a group and files without an extension. SQL, CSS and TSX
@@ -2633,10 +2651,9 @@ Linux x86_64, Debian 13, runs the isolated Tauri app `sh.uterm.desktop.qa.gitcha
 temporary Git repository. Real-window checks cover all six colors in dark and light themes,
 Chinese/English controls, different staged/working statuses for the same file, same-name files,
 hidden/Chinese directories, rename/conflict/deletion, three mouse buttons, keyboard folders,
-retained diffs, cross-group tree navigation and a 640px window. A 2,100-file fixture verifies the
-actual 2,000-entry limit and loaded group/folder counts. A distinct relaunched app process restores
-tree view; eight original window captures are retained locally. This does not establish macOS or
-Windows runtime acceptance.
+retained diffs, cross-group tree navigation and a 640px window. A distinct relaunched app process
+restores tree view; eight original window captures are retained locally. This does not establish
+macOS or Windows runtime acceptance.
 
 Focused model/component checks also cover 2,000 leaves, list/tree order, identity, selection,
 remount restoration, failed preference writes and narrow layout bounds. The frontend suite passes
@@ -2777,7 +2794,7 @@ and 760 px light views retain the history, file list and diff together. Pointer 
 resizing, expanding, restoring and closing the dock are also checked. A separate fixture verifies
 dragging both column dividers, opening a renamed file’s diff from the selected commit, and resizing
 the columns with the keyboard at 760 px. A backend regression verifies that project scoping takes
-effect before the 2,000-entry limit. Native macOS and Windows checks of this layout remain pending.
+effect before paging. Native macOS and Windows checks of this layout remain pending.
 
 The dock component check verifies the header and tooltip with simulated Windows drive and UNC paths.
 Git history requests retain the original path. File menu tests in **Commit details** use a simulated

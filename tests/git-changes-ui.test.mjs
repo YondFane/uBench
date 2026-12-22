@@ -29,8 +29,22 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
   ];
   const calls = [],
     opened = [];
+  let pageError = false;
+  let pageTotal = 2002;
   mockIPC((command, args) => {
     calls.push({ command, args });
+    if (command === "git_snapshot" && args.directory === "/pages") {
+      if (pageError) throw Error("status failed");
+      const index = pageTotal > 2000 ? (args.page ?? 0) : 0;
+      return {
+        root: "/pages",
+        branch: "release",
+        references: [],
+        changes: index ? [rows[1], rows[3]] : [rows[0]],
+        truncated: pageTotal > 2000,
+        page: pageTotal > 2000 ? { index, count: 2, total: pageTotal, conflicts: 0 } : undefined,
+      };
+    }
     if (command === "git_snapshot")
       return {
         root: "/repo",
@@ -246,6 +260,40 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
       [...document.querySelectorAll(".git-file")].map((item) => item.dataset.path),
       ["a/main.py", "a/main.py"],
     );
+    await render("paged", "/pages", true);
+    const pages = () => document.querySelector(".git-change-pages");
+    const previousPage = () => pages().querySelector('[aria-label="Previous page"]');
+    const nextPage = () => pages().querySelector('[aria-label="Next page"]');
+    const checked = () => document.querySelectorAll(".git-commit-checkbox:checked").length;
+    const refresh = () => click(document.querySelector(".git-changes-refresh"));
+    assert.match(pages().textContent, /2,002 changes/);
+    assert.equal(previousPage().disabled, true);
+    pageTotal = 2003;
+    await refresh();
+    assert.match(pages().textContent, /2,003 changes/);
+    await click(document.querySelector(".git-changes-select-all"));
+    assert.equal(checked(), 1);
+    pageError = true;
+    await click(nextPage());
+    assert.match(document.querySelector('[role="alert"]').textContent, /status failed/);
+    assert.equal(checked(), 1);
+    pageError = false;
+    await refresh();
+    assert.equal(previousPage().disabled, true);
+    await click(nextPage());
+    assert.equal(checked(), 0);
+    assert.equal(nextPage().disabled, true);
+    assert.ok(row("working", ".hidden/中文.txt"));
+    await click(document.querySelector(".git-changes-select-all"));
+    assert.equal(checked(), 2);
+    await refresh();
+    assert.equal(checked(), 2);
+    pageTotal = 1;
+    await refresh();
+    assert.equal(pages(), null);
+    assert.equal(checked(), 0);
+    await refresh();
+    assert.equal(calls.findLast((call) => call.command === "git_snapshot").args.page, undefined);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

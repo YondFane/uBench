@@ -1299,8 +1299,8 @@ export const messages: Record<string, string> = {
   "包含 Git 变更：{status}": "Contains Git changes: {status}",
   "Git 状态：{status}": "Git status: {status}",
   "无法读取 Git 文件状态：{p0}": "Could not read Git file status: {p0}",
-  "仅标记前 2,000 项 Git 变更，更多变更请在终端中查看。":
-    "Only the first 2,000 Git changes are marked. Use the terminal to view all changes.",
+  "仅标记前 2,000 项 Git 变更，可在 Git 面板翻页查看全部。":
+    "Only the first 2,000 Git changes are marked. Browse all pages in the Git panel.",
   "正在读取…": "Loading…",
   "目录层级过深。": "Directory nesting is too deep.",
   "此目录没有可显示的文件。": "No files to display in this directory.",
@@ -1443,6 +1443,10 @@ export const messages: Record<string, string> = {
   隐藏历史提交图: "Hide commit graph",
   显示历史提交图: "Show commit graph",
   "仅显示前 2,000 个文件。": "Only the first 2,000 files are shown.",
+  仅选择本页文件: "Select files on this page only",
+  全选本页: "Select page",
+  翻页会清除勾选: "Paging clears selection",
+  "共 {p0} 项变更": "{p0} changes",
   "没有未提交的变更。": "No uncommitted changes.",
   已暂存: "Staged",
   对比分支: "Compare branch",

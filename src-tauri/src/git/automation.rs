@@ -13,7 +13,7 @@ use crate::workbench::jobs::Jobs;
 const STALE: &str = "任务目录或分支已改变。请刷新后重新检查。";
 const DIRTY: &str = "工作目录存在未提交的变更，请先创建检查点或在 Git 中处理。";
 const INVALID: &str = "任务工作目录已失效，无法执行此操作。";
-const TOO_LARGE: &str = "变更超出任务审查范围。请在 Git 面板中逐项处理。";
+pub(super) const TOO_LARGE: &str = "变更超出任务审查范围。请在 Git 面板中逐项处理。";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
