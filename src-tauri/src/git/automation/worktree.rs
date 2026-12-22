@@ -55,7 +55,7 @@ fn exists(path: &Path) -> Result<bool> {
     }
 }
 
-fn check_tree(folder: &Path, dir: &str, tree: &Checkout, bound: bool) -> Result<()> {
+pub(super) fn check_tree(folder: &Path, dir: &str, tree: &Checkout, bound: bool) -> Result<()> {
     let path = &tree.path;
     if !exists(&Path::new(path).join(".git"))? {
         return Err(PARTIAL.into());

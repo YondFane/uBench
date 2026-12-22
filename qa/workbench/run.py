@@ -540,6 +540,7 @@ def run(args):
                     "smart",
                     "checkout",
                     "diagnostics",
+                    "deletion",
                     "integration",
                     "relaunch",
                     "conflicts",
@@ -646,6 +647,14 @@ def run(args):
     if not log.exists() or json.loads(log.read_text().splitlines()[-1]).get("result") != "passed":
         raise RuntimeError("Desktop scenario failed")
     project_root = Path(settings["projects"][0])
+    if args.suite == "deletion":
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        removed = next(event for event in events if "removed" in event)
+        kept = next(event for event in events if "retained" in event)
+        branches = subprocess.check_output(["git", "branch", "--format=%(refname:short)"], cwd=project_root, text=True).splitlines()
+        assert not Path(removed["removed"]).exists() and removed["branch"] not in branches
+        assert Path(kept["retained"], "codex.ts").is_file() and kept["branch"] in branches
+        assert "release" in branches
     if args.suite == "opencode":
         assert not (project_root / "ubench-qa-local.txt").exists()
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""

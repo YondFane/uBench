@@ -146,7 +146,7 @@ test("execution uses the reviewed prompt only, refreshes its snapshot and requir
   assert.equal(task.target, "release");
   assert.equal(jobs[0].task, id);
   assert.equal(jobs[0].command.prompt, prompt);
-  assert.ok(!store.forget(id));
+  await assert.rejects(store.removeTasks([draft]), /任务状态已改变/);
   const token = "token-1",
     integrate = { action: "integrate", id, token, target: "release", expected: "abc" };
   await assert.rejects(store.act(integrate));
@@ -1418,4 +1418,203 @@ test("Codex session startup failures stay identifiable after masking session val
     store.consult(crypto.randomUUID(), "plan", "codex", "generate", "tasks"),
     /必需的 MCP 服务启动失败/,
   );
+});
+
+test("bulk deletion removes only selected tasks and linked reports even if the checkout is gone", async () => {
+  const { store, api, git } = await fixture();
+  const id = await runTask(store);
+  await store.check(id, check, "node --test", "Linux", 10);
+  const local = await store.check(null, check, "node --test", "Linux", 10);
+  const done = store.draft(seed("completed")),
+    paused = store.draft(seed("stopped"));
+  const keep = store.draft({ ...seed("child"), parent: id });
+  const drag = {
+    id: "drag",
+    at: 100,
+    platform: "linux",
+    task: id,
+    title: "layout",
+    source: "local",
+    duration: 120,
+    steps: [{ panel: "left", start: 0, end: 120, from: 10, to: 12, settle: 1, frames: [16] }],
+  };
+  assert.ok(
+    store.change((b) => ({
+      ...b,
+      tasks: b.tasks.map((t) =>
+        t.id === id
+          ? { ...t, phase: "failed", path: "/missing" }
+          : t.id === done.id
+            ? { ...t, phase: "done" }
+            : t.id === paused.id
+              ? { ...t, phase: "paused" }
+              : t,
+      ),
+      memories: [sharedNote],
+      drags: [drag, { ...drag, id: "other", task: null }],
+    })),
+  );
+  await store.flush();
+  const size = git.length;
+  api.git = async () => {
+    throw Error("unavailable");
+  };
+  const save = api.save;
+  let selected;
+  api.save = async (dir, rev, raw, cleanup) => {
+    selected = cleanup;
+    return save.call(api, dir, rev, raw);
+  };
+  await store.removeTasks([id, done.id, paused.id].map((key) => store.task(key)));
+  assert.deepEqual(selected, []);
+  assert.equal(git.length, size);
+  await store.load(true);
+  const book = store.get().book;
+  assert.deepEqual(
+    book.tasks.map((t) => t.id),
+    [keep.id],
+  );
+  assert.equal(book.tasks[0].parent, undefined);
+  assert.deepEqual(
+    book.reports.map((r) => r.id),
+    [local.id],
+  );
+  assert.deepEqual(
+    book.drags.map((r) => r.id),
+    ["other"],
+  );
+  assert.deepEqual(book.memories, [sharedNote]);
+});
+
+test("delete stops the matching process and waits for its final output before removing the task", async () => {
+  const started = Promise.withResolvers(),
+    stopping = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  const { store, api } = await fixture({
+    run: async (job) => {
+      started.resolve(job);
+      await release.promise;
+      return outcome({ success: false, code: null, cancelled: true });
+    },
+    cancel: async (id) => {
+      stopping.resolve(id);
+    },
+  });
+  const draft = store.draft(seed());
+  const running = store.launch(draft.id, store.prompt(draft, false), false, start);
+  const job = await started.promise;
+  const task = store.task(draft.id);
+  const pending = store.removeTasks([task], true);
+  assert.equal(await stopping.promise, job.id);
+  assert.ok(store.task(draft.id));
+  await assert.rejects(store.removeTasks([store.task(draft.id)]));
+  const save = api.save;
+  let chosen;
+  api.save = async (dir, rev, raw, cleanup) => {
+    if (cleanup) chosen = cleanup;
+    return save.call(api, dir, rev, raw);
+  };
+  release.resolve();
+  assert.equal((await running).cancelled, true);
+  await pending;
+  assert.deepEqual(chosen, [draft.id]);
+  assert.equal(store.getLive().length, 0);
+  assert.equal(store.get().book.tasks.length, 0);
+});
+
+test("cancel failure and merge state retain all selected records", async () => {
+  const started = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  const { store } = await fixture({
+    run: async () => {
+      started.resolve();
+      await release.promise;
+      return outcome();
+    },
+    cancel: async () => {
+      throw Error("cancel refused");
+    },
+  });
+  const [live, other] = store.drafts([seed(), seed("keep")]);
+  const launched = store.launch(live.id, store.prompt(live, false), false, start);
+  await started.promise;
+  await assert.rejects(store.removeTasks([store.task(live.id), other]), /cancel refused/);
+  assert.equal(store.get().book.tasks.length, 2);
+  release.resolve();
+  await launched;
+  store.change((b) => ({
+    ...b,
+    tasks: b.tasks.map((t) => (t.id === live.id ? { ...t, merging: "expected" } : t)),
+  }));
+  await assert.rejects(store.removeTasks(store.get().book.tasks), /正在合入/);
+  assert.equal(store.get().book.tasks.length, 2);
+});
+
+test("cleanup refusal keeps the record and allows a record-only retry", async () => {
+  const { store, api } = await fixture();
+  const id = await runTask(store);
+  await store.flush();
+  const save = api.save;
+  api.save = async (dir, rev, raw, cleanup) => {
+    if (cleanup?.length) throw Error("dirty checkout");
+    return save.call(api, dir, rev, raw);
+  };
+  const task = store.task(id);
+  await assert.rejects(store.removeTasks([task], true), /dirty checkout/);
+  assert.equal(store.task(id), task);
+  await store.removeTasks([task]);
+  assert.equal(store.get().book.tasks.length, 0);
+});
+
+test("deletion is revision-checked, with unrelated work preserved during a delayed save", async () => {
+  const { store, api } = await fixture();
+  const target = store.draft(seed());
+  await store.flush();
+  const save = api.save;
+  api.save = async () => {
+    throw Error("stale revision");
+  };
+  await assert.rejects(store.removeTasks([target]), /stale revision/);
+  assert.equal(store.task(target.id), target);
+  const writing = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  api.save = async (...args) => {
+    writing.resolve();
+    await release.promise;
+    return save.call(api, ...args);
+  };
+  const removing = store.removeTasks([target]);
+  await writing.promise;
+  const during = store.draft(seed("during removal"));
+  release.resolve();
+  await removing;
+  assert.ok(await store.flush());
+  await store.load(true);
+  assert.deepEqual(
+    store.get().book.tasks.map((t) => t.id),
+    [during.id],
+  );
+});
+
+test("an approved merge cannot be cancelled or removed as a normal check", async () => {
+  const { store, id, api } = await smartFixture();
+  await store.assess(id, smartOptions, "linux");
+  const git = api.git;
+  const accepting = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  api.git = async (dir, op) => {
+    if (op.action === "accept") {
+      accepting.resolve();
+      await finish.promise;
+    }
+    return git(dir, op);
+  };
+  const merging = store.acceptResult(store.task(id), "linux");
+  await accepting.promise;
+  await assert.rejects(store.removeTasks([store.task(id)]), /正在合入/);
+  finish.resolve();
+  await (
+    await merging
+  ).verification;
+  assert.equal(store.task(id).phase, "integrated");
 });

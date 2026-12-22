@@ -29,6 +29,7 @@ import { Icon } from "./Icons";
 import { useTaskFlow, type Flow } from "./TaskFlow";
 import { MergePreview, TaskResult, useTaskSnapshot } from "./TaskResult";
 import { unchanged } from "../../lib/workbench/task-flow";
+import { TaskMenu, TaskRemoval, type TaskMenuAnchor } from "./TaskRemoval";
 import { ResumeJobs } from "./TaskEditor";
 
 function Wave() {
@@ -185,7 +186,7 @@ function TaskActions({ task }: { task: Task }) {
     </>
   );
 }
-function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
+function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: () => void }) {
   const { store, host, edit, go, remember, select } = useDesk();
   const { exportFile } = useActions();
   const [archiving, setArchiving] = useState(false);
@@ -287,14 +288,6 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
             {tx("导出并归档")}
           </Btn>
         )}
-        {!finished && !task.path && !isBusy(task) && (
-          <Btn
-            icon="trash"
-            tone="bare"
-            aria-label={tx("删除计划")}
-            onClick={() => setConfirm(true)}
-          />
-        )}
       </div>
       {!finished && (
         <div className="wb-row wb-wrap">
@@ -316,6 +309,17 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
           <code>{task.id.slice(0, 8)}</code>
           <span className="wb-fill" />
           <Status task={task} />
+          <Btn
+            tone="bare"
+            icon="trash"
+            className="wb-remove-task"
+            aria-label={tx("删除任务")}
+            title={tx("删除任务")}
+            disabled={archiving}
+            onClick={remove}
+          >
+            {tx("删除")}
+          </Btn>
         </div>
         <h3>{task.goal.split("\n")[0]}</h3>
         <details>
@@ -465,38 +469,25 @@ function TaskDetail({ task, flow }: { task: Task; flow: Flow }) {
       </div>
       {confirm && (
         <Sheet
-          title={finished ? tx("导出并归档") : tx("删除计划")}
-          close={() => !archiving && setConfirm(false)}
+          title={tx("导出并归档")}
+          busy={archiving}
+          close={() => setConfirm(false)}
           footer={
             <>
               <Btn disabled={archiving} onClick={() => setConfirm(false)}>
                 {tx("取消")}
               </Btn>
-              {finished ? (
-                <Btn tone="primary" disabled={archiving} onClick={() => void archive()}>
-                  {tx("导出并归档")}
-                </Btn>
-              ) : (
-                <Btn
-                  tone="danger"
-                  onClick={() => {
-                    store.forget(task.id);
-                    setConfirm(false);
-                  }}
-                >
-                  {tx("删除")}
-                </Btn>
-              )}
+              <Btn tone="primary" disabled={archiving} onClick={() => void archive()}>
+                {tx("导出并归档")}
+              </Btn>
             </>
           }
         >
-          {finished && (
-            <p>
-              {tx(
-                "保存 JSON 后，将从工作台移除此任务、关联验收和拖拽报告。Git 分支、工作目录和项目记忆会保留。文件可能包含项目内容，请妥善保管。",
-              )}
-            </p>
-          )}
+          <p>
+            {tx(
+              "保存 JSON 后，将从工作台移除此任务、关联验收和拖拽报告。Git 分支、工作目录和项目记忆会保留。文件可能包含项目内容，请妥善保管。",
+            )}
+          </p>
           {task.goal}
         </Sheet>
       )}
@@ -513,6 +504,9 @@ export function TaskCenter() {
   const [search, setSearch] = useState("");
   const [showFind, setShowFind] = useState(false);
   const [oldest, setOldest] = useState(false);
+  const [batch, setBatch] = useState<Set<string> | null>(null);
+  const [menu, setMenu] = useState<TaskMenuAnchor>();
+  const [removal, setRemoval] = useState<Set<string>>();
   const rows = tasks.filter(
     (t) =>
       (filter === "all" ||
@@ -522,6 +516,23 @@ export function TaskCenter() {
       (t.goal + " " + t.agent + " " + t.branch).toLowerCase().includes(search.toLowerCase()),
   );
   if (oldest) rows.reverse();
+  const checked = rows.filter((t) => batch?.has(t.id));
+  const toRemove = tasks.filter((t) => removal?.has(t.id));
+  const toggle = (id: string) => {
+    const next = new Set(batch);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setBatch(next);
+  };
+  const requestRemoval = (id: string) => {
+    setRemoval(new Set([id]));
+    select(id);
+  };
+  useEffect(() => {
+    setBatch(null);
+    setMenu(undefined);
+  }, [filter, search]);
+
   const task = rows.find((t) => t.id === selected) ?? rows[0];
   const pending = tasks.filter((t) => t.phase === "review" || t.phase === "passed").length;
   const active = tasks.filter(isBusy).length;
@@ -570,6 +581,24 @@ export function TaskCenter() {
         </Btn>
       </Head>
       {flow.dialogs}
+      {menu && (
+        <TaskMenu
+          anchor={menu}
+          close={() => setMenu(undefined)}
+          remove={() => requestRemoval(menu.id)}
+        />
+      )}
+      {!!toRemove.length && (
+        <TaskRemoval
+          tasks={toRemove}
+          close={() => setRemoval(undefined)}
+          done={() => {
+            if (selected && removal?.has(selected)) select(null);
+            setRemoval(undefined);
+            setBatch(null);
+          }}
+        />
+      )}
       <div className="wb-task-grid">
         <div className="wb-stack">
           <div className="wb-compose">
@@ -701,24 +730,49 @@ export function TaskCenter() {
             </div>
             <div className="wb-scroll">
               {rows.map((t) => (
-                <button
-                  className="wb-task-row"
-                  type="button"
-                  key={t.id}
-                  onClick={() => select(t.id)}
-                  aria-pressed={task?.id === t.id}
-                >
-                  <span title={t.goal}>
-                    <strong>{t.goal.split("\n")[0]}</strong>
-                    <small>
-                      {t.id.slice(0, 6)} · {t.branch}
-                    </small>
-                  </span>
-                  <Agent id={t.agent} />
-                  <Status task={t} />
-                  <Meter task={t} />
-                  <Elapsed start={t.created} end={isBusy(t) ? undefined : t.updated} />
-                </button>
+                <div key={t.id} className="wb-task-item">
+                  {batch && (
+                    <input
+                      type="checkbox"
+                      aria-label={tx("选择任务 {name}", { name: t.goal.split("\n")[0] })}
+                      checked={batch.has(t.id)}
+                      onChange={() => toggle(t.id)}
+                    />
+                  )}
+                  <button
+                    className="wb-task-row"
+                    type="button"
+                    onClick={() => (batch ? toggle(t.id) : select(t.id))}
+                    aria-pressed={batch ? batch.has(t.id) : task?.id === t.id}
+                    aria-haspopup="menu"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenu({ id: t.id, button: e.currentTarget, x: e.clientX, y: e.clientY });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+                      e.preventDefault();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setMenu({
+                        id: t.id,
+                        button: e.currentTarget,
+                        x: rect.left + 10,
+                        y: rect.bottom,
+                      });
+                    }}
+                  >
+                    <span title={t.goal}>
+                      <strong>{t.goal.split("\n")[0]}</strong>
+                      <small>
+                        {t.id.slice(0, 6)} · {t.branch}
+                      </small>
+                    </span>
+                    <Agent id={t.agent} />
+                    <Status task={t} />
+                    <Meter task={t} />
+                    <Elapsed start={t.created} end={isBusy(t) ? undefined : t.updated} />
+                  </button>
+                </div>
               ))}
               {!rows.length && (
                 <Empty
@@ -729,15 +783,64 @@ export function TaskCenter() {
                 </Empty>
               )}
             </div>
-            <div className="wb-row wb-table-footer">
-              <span>{tx("显示 {n} 项任务", { n: rows.length })}</span>
-              <span className="wb-fill" />
-              <Icon name="files" size={13} />
-              <span className="wb-truncate">{host.project}</span>
+            <div className="wb-row wb-table-footer wb-wrap">
+              {batch ? (
+                <>
+                  <label className="wb-check">
+                    <input
+                      type="checkbox"
+                      checked={!!rows.length && checked.length === rows.length}
+                      onChange={(e) =>
+                        setBatch(new Set(e.target.checked ? rows.map((t) => t.id) : []))
+                      }
+                    />
+                    {tx("全选")}
+                  </label>
+                  <span className="wb-fill" />
+                  <Btn tone="bare" onClick={() => setBatch(null)}>
+                    {tx("取消")}
+                  </Btn>
+                  <Btn
+                    icon="trash"
+                    tone="danger"
+                    disabled={!checked.length}
+                    onClick={() => setRemoval(new Set(checked.map((t) => t.id)))}
+                  >
+                    {tx("删除 ({n})", { n: checked.length })}
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  <span>{tx("显示 {n} 项任务", { n: rows.length })}</span>
+                  <Btn
+                    icon="trash"
+                    tone="bare"
+                    disabled={!rows.length}
+                    onClick={() => {
+                      store.tell("");
+                      setBatch(new Set());
+                    }}
+                  >
+                    {tx("批量删除")}
+                  </Btn>
+                  <span className="wb-fill" />
+                  <Icon name="files" size={13} />
+                  <span className="wb-truncate">{host.project}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
-        {task ? <TaskDetail key={task.id} task={task} flow={flow} /> : <TaskGuide />}
+        {task ? (
+          <TaskDetail
+            key={task.id}
+            task={task}
+            flow={flow}
+            remove={() => requestRemoval(task.id)}
+          />
+        ) : (
+          <TaskGuide />
+        )}
       </div>
     </>
   );

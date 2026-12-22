@@ -432,7 +432,41 @@ export const workbenchMessages = {
   独立工作目录: "Separate worktree",
   拆分任务: "Split task",
   查看验收: "View checks",
-  删除计划: "Delete plan",
+  任务操作: "Task actions",
+  删除任务: "Delete task",
+  批量删除: "Bulk delete",
+  "删除 ({n})": "Delete ({n})",
+  "选择任务 {name}": "Select task {name}",
+  "删除 {n} 项任务": "Delete {n} tasks",
+  停止并删除: "Stop and delete",
+  删除并清理: "Delete and clean up",
+  删除记录: "Delete records",
+  "任务记录、执行日志和关联的验收及拖拽报告将永久删除。项目记忆会保留。":
+    "Task records, execution logs and linked check and drag reports will be permanently deleted. Project memory will be kept.",
+  "合入中的任务暂时无法删除，请先完成或取消合入。":
+    "Finish or cancel the merge before deleting these tasks.",
+  "将先停止 {n} 项运行中的任务。无法确认停止时，保留全部记录。":
+    "Active tasks to stop first: {n}. All records will be kept if stopping cannot be confirmed.",
+  "同时清理 {n} 个独立工作目录和对应的本地任务分支":
+    "Also remove the listed worktrees ({n}) and their local task branches",
+  "仅清理列表中已绑定、无改动且已合入原目标分支的工作目录。清理不可撤销。":
+    "Only verified, clean worktrees whose branches are merged into their original targets can be removed. This cannot be undone.",
+  "保留 Git 分支和工作目录。目录已失效也可以删除记录。":
+    "Git branches and worktrees will be kept. You can delete records even when the worktree is missing.",
+  "请在桌面应用中清理任务分支和工作目录。":
+    "Use the desktop app to remove task branches and worktrees.",
+  "任务状态已改变或正在合入，请稍后重新确认。":
+    "A task changed or a merge is in progress. Check again before deleting.",
+  "无法确认任务已停止。请刷新后重试。": "Could not confirm the task stopped. Refresh and retry.",
+  "已删除 {n} 项任务。": "Deleted tasks: {n}.",
+  "工作目录含有改动、未跟踪或忽略的文件，或索引隐藏了文件。请先处理，或仅删除任务记录。":
+    "The worktree has changes, untracked or ignored files, or hidden index entries. Resolve them first or delete only the records.",
+  "任务分支尚未合入原目标分支。请先合入，或仅删除任务记录。":
+    "The task branch has unmerged commits. Merge into the original target first or delete only the records.",
+  "请切回原目标分支后清理，或仅删除任务记录。":
+    "Switch back to the original target branch for cleanup or delete only the records.",
+  "Git 清理未全部完成，已保留任务记录。请核对工作目录和本地分支。":
+    "Git cleanup was incomplete. Task records were kept. Check the worktrees and local branches.",
   "{n} 项运行中": "{n} running",
   "{n} 项待确认": "{n} pending",
   任务历史: "Task history",

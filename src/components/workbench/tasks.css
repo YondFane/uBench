@@ -694,3 +694,60 @@
   max-height: 36vh;
   overflow: auto;
 }
+
+.wb-task-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.wb-task-item > input {
+  position: absolute;
+  inset-inline-start: 10px;
+  z-index: 1;
+}
+.wb-task-item > input + .wb-task-row > span:first-child {
+  padding-inline-start: 22px;
+}
+.wb-task-item .wb-task-row {
+  min-width: 0;
+  flex: 1;
+}
+.wb-table-footer .wb-check {
+  margin: 0;
+  flex: none;
+}
+.wb-task-heading .wb-btn.wb-remove-task {
+  padding: 4px 6px;
+  color: var(--wb-muted);
+}
+.wb-task-heading .wb-btn.wb-remove-task:hover {
+  color: var(--wb-red);
+  background: color-mix(in srgb, var(--wb-red) 12%, transparent);
+}
+.context-menu.wb-delete-menu {
+  z-index: 1000;
+  width: max-content;
+  min-width: 144px;
+}
+.context-menu.wb-delete-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.wb-delete-list {
+  max-height: 32vh;
+  flex: none;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+}
+.wb-delete-list > div {
+  padding: 10px 12px;
+}
+.wb-delete-list > div + div {
+  border-top: 1px solid var(--wb-line);
+}
+.wb-delete-list small {
+  display: block;
+  overflow-wrap: anywhere;
+}

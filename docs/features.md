@@ -228,6 +228,31 @@ Choose **Retry task** to check the settings and reuse the verified branch and wo
 failed, the task generates a new plan first. If only AI review failed, use **Check and review** to
 rerun checks and review without repeating development.
 
+#### Delete tasks
+
+In **Tasks**, right-click a row and choose **Delete task**, or select the task and click **Delete**
+beside its status in the details pane. You can also focus a row and press Shift+F10.
+
+For several tasks, filter the list first. Choose **Bulk delete** at the bottom, select rows and
+check the count before confirming. **Select All** applies to the current results. Changing the
+search or filter clears the selection.
+
+By default, **Delete records** permanently removes the selected records, execution logs and linked
+check and drag reports. It keeps project memory, local branches and worktrees. This also works for
+failed, paused or completed tasks and missing worktrees. To save a copy of a completed task, use
+**Export and archive** instead.
+
+**Stop and delete** asks running tasks to stop first. If stopping cannot be confirmed, all records
+remain. Finish or cancel a merge before deleting its task.
+
+Only select Git cleanup if you also want to remove the listed worktrees and local task branches.
+Switch to the original target branch first. uBench checks every binding and refuses cleanup for
+missing or locked worktrees, unmerged commits, changes, untracked or ignored files and hidden index
+entries. You can clear the option and delete only the records.
+
+Git cleanup cannot be undone. If a later Git operation fails, inspect the remaining branches and
+worktrees before retrying. Earlier removals may already have taken effect.
+
 ### Project data and sharing
 
 Tasks, memory, check reports, tool settings and call history are keyed by local project directory
@@ -399,6 +424,13 @@ the file yourself.
   publication.
 
 ### Workbench validation
+
+- Linux x64 desktop tests at 1440 × 900 in Chinese and 960 × 660 in English covered the task menu,
+  details button, cancellation, filtered bulk deletion and stopping a running task. Temporary Git
+  repositories verified that cleanup removed a clean worktree and branch, protected uncommitted
+  files and preserved those files after record-only deletion. Automated tests covered missing
+  directories, merge protection and concurrent writes. Native Windows and macOS behavior remains
+  unverified for task deletion.
 
 - Linux x64 desktop tests in Chinese and English checked the project list, model selection, failure
   logs and retries in the same worktree. Codex CLI 0.163.0 ran against local test services. Tests

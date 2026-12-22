@@ -52,6 +52,15 @@ fn load(path: &Path) -> Result<Book> {
 }
 
 fn store(path: &Path, data: &str, revision: &str) -> Result<String> {
+    store_with(path, data, revision, |_, _| Ok(()))
+}
+
+fn store_with(
+    path: &Path,
+    data: &str,
+    revision: &str,
+    before_replace: impl FnOnce(Option<&str>, &str) -> Result<()>,
+) -> Result<String> {
     if data.len() > LIMIT
         || !serde_json::from_str::<serde_json::Value>(data)
             .is_ok_and(|v| v["version"] == 1 && v["tasks"].is_array() && v["memories"].is_array())
@@ -59,7 +68,8 @@ fn store(path: &Path, data: &str, revision: &str) -> Result<String> {
         return Err("工作台数据无效或超过 12 MiB，未写入。".into());
     }
     let _guard = WRITE.lock().map_err(|e| e.to_string())?;
-    if load(path)?.revision != revision {
+    let current = load(path)?;
+    if current.revision != revision {
         return Err("工作台数据已在其他窗口更改，未覆盖。请导出草稿再重新载入。".into());
     }
     let dir = path.parent().ok_or("无效的工作区路径。")?;
@@ -68,6 +78,9 @@ fn store(path: &Path, data: &str, revision: &str) -> Result<String> {
     file.write_all(data.as_bytes())
         .and_then(|_| file.as_file().sync_all())
         .map_err(|e| e.to_string())?;
+    // Defer destructive Git work until the revision matches and the replacement is durable.
+    // 确认版本一致并写好替换文件后，再执行 Git 清理。
+    before_replace(current.data.as_deref(), data)?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(fingerprint(data.as_bytes()))
 }
@@ -85,6 +98,33 @@ pub async fn workbench_save(
     data: String,
 ) -> Result<String> {
     background(move || store(&path_for(&storage(&app)?, &directory)?, &data, &revision)).await
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_remove_with_cleanup(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, super::jobs::Jobs>,
+    directory: String,
+    revision: String,
+    data: String,
+    cleanup: Vec<String>,
+) -> Result<String> {
+    let jobs = jobs.inner().clone();
+    background(move || {
+        let folder = storage(&app)?;
+        let path = path_for(&folder, &directory)?;
+        store_with(&path, &data, &revision, |previous, next| {
+            crate::git::automation::cleanup::remove(
+                &folder,
+                &directory,
+                &jobs,
+                previous.unwrap_or_default(),
+                next,
+                &cleanup,
+            )
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -122,6 +162,16 @@ pub(crate) async fn workbench_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn task_cleanup_runs_only_after_revision_check_and_can_veto_replacement() {
+        let area = tempfile::tempdir().unwrap();
+        let path = area.path().join("book.json");
+        let book = r#"{"version":1,"tasks":[],"memories":[]}"#;
+        let rev = store(&path, book, "").unwrap();
+        assert!(store_with(&path, book, "", |_, _| panic!("stale revision")).is_err());
+        assert!(store_with(&path, book, &rev, |_, _| Err("blocked".into())).is_err());
+        assert_eq!(load(&path).unwrap().revision, rev);
+    }
     #[test]
     fn project_budget_counts_utf8_bytes_and_rejects_overflow_without_replacing_the_book() {
         let area = tempfile::tempdir().unwrap();

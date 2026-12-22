@@ -4,6 +4,7 @@ import {
   checkedPrompt,
   isBusy,
   isFinished,
+  isMergingTask,
   prepareSeed,
   parseCheck,
   redact,
@@ -92,6 +93,7 @@ export class ProjectStore {
   private live: RunState[] = [];
   private controllers = new Map<string, () => Promise<void>>();
   private held = new Set<string>();
+  private removing = new Set<string>();
   private preparing = new Map<string, AbortController>();
   private proposals = new WeakMap<Task, ReadyMerge>();
   proposal = (task: Task) => this.proposals.get(task);
@@ -128,7 +130,7 @@ export class ProjectStore {
   async load(reload = false) {
     if (!this.directory || this.state.loading || this.writer || (this.state.ready && !reload))
       return;
-    if (this.live.length || this.held.size || this.reservations.size) {
+    if (this.live.length || this.held.size || this.removing.size || this.reservations.size) {
       this.tell(tx("请等待当前操作结束。"));
       return;
     }
@@ -225,6 +227,7 @@ export class ProjectStore {
     return sum;
   }
   private reserve(id: string, bytes: number) {
+    if (this.removing.has(id)) throw Error(tx("请等待当前操作结束。"));
     if (this.bookBytes + this.reserved() + bytes > bookLimit) throw Error(capacityNotice());
     this.reservations.set(id, bytes);
   }
@@ -346,6 +349,7 @@ export class ProjectStore {
     const task = this.task(id);
     if (
       task.merging ||
+      this.removing.has(id) ||
       this.held.has(id) ||
       isBusy(task) ||
       isFinished(task) ||
@@ -370,15 +374,76 @@ export class ProjectStore {
     );
     return true;
   }
-  forget(id: string) {
-    const task = this.task(id);
-    if (this.held.has(id) || isBusy(task) || task.path) return false;
-    return this.change((book) => ({ ...book, tasks: book.tasks.filter((t) => t.id !== id) }));
+  private async stopForRemoval(task: Task) {
+    const { id } = task;
+    if (!this.held.has(id)) {
+      if (isBusy(task)) throw Error(tx("无法确认任务已停止。请刷新后重试。"));
+      return;
+    }
+    const job = this.live.find((run) => run.task === id);
+    const cancel = job && this.controllers.get(job.id);
+    this.preparing.get(id)?.abort();
+    if (cancel && !job.stopping) await cancel();
+    // A cancellation request may return before stdout, reports and the last task step are saved.
+    // 取消请求可能早于输出排空、报告写入和任务最终状态返回。
+    const deadline = Date.now() + 15000;
+    while (this.held.has(id)) {
+      if (Date.now() >= deadline) throw Error(tx("无法确认任务已停止。请刷新后重试。"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  }
+  async removeTasks(tasks: Task[], cleanup = false) {
+    const ids = new Set(tasks.map((task) => task.id));
+    if (
+      !this.state.ready ||
+      !ids.size ||
+      ids.size !== tasks.length ||
+      tasks.some(
+        (task) =>
+          this.task(task.id) !== task ||
+          this.removing.has(task.id) ||
+          isMergingTask(task) ||
+          (this.held.has(task.id) && !isBusy(task)),
+      )
+    )
+      throw Error(tx("任务状态已改变或正在合入，请稍后重新确认。"));
+    for (const id of ids) this.removing.add(id);
+    try {
+      const stopped = await Promise.allSettled(tasks.map((task) => this.stopForRemoval(task)));
+      const failed = stopped.find((item) => item.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+      await this.requireSaved();
+      const before = this.state.book;
+      if (
+        this.writer ||
+        tasks.some((task) => {
+          const current = this.task(task.id);
+          return (
+            this.held.has(task.id) ||
+            isBusy(current) ||
+            isMergingTask(current) ||
+            current.branch !== task.branch ||
+            (task.path && current.path !== task.path)
+          );
+        })
+      )
+        throw Error(tx("任务状态已改变或正在合入，请稍后重新确认。"));
+      const trees = cleanup ? tasks.filter((task) => task.path).map((task) => task.id) : [];
+      await this.saveRemoval(before, ids, tx("已删除 {n} 项任务。", { n: ids.size }), trees);
+    } finally {
+      for (const id of ids) this.removing.delete(id);
+    }
   }
   async archive(id: string, exportTask: (data: string) => Promise<boolean>) {
     const before = this.state.book;
     const task = this.task(id);
-    if (!this.state.ready || !isFinished(task) || task.merging || this.held.has(id))
+    if (
+      !this.state.ready ||
+      !isFinished(task) ||
+      task.merging ||
+      this.held.has(id) ||
+      this.removing.has(id)
+    )
       throw Error(tx("请检查任务和 Agent 状态。"));
     const snapshot = {
       version: before.version,
@@ -392,32 +457,42 @@ export class ProjectStore {
     if (this.writer) await this.writer;
     if (this.state.book !== before || !this.state.ready || this.writer)
       throw Error(tx("导出期间记录已更改，未归档。请重新确认。"));
-    const next = {
-      ...before,
-      tasks: before.tasks.filter((t) => t.id !== id),
-      reports: before.reports.filter((r) => r.task !== id),
-      drags: before.drags.filter((r) => r.task !== id),
-    };
-    const bytes = encodedBytes(next);
-    if (bytes > bookLimit) throw Error(capacityNotice());
-    let archived = false;
+    return this.saveRemoval(before, new Set([id]), tx("已导出并归档任务，分支和工作目录已保留。"));
+  }
+  private async saveRemoval(before: Book, ids: Set<string>, notice: string, cleanup?: string[]) {
+    const withoutTasks = (book: Book): Book => ({
+      ...book,
+      tasks: book.tasks
+        .filter((t) => !ids.has(t.id))
+        .map((t) => (t.parent && ids.has(t.parent) ? { ...t, parent: undefined } : t)),
+      reports: book.reports.filter((r) => !r.task || !ids.has(r.task)),
+      drags: book.drags.filter((r) => !r.task || !ids.has(r.task)),
+    });
+    const next = withoutTasks(before);
+    if (encodedBytes(next) > bookLimit) throw Error(capacityNotice());
+    let removed = false;
+    let problem = "";
     const write = async () => {
       try {
-        this.revision = await this.api.save(this.directory, this.revision, JSON.stringify(next));
-        // If new data arrived during the write, keep the task and save those changes in order.
-        // 写入时又产生新记录则保留任务，按顺序保存后续变更。
-        if (this.state.book !== before) return this.persist();
-        archived = true;
-        this.bookBytes = bytes;
-        this.signal({
-          book: next,
-          dirty: false,
-          error: "",
-          notice: tx("已导出并归档任务，分支和工作目录已保留。"),
-        });
-        return true;
+        this.revision = await this.api.save(
+          this.directory,
+          this.revision,
+          JSON.stringify(next),
+          cleanup,
+        );
+        const changed = this.state.book !== before;
+        // Archive only the exported snapshot. For deletion, preserve concurrent updates to other tasks.
+        // 归档仅限已导出的快照。删除时保留其他任务在写入期间的更新。
+        if (changed && cleanup === undefined) return this.persist();
+        const book = changed ? withoutTasks(this.state.book) : next;
+        removed = true;
+        this.bookBytes = encodedBytes(book);
+        this.signal({ book, dirty: changed, error: "", notice });
+        return changed ? this.persist() : true;
       } catch (err) {
-        this.signal({ error: failure(err) });
+        problem = failure(err);
+        if (!cleanup?.length) this.signal({ error: problem });
+        else if (this.state.dirty) return this.persist();
         return false;
       }
     };
@@ -427,7 +502,8 @@ export class ProjectStore {
     });
     this.signal({ saving: true });
     await this.writer;
-    if (!archived) throw Error(this.state.error || tx("导出期间记录已更改，未归档。请重新确认。"));
+    if (!removed)
+      throw Error(problem || this.state.error || tx("导出期间记录已更改，未归档。请重新确认。"));
     return true;
   }
   private compose(seed: Seed, withMemory: boolean, previous?: Task) {
@@ -513,6 +589,7 @@ export class ProjectStore {
     timeoutSeconds: number,
     jobId: string = crypto.randomUUID(),
   ) {
+    if (task && this.removing.has(task)) throw Error(tx("已取消任务。"));
     if (command.kind !== "check") checkedPrompt(command.prompt);
     const start = currentTime();
     const id = jobId;
@@ -990,7 +1067,8 @@ export class ProjectStore {
     )
       throw Error(tx("请检查任务和 Agent 状态。"));
     const snapshot = await this.inspectTask(initial);
-    if (this.task(id) !== initial) throw Error(tx("上下文已改变。请重新确认。"));
+    if (this.removing.has(id) || this.task(id) !== initial)
+      throw Error(tx("上下文已改变。请重新确认。"));
     if (unchanged(snapshot)) {
       this.step(id, "review", tx("没有文件变更，确认结果即可完成。"), {
         result: {
@@ -1014,6 +1092,7 @@ export class ProjectStore {
       options.minutes * 60,
     );
     if (
+      this.removing.has(id) ||
       !report.outcome.success ||
       !report.token ||
       report.token !== snapshot.token ||
