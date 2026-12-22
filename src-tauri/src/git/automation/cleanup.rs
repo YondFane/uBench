@@ -103,13 +103,17 @@ pub(crate) fn remove(
             return Err(STALE.into());
         }
         let _ticket = jobs.reserve(&uuid::Uuid::new_v4().to_string(), Some(id))?;
+        crate::workbench::runtime::ensure_idle(folder, id)?;
         let tip = validate(folder, dir, &tree)?;
         checked.push((tree, tip));
     }
     for (i, (tree, tip)) in checked.iter().enumerate() {
         let result = jobs
             .reserve(&uuid::Uuid::new_v4().to_string(), Some(&tree.id))
-            .and_then(|_ticket| remove_tree(folder, dir, tree, tip));
+            .and_then(|_ticket| {
+                crate::workbench::runtime::ensure_idle(folder, &tree.id)?;
+                remove_tree(folder, dir, tree, tip)
+            });
         if let Err(err) = result {
             return Err(if i == 0 { err } else { PARTIAL.into() });
         }

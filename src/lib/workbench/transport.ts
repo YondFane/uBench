@@ -12,8 +12,7 @@ export const transport: Transport = {
     return isTauri() ? invoke<Snapshot>("workbench_read", { directory }) : browserRead(directory);
   },
   async save(directory, revision, data, cleanup) {
-    if (cleanup?.length) {
-      if (!isTauri()) throw Error(tx("请在桌面应用中清理任务分支和工作目录。"));
+    if (cleanup !== undefined && isTauri()) {
       return invoke<string>("workbench_remove_with_cleanup", {
         directory,
         revision,
@@ -21,6 +20,7 @@ export const transport: Transport = {
         cleanup,
       });
     }
+    if (cleanup?.length) throw Error(tx("请在桌面应用中清理任务分支和工作目录。"));
     if (isTauri()) return invoke<string>("workbench_save", { directory, revision, data });
     const current = browserRead(directory);
     if (current.revision !== revision)
@@ -38,7 +38,16 @@ export const transport: Transport = {
     output.onmessage = report;
     return invoke<Outcome>("workbench_run", { job, output });
   },
-  codexModels: (id) => invoke("workbench_codex_models", { id }),
+  codexModels: (id, task) => invoke("workbench_codex_models", { id, task }),
+  probe: (task, run) =>
+    isTauri()
+      ? invoke("workbench_task_probe", { task, run: run ?? null })
+      : Promise.resolve({ state: "idle" as const, run: null, resumable: false }),
+  interrupt: (task, run) => invoke("workbench_interrupt", { task, run }),
+  taskActive: (task, run) =>
+    isTauri()
+      ? invoke<boolean>("workbench_task_active", { task, run: run ?? null })
+      : Promise.resolve(false),
   async cancel(id) {
     await invoke("workbench_cancel", { id });
   },

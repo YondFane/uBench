@@ -128,7 +128,11 @@ export function TaskResult({ task, view }: { task: Task; view: View }) {
         <div className="wb-result-text">
           {result?.summary ||
             task.summary ||
-            (task.failureLog || !task.path || (task.phase === "review" && !task.result)
+            (task.failureLog ||
+            !task.path ||
+            task.phase === "paused" ||
+            task.phase === "failed" ||
+            (task.phase === "review" && !task.result)
               ? task.goal
               : tx("Agent 没有输出，请检查命令行配置。"))}
         </div>

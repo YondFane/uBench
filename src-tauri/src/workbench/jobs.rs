@@ -1,4 +1,4 @@
-use super::{background, codex, id, project, storage, Result};
+use super::{background, codex, events::Events, id, project, runtime::Run, storage, Result};
 use crate::git::automation::job_directory;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,10 +30,25 @@ struct Pool {
 #[derive(Default)]
 struct Worker {
     checkout: Option<String>,
+    requested: AtomicBool,
     cancelled: AtomicBool,
     child: Mutex<Option<BackgroundChild>>,
 }
 impl Worker {
+    fn interrupt(&self) -> Result<()> {
+        self.requested.store(true, Ordering::Release);
+        #[cfg(unix)]
+        {
+            let mut slot = self.child.lock().map_err(|e| e.to_string())?;
+            if let Some(child) = slot.as_mut() {
+                return child.interrupt().map_err(|e| e.to_string());
+            }
+        }
+        // Detached Windows jobs have no console for Ctrl+C. Close the owned job object.
+        // Windows 无窗口进程没有控制台可接收 Ctrl+C，关闭所属作业对象。
+        self.stop();
+        Ok(())
+    }
     fn stop(&self) {
         self.cancelled.store(true, Ordering::Release);
         if let Ok(mut slot) = self.child.lock() {
@@ -92,6 +107,44 @@ impl Jobs {
                 worker.stop();
             }
         }
+    }
+    fn task_active(&self, task: &str, run: Option<&str>) -> Result<bool> {
+        id(task)?;
+        if let Some(key) = run {
+            id(key)?;
+        }
+        // Keep cancelled tickets busy until the worker has finished tearing down.
+        // 取消后仍须等到任务清理完毕才能视为已停止。
+        let pool = self.0.lock().map_err(|e| e.to_string())?;
+        Ok(pool.running.iter().any(|(key, worker)| {
+            worker.checkout.as_deref() == Some(task) || Some(key.as_str()) == run
+        }))
+    }
+    pub(super) fn lookup(
+        &self,
+        task: &str,
+        run: Option<&str>,
+    ) -> Result<Option<(String, &'static str)>> {
+        id(task)?;
+        if let Some(key) = run {
+            id(key)?;
+        }
+        let pool = self.0.lock().map_err(|e| e.to_string())?;
+        Ok(pool.running.iter().find_map(|(key, worker)| {
+            if worker.checkout.as_deref() != Some(task) && Some(key.as_str()) != run {
+                return None;
+            }
+            let state = if worker.requested.load(Ordering::Acquire)
+                || worker.cancelled.load(Ordering::Acquire)
+            {
+                "stopping"
+            } else if worker.child.try_lock().is_ok_and(|slot| slot.is_some()) {
+                "running"
+            } else {
+                "starting"
+            };
+            Some((key.clone(), state))
+        }))
     }
     fn stop(&self, key: &str) -> Result<()> {
         let worker = self
@@ -160,6 +213,9 @@ pub(crate) struct Request {
     id: String,
     directory: String,
     task: Option<String>,
+    owner: Option<String>,
+    #[serde(default)]
+    resume: Option<String>,
     timeout_seconds: u64,
     command: Job,
 }
@@ -189,6 +245,18 @@ pub(crate) struct Frame {
     pub(crate) elapsed_ms: u64,
     pub(crate) stream: &'static str,
     pub(crate) text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) activity: Option<&'static str>,
+}
+impl Frame {
+    pub(super) fn event(kind: &'static str, elapsed_ms: u64) -> Self {
+        Self {
+            elapsed_ms,
+            stream: "stdout",
+            text: String::new(),
+            activity: Some(kind),
+        }
+    }
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -264,6 +332,8 @@ fn agent_command(
     prompt: &str,
     reading: bool,
     options: Option<&codex::Options>,
+    json: bool,
+    resume: Option<&str>,
 ) -> Result<Command> {
     if prompt.trim().is_empty() || prompt.len() > 128 * 1024 || prompt.contains('\0') {
         return Err("任务描述为空或超过 128 KiB。".into());
@@ -274,6 +344,12 @@ fn agent_command(
     if agent == "codex" {
         if let Some(options) = options {
             codex::configure(&mut args, options)?;
+        }
+        if json {
+            args.push("--json".into());
+        }
+        if let Some(thread) = resume {
+            args.extend(["resume".into(), id(thread)?.to_owned()]);
         }
         args.push("-".into());
     } else if options.is_some() {
@@ -357,6 +433,7 @@ impl Output {
                 elapsed_ms,
                 stream: self.stream,
                 text,
+                activity: None,
             });
         }
     }
@@ -402,6 +479,24 @@ pub(crate) fn execute(
     command: &mut Command,
     input: Vec<u8>,
     timeout: Duration,
+    report: impl FnMut(Frame),
+) -> Result<Outcome> {
+    execute_tracked(ticket, command, input, timeout, None, report)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Plain,
+    Codex,
+    Development,
+}
+
+fn execute_tracked(
+    ticket: &Ticket,
+    command: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    mut tracked: Option<(&mut Run, Mode)>,
     mut report: impl FnMut(Frame),
 ) -> Result<Outcome> {
     let start = Instant::now();
@@ -424,6 +519,19 @@ pub(crate) fn execute(
         }
         Err(error) => return Err(error),
     };
+    if let Some((record, _)) = &mut tracked {
+        let pid = ticket
+            .worker
+            .child
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .map(BackgroundChild::id);
+        if let Some(pid) = pid {
+            record.started(pid)?;
+            report(Frame::event("started", 0));
+        }
+    }
     let (tx, rx) = sync_channel(16);
     read(stdout, 0, tx.clone());
     read(stderr, 1, tx.clone());
@@ -432,6 +540,22 @@ pub(crate) fn execute(
             let _ = tx.send((0, Err(err)));
         }
     });
+    let mut events = Events::default();
+    let mut save_error = None;
+    let mut relay = |frame: Frame| {
+        if let Some((record, mode)) = &mut tracked {
+            if *mode != Mode::Plain && frame.stream == "stdout" {
+                events.push(&frame.text, frame.elapsed_ms, &mut report);
+                if *mode == Mode::Development {
+                    if let Err(e) = events.persist_thread(record) {
+                        save_error = Some(e);
+                    }
+                }
+                return;
+            }
+        }
+        report(frame);
+    };
     let mut streams = [Output::new("stdout"), Output::new("stderr")];
     let mut last = Instant::now();
     let mut ended = None;
@@ -464,7 +588,7 @@ pub(crate) fn execute(
             || streams.iter().any(|s| s.partial.len() >= 64 * 1024)
         {
             for stream in &mut streams {
-                stream.flush(start.elapsed().as_millis() as u64, &mut report, false)
+                stream.flush(start.elapsed().as_millis() as u64, &mut relay, false)
             }
             last = Instant::now();
             if ended.is_none() {
@@ -487,25 +611,54 @@ pub(crate) fn execute(
     }
     let elapsed_ms = start.elapsed().as_millis() as u64;
     for stream in &mut streams {
-        stream.flush(elapsed_ms, &mut report, true)
+        stream.flush(elapsed_ms, &mut relay, true)
+    }
+    if let Some(e) = save_error {
+        return Err(e);
+    }
+    events.push("\n", elapsed_ms, &mut report);
+    if let Some((record, Mode::Development)) = tracked {
+        events.persist_thread(record)?;
     }
     let [out, err] = streams;
-    let cancelled = ticket.cancelled();
+    let cancelled = ticket.cancelled() || ticket.worker.requested.load(Ordering::Acquire);
     if let Some(ref error) = pipe_error {
         if !cancelled && !timed_out && exit.is_some_and(|s| s.success()) {
             return Err(error.clone());
         }
     }
+    let complete = !events.structured || (events.completed && !events.failed);
+    let err_clipped = err.truncated;
+    let out_clipped = out.truncated;
+    let mut stderr = err.text();
+    if !complete && !cancelled && !timed_out {
+        stderr.push('\n');
+        stderr.push_str(
+            events
+                .error
+                .as_deref()
+                .unwrap_or("Codex turn did not complete."),
+        );
+    }
+    let mut stdout = if events.structured {
+        events.message
+    } else {
+        out.text()
+    };
+    let clipped = stdout.len() > MAX_BYTES || (!events.structured && out_clipped);
+    if stdout.len() > MAX_BYTES {
+        stdout.truncate(stdout.floor_char_boundary(MAX_BYTES));
+    }
     Ok(Outcome {
-        success: !cancelled && !timed_out && exit.is_some_and(|s| s.success()),
+        success: complete && !cancelled && !timed_out && exit.is_some_and(|s| s.success()),
         code: exit.and_then(|s| s.code()),
         cancelled,
         timed_out,
-        truncated: out.truncated || err.truncated || !disconnected || pipe_error.is_some(),
-        stdout_incomplete: out.truncated || !disconnected || pipe_error.is_some(),
+        truncated: clipped || err_clipped || !disconnected || pipe_error.is_some(),
+        stdout_incomplete: clipped || !disconnected || pipe_error.is_some(),
         elapsed_ms,
-        stdout: out.text(),
-        stderr: err.text(),
+        stdout,
+        stderr,
     })
 }
 
@@ -516,7 +669,24 @@ fn run(
     ticket: &Ticket,
     report: impl FnMut(Frame),
 ) -> Result<Outcome> {
-    let mut scratch = None;
+    let task = job.task.as_deref().or(job.owner.as_deref());
+    let mut record = task
+        .map(|key| Run::begin(folder, key, &job.id))
+        .transpose()?;
+    let scratch = if matches!(job.command, Job::Consult { .. }) {
+        if job.task.is_some() {
+            return Err("分析任务不接受工作目录。".into());
+        }
+        Some(tempfile::tempdir().map_err(|err| err.to_string())?)
+    } else {
+        None
+    };
+    let cwd: PathBuf = match (&job.task, &scratch) {
+        (_, Some(folder)) => folder.path().into(),
+        (Some(key), _) => job_directory(folder, &job.directory, key)?,
+        _ => project(&job.directory)?,
+    };
+    let mut mode = Mode::Plain;
     let (mut command, data) = match &job.command {
         Job::Check { program, arguments } => (verification(program, arguments)?, vec![]),
         Job::Agent {
@@ -527,8 +697,26 @@ fn run(
             if job.task.is_none() {
                 return Err("开发任务需要独立工作目录。".into());
             }
+            if agent == "codex" {
+                mode = Mode::Development;
+            }
+            if job.resume.is_some() && mode != Mode::Development {
+                return Err("请检查任务和 Agent 状态。".into());
+            }
+            let thread = record
+                .as_mut()
+                .ok_or(BUSY)?
+                .developer(&cwd, job.resume.as_deref())?;
             (
-                agent_command(config, agent, prompt, false, codex.as_ref())?,
+                agent_command(
+                    config,
+                    agent,
+                    prompt,
+                    false,
+                    codex.as_ref(),
+                    mode != Mode::Plain,
+                    thread.as_deref(),
+                )?,
                 prompt.as_bytes().to_vec(),
             )
         }
@@ -537,28 +725,36 @@ fn run(
             prompt,
             codex,
         } => {
-            if job.task.is_some() {
-                return Err("分析任务不接受工作目录。".into());
+            if agent == "codex" && task.is_some() {
+                mode = Mode::Codex;
             }
-            scratch = Some(tempfile::tempdir().map_err(|err| err.to_string())?);
             (
-                agent_command(config, agent, prompt, true, codex.as_ref())?,
+                agent_command(
+                    config,
+                    agent,
+                    prompt,
+                    true,
+                    codex.as_ref(),
+                    mode != Mode::Plain,
+                    None,
+                )?,
                 prompt.as_bytes().to_vec(),
             )
         }
     };
-    let cwd: PathBuf = match (&job.task, &scratch) {
-        (_, Some(folder)) => folder.path().into(),
-        (Some(key), _) => job_directory(folder, &job.directory, key)?,
-        _ => project(&job.directory)?,
-    };
-    execute(
+    let result = execute_tracked(
         ticket,
         command.current_dir(cwd),
         data,
         Duration::from_secs(job.timeout_seconds.clamp(1, 7200)),
+        record.as_mut().map(|record| (record, mode)),
         report,
-    )
+    );
+    ticket.worker.stop();
+    if let Some(record) = record.as_mut() {
+        record.finished()?;
+    }
+    result
 }
 
 #[tauri::command]
@@ -568,12 +764,54 @@ pub(crate) async fn workbench_run(
     job: Request,
     output: Channel<Frame>,
 ) -> Result<Outcome> {
-    let ticket = state.reserve(&job.id, job.task.as_deref())?;
+    // Associate planning and review with their task without granting access to its checkout.
+    // 将计划和审查关联到所属任务，仍在临时目录运行。
+    let ticket = state.reserve(&job.id, job.task.as_deref().or(job.owner.as_deref()))?;
     let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
     background(move || {
         run(&config, &storage(&app)?, job, &ticket, |frame| {
             let _ = output.send(frame);
         })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_interrupt(
+    state: tauri::State<'_, Jobs>,
+    task: String,
+    run: String,
+) -> Result<()> {
+    id(&task)?;
+    id(&run)?;
+    let worker = state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .running
+        .get(&run)
+        .filter(|worker| worker.checkout.as_deref() == Some(&task))
+        .cloned();
+    if let Some(worker) = worker {
+        background(move || worker.interrupt()).await?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_task_active(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jobs>,
+    task: String,
+    run: Option<String>,
+) -> Result<bool> {
+    let jobs = state.inner().clone();
+    background(move || {
+        if jobs.task_active(&task, run.as_deref())? {
+            return Ok(true);
+        }
+        super::runtime::ensure_idle(&storage(&app)?, &task)?;
+        Ok(false)
     })
     .await
 }
@@ -589,6 +827,24 @@ mod tests {
     use super::*;
     fn unique() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn task_activity_tracks_checkout_and_temporary_runs_until_release() {
+        let jobs = Jobs::default();
+        let task = unique();
+        let key = unique();
+        let other = unique();
+        let ticket = jobs.reserve(&key, Some(&task)).unwrap();
+        jobs.stop(&key).unwrap();
+        assert!(jobs.task_active(&task, None).unwrap());
+        assert!(!jobs.task_active(&other, None).unwrap());
+        drop(ticket);
+        assert!(!jobs.task_active(&task, Some(&key)).unwrap());
+        let _consult = jobs.reserve(&key, None).unwrap();
+        assert!(jobs.task_active(&task, Some(&key)).unwrap());
+        assert!(!jobs.task_active(&task, None).unwrap());
+        assert!(jobs.task_active("invalid", None).is_err());
+        assert!(jobs.task_active(&task, Some("invalid")).is_err());
     }
     #[test]
     fn cancellation_before_spawn_returns_a_stopped_outcome() {
@@ -781,6 +1037,8 @@ mod tests {
             id: unique(),
             directory: root.display().to_string(),
             task: None,
+            owner: None,
+            resume: None,
             timeout_seconds: 5,
             command: Job::Consult {
                 agent: "reader".into(),

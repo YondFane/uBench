@@ -21,8 +21,11 @@ import {
 } from "./agent-diagnostics.ts";
 import type { AgentLog, CodexSettings, Catalog } from "./types.ts";
 import { compactFrames, addReport } from "./reports.ts";
+import { canResume, probeTask, quietState } from "./lifecycle.ts";
 import type {
   Advice,
+  Activity,
+  Probe,
   Book,
   Command,
   CheckoutProgress,
@@ -48,7 +51,14 @@ type State = {
   saving: boolean;
   notice: string;
 };
-type RunState = {
+export type RunState = {
+  operation?: Command["kind"];
+  events?: Activity[];
+  lastEvent?: number;
+  actualStart?: number;
+  health?: Probe["state"];
+  probeAt?: number;
+  stopAt?: number;
   id: string;
   label: string;
   task: string | null;
@@ -71,6 +81,16 @@ const capacityNotice = () =>
 // 为摘要的 JSON 转义、任务路径、状态变更和中断恢复留出空间。
 const taskBudget = 144 * 1024;
 const reportBudget = 192 * 1024;
+const cancelledOutcome = (elapsedMs = 0): Outcome => ({
+  success: false,
+  cancelled: true,
+  code: null,
+  timedOut: false,
+  truncated: false,
+  elapsedMs,
+  stdout: "",
+  stderr: "",
+});
 
 export class ProjectStore {
   readonly directory: string;
@@ -92,6 +112,9 @@ export class ProjectStore {
   private writer: Promise<boolean> | null = null;
   private live: RunState[] = [];
   private controllers = new Map<string, () => Promise<void>>();
+  private interrupted = new Map<string, () => void>();
+  private checking = new Set<string>();
+  private lost = new Set<string>();
   private held = new Set<string>();
   private removing = new Set<string>();
   private preparing = new Map<string, AbortController>();
@@ -111,6 +134,7 @@ export class ProjectStore {
     };
   };
   getLive = () => this.live;
+  ownsTask = (id: string) => this.held.has(id);
   subscribeLive = (fn: () => void) => {
     this.liveListeners.add(fn);
     return () => {
@@ -137,11 +161,25 @@ export class ProjectStore {
     this.signal({ loading: true, ready: false, error: "" });
     try {
       const { data, revision } = await this.api.read(this.directory);
-      let recovered = false,
-        notice = "";
-      const book = readBook(data, () => {
-        recovered = true;
-      });
+      let notice = "";
+      const pending = new Set<string>();
+      let book = readBook(data, (task) => pending.add(task.id));
+      if (pending.size && this.api.probe) {
+        const keep = new Set<string>();
+        await Promise.all(
+          [...pending].map(async (id) => {
+            if ((await probeTask(this.api, id)).state !== "idle") {
+              keep.add(id);
+              pending.delete(id);
+            }
+          }),
+        );
+        if (keep.size) {
+          book = readBook(data, undefined, keep);
+          notice = tx("部分任务仍在运行或状态未知，请检查原窗口和后台进程。");
+        }
+      }
+      let recovered = pending.size > 0;
       // The app can exit between Git worktree creation and the following project write.
       // 应用可能在 Git 工作目录创建完成后、下一次项目保存前退出。
       for (const task of book.tasks) {
@@ -364,6 +402,7 @@ export class ProjectStore {
       {
         ...prepareSeed(seed),
         plan: task.path && starting ? task.plan : undefined,
+        execution: task.agent === seed.agent ? task.execution : undefined,
         branch: task.path ? task.branch : seed.branch,
         parent: task.parent,
         group: task.group,
@@ -374,22 +413,70 @@ export class ProjectStore {
     );
     return true;
   }
+  private async waitForRun<T>(id: string, result: Promise<T>) {
+    // Let the original caller unwind its own locks if the native result never arrives.
+    // 原生结果丢失时，仍由原调用方按正常流程释放占用。
+    const interrupted = new Promise<undefined>((resolve) => {
+      this.interrupted.set(id, () => resolve(undefined));
+    });
+    try {
+      return await Promise.race([result, interrupted]);
+    } finally {
+      this.interrupted.delete(id);
+    }
+  }
   private async stopForRemoval(task: Task) {
     const { id } = task;
-    if (!this.held.has(id)) {
-      if (isBusy(task)) throw Error(tx("无法确认任务已停止。请刷新后重试。"));
-      return;
-    }
+    if (!isBusy(task) && task.phase !== "paused") return;
+    const unconfirmed = () => Error(tx("无法确认任务已停止。记录已保留，请重试。"));
     const job = this.live.find((run) => run.task === id);
     const cancel = job && this.controllers.get(job.id);
-    this.preparing.get(id)?.abort();
-    if (cancel && !job.stopping) await cancel();
-    // A cancellation request may return before stdout, reports and the last task step are saved.
-    // 取消请求可能早于输出排空、报告写入和任务最终状态返回。
-    const deadline = Date.now() + 15000;
-    while (this.held.has(id)) {
-      if (Date.now() >= deadline) throw Error(tx("无法确认任务已停止。请刷新后重试。"));
-      await new Promise((resolve) => setTimeout(resolve, 40));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Bound the stop request and status checks together, even when IPC never replies.
+    // 停止请求和状态检查共用超时限制，避免进程间通信无响应时一直等待。
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(unconfirmed()), 15000);
+      if (this.held.has(id)) {
+        this.preparing.get(id)?.abort();
+        if (cancel) void cancel().catch(reject);
+      }
+    });
+    try {
+      if (!this.held.has(id)) {
+        if (this.api.taskActive || isBusy(task)) {
+          const active = await Promise.race([this.api.taskActive?.(id, job?.id), deadline]);
+          if (active)
+            throw Error(
+              tx(
+                "任务仍在后台运行。请在原窗口暂停任务。如果原窗口已关闭，请退出并重新打开 uBench 后重试。",
+              ),
+            );
+          if (active !== false) throw unconfirmed();
+          if (isBusy(task) && this.task(id) === task)
+            this.step(id, "paused", tx("已暂停，工作目录已保留。"));
+        }
+        return;
+      }
+      // Prefer the final output. Only recover a missing reply for the exact stopped run.
+      // 优先等待最终输出。仅在确认本次执行已停止时才恢复丢失的回调。
+      let probeAt = Date.now() + 750;
+      while (this.held.has(id)) {
+        await Promise.race([new Promise((resolve) => setTimeout(resolve, 50)), deadline]);
+        if (!job || Date.now() < probeAt) continue;
+        const finish = this.interrupted.get(job.id);
+        if (!finish) continue;
+        let idle = false;
+        if (job.operation && this.api.probe) {
+          const probe = await Promise.race([probeTask(this.api, id, job.id), deadline]);
+          idle = probe.state === "idle" && probe.run === job.id;
+        } else if (this.api.taskActive) {
+          idle = (await Promise.race([this.api.taskActive(id, job.id), deadline])) === false;
+        }
+        if (idle && this.interrupted.get(job.id) === finish) finish();
+        probeAt = Date.now() + 500;
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
   async removeTasks(tasks: Task[], cleanup = false) {
@@ -478,7 +565,7 @@ export class ProjectStore {
           this.directory,
           this.revision,
           JSON.stringify(next),
-          cleanup,
+          cleanup ?? [],
         );
         const changed = this.state.book !== before;
         // Archive only the exported snapshot. For deletion, preserve concurrent updates to other tasks.
@@ -524,6 +611,7 @@ export class ProjectStore {
       }
   };
   async pause(id: string) {
+    if (isMergingTask(this.task(id))) return;
     const worker = this.live.find((j) => j.task === id);
     if (worker) await this.cancel(worker.id);
     else {
@@ -532,6 +620,66 @@ export class ProjectStore {
         pending.abort();
         this.step(id, "stopping", tx("正在停止进程，保留工作目录。"));
       }
+    }
+  }
+  async checkRun(task: string, run?: string) {
+    if (!run) {
+      const probe = await probeTask(this.api, task);
+      if (probe.state !== "idle") {
+        this.tell(tx("部分任务仍在运行或状态未知，请检查原窗口和后台进程。"));
+        return;
+      }
+      if (this.state.dirty || this.writer) await this.requireSaved();
+      await this.load(true);
+      return;
+    }
+    const current = () => this.live.find((j) => j.id === run && j.task === task);
+    const job = current();
+    if (!job || this.checking.has(run) || !job.operation) return;
+    this.checking.add(run);
+    try {
+      const probe = await probeTask(this.api, task, run);
+      const latest = current();
+      if (!latest || latest.start !== job.start) return;
+      const state = probe.run === run ? probe.state : "unknown";
+      this.stream(
+        this.live.map((j) => (j === latest ? { ...j, health: state, probeAt: Date.now() } : j)),
+      );
+      // A delayed reply may still be draining. A different run's exit proves nothing about this one.
+      // 迟到的结果可能仍在传输。其他执行的退出记录不能证明本轮已经退出。
+      if (state === "idle" && Date.now() - (latest.lastEvent ?? latest.start) >= 2000) {
+        const finish = this.interrupted.get(run);
+        if (finish) {
+          if (!latest.stopping) this.lost.add(run);
+          finish();
+        }
+      }
+    } finally {
+      this.checking.delete(run);
+    }
+  }
+  async forceStop(task: string, run: string) {
+    const live = this.live.find((j) => j.id === run && j.task === task);
+    if (
+      !live?.operation ||
+      !live.stopping ||
+      !this.controllers.has(run) ||
+      isMergingTask(this.task(task))
+    )
+      throw Error(tx("任务状态已改变或正在合入，请稍后重新确认。"));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.api.cancel(run),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error(tx("无法确认任务已停止。记录已保留，请重试。"))),
+            5000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
     }
   }
   async catalog(id: string, task: string | null, signal: AbortController): Promise<Catalog> {
@@ -553,7 +701,10 @@ export class ProjectStore {
       ...this.live,
     ]);
     try {
-      if (this.api.codexModels) return await this.api.codexModels(id);
+      if (this.api.codexModels) {
+        const catalog = await this.waitForRun(id, this.api.codexModels(id, task));
+        if (catalog) return catalog;
+      }
     } catch {
       // Discovery may be missing on older CLIs. Never substitute a different model.
       // 旧版 CLI 可能不支持发现模型。不要自动切换到其他模型。
@@ -588,6 +739,7 @@ export class ProjectStore {
     label: string,
     timeoutSeconds: number,
     jobId: string = crypto.randomUUID(),
+    resume?: string,
   ) {
     if (task && this.removing.has(task)) throw Error(tx("已取消任务。"));
     if (command.kind !== "check") checkedPrompt(command.prompt);
@@ -597,11 +749,35 @@ export class ProjectStore {
       this.stream(this.live.map((r) => (r.id === id ? { ...r, ...values } : r)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frames: Frame[] = [];
+    const events: Activity[] = [];
+    let lastEvent = start;
+    let actualStart: number | undefined;
     const partial = new Set<Frame["stream"]>();
     let frameSize = 0;
     const output = (frame: Frame) => {
       if (!this.controllers.has(id)) return;
-      frames.push(frame);
+      lastEvent = currentTime();
+      if (frame.activity) {
+        if (frame.activity === "started") {
+          actualStart = lastEvent;
+          if (
+            task &&
+            command.kind === "agent" &&
+            this.task(task).execution?.id === id &&
+            this.task(task).phase === "creating" &&
+            !this.removing.has(task)
+          ) {
+            try {
+              this.step(task, "running", tx("已交给 {agent} 执行。", { agent: command.agent }));
+            } catch (error) {
+              this.showError(error);
+            }
+          }
+        }
+        events.push({ kind: frame.activity, at: lastEvent });
+        if (events.length > 40) events.shift();
+      }
+      if (frame.text) frames.push(frame);
       frameSize += frame.text.length;
       while (frames.length > 1 && (frames.length > 480 || frameSize > 96000)) {
         const discarded = frames.shift()!;
@@ -612,33 +788,74 @@ export class ProjectStore {
       if (!timer)
         timer = setTimeout(() => {
           timer = undefined;
-          build({ frames: compactFrames(frames, 16000, partial) });
+          build({
+            frames: compactFrames(frames, 16000, partial),
+            events: [...events],
+            lastEvent,
+            actualStart,
+            health: actualStart ? "running" : undefined,
+          });
         }, 100);
     };
     if (this.controllers.has(id)) throw Error(tx("请等待当前操作结束。"));
     this.controllers.set(id, async () => {
-      build({ stopping: true });
+      build({ stopping: true, stopAt: Date.now() });
       try {
-        await this.api.cancel(id);
-        if (task && this.controllers.has(id) && this.held.has(task))
+        if (task && this.api.interrupt) await this.api.interrupt(task, id);
+        else await this.api.cancel(id);
+        if (
+          task &&
+          this.controllers.has(id) &&
+          this.held.has(task) &&
+          this.task(task).phase !== "stopping"
+        )
           this.step(task, "stopping", tx("正在停止进程，保留工作目录。"));
       } catch (err) {
         build({ stopping: false });
         throw err;
       }
     });
-    this.stream([{ id, label, start, task, frames: [], stopping: false }, ...this.live]);
+    this.stream([
+      { id, label, start, task, frames: [], stopping: false, operation: command.kind },
+      ...this.live,
+    ]);
+    const monitor =
+      task && this.api.probe
+        ? setInterval(() => {
+            const live = this.live.find((r) => r.id === id);
+            if (!live) return;
+            const now = Date.now();
+            const silence = quietState((now - lastEvent) / 1000);
+            if (
+              (live.stopping ||
+                silence === "quiet" ||
+                silence === "check" ||
+                live.health === "idle") &&
+              (!live.probeAt ||
+                now - live.probeAt >= (live.stopping || live.health === "idle" ? 2000 : 15000))
+            )
+              void this.checkRun(task, id);
+          }, 2000)
+        : undefined;
     try {
-      const result = await this.api.run(
-        {
+      const result =
+        (await this.waitForRun(
           id,
-          command,
-          task: command.kind === "consult" ? null : task,
-          timeoutSeconds,
-          directory: this.directory,
-        },
-        output,
-      );
+          this.api.run(
+            {
+              id,
+              command,
+              ...(resume ? { resume } : {}),
+              task: command.kind === "consult" ? null : task,
+              owner: command.kind === "consult" && task ? task : undefined,
+              timeoutSeconds,
+              directory: this.directory,
+            },
+            output,
+          ),
+        )) ?? cancelledOutcome(currentTime() - start);
+      if (this.lost.has(id))
+        throw Error(tx("进程已退出，但执行结果未送达。请检查工作目录后再继续。"));
       const clean = (value: string) => {
         if (command.kind === "check") return redact(value);
         const prompt = command.prompt.replaceAll("\r\n", "\n");
@@ -654,8 +871,10 @@ export class ProjectStore {
         stdout: clean(result.stdout),
         stderr: clean(result.stderr),
       };
-      return { id, at: start, outcome, frames: compactFrames(frames, 12000, partial) };
+      return { id, at: start, outcome, frames: compactFrames(frames, 12000, partial), events };
     } finally {
+      clearInterval(monitor);
+      this.lost.delete(id);
       clearTimeout(timer);
       this.controllers.delete(id);
       this.stream(this.live.filter((r) => r.id !== id));
@@ -688,18 +907,23 @@ export class ProjectStore {
       await this.api.cancel(id);
     });
     try {
-      return await this.api.git(
-        this.directory,
-        {
-          action: "create",
-          id,
-          branch: task.branch,
-          base: start.token,
-          sourceBranch: start.branch,
-          retry: !!task.base && !!task.target,
-        },
-        (checkout) => update({ checkout }),
+      const review = await this.waitForRun(
+        id,
+        this.api.git(
+          this.directory,
+          {
+            action: "create",
+            id,
+            branch: task.branch,
+            base: start.token,
+            sourceBranch: start.branch,
+            retry: !!task.base && !!task.target,
+          },
+          (checkout) => update({ checkout }),
+        ),
       );
+      if (!review) throw Error(tx("已取消任务。"));
+      return review;
     } finally {
       this.controllers.delete(id);
       this.stream(this.live.filter((r) => r.id !== id));
@@ -731,6 +955,7 @@ export class ProjectStore {
     start: { token: string; branch: string },
     timeout = 1800,
     guided: false | "plan" | "execute" = false,
+    resume = false,
   ) {
     const task = this.task(id);
     if (
@@ -754,16 +979,7 @@ export class ProjectStore {
       note = tx("已暂停，未启动 Agent。"),
     ): Outcome => {
       this.step(id, phase, note);
-      return {
-        success: false,
-        cancelled: true,
-        code: null,
-        timedOut: false,
-        truncated: false,
-        elapsedMs: 0,
-        stdout: "",
-        stderr: "",
-      };
+      return cancelledOutcome();
     };
     try {
       if (guided === "plan" && !task.plan)
@@ -803,7 +1019,7 @@ export class ProjectStore {
           throw Error(tx("任务工作目录已失效，无法执行此操作。"));
         this.step(
           id,
-          preparation.signal.aborted ? "stopping" : "running",
+          preparation.signal.aborted ? "stopping" : "creating",
           reviewed.recovered ? tx("已恢复独立工作目录。") : tx("已创建独立工作目录。"),
           { path: tree.path, target: tree.sourceBranch, base: tree.base },
         );
@@ -852,7 +1068,16 @@ export class ProjectStore {
             throw Error(tx("任务目录或分支已改变。请刷新后重新检查。"));
         }
       }
-      this.step(id, "running", tx("已交给 {agent} 执行。", { agent: task.agent }), {
+      if (resume && !canResume(task, await probeTask(this.api, id)))
+        throw Error(tx("原会话不可用，请取消恢复选项后新建会话。"));
+      const execution = {
+        id: crypto.randomUUID(),
+        start: Date.now(),
+        allowResume: task.agent === "codex" && !reviewedPrompt.source.memories.length,
+      };
+      this.step(id, "creating", tx("正在启动 {agent}。", { agent: task.agent }), {
+        execution,
+        events: [],
         approved: "",
         needsPlan: false,
       });
@@ -861,7 +1086,7 @@ export class ProjectStore {
       const invocation = this.compose(task, withMemory, task);
       if (approvedPrompt !== invocation.prompt) throw Error(tx("上下文已改变。请重新确认。"));
       this.preparing.delete(id);
-      const { outcome } = await this.execute(
+      const { outcome, events } = await this.execute(
         {
           kind: "agent",
           agent: task.agent,
@@ -877,6 +1102,8 @@ export class ProjectStore {
         id,
         task.goal.split("\n")[0],
         timeout,
+        execution.id,
+        resume ? task.execution?.id : undefined,
       );
       // Only the agent's own output may be reused as context, never its diagnostic stream.
       // 仅允许将 Agent 的实际输出作为后续上下文，不传入诊断日志。
@@ -886,6 +1113,8 @@ export class ProjectStore {
       const warning = outcome.success && agentWarnings(outcome.stderr);
       if (warning) this.step(id, "running", warning);
       this.step(id, phase, problem?.message || outcomeLabel(outcome), {
+        events,
+        execution: { ...execution, end: Date.now() },
         ...(problem ? { failureLog: this.logFor(id, problem.log) } : {}),
         summary,
         summarySource:

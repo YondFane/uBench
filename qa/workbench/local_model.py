@@ -22,6 +22,14 @@ class Plan(BaseHTTPRequestHandler):
             return
         self.server.requests += 1
         text = "QA_RESULT · one local response" if "QA_PLAN" in content else "QA_PLAN · 步骤一"
+        if self.server.requests == 5:
+            # Only a resumed thread has a prior assistant turn, even when the prompt quotes the summary.
+            # 即使提示词引用了摘要，也只有恢复原会话才会包含上一轮助手消息。
+            resumed = any(
+                item.get("role") == "assistant" and "QA_RESULT" in json.dumps(item)
+                for item in data["input"]
+            )
+            text = "QA_SESSION_RESTORED" if resumed else "QA_NEW_SESSION"
         message = {
             "id": "msg_qa",
             "type": "message",
@@ -114,7 +122,7 @@ enabled = false
             yield
         finally:
             server.shutdown()
-        assert server.requests == 4
+        assert server.requests == 5
 
 
 class Completions(BaseHTTPRequestHandler):

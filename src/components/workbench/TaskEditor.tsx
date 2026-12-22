@@ -1,5 +1,6 @@
 import { CodexFields, FailureOutput } from "./CodexFields";
 import { AgentFailure, modelLabel } from "../../lib/workbench/agent-diagnostics";
+import { canResume, probeTask } from "../../lib/workbench/lifecycle";
 import type { AgentLog } from "../../lib/workbench/types";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -33,6 +34,8 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
   const [generation, setGeneration] = useState("");
   const [approved, setApproved] = useState(false);
   const [memory, setMemory] = useState(false);
+  const [resume, setResume] = useState(false);
+  const [available, setAvailable] = useState(false);
   const [timeout, setTimeoutMinutes] = useState(30);
   const [preview, setPreview] = useState<{
     token: string;
@@ -113,6 +116,8 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
     setError("");
     setPending(true);
     setApproved(false);
+    setResume(false);
+    setAvailable(false);
     try {
       const plans = seeds.map(prepareSeed);
       if (
@@ -128,6 +133,9 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
       let token: string, branch: string, dirty: number;
       if (existing?.path) {
         const result = await store.inspectTask(existing);
+        if (plans.length === 1 && plans[0].agent === "codex" && existing.execution?.allowResume) {
+          setAvailable(canResume(existing, await probeTask(store.api, existing.id)));
+        }
         token = result.token;
         branch = result.branch;
         dirty = result.pending.length;
@@ -200,6 +208,8 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
               memory,
               { token: preview.token, branch: preview.branch },
               timeout * 60,
+              false,
+              resume && available,
             ),
           ),
         ).then((results) => {
@@ -296,6 +306,23 @@ export function TaskEditor({ seed, edit: existing, parallel }: Extract<Editor, {
             <span className="wb-fill" />
             <span>{tx("{n} 个工作目录", { n: seeds.length })}</span>
           </div>
+          {available && (
+            <label className="wb-check wb-session-choice">
+              <input
+                type="checkbox"
+                checked={resume}
+                disabled={busy}
+                onChange={(e) => {
+                  setResume(e.target.checked);
+                  setApproved(false);
+                }}
+              />
+              <span>
+                {tx("恢复上次 Codex 会话")}
+                <small>{tx("将使用原会话的历史消息和工具结果。留空则开启新会话。")}</small>
+              </span>
+            </label>
+          )}
           {preview.dirty > 0 && (
             <div className="wb-caution">
               {existing?.path

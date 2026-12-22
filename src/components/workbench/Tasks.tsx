@@ -1,3 +1,5 @@
+import { CurrentActivity, TaskMonitor, TaskTime } from "./TaskActivity";
+import { activityLabel } from "../../lib/workbench/lifecycle";
 import { modelLabel } from "../../lib/workbench/agent-diagnostics";
 import { useEffect, useRef, useState } from "react";
 import { localizeMessage, tx } from "../../lib/i18n";
@@ -5,6 +7,7 @@ import {
   attachmentText,
   isBusy,
   isFinished,
+  isMergingTask,
   pausedCheck,
   resumableAgent,
   taskSeed,
@@ -54,22 +57,20 @@ function Wave() {
     </svg>
   );
 }
-function Meter({ task }: { task: Task }) {
-  const n = isFinished(task) ? 3 : task.phase === "draft" ? 0 : isBusy(task) ? 1 : 2;
+function Activity({ task }: { task: Task }) {
+  if (isBusy(task)) return <CurrentActivity task={task} />;
+  const event = task.events?.at(-1);
+  const title = event ? activityLabel(event.kind) : "—";
   return (
-    <div
-      className="wb-progress"
-      title={tx("阶段 {n} / 3", { n })}
-      role="progressbar"
-      aria-label={tx("执行进度")}
-      aria-valuenow={n}
-      aria-valuemax={3}
-    >
-      {[0, 1, 2].map((i) => (
-        <i key={i} data-done={i < n || undefined} />
-      ))}
-    </div>
+    <span className="wb-truncate wb-muted" title={title}>
+      {title}
+    </span>
   );
+}
+function RecordedTime({ task }: { task: Task }) {
+  if (isBusy(task)) return <TaskTime task={task} />;
+  if (!task.execution) return <span>—</span>;
+  return <Elapsed start={task.execution.start} end={task.execution.end ?? task.updated} />;
 }
 
 type Filter = "all" | "active" | "action" | "finished";
@@ -156,9 +157,7 @@ function TaskActions({ task }: { task: Task }) {
     return (
       <Btn
         icon="pause"
-        disabled={
-          task.phase === "stopping" || !!run?.stopping || (!run && task.phase === "checking")
-        }
+        disabled={task.phase === "stopping" || !!run?.stopping || !run || isMergingTask(task)}
         onClick={() => void store.pause(task.id)}
       >
         {tx("暂停")}
@@ -186,7 +185,31 @@ function TaskActions({ task }: { task: Task }) {
     </>
   );
 }
-function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: () => void }) {
+function TaskDetail({
+  task,
+  flow,
+  remove,
+  hidden,
+  toggleHidden,
+}: {
+  task: Task;
+  flow: Flow;
+  remove: () => void;
+  hidden: boolean;
+  toggleHidden: () => void;
+}) {
+  const editTask = useEditTask();
+  const live = useLive().find((r) => r.task === task.id);
+  const events = live?.events ?? task.events;
+  const timeline = [
+    ...task.steps,
+    ...(events ?? []).map((e) => ({
+      at: e.at,
+      phase:
+        e.kind === "failed" || e.kind === "itemFailed" ? ("failed" as const) : ("running" as const),
+      note: activityLabel(e.kind),
+    })),
+  ].sort((a, b) => a.at - b.at);
   const { store, host, edit, go, remember, select } = useDesk();
   const { exportFile } = useActions();
   const [archiving, setArchiving] = useState(false);
@@ -234,12 +257,12 @@ function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: ()
   useEffect(() => {
     setTab(completed ? "result" : "steps");
     if (!completed) write("");
-  }, [completed, task.phase]);
+  }, [completed]);
   const [confirm, setConfirm] = useState(false);
   const steps = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (steps.current) steps.current.scrollTop = steps.current.scrollHeight;
-  }, [task.steps, tab]);
+  }, [task.steps, events?.at(-1)?.at, tab]);
   const secondary = (
     <>
       {task.path && (
@@ -292,9 +315,16 @@ function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: ()
       {!finished && (
         <div className="wb-row wb-wrap">
           {editable && !manual && task.path ? (
-            <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
-              {tx("审查变更")}
-            </Btn>
+            <>
+              {task.execution?.allowResume && (
+                <Btn tone="bare" icon="play" onClick={() => editTask(task)}>
+                  {tx("会话选项")}
+                </Btn>
+              )}
+              <Btn tone="bare" icon="review" onClick={() => go("review", task.id)}>
+                {tx("审查变更")}
+              </Btn>
+            </>
           ) : (
             <TaskActions task={task} />
           )}
@@ -309,6 +339,14 @@ function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: ()
           <code>{task.id.slice(0, 8)}</code>
           <span className="wb-fill" />
           <Status task={task} />
+          <Btn
+            tone="bare"
+            className="wb-visibility"
+            title={hidden ? tx("恢复显示") : tx("仅从任务中心隐藏，后台执行和文件均保留。")}
+            onClick={toggleHidden}
+          >
+            {hidden ? tx("恢复显示") : tx("隐藏任务")}
+          </Btn>
           <Btn
             tone="bare"
             icon="trash"
@@ -352,19 +390,19 @@ function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: ()
             ]}
           />
           <span className="wb-fill" />
-          {!completed && <Meter task={task} />}
         </div>
         <CheckoutStatus task={task} />
+        {!completed && <TaskMonitor task={task} />}
         {tab === "result" ? (
           <TaskResult task={task} view={view} />
         ) : tab === "steps" ? (
           <div className="wb-timeline" ref={steps}>
-            {task.steps.map((step, i) => (
+            {timeline.map((step, i) => (
               <div key={i} data-step={step.phase}>
                 <i>
                   <Icon
                     name={
-                      i === task.steps.length - 1 && isBusy(task)
+                      i === timeline.length - 1 && isBusy(task)
                         ? "refresh"
                         : step.phase === "failed"
                           ? "warning"
@@ -496,7 +534,17 @@ function TaskDetail({ task, flow, remove }: { task: Task; flow: Flow; remove: ()
 }
 
 export function TaskCenter() {
-  const { tasks } = useBook();
+  const { tasks: allTasks } = useBook();
+  const [showHidden, setShowHidden] = useState(false);
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("ubench-hidden-tasks") ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const tasks = allTasks.filter((t) => hidden.has(t.id) === showHidden);
+  const hiddenCount = allTasks.filter((t) => hidden.has(t.id)).length;
   const { select, selected, agent, chooseAgent, read, edit, host, store } = useDesk();
   const [filter, setFilter] = useState<Filter>("all");
   const [goal, setGoal] = useState("");
@@ -517,7 +565,7 @@ export function TaskCenter() {
   );
   if (oldest) rows.reverse();
   const checked = rows.filter((t) => batch?.has(t.id));
-  const toRemove = tasks.filter((t) => removal?.has(t.id));
+  const toRemove = allTasks.filter((t) => removal?.has(t.id));
   const toggle = (id: string) => {
     const next = new Set(batch);
     if (next.has(id)) next.delete(id);
@@ -531,11 +579,11 @@ export function TaskCenter() {
   useEffect(() => {
     setBatch(null);
     setMenu(undefined);
-  }, [filter, search]);
+  }, [filter, search, showHidden]);
 
   const task = rows.find((t) => t.id === selected) ?? rows[0];
-  const pending = tasks.filter((t) => t.phase === "review" || t.phase === "passed").length;
-  const active = tasks.filter(isBusy).length;
+  const pending = allTasks.filter((t) => t.phase === "review" || t.phase === "passed").length;
+  const active = allTasks.filter(isBusy).length;
   const seed = () => ({
     ...taskSeed(agent, "tasks", goal, context),
     codex: agent === "codex" ? flow.codex : undefined,
@@ -557,6 +605,10 @@ export function TaskCenter() {
     }
   }, [recentTask]);
   useEffect(() => {
+    if (!hiddenCount) setShowHidden(false);
+  }, [hiddenCount]);
+  useEffect(() => {
+    if (selected) setShowHidden(hidden.has(selected));
     if (selected && !rows.some((t) => t.id === selected)) {
       setFilter("all");
       setSearch("");
@@ -681,7 +733,7 @@ export function TaskCenter() {
               )}
             </div>
           </div>
-          <div className="wb-card wb-table">
+          <div className="wb-card wb-table" data-batch={!!batch}>
             <div className="wb-row wb-table-heading">
               <Picker
                 value={filter}
@@ -725,7 +777,7 @@ export function TaskCenter() {
               <span>{tx("任务")}</span>
               <span>{"Agent"}</span>
               <span>{tx("状态")}</span>
-              <span>{tx("执行进度")}</span>
+              <span>{tx("最近活动")}</span>
               <span>{tx("用时")}</span>
             </div>
             <div className="wb-scroll">
@@ -769,9 +821,20 @@ export function TaskCenter() {
                     </span>
                     <Agent id={t.agent} />
                     <Status task={t} />
-                    <Meter task={t} />
-                    <Elapsed start={t.created} end={isBusy(t) ? undefined : t.updated} />
+                    <Activity task={t} />
+                    <RecordedTime task={t} />
                   </button>
+                  {!batch && (
+                    <Btn
+                      className="wb-row-delete"
+                      icon="trash"
+                      tone="bare"
+                      title={isBusy(t) && !isMergingTask(t) ? tx("停止并删除") : tx("删除任务")}
+                      aria-label={tx("删除任务 {name}", { name: t.goal.split("\n")[0] })}
+                      aria-haspopup="dialog"
+                      onClick={() => requestRemoval(t.id)}
+                    />
+                  )}
                 </div>
               ))}
               {!rows.length && (
@@ -812,6 +875,19 @@ export function TaskCenter() {
               ) : (
                 <>
                   <span>{tx("显示 {n} 项任务", { n: rows.length })}</span>
+                  {hiddenCount > 0 && (
+                    <Btn
+                      tone="bare"
+                      onClick={() => {
+                        setShowHidden(!showHidden);
+                        setSearch("");
+                        setFilter("all");
+                        select(null);
+                      }}
+                    >
+                      {showHidden ? tx("返回任务列表") : tx("已隐藏 ({n})", { n: hiddenCount })}
+                    </Btn>
+                  )}
                   <Btn
                     icon="trash"
                     tone="bare"
@@ -837,6 +913,20 @@ export function TaskCenter() {
             task={task}
             flow={flow}
             remove={() => requestRemoval(task.id)}
+            hidden={hidden.has(task.id)}
+            toggleHidden={() => {
+              const next = new Set(hidden);
+              if (!next.delete(task.id)) next.add(task.id);
+              try {
+                localStorage.setItem("ubench-hidden-tasks", JSON.stringify([...next]));
+                setHidden(next);
+                setBatch(null);
+                select(null);
+                if (next.has(task.id)) store.tell(tx("仅从任务中心隐藏，后台执行和文件均保留。"));
+              } catch (error) {
+                store.showError(error);
+              }
+            }}
           />
         ) : (
           <TaskGuide />
@@ -1113,7 +1203,7 @@ export function Parallel() {
                     <span>{view === "list" ? t.path || t.branch : t.branch}</span>
                     <Icon name="open" size={13} />
                   </button>
-                  <Meter task={t} />
+                  <Activity task={t} />
                   <CheckoutStatus task={t} />
                   <LiveOutput task={t} />
                   <div className="wb-row wb-wrap">

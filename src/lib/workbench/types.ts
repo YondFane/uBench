@@ -105,6 +105,8 @@ export type Proposal = {
   conflicts: { path: string; target: string; task: string }[];
 };
 export interface Task extends Seed {
+  events?: Activity[];
+  execution?: { id: string; start: number; end?: number; allowResume: boolean };
   plan?: string;
   failureLog?: AgentLog;
   needsPlan?: boolean;
@@ -171,7 +173,39 @@ export type GitAction =
       message: string;
     }
   | { action: "integrate"; id: string; token: string; target: string; expected: string };
-export type Frame = { elapsedMs: number; stream: "stdout" | "stderr"; text: string };
+export const activities = [
+  "started",
+  "session",
+  "turn",
+  "thinking",
+  "input",
+  "plan",
+  "command",
+  "commandDone",
+  "files",
+  "filesDone",
+  "tool",
+  "toolDone",
+  "message",
+  "itemFailed",
+  "failed",
+  "warning",
+  "complete",
+] as const;
+export type ActivityKind = (typeof activities)[number];
+export type Activity = { kind: ActivityKind; at: number };
+export type Probe = {
+  state: "starting" | "running" | "stopping" | "idle" | "unknown";
+  run: string | null;
+  development?: string | null;
+  resumable: boolean;
+};
+export type Frame = {
+  elapsedMs: number;
+  stream: "stdout" | "stderr";
+  text: string;
+  activity?: ActivityKind;
+};
 export type Outcome = {
   success: boolean;
   code: number | null;
@@ -188,9 +222,11 @@ export type Command =
   | Verification
   | { kind: "agent" | "consult"; agent: string; prompt: string; codex?: CodexSettings };
 export type Job = {
+  resume?: string;
   id: string;
   directory: string;
   task: string | null;
+  owner?: string;
   timeoutSeconds: number;
   command: Command;
 };
@@ -304,7 +340,7 @@ export type Incident = {
 };
 export type Snapshot = { data: string | null; revision: string };
 export interface Transport {
-  codexModels?: (id: string) => Promise<Catalog>;
+  codexModels?: (id: string, task?: string | null) => Promise<Catalog>;
   read: (directory: string) => Promise<Snapshot>;
   save: (directory: string, revision: string, data: string, cleanup?: string[]) => Promise<string>;
   git: (
@@ -314,4 +350,7 @@ export interface Transport {
   ) => Promise<GitReview>;
   run: (job: Job, onFrame: (frame: Frame) => void) => Promise<Outcome>;
   cancel: (id: string) => Promise<void>;
+  taskActive?: (task: string, run?: string) => Promise<boolean>;
+  probe?: (task: string, run?: string) => Promise<Probe>;
+  interrupt?: (task: string, run: string) => Promise<void>;
 }

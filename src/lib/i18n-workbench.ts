@@ -1,4 +1,60 @@
 export const workbenchMessages = {
+  进程已启动: "Process started",
+  会话已建立: "Session opened",
+  已开始本轮请求: "Turn started",
+  思考中: "Thinking",
+  等待输入: "Awaiting input",
+  计划已更新: "Plan updated",
+  正在执行命令: "Running command",
+  命令已结束: "Command finished",
+  正在修改文件: "Editing files",
+  文件修改完成: "Files updated",
+  正在调用工具: "Using a tool",
+  工具调用已结束: "Tool call finished",
+  收到回复: "Reply received",
+  操作未成功: "Action failed",
+  本轮请求失败: "Turn failed",
+  收到诊断信息: "Diagnostic received",
+  本轮请求结束: "Turn finished",
+  "无法确认上次执行已退出。请检查原窗口和后台进程后重试。":
+    "Could not confirm the previous run ended. Check the original window and background processes before retrying.",
+  "原会话不可用，请取消恢复选项后新建会话。":
+    "The previous session is unavailable. Clear the resume option to start a new session.",
+  "部分任务仍在运行或状态未知，请检查原窗口和后台进程。":
+    "Some tasks are active or their status is unknown. Check the original window and background processes.",
+  "进程已退出，但执行结果未送达。请检查工作目录后再继续。":
+    "The process exited without returning a result. Inspect the worktree before continuing.",
+  "正在启动 {agent}。": "Starting {agent}.",
+  正在合入: "Merging",
+  正在核对状态: "Checking status",
+  状态未知: "Status unknown",
+  正在接收结果: "Receiving result",
+  长时间无新事件: "No recent activity",
+  等待响应: "Awaiting response",
+  执行中: "Running",
+  进程已退出: "Process exited",
+  "{n} 秒前有活动": "Activity {n}s ago",
+  "请查看终端输出。当前任务无法在此输入。":
+    "Check terminal output. This task does not accept input here.",
+  "未连接到本次执行。请检查原窗口，确认进程退出后再继续。":
+    "Run disconnected. Check the original window and confirm exit before continuing.",
+  "检查中…": "Checking…",
+  检查状态: "Check status",
+  "将终止本次执行及其子进程。正在写入的文件可能不完整，分支和工作目录会保留。":
+    "End this run and its child processes? Files being written may be incomplete. The branch and worktree will be kept.",
+  会话选项: "Session options",
+  恢复显示: "Unhide",
+  "仅从任务中心隐藏，后台执行和文件均保留。":
+    "Hidden from Tasks. Background work and files are kept.",
+  隐藏任务: "Hide task",
+  最近活动: "Last activity",
+  返回任务列表: "Back to tasks",
+  "已隐藏 ({n})": "Hidden ({n})",
+  "恢复上次 Codex 会话": "Resume the last Codex session",
+  "将使用原会话的历史消息和工具结果。留空则开启新会话。":
+    "Includes messages and tool results from the previous session. Leave unchecked to start a new session.",
+  "项目指令可能被截断，请检查 AGENTS.md 的大小和 Codex 指令上限。":
+    "Project instructions may have been truncated. Check the size of AGENTS.md and the Codex instruction limit.",
   "退出码 {code}": "Exit code {code}",
   "用时 {seconds} 秒": "Elapsed {seconds}s",
   "Codex · {model}": "Codex · {model}",
@@ -434,6 +490,8 @@ export const workbenchMessages = {
   查看验收: "View checks",
   任务操作: "Task actions",
   删除任务: "Delete task",
+  "删除任务 {name}": "Delete task {name}",
+  "正在停止任务…": "Stopping tasks…",
   批量删除: "Bulk delete",
   "删除 ({n})": "Delete ({n})",
   "选择任务 {name}": "Select task {name}",
@@ -457,7 +515,10 @@ export const workbenchMessages = {
     "Use the desktop app to remove task branches and worktrees.",
   "任务状态已改变或正在合入，请稍后重新确认。":
     "A task changed or a merge is in progress. Check again before deleting.",
-  "无法确认任务已停止。请刷新后重试。": "Could not confirm the task stopped. Refresh and retry.",
+  "无法确认任务已停止。记录已保留，请重试。":
+    "Could not confirm the task stopped. All records were kept. Try again.",
+  "任务仍在后台运行。请在原窗口暂停任务。如果原窗口已关闭，请退出并重新打开 uBench 后重试。":
+    "The task is still running. Pause it in the original window. If that window is closed, quit and reopen uBench before retrying.",
   "已删除 {n} 项任务。": "Deleted tasks: {n}.",
   "工作目录含有改动、未跟踪或忽略的文件，或索引隐藏了文件。请先处理，或仅删除任务记录。":
     "The worktree has changes, untracked or ignored files, or hidden index entries. Resolve them first or delete only the records.",

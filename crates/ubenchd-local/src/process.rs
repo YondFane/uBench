@@ -404,7 +404,93 @@ pub struct BackgroundChild {
     group: ProcessGroup,
 }
 
+// A group can outlive its leader while an exited helper awaits reaping.
+// 已退出的辅助进程尚未被回收时，进程组可能在主进程退出后仍然存在。
+#[cfg(unix)]
+fn only_zombies(pid: i32, snapshot: &str) -> bool {
+    let mut found = false;
+    for line in snapshot.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(process), Some(group), Some(state)) = (
+            fields.next().and_then(|v| v.parse::<i32>().ok()),
+            fields.next().and_then(|v| v.parse::<i32>().ok()),
+            fields.next(),
+        ) else {
+            return false;
+        };
+        if process == pid || group == pid {
+            if !state.starts_with('Z') {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn process_group_must_have_only_confirmed_zombies_to_ignore_it() {
+    assert!(only_zombies(82, "1 1 S\n 90 82 Z+\n91 82 Z\n"));
+    assert!(!only_zombies(82, "90 82 Z\n91 82 S"));
+    assert!(!only_zombies(82, "82 82 R\n91 82 Z"));
+    assert!(!only_zombies(82, "90 82 Z\ninvalid"));
+    assert!(!only_zombies(82, "90 81 Z"));
+}
+
 impl BackgroundChild {
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    // Only signal a group we still own. A PID read from disk is never a signal target.
+    // 只向仍持有的进程组发送中断信号。磁盘记录的进程号不能用于终止进程。
+    #[cfg(unix)]
+    pub fn interrupt(&mut self) -> std::io::Result<()> {
+        if self.child.try_wait()?.is_none() {
+            let pid = i32::try_from(self.child.id()).map_err(std::io::Error::other)?;
+            if unsafe { libc::kill(-pid, libc::SIGINT) } != 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn possibly_running(pid: u32) -> bool {
+        #[cfg(windows)]
+        {
+            process_snapshot().map_or(true, |table| table.contains_key(&pid))
+        }
+        #[cfg(unix)]
+        {
+            let Ok(pid) = i32::try_from(pid) else {
+                return true;
+            };
+            if pid <= 1 {
+                return true;
+            }
+            let mut found = false;
+            for key in [pid, -pid] {
+                if unsafe { libc::kill(key, 0) == 0 } {
+                    found = true;
+                } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+                    return true;
+                }
+            }
+            found
+                && !std::process::Command::new("/bin/ps")
+                    .args(["-ax", "-o", "pid=,pgid=,stat="])
+                    .output()
+                    .is_ok_and(|out| {
+                        out.status.success()
+                            && only_zombies(pid, &String::from_utf8_lossy(&out.stdout))
+                    })
+        }
+    }
+
     pub fn spawn(command: &mut std::process::Command) -> Result<Self> {
         #[cfg(unix)]
         {

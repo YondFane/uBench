@@ -57,6 +57,8 @@ const transport = /rmcp::transport|mcp startup|mcp (?:client|server)|AuthRequire
 
 export function agentWarnings(stderr: string) {
   const messages: string[] = [];
+  if (/project_doc_max_bytes/i.test(stderr))
+    messages.push(tx("项目指令可能被截断，请检查 AGENTS.md 的大小和 Codex 指令上限。"));
   if (metadata.test(stderr)) messages.push(tx("模型列表或元数据不可用，Codex 仍返回了结果。"));
   if (mcpAuth.test(stderr))
     messages.push(tx("MCP 授权未完成，已保留本次结果。需要该工具时请运行 codex mcp list 检查。"));

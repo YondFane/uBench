@@ -113,7 +113,14 @@ pub(crate) async fn workbench_remove_with_cleanup(
     background(move || {
         let folder = storage(&app)?;
         let path = path_for(&folder, &directory)?;
-        store_with(&path, &data, &revision, |previous, next| {
+        let mut removed = Vec::new();
+        let revision = store_with(&path, &data, &revision, |previous, next| {
+            if let Some(previous) = previous {
+                removed = super::runtime::lock_removed(&folder, &jobs, previous, next)?;
+            }
+            if cleanup.is_empty() {
+                return Ok(());
+            }
             crate::git::automation::cleanup::remove(
                 &folder,
                 &directory,
@@ -122,7 +129,11 @@ pub(crate) async fn workbench_remove_with_cleanup(
                 next,
                 &cleanup,
             )
-        })
+        })?;
+        for record in removed {
+            record.forget();
+        }
+        Ok(revision)
     })
     .await
 }

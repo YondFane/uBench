@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # uBench feature guide
@@ -205,6 +205,35 @@ objects and references. Use only trusted programs. Analysis requests run in temp
 Custom programs should read prompts from standard input and return text on standard output. Use
 regular sessions for interactive-only CLIs.
 
+#### Check a task that seems stuck
+
+In **Tasks**, look at **Last activity** and open **Activity** in the details pane. **Developing**
+starts when the Agent process starts. A plan in **Terminal output** alone cannot confirm a file
+change. Codex reports events such as commands, file edits and tool calls. The task keeps up to 40
+events from the latest development run. Other CLIs provide process status and output.
+
+- After 30 seconds of silence, the task shows **Awaiting response**. After 60 seconds, uBench checks
+  the process. After 120 seconds, it flags **No recent activity**. Silence alone never stops a task.
+  The configured execution timeout still applies.
+- Choose **Check status** to check sooner. If the process exited without returning a result, inspect
+  the worktree before retrying. After a restart, uBench marks an interrupted task as paused only
+  when it can confirm the process is gone. If status is unknown, check the original window and
+  background processes. A saved process ID cannot authorize a stop.
+- Choose **Pause** to stop the run and keep the worktree. On macOS and Linux, the app requests an
+  interrupt first. On Windows, it terminates the background job directly. If the local Agent or
+  check is still stopping after four seconds, choose **Force stop** and confirm. Files being written
+  may be incomplete.
+
+#### Continue a Codex session
+
+Choose **Resume** on a paused task or open **Session options** when available. Choose **Preview
+plan** and select **Resume the last Codex session** to include its messages and tool results. Review
+the prompt and confirm. Leaving it unchecked starts a new session in the same worktree.
+
+This option requires a matching Codex development session and the original verified worktree. It is
+unavailable for batch resumes or if the previous run included shared memory. If Codex no longer has
+the session, retry with the option cleared.
+
 #### Check Codex settings and retry a task
 
 In **Tasks**, select Codex and open **Advanced settings**. Choose **Check models** to load the CLI
@@ -230,20 +259,30 @@ rerun checks and review without repeating development.
 
 #### Delete tasks
 
-In **Tasks**, right-click a row and choose **Delete task**, or select the task and click **Delete**
-beside its status in the details pane. You can also focus a row and press Shift+F10.
+To move a task out of the list while keeping its files, history and background process, choose
+**Hide task**. Open **Hidden** at the foot of the list and choose **Unhide** to bring it back.
+
+In **Tasks**, click the trash icon at the right end of a row and check the task name and branch. You
+can also click **Delete** in the details pane, or right-click a row (Shift+F10 on the keyboard) and
+choose **Delete task**.
 
 For several tasks, filter the list first. Choose **Bulk delete** at the bottom, select rows and
 check the count before confirming. **Select All** applies to the current results. Changing the
 search or filter clears the selection.
 
-By default, **Delete records** permanently removes the selected records, execution logs and linked
-check and drag reports. It keeps project memory, local branches and worktrees. This also works for
-failed, paused or completed tasks and missing worktrees. To save a copy of a completed task, use
-**Export and archive** instead.
+By default, uBench keeps project memory, local branches and worktrees. Deleting a task permanently
+removes its record, execution logs and linked check and drag reports. To save a copy of a completed
+task, choose **Export and archive**.
 
-**Stop and delete** asks running tasks to stop first. If stopping cannot be confirmed, all records
-remain. Finish or cancel a merge before deleting its task.
+- **Delete records** works for tasks marked Planned, Paused, Failed, In review, Passed, Approved,
+  Merged, Rolled back or Done, even if the worktree is missing.
+- **Stop and delete** works for tasks marked Preparing, Developing, Checking or Stopping. If the
+  process has exited but the display has not updated, uBench checks the background job. If it cannot
+  confirm a stop within 15 seconds, it keeps all selected records. Click **Stop and delete** to
+  retry. You can also close the dialog and check whether **Force stop** is available in the details
+  pane.
+- **Merging** tasks require you to finish or cancel the merge first. If a task is still running in
+  another window, pause it there before retrying.
 
 Only select Git cleanup if you also want to remove the listed worktrees and local task branches.
 Switch to the original target branch first. uBench checks every binding and refuses cleanup for
@@ -425,12 +464,21 @@ the file yourself.
 
 ### Workbench validation
 
-- Linux x64 desktop tests at 1440 × 900 in Chinese and 960 × 660 in English covered the task menu,
-  details button, cancellation, filtered bulk deletion and stopping a running task. Temporary Git
-  repositories verified that cleanup removed a clean worktree and branch, protected uncommitted
-  files and preserved those files after record-only deletion. Automated tests covered missing
-  directories, merge protection and concurrent writes. Native Windows and macOS behavior remains
-  unverified for task deletion.
+- Isolated Linux x64 desktop tests used a test Agent to verify activity, hiding and unhiding,
+  interrupt and force stop, and recovery after a restart with uncommitted changes. Codex CLI
+  0.172.0-alpha.2 connected to a local model simulator. After selecting **Resume the last Codex
+  session** on the desktop, the next request included the previous assistant turn. Automated tests
+  covered the 30, 60 and 120 second thresholds, stale process records, exited Git helpers, delayed
+  replies and mismatched sessions. Live model accounts and native Windows and macOS behavior still
+  need verification for these workflows.
+
+- Linux x64 desktop tests at 1440 × 900 in Chinese and 960 × 660 in English covered the row trash
+  icon, menu, details button, cancellation and filtered bulk deletion. With the agent result
+  deliberately delayed, **Stop and delete** verified process exit and removed the selected record.
+  Temporary Git repositories verified cleanup of a clean worktree and branch, protection of
+  uncommitted files and file retention after record-only deletion. Automated tests covered stop
+  timeouts and retries, stale states, missing directories, merge protection and concurrent writes.
+  Task deletion still needs native Windows and macOS testing.
 
 - Linux x64 desktop tests in Chinese and English checked the project list, model selection, failure
   logs and retries in the same worktree. Codex CLI 0.163.0 ran against local test services. Tests

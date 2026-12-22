@@ -5,6 +5,7 @@
 
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -36,12 +37,27 @@ if (
     with (directory / "agent-starts.log").open("a") as log:
         print(os.getpid(), file=log)
     pending = Path("resume.txt")
+    thread = "41f44a47-d570-4ec4-b3aa-a4d6d9be8105"
+    assert "--json" in sys.argv
+    print(json.dumps({"type":"thread.started", "thread_id":thread}),flush=True)
+    print(json.dumps({"type":"turn.started"}),flush=True)
     if not pending.exists():
+        assert "resume" not in sys.argv
         pending.write_text("changed before quit\n")
-        print("READY_RESTART", flush=True)
+        print(json.dumps({"type":"item.started","item":{"type":"command_execution","command":"QA_PRIVATE_COMMAND"}}),flush=True)
+        print("READY_RESTART", file=sys.stderr, flush=True)
         time.sleep(60)
     elif pending.read_text() != "changed before quit\n":
         sys.exit(3)
+    assert sys.argv[-3:] == ["resume", thread, "-"]
+    print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":"QA_RESUME_OK"}}))
+    print(json.dumps({"type":"turn.completed"}))
+    sys.exit()
+if "QA_FORCE" in prompt and (Path.cwd() / ".git").is_file():
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    print(json.dumps({"type":"turn.started"}), flush=True)
+    print(json.dumps({"type":"item.started","item":{"type":"command_execution","command":"QA_PRIVATE_COMMAND"}}),flush=True)
+    time.sleep(60)
 if "QA_CODEX_RETRY" in prompt:
     marker = Path(sys.argv[0]).resolve().parents[1] / "probe-failed"
     assert sys.argv[sys.argv.index("--model") + 1] == "qa-model"

@@ -5,6 +5,7 @@ import { defaults, settingsKey } from "../../src/lib/settings";
 import { aiPages, devPages } from "../../src/lib/workbench/types";
 import { tx, setUiLanguage } from "../../src/lib/i18n";
 import { emptyBook } from "../../src/lib/workbench/book";
+import { transport } from "../../src/lib/workbench/transport";
 import { taskSeed } from "../../src/lib/workbench/context";
 import { dragSummary, exportDrag } from "../../src/lib/workbench/reports";
 
@@ -367,6 +368,7 @@ async function deletion(options) {
       ),
     );
   await count(4);
+  check(visible(".wb-row-delete").length === 4, "Expected a delete action on every row");
   await shot("50-task-actions");
   await openDelete();
   check(!(await wait(".wb-sheet[open] .wb-check input")).checked, "Cleanup must be opt-in");
@@ -391,6 +393,7 @@ async function deletion(options) {
   await input(".wb-table > input", "Batch");
   await wait(() => visible(row).length === 2);
   await press("批量删除", ".wb-table-footer");
+  check(!visible(".wb-row-delete").length, "Row actions should be hidden during batch selection");
   await click(".wb-table-footer input");
   await shot("53-batch");
   await selected();
@@ -402,14 +405,43 @@ async function deletion(options) {
   await count(1);
   await press("新建任务", ".wb-page-tasks");
   await taskForm("QA_CANCEL");
+  // Hold back the real agent result to reproduce a lost reply without faking process exit.
+  // 暂缓传回真实的 Agent 结果，复现回调丢失，同时保留真实进程的退出行为。
+  const run = transport.run;
+  let release, stopped;
+  const delayed = new Promise((resolve) => {
+    release = resolve;
+  });
+  transport.run = async (job, output) => {
+    const result = await run(job, output);
+    if (job.command.kind === "agent") {
+      stopped = result.cancelled;
+      await delayed;
+    }
+    return result;
+  };
   await startJobs();
   const live = await savedTask(options, "running");
+  await wait(() => transport.taskActive(live.id));
   await wait(".wb-task-info", (el) => el.innerText.includes("QA_CANCEL"));
-  await openDelete();
+  const remove = await wait(".wb-row-delete", (el) => el.title === tx("停止并删除"));
+  check(remove.getAttribute("aria-label").includes("QA_CANCEL"), "Wrong task for stop and delete");
+  await shot("55-running");
+  await click(remove);
+  check(
+    !(await wait(".wb-sheet[open] .wb-check input")).checked,
+    "Keep running task files by default",
+  );
+  await shot("55-confirm");
   await toggleCleanup();
   await shot("55-stop");
   await press("停止并删除", ".wb-modal-actions");
   await count(1);
+  transport.run = run;
+  release();
+  await pause();
+  check(stopped && !(await transport.taskActive(live.id)), "Task removed before native exit");
+  check((await book(options)).tasks[0].goal === "Keep", "Late reply changed the remaining task");
   await record({ removed: live.path, branch: live.branch });
   await press("新建任务", ".wb-page-tasks");
   await taskForm("QA_KEEP_FILE");
@@ -426,6 +458,32 @@ async function deletion(options) {
   await count(1);
   await record({ retained: dirty.path, branch: dirty.branch });
   await shot("57-done");
+  await press("新建任务", ".wb-page-tasks");
+  await taskForm("QA_FORCE");
+  await startJobs();
+  const stubborn = await savedTask(options, "running");
+  await wait(".wb-monitor", (el) => el.innerText.includes(tx("正在执行命令")));
+  check(!document.body.innerText.includes("QA_PRIVATE_COMMAND"), "Raw command exposed");
+  await press("隐藏任务", ".wb-task-info");
+  await wait(() => visible(row).length === 1);
+  await click(
+    await wait(
+      ".wb-table-footer button",
+      (el) => el.textContent.trim() === tx("已隐藏 ({n})", { n: 1 }),
+    ),
+  );
+  await press("恢复显示", ".wb-task-info");
+  await wait(() => visible(row).length === 2);
+  await press("检查状态", ".wb-monitor");
+  await wait(".wb-monitor", (el) => el.innerText.includes(tx("进程运行中")));
+  await shot("58-activity");
+  await press("暂停", ".wb-task-info");
+  await wait(".wb-monitor button", (el) => el.innerText === tx("强制停止"), 12000);
+  await press("强制停止", ".wb-monitor");
+  await shot("59-force");
+  await press("强制停止", ".wb-modal-actions");
+  await savedTask(options, "paused");
+  check(!(await transport.taskActive(stubborn.id)), "Forced worker still active");
 }
 
 async function diagnostics(options) {
@@ -626,6 +684,30 @@ async function installedCli(options) {
   );
   await shot("126-cli-result");
   check(task.agent === agent, "Changed the selected Agent");
+  if (agent === "codex") {
+    await press("会话选项", ".wb-task-info");
+    await press("预览计划");
+    await click(".wb-session-choice input");
+    await click(".wb-sheet[open] .wb-check:not(.wb-session-choice) input");
+    await press("继续执行");
+    await wait(
+      async () => {
+        const next = (await book(options)).tasks[0];
+        if (next.phase === "failed") throw Error(next.steps.at(-1).note);
+        return next.execution?.id && next.execution.id !== task.execution.id;
+      },
+      undefined,
+      30000,
+    );
+    const resumed = await savedTask(options, "review");
+    check(
+      resumed.summary === "QA_SESSION_RESTORED" &&
+        resumed.id === task.id &&
+        resumed.path === task.path,
+      "Expected Codex to restore the original assistant turn and worktree",
+    );
+    await shot("126-cli-resumed");
+  }
   if (agent === "opencode") {
     const file = await invoke("file_read", { directory: task.path, path: "ubench-qa-local.txt" });
     check(file.text === "QA generated example.", "Expected a real write in the worktree");
@@ -827,8 +909,18 @@ async function recover(options) {
   const before = await invoke("file_read", { directory: task.path, path: "resume.txt" });
   check(before.text === "changed before quit\n", "Missing uncommitted change on restart");
   await shot("131-recovered");
+  check(
+    !document
+      .querySelector(".wb-task-info")
+      .innerText.includes(tx("Agent 没有输出，请检查命令行配置。")),
+    "Pause incorrectly reported a CLI configuration error",
+  );
   await press("继续", ".wb-task-info");
   await press("预览计划");
+  const resume = await wait(".wb-session-choice input");
+  check(!resume.checked, "Restoring a conversation must be explicit");
+  await click(resume);
+  await shot("131-session");
   await wait(".wb-sheet[open] .wb-check input");
   check(
     [...document.querySelectorAll(".wb-sheet[open] button")].some(
@@ -836,9 +928,13 @@ async function recover(options) {
     ),
     "Resume consent missing",
   );
-  await click(".wb-sheet[open] .wb-check input");
+  await click(".wb-sheet[open] .wb-check:not(.wb-session-choice) input");
   await press("继续执行");
   const result = await savedTask(options, "review");
+  check(
+    result.summary === "QA_RESUME_OK" && !JSON.stringify(result).includes("41f44a47-d570"),
+    "Codex session recovery failed",
+  );
   check(
     result.path === task.path && result.id === task.id && result.branch === task.branch,
     "Resumed a different task",

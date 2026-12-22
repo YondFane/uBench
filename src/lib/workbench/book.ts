@@ -1,6 +1,6 @@
 import { validSettings } from "./agent-diagnostics.ts";
 import { localizeMessage, tx } from "../i18n.ts";
-import { allPages, type Book, type Task, type Phase, type RunReport } from "./types.ts";
+import { activities, allPages, type Book, type Task, type Phase, type RunReport } from "./types.ts";
 import { isBusy } from "./context.ts";
 import { validDrag } from "./reports.ts";
 
@@ -42,6 +42,22 @@ function unique(items: { id: string }[]) {
   );
 }
 function validTask(t: Task) {
+  if (
+    t.execution !== undefined &&
+    (!t.execution ||
+      !strings(t.execution.id) ||
+      !date(t.execution.start) ||
+      (t.execution.end !== undefined && !date(t.execution.end)) ||
+      typeof t.execution.allowResume !== "boolean")
+  )
+    return false;
+  if (
+    t.events !== undefined &&
+    (!Array.isArray(t.events) ||
+      t.events.length > 40 ||
+      !t.events.every((e) => e && activities.includes(e.kind) && date(e.at)))
+  )
+    return false;
   const log = t.failureLog;
   if (t.codex !== undefined && (t.agent !== "codex" || !validSettings(t.codex))) return false;
   if (t.needsPlan !== undefined && typeof t.needsPlan !== "boolean") return false;
@@ -189,7 +205,11 @@ export function validBook(b: Book) {
     b.drags.every(validDrag)
   );
 }
-export function readBook(text: string | null, onInterrupted?: () => void): Book {
+export function readBook(
+  text: string | null,
+  onInterrupted?: (task: Task) => void,
+  keepActive?: ReadonlySet<string>,
+): Book {
   if (text === null) return emptyBook();
   const book = JSON.parse(text) as Book;
   if (!validBook(book)) throw Error(tx("工作台数据格式无法识别。原文件已保留。"));
@@ -205,8 +225,8 @@ export function readBook(text: string | null, onInterrupted?: () => void): Book 
       localizeMessage(task.steps.at(-2)?.note ?? "") === tx("AI 正在制定开发计划。")
     )
       task.needsPlan = true;
-    if (isBusy(task)) {
-      onInterrupted?.();
+    if (isBusy(task) && !keepActive?.has(task.id)) {
+      onInterrupted?.(task);
       task.phase = "paused";
       task.updated = Date.now();
       task.approved = "";

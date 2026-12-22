@@ -119,7 +119,9 @@ export function TaskRemoval({
             onClick={() => void remove()}
           >
             {busy
-              ? tx("正在处理…")
+              ? running
+                ? tx("正在停止任务…")
+                : tx("正在处理…")
               : running
                 ? tx("停止并删除")
                 : cleanup

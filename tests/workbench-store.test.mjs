@@ -941,6 +941,7 @@ async function smartFixture({
 }
 test("guided task plans once, verifies the result, then merges and rechecks locally", async () => {
   const { store, id, jobs, git } = await smartFixture({ conflict: true });
+  assert.equal(jobs[0].owner, id);
   assert.match(jobs[1].command.prompt, /Plan A/);
   const plan = await store.assess(id, smartOptions, "linux");
   assert.equal(plan.result.conflicts, 1);
@@ -1522,6 +1523,124 @@ test("delete stops the matching process and waits for its final output before re
   assert.equal(store.get().book.tasks.length, 0);
 });
 
+test("deletion can retry a stalled cancellation and ignores a late result after native exit", async (t) => {
+  const started = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  const stop = Promise.withResolvers();
+  const cancellations = [];
+  let active = true;
+  let probes = 0;
+  const { store } = await fixture({
+    run: (job) => {
+      started.resolve(job);
+      return result.promise;
+    },
+    cancel: (id) => {
+      cancellations.push(id);
+      return stop.promise;
+    },
+    taskActive: async (id, run) => {
+      assert.equal(id, live.id);
+      assert.equal(run, job.id);
+      probes++;
+      return active;
+    },
+  });
+  const [live, keep] = store.drafts([seed(), seed("keep")]);
+  const launched = store.launch(live.id, store.prompt(live, false), false, start);
+  const job = await started.promise;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const pending = store.removeTasks([store.task(live.id), keep]);
+  await advance(800);
+  assert.equal(probes, 1);
+  const timeout = assert.rejects(pending, /记录已保留/);
+  await advance(14200);
+  await timeout;
+  assert.equal(store.get().book.tasks.length, 2);
+  assert.equal(store.getLive()[0].stopping, true);
+  active = false;
+  const retry = store.removeTasks([store.task(live.id)]);
+  await advance(800);
+  await advance(60);
+  await retry;
+  assert.deepEqual(cancellations, [job.id, job.id]);
+  assert.equal((await launched).cancelled, true);
+  assert.equal(store.getLive().length, 0);
+  result.resolve(outcome());
+  stop.resolve();
+  await advance(50);
+  await store.load(true);
+  assert.deepEqual(
+    store.get().book.tasks.map((task) => task.id),
+    [keep.id],
+  );
+});
+
+test("a task without a local controller requires a confirmed idle backend before removal", async () => {
+  const { store, api } = await fixture();
+  const task = store.draft(seed());
+  store.change((b) => ({ ...b, tasks: [{ ...task, phase: "running" }] }));
+  const remove = () => store.removeTasks([store.task(task.id)]);
+  await assert.rejects(remove(), /无法确认/);
+  api.taskActive = async () => true;
+  await assert.rejects(remove(), /原窗口暂停/);
+  assert.equal(store.task(task.id).phase, "running");
+  await store.flush();
+  await store.load(true);
+  assert.equal(store.task(task.id).phase, "paused");
+  await assert.rejects(remove(), /原窗口暂停/);
+  api.taskActive = async () => false;
+  await remove();
+  assert.equal(store.get().book.tasks.length, 0);
+});
+
+test("a stale stopping state can be removed without cancelling a different job", async () => {
+  const { store, api } = await fixture();
+  const [task, keep] = store.drafts([seed(), seed("keep")]);
+  store.change((b) => ({ ...b, tasks: [{ ...task, phase: "stopping" }, keep] }));
+  api.taskActive = async (id, run) => {
+    assert.equal(id, task.id);
+    assert.equal(run, undefined);
+    return false;
+  };
+  await store.removeTasks([store.task(task.id)]);
+  await store.load(true);
+  assert.deepEqual(
+    store.get().book.tasks.map((t) => t.id),
+    [keep.id],
+  );
+});
+
+test("a missing model discovery result cannot restart task preparation after deletion", async () => {
+  const started = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  const { store, git, jobs } = await fixture({
+    codexModels: (id, owner) => {
+      assert.equal(owner, task.id);
+      started.resolve(id);
+      return result.promise;
+    },
+    cancel: async () => {},
+    taskActive: async (id, run) => {
+      assert.equal(id, task.id);
+      assert.equal(run, await started.promise);
+      return false;
+    },
+  });
+  const task = store.draft(seed());
+  const launch = store.launch(task.id, store.prompt(task, false), false, start, 300, "plan");
+  await started.promise;
+  await store.removeTasks([store.task(task.id)]);
+  assert.equal((await launch).cancelled, true);
+  result.resolve(discovery);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.get().book.tasks.length + git.length + jobs.length, 0);
+});
+
 test("cancel failure and merge state retain all selected records", async () => {
   const started = Promise.withResolvers(),
     release = Promise.withResolvers();
@@ -1617,4 +1736,239 @@ test("an approved merge cannot be cancelled or removed as a normal check", async
     await merging
   ).verification;
   assert.equal(store.task(id).phase, "integrated");
+});
+
+test("task execution waits for native startup and persists bounded activity separately from output", async () => {
+  const started = Promise.withResolvers(),
+    finished = Promise.withResolvers();
+  const { store } = await fixture({
+    run: async (job, emit) => {
+      started.resolve({ job, emit });
+      return finished.promise;
+    },
+  });
+  const draft = store.draft(seed());
+  const running = store.launch(draft.id, store.prompt(draft, false), false, start);
+  const { job, emit } = await started.promise;
+  assert.equal(store.task(draft.id).phase, "creating");
+  const send = (activity) => emit({ activity, stream: "stdout", text: "", elapsedMs: 0 });
+  send("started");
+  assert.equal(store.task(draft.id).phase, "running");
+  assert.equal(store.task(draft.id).execution.id, job.id);
+  for (let i = 0; i < 60; i++) send("tool");
+  send("filesDone");
+  send("complete");
+  finished.resolve(outcome({ stdout: "result only", stderr: "warning: project_doc_max_bytes" }));
+  await running;
+  await store.flush();
+  await store.load(true);
+  const task = store.task(draft.id);
+  assert.equal(task.events.length, 40);
+  assert.deepEqual(
+    task.events.slice(-2).map((e) => e.kind),
+    ["filesDone", "complete"],
+  );
+  assert.equal(task.summary, "result only");
+  assert.ok(task.steps.some((s) => s.note.includes("AGENTS.md")));
+  send("input");
+  assert.equal(store.getLive().length, 0);
+});
+
+test("no activity never triggers cancellation and only the same run's confirmed exit recovers a lost reply", async (t) => {
+  const started = Promise.withResolvers(),
+    late = Promise.withResolvers();
+  let signals = 0,
+    probes = 0;
+  const { store, api } = await fixture({
+    run: (job) => {
+      started.resolve(job);
+      return late.promise;
+    },
+    interrupt: async () => {
+      signals++;
+    },
+    cancel: async () => {
+      signals++;
+    },
+    probe: async (id, run) => {
+      probes++;
+      return { state: "running", run, resumable: false };
+    },
+  });
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  const task = store.draft(seed());
+  const launched = store.launch(task.id, store.prompt(task, false), false, start);
+  const job = await started.promise;
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await advance(30000);
+  assert.equal(probes, 0);
+  await advance(30000);
+  assert.equal(probes, 1);
+  await advance(66000);
+  assert.equal(signals, 0);
+  api.probe = async () => ({ state: "idle", run: "stale", resumable: false });
+  await store.checkRun(task.id, job.id);
+  assert.equal(store.getLive()[0].health, "unknown");
+  api.probe = async () => ({ state: "idle", run: job.id, resumable: false });
+  const failure = assert.rejects(launched, /结果未送达/);
+  await store.checkRun(task.id, job.id);
+  await failure;
+  late.resolve(outcome());
+  await advance(5000);
+  assert.equal(store.task(task.id).phase, "failed");
+  assert.equal(store.getLive().length, 0);
+});
+
+test("stop asks for an interrupt and force requires the same outstanding run", async () => {
+  const startRun = Promise.withResolvers(),
+    end = Promise.withResolvers();
+  const calls = [];
+  const { store } = await fixture({
+    run: (job) => {
+      startRun.resolve(job);
+      return end.promise;
+    },
+    interrupt: async (id, run) => {
+      calls.push([id, run]);
+    },
+    cancel: async (run) => {
+      calls.push(run);
+      end.resolve(outcome({ cancelled: true, success: false }));
+    },
+  });
+  const task = store.draft(seed());
+  const launched = store.launch(task.id, store.prompt(task, false), false, start);
+  const job = await startRun.promise;
+  await assert.rejects(store.forceStop(task.id, job.id));
+  await store.pause(task.id);
+  await assert.rejects(store.forceStop(task.id, crypto.randomUUID()));
+  assert.deepEqual(calls, [[task.id, job.id]]);
+  await store.forceStop(task.id, job.id);
+  await launched;
+  assert.equal(store.task(task.id).phase, "paused");
+  assert.deepEqual(calls, [[task.id, job.id], job.id]);
+  await assert.rejects(store.forceStop(task.id, job.id));
+});
+
+test("a missing force reply and a different run's exit cannot discard an active task", async (t) => {
+  const started = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  const { store, api } = await fixture({
+    run: (job) => {
+      started.resolve(job);
+      return result.promise;
+    },
+    interrupt: async () => {},
+    cancel: () => new Promise(() => {}),
+    taskActive: async () => false,
+    probe: async () => ({ state: "idle", run: "stale", resumable: false }),
+  });
+  const task = store.draft(seed());
+  const launched = store.launch(task.id, store.prompt(task, false), false, start);
+  const job = await started.promise;
+  await store.pause(task.id);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const advance = async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const timeout = assert.rejects(store.forceStop(task.id, job.id), /记录已保留/);
+  await advance(5000);
+  await timeout;
+  const removing = store.removeTasks([store.task(task.id)]);
+  await advance(800);
+  await advance(100);
+  assert.equal(store.task(task.id).phase, "stopping");
+  assert.equal(store.getLive().length, 1);
+  api.probe = async () => ({ state: "idle", run: job.id, resumable: false });
+  await advance(600);
+  await advance(100);
+  await removing;
+  assert.equal((await launched).cancelled, true);
+  result.resolve(outcome());
+  assert.equal(store.get().book.tasks.length, 0);
+});
+
+test("restart keeps unverified runs blocked until a new probe confirms exit", async () => {
+  const { store, api, data } = await fixture();
+  const task = store.draft(seed());
+  await store.flush();
+  const raw = JSON.stringify({ ...emptyBook(), tasks: [{ ...task, phase: "running" }] });
+  data.set("/app", { data: raw, revision: "2" });
+  api.probe = async () => {
+    throw Error("offline");
+  };
+  await store.load(true);
+  assert.equal(store.task(task.id).phase, "running");
+  assert.equal(data.get("/app").data, raw);
+  await assert.rejects(store.launch(task.id, "start", false, start));
+  api.probe = async () => ({ state: "idle", resumable: false, run: null });
+  const save = api.save;
+  api.save = async () => {
+    throw Error("disk full");
+  };
+  const draft = store.draft(seed("unsaved task"));
+  await assert.rejects(store.checkRun(task.id), /disk full/);
+  assert.equal(store.task(draft.id).goal, draft.goal);
+  assert.equal(store.task(task.id).phase, "running");
+  api.save = save;
+  await store.checkRun(task.id);
+  assert.equal(store.task(task.id).phase, "paused");
+  assert.equal(store.task(draft.id).goal, draft.goal);
+});
+
+test("resuming a Codex session requires explicit consent and the exact prior development run", async () => {
+  const { store, api, jobs } = await fixture();
+  const id = await runTask(store);
+  const old = store.task(id);
+  const previous = old.execution.id;
+  const next = { token: "token-1", branch: old.branch };
+  const prompt = store.prompt(old, false, old);
+  api.probe = async () => ({
+    state: "idle",
+    resumable: true,
+    development: previous,
+    run: previous,
+  });
+  assert.equal(jobs[0].resume, undefined);
+  await store.launch(id, prompt, false, next, 600, false, true);
+  assert.equal(jobs[1].resume, previous);
+  const current = store.task(id);
+  await assert.rejects(
+    store.launch(id, store.prompt(current, false, current), false, next, 600, false, true),
+    /原会话不可用/,
+  );
+  assert.equal(jobs.length, 2);
+});
+
+test("a task using shared memories cannot reuse a conversation after permission changes", async () => {
+  const { store, api, jobs } = await fixture();
+  store.change((b) => ({ ...b, memories: [sharedNote] }));
+  const task = store.draft(seed());
+  await store.launch(task.id, store.prompt(task, true), true, start);
+  const old = store.task(task.id);
+  assert.equal(old.execution.allowResume, false);
+  store.change((b) => ({ ...b, memories: [] }));
+  api.probe = async () => ({
+    state: "idle",
+    resumable: true,
+    development: old.execution.id,
+    run: old.execution.id,
+  });
+  await assert.rejects(
+    store.launch(
+      task.id,
+      store.prompt(old, false, old),
+      false,
+      { token: "token-1", branch: old.branch },
+      600,
+      false,
+      true,
+    ),
+    /原会话不可用/,
+  );
+  assert.equal(jobs.length, 1);
 });
