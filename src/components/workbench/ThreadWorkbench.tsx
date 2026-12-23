@@ -22,7 +22,6 @@ import { Btn, Sheet, useActions } from "./Common";
 import { Icon } from "./Icons";
 import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
-import logo from "../../../site/icon.svg?url";
 import "./threads.css";
 
 const library = new Map<string, ThreadStore>();
@@ -41,11 +40,11 @@ function preferences(): Options {
     const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
     return {
       agent: saved.agent !== false,
-      branch: saved.branch !== false,
+      branch: saved.branch === true,
       time: saved.time !== false,
     };
   } catch {
-    return { agent: true, branch: true, time: true };
+    return { agent: true, branch: false, time: true };
   }
 }
 function relative(at: number, now: number) {
@@ -220,6 +219,25 @@ function ProjectThreads({
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   });
+  const [historyHits, setHistoryHits] = useState(new Set<string>());
+  useEffect(() => {
+    let alive = true;
+    setHistoryHits(new Set());
+    const timer = setTimeout(() => {
+      void store
+        .searchHistory(query.trim().toLowerCase())
+        .then((ids) => {
+          if (alive) setHistoryHits(new Set(ids));
+        })
+        .catch((err) => {
+          if (alive) store.error(err);
+        });
+    }, 230);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [store, query, state.active]);
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return state.threads
@@ -227,26 +245,33 @@ function ProjectThreads({
         (t) =>
           (t.turns.length || t.draft.trim() || t.attachments.length) &&
           (!needle ||
+            t.turns.some((m) => historyHits.has(m.id)) ||
             [
               t.title,
               t.agent,
               t.branch,
               t.draft,
-              ...t.turns.flatMap((m) => [m.prompt, m.answer]),
+              ...t.turns.flatMap((m) => [m.prompt, m.answer, ...(m.additions ?? [])]),
             ].some((s) => s.toLowerCase().includes(needle))),
       )
       .sort((a, b) => b.at - a.at);
-  }, [state.threads, query]);
+  }, [state.threads, query, historyHits]);
   function row(t: Thread) {
     const label = name(t);
-    const status = busy(t)
-      ? tx("正在回复")
-      : t.unread
-        ? tx("有新回复")
-        : t.done
-          ? tx("已完成")
-          : tx("继续对话");
-    const title = [label, t.agent, t.directory, status].join(" · ");
+    const last = t.turns.at(-1);
+    const asking = last?.status === "running" && !!last.prompts?.length;
+    const status = asking
+      ? tx("等待你的回复")
+      : busy(t)
+        ? tx("正在回复")
+        : last?.status === "failed"
+          ? tx("执行失败")
+          : t.unread
+            ? tx("有新回复")
+            : t.done
+              ? tx("已完成")
+              : tx("继续对话");
+    const title = [label, t.agent, t.branch, t.directory, status].filter(Boolean).join(" · ");
     const open = (el: HTMLElement) => {
       const { right, bottom } = el.getBoundingClientRect();
       setMenu({ id: t.id, x: right - 175, y: bottom });
@@ -289,14 +314,16 @@ function ProjectThreads({
             )}
           </span>
           <span className="tw-status">
-            {busy(t) ? (
+            {asking ? (
+              <i className="tw-pending" title={status} />
+            ) : busy(t) ? (
               <i className="tw-spin" />
+            ) : last?.status === "failed" ? (
+              <Icon name="warning" size={13} />
             ) : t.unread ? (
               <i className="tw-unread" />
-            ) : t.turns.at(-1)?.status === "failed" ? (
-              <Icon name="warning" size={13} />
             ) : null}
-            {options.time && <time>{relative(t.at, now)}</time>}
+            {options.time && !busy(t) && <time>{relative(t.at, now)}</time>}
           </span>
         </button>
         <button
@@ -316,7 +343,7 @@ function ProjectThreads({
       title={tx("选择项目")}
       onClick={() => edit({ kind: "projects" })}
     >
-      <img src={logo} alt="" />
+      <Icon name="files" size={17} />
       <strong>{host.project || host.directory}</strong>
       <Icon name="down" size={13} />
     </button>
@@ -339,10 +366,11 @@ function ProjectThreads({
   );
   return (
     <div className="tw" data-fold={fold || undefined} data-mobile={mobile || undefined}>
-      <aside>
+      <aside aria-label={tx("会话列表")}>
         <div className="tw-toolbar" data-tauri-drag-region>
           <button
             title={tx("搜索当前项目会话")}
+            aria-expanded={search}
             onClick={() => {
               setSearch(!search);
               setQuery("");
@@ -352,17 +380,18 @@ function ProjectThreads({
           </button>
           {switcher}
         </div>
-        {picker}
         {search ? (
           <div className="tw-search">
             <Icon name="search" />
             <input
               autoFocus
+              aria-label={tx("搜索当前项目会话")}
               placeholder={tx("搜索当前项目会话")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             <button
+              title={tx("关闭")}
               onClick={() => {
                 setSearch(false);
                 setQuery("");
@@ -373,13 +402,13 @@ function ProjectThreads({
           </div>
         ) : (
           <button className="tw-new" disabled={!active} onClick={create}>
-            <Icon name="plus" size={18} />
+            <Icon name="compose" size={17} />
             {tx("新建会话")}
             <kbd>{host.mac ? "⌘ N" : "Ctrl N"}</kbd>
           </button>
         )}
         <div className="tw-label">
-          {tx("会话")}
+          {picker}
           <button
             title={tx("列表显示设置")}
             onClick={(e) =>
@@ -389,7 +418,7 @@ function ProjectThreads({
               })
             }
           >
-            <Icon name="sort" />
+            <Icon name="config" size={15} />
           </button>
         </div>
         <div className="tw-history">
@@ -423,14 +452,13 @@ function ProjectThreads({
           <span className="tw-mini">
             {switcher}
             {picker}
+            <button title={tx("新建会话")} disabled={!active} onClick={create}>
+              <Icon name="compose" size={17} />
+            </button>
           </span>
-          <strong data-tauri-drag-region>{active?.title || tx("新建会话")}</strong>
-          {active && busy(active) && (
-            <span className="tw-live">
-              <i className="tw-spin" />
-              {active.turns.at(-1)?.status === "waiting" ? tx("排队中") : tx("正在回复")}
-            </span>
-          )}
+          <strong data-tauri-drag-region title={active?.title}>
+            {active?.title}
+          </strong>
           {active && active.turns.length > 0 && (
             <>
               <button
@@ -446,7 +474,7 @@ function ProjectThreads({
                   setMenu({
                     id: active.id,
                     x: e.currentTarget.getBoundingClientRect().right - 175,
-                    y: 48,
+                    y: e.currentTarget.getBoundingClientRect().bottom + 3,
                   })
                 }
               >

@@ -1,3 +1,6 @@
+pub(crate) mod interaction;
+pub(super) mod server;
+use super::timeline::{Step, Timeline};
 use super::{background, codex, events::Events, id, project, runtime::Run, storage, Result};
 use crate::git::automation::job_directory;
 use serde::{Deserialize, Serialize};
@@ -25,11 +28,14 @@ pub(crate) struct Jobs(Arc<Mutex<Pool>>);
 #[derive(Default)]
 struct Pool {
     stopping: bool,
+    idle: HashMap<String, server::Parked>,
+    reaping: bool,
     running: HashMap<String, Arc<Worker>>,
 }
 #[derive(Default)]
 struct Worker {
     checkout: Option<String>,
+    controls: Mutex<Option<SyncSender<interaction::Command>>>,
     requested: AtomicBool,
     cancelled: AtomicBool,
     child: Mutex<Option<BackgroundChild>>,
@@ -103,9 +109,15 @@ impl Jobs {
     pub(crate) fn shutdown(&self) {
         if let Ok(mut state) = self.0.lock() {
             state.stopping = true;
+            state.idle.clear();
             for worker in state.running.values() {
                 worker.stop();
             }
+        }
+    }
+    pub(super) fn forget_thread(&self, key: &str) {
+        if let Ok(mut state) = self.0.lock() {
+            state.idle.remove(key);
         }
     }
     fn task_active(&self, task: &str, run: Option<&str>) -> Result<bool> {
@@ -155,7 +167,11 @@ impl Jobs {
             .get(key)
             .cloned();
         if let Some(worker) = worker {
-            worker.stop()
+            if worker.controls.lock().is_ok_and(|v| v.is_some()) {
+                worker.requested.store(true, Ordering::Release);
+            } else {
+                worker.stop()
+            }
         }
         Ok(())
     }
@@ -247,6 +263,10 @@ pub(crate) struct Frame {
     pub(crate) text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) activity: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) step: Option<Step>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) signal: Option<serde_json::Value>,
 }
 impl Frame {
     pub(super) fn event(kind: &'static str, elapsed_ms: u64) -> Self {
@@ -255,6 +275,8 @@ impl Frame {
             stream: "stdout",
             text: String::new(),
             activity: Some(kind),
+            step: None,
+            signal: None,
         }
     }
 }
@@ -268,8 +290,27 @@ pub(crate) struct Outcome {
     truncated: bool,
     stdout_incomplete: bool,
     elapsed_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    steps: Option<Vec<Step>>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
+}
+
+impl Outcome {
+    fn stopped(start: Instant) -> Self {
+        Self {
+            success: false,
+            code: None,
+            cancelled: true,
+            timed_out: false,
+            truncated: false,
+            stdout_incomplete: false,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            steps: None,
+            stdout: String::new(),
+            stderr: String::new(),
+        }
+    }
 }
 
 pub(crate) fn safe_command(program: &Path, arguments: &[String]) -> Result<Command> {
@@ -434,6 +475,8 @@ impl Output {
                 stream: self.stream,
                 text,
                 activity: None,
+                step: None,
+                signal: None,
             });
         }
     }
@@ -489,6 +532,7 @@ enum Mode {
     Plain,
     Codex,
     Development,
+    Conversation,
 }
 
 fn execute_tracked(
@@ -504,19 +548,7 @@ fn execute_tracked(
     // 取消请求可能在检查仓库时送达，此时尚未启动进程。
     let (mut stdin, stdout, stderr) = match ticket.launch(command) {
         Ok(pipes) => pipes,
-        Err(_) if ticket.cancelled() => {
-            return Ok(Outcome {
-                success: false,
-                code: None,
-                cancelled: true,
-                timed_out: false,
-                truncated: false,
-                stdout_incomplete: false,
-                elapsed_ms: start.elapsed().as_millis() as u64,
-                stdout: String::new(),
-                stderr: String::new(),
-            })
-        }
+        Err(_) if ticket.cancelled() => return Ok(Outcome::stopped(start)),
         Err(error) => return Err(error),
     };
     if let Some((record, _)) = &mut tracked {
@@ -540,13 +572,17 @@ fn execute_tracked(
             let _ = tx.send((0, Err(err)));
         }
     });
-    let mut events = Events::default();
+    let mut events = if matches!(tracked, Some((_, Mode::Conversation))) {
+        Events::conversation()
+    } else {
+        Events::default()
+    };
     let mut save_error = None;
     let mut relay = |frame: Frame| {
         if let Some((record, mode)) = &mut tracked {
             if *mode != Mode::Plain && frame.stream == "stdout" {
                 events.push(&frame.text, frame.elapsed_ms, &mut report);
-                if *mode == Mode::Development {
+                if matches!(mode, Mode::Development | Mode::Conversation) {
                     if let Err(e) = events.persist_thread(record) {
                         save_error = Some(e);
                     }
@@ -617,7 +653,7 @@ fn execute_tracked(
         return Err(e);
     }
     events.push("\n", elapsed_ms, &mut report);
-    if let Some((record, Mode::Development)) = tracked {
+    if let Some((record, Mode::Development | Mode::Conversation)) = tracked {
         events.persist_thread(record)?;
     }
     let [out, err] = streams;
@@ -640,11 +676,19 @@ fn execute_tracked(
                 .unwrap_or("Codex turn did not complete."),
         );
     }
-    let mut stdout = if events.structured {
+    let mut stdout = if events.structured
+        && events
+            .timeline
+            .as_ref()
+            .is_some_and(|t| !t.ends_with_answer())
+    {
+        String::new()
+    } else if events.structured {
         events.message
     } else {
         out.text()
     };
+    let history_clipped = events.timeline.as_ref().is_some_and(|t| t.clipped);
     let clipped = stdout.len() > MAX_BYTES || (!events.structured && out_clipped);
     if stdout.len() > MAX_BYTES {
         stdout.truncate(stdout.floor_char_boundary(MAX_BYTES));
@@ -654,7 +698,12 @@ fn execute_tracked(
         code: exit.and_then(|s| s.code()),
         cancelled,
         timed_out,
-        truncated: clipped || err_clipped || !disconnected || pipe_error.is_some(),
+        steps: events.timeline.take().map(Timeline::finish),
+        truncated: history_clipped
+            || clipped
+            || err_clipped
+            || !disconnected
+            || pipe_error.is_some(),
         stdout_incomplete: clipped || !disconnected || pipe_error.is_some(),
         elapsed_ms,
         stdout,
@@ -806,7 +855,7 @@ fn thread_run(
     folder: &Path,
     job: ThreadRequest,
     ticket: &Ticket,
-    report: impl FnMut(Frame),
+    mut report: impl FnMut(Frame),
 ) -> Result<ThreadResult> {
     let cwd = project(&job.directory)?;
     let _lock = (!job.read_only)
@@ -850,9 +899,9 @@ fn thread_run(
         codex,
         thread.as_deref(),
     )?;
-    if let Some(name) = job.model.filter(|s| !s.is_empty()) {
+    if let Some(name) = job.model.as_ref().filter(|s| !s.is_empty()) {
         if !matches!(job.agent.as_str(), "claude" | "opencode" | "gemini" | "pi")
-            || !codex::valid_model(&name)
+            || !codex::valid_model(name)
         {
             return Err("请检查模型名称。".into());
         }
@@ -864,25 +913,49 @@ fn thread_run(
     } else {
         None
     };
-    let result = execute_tracked(
-        ticket,
-        command.current_dir(&cwd),
-        job.prompt.into_bytes(),
-        Duration::from_secs(7200),
-        Some((
-            &mut record,
-            if codex {
-                Mode::Development
-            } else {
-                Mode::Plain
-            },
-        )),
-        report,
-    );
+    let began = Instant::now();
+    let result = (|| {
+        if codex {
+            if let Some(outcome) = server::run(
+                config,
+                &cwd,
+                &job,
+                thread.as_deref(),
+                ticket,
+                &mut record,
+                &mut report,
+            )? {
+                return Ok(outcome);
+            }
+        }
+        execute_tracked(
+            ticket,
+            command.current_dir(&cwd),
+            job.prompt.into_bytes(),
+            Duration::from_secs(7200),
+            Some((
+                &mut record,
+                if codex {
+                    Mode::Conversation
+                } else {
+                    Mode::Plain
+                },
+            )),
+            report,
+        )
+    })();
+    // Capture user cancellation before cleanup marks every worker cancelled.
+    // 清理操作会将所有进程标为已取消，因此先记录用户是否主动停止。
+    let stopped = ticket.cancelled() || ticket.worker.requested.load(Ordering::Acquire);
     ticket.worker.stop();
     record.finished()?;
-    let result = result?;
-    let resumable = codex && record.resumable() && result.success;
+    let result = match result {
+        Err(_) if stopped => Outcome::stopped(began),
+        other => other?,
+    };
+    let resumable = codex
+        && record.resumable()
+        && (result.success || result.cancelled || result.timed_out || result.steps.is_some());
     let changes = base.and_then(|b| b.finish(dir)).unwrap_or_else(|| {
         let mut empty = crate::git::turn::Changes::default();
         empty.partial = track;
@@ -1088,6 +1161,47 @@ mod tests {
         assert!(result.cancelled && !result.timed_out && !result.success);
         assert_eq!(result.code, None);
     }
+    #[cfg(unix)]
+    #[test]
+    fn stopping_codex_during_setup_keeps_the_previous_session_resumable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("threads");
+        let key = unique();
+        let thread = unique();
+        let previous = unique();
+        let native = unique();
+        let program = utermd_local::resolve_program("tee").unwrap();
+        let agents =
+            serde_json::json!([{"name":"QA","id":"codex","program":program,"arguments":[]}]);
+        std::fs::write(root.join("agents.json"), agents.to_string()).unwrap();
+        {
+            let mut first = Run::begin(&folder, &thread, &previous).unwrap();
+            first.developer(root, None).unwrap();
+            first.remember(&native).unwrap();
+            first.finished().unwrap();
+        }
+        let jobs = Jobs::default();
+        let ticket = jobs.reserve(&key, Some(&thread)).unwrap();
+        jobs.stop(&key).unwrap();
+        let job = ThreadRequest {
+            id: key.clone(),
+            thread: thread.clone(),
+            directory: root.to_str().unwrap().into(),
+            branch: None,
+            resume: Some(previous),
+            agent: "codex".into(),
+            prompt: "skip".into(),
+            read_only: true,
+            codex: None,
+            model: None,
+        };
+        let out = thread_run(root, &folder, job, &ticket, |_| panic!("unexpected output")).unwrap();
+        assert!(out.result.cancelled && out.resumable);
+        let mut next = Run::begin(&folder, &thread, &unique()).unwrap();
+        assert_eq!(next.developer(root, Some(&key)).unwrap(), Some(native));
+    }
+
     #[test]
     fn only_one_writer_is_allowed_and_cancellation_does_not_spread() {
         let pool = Jobs::default();

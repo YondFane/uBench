@@ -71,55 +71,113 @@ task center or notifications. Task tools keep their own records.
 | Change pages with the footer pager focused | Left and Right | Left and Right |
 | Close a dismissible dialog                 | Esc            | Esc            |
 
-Both workbenches share the selected project. Switching keeps development
-pages, editor drafts, terminals and API requests open. Select **Back to development** to return.
-Arrow keys still work inside inputs, terminals and editors. Custom development shortcuts take
-precedence.
+Both workbenches share the selected project. Switching keeps development pages, editor drafts,
+terminals and API requests open. Select **Back to development** to return. Arrow keys still work
+inside inputs, terminals and editors. Custom development shortcuts take precedence.
 
 ### Use project conversations in the AI workbench
 
-1. Select a project in the upper left. The sidebar lists its conversations by recent activity.
-   Use Ctrl+K on Windows or Command+K on macOS to search titles, messages and branches.
-   Use the list settings to show or hide agent icons, branch names and times.
-2. Choose **New session** or press Ctrl+N or Command+N. Check the directory under the input.
-   New conversations default to the current directory. You can choose an existing Worktree
-   before sending. Each conversation stays in its original directory. If its branch changes,
-   start a conversation on the new branch.
-3. Pick an enabled CLI. Choose a model or access level where supported. Codex defaults to
-   workspace write. Codex and Claude also offer read-only modes. Only use trusted CLIs and
-   review their local permissions. Type `@` or click **+** to attach a text file, selection or
-   terminal output. Click the attachment to inspect it before sending.
+1. Choose a project in the sidebar. Conversations appear in order of recent activity, with one line
+   per conversation by default. Use the display settings beside the project name to show branch
+   names or hide agent icons and times. Use Ctrl+K on Windows or Command+K on macOS to search
+   titles, messages and branches. Hide the sidebar with the panel button. You can still start a
+   conversation from the title bar.
+2. Choose **New session** or press Ctrl+N or Command+N. The input toolbar groups access, the working
+   directory and model selection. Click the branch or folder name to see the full path. The current
+   directory is selected by default. Choose another Worktree before sending the first message. Each
+   conversation stays in its original directory. If its branch changes, start a conversation on the
+   new branch.
+3. Pick an enabled CLI. Choose a model or access level where supported. Codex defaults to workspace
+   write. Codex and Claude also offer read-only modes. Only use trusted CLIs and review their local
+   permissions. Type `@` or click **+** to attach a text file, selection or terminal output. Click
+   the attachment to inspect it before sending.
 4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
    more messages. Edit or remove them before they run. Stop ends the current turn and returns
    pending text to the draft. Writes in one directory run in order in this window. Use separate
    Worktrees for concurrent edits.
-5. Expand activity or the list of changed files below a reply. Select a file to view its diff
-   inline. The terminal button shows activity and available diagnostics by turn. Ask directly
-   for tests or Git operations when needed. uBench adds no automatic checks, commits or merges.
+5. Expand a command in the conversation to see its output. Select a changed file to view its diff
+   inline. When reading earlier messages, use the down arrow to jump to the latest message. The
+   terminal button shows activity and available diagnostics by turn. Ask directly for tests or Git
+   operations when needed. uBench adds no automatic checks, commits or merges.
 6. Copy a reply or start another conversation from it in the same directory. Right-click a
-   conversation to rename it, move it to **Done** or restore it. Sending again restores it too.
-   Stop active work before deleting its history. Deletion keeps files, branches and CLI-owned data.
+   conversation to rename it, move it to **Done** or restore it. Sending again restores it too. Stop
+   active work before deleting its history. Deletion keeps files, branches and CLI-owned data.
 
-**History and limits**
+#### Choose a model
 
-- Conversations, text drafts, output and diff excerpts are stored locally per project directory,
-  up to 12 MiB. Review sensitive content before sending. Attachments are kept in memory and
-  must be added again after reopening. A turn accepts eight attachments totaling 24,000 characters.
-  Interrupted requests never restart automatically. If another window saved first, export your
-  draft before reloading.
-- Codex can resume its own session in the same directory. A new conversation from a reply,
-  a change of access or an agent without native resume uses recent completed messages
-  (up to 12 exchanges and 24,000 characters). Switching agents starts a separate conversation.
+Open the Agent or model name beside Send. Search across enabled agents and models, or select an
+agent icon to browse. Use the arrow keys and Enter to choose a search result. Switching agents after
+the first message opens a new conversation. The original conversation remains available.
+
+Codex loads the model catalog in pages and can fall back to the CLI catalog. OpenCode and Pi list
+models through their CLI. Claude and Gemini list local settings and common aliases. The list can
+also include models used in this project. Availability depends on the installed CLI and account.
+Refresh the list or enter an exact model ID when needed.
+
+Choose **CLI default model** to return to the configured model. Use the slider for reasoning effort.
+**Fast** appears on supported models and can increase usage. The Codex App Server checks the
+selected model and speed before sending. The reply shows the model it reported. Codex and Claude
+preserve read-only access when switching between them. Switching from read-only to an agent without
+that mode requires confirmation.
+
+#### Add instructions and answer requests
+
+- While Codex is working, type a follow-up and choose **Add to this turn**. This requires a live App
+  Server turn. Press Enter to queue a separate message, including attachments. Check activity before
+  resending an unconfirmed follow-up.
+- Workspace write can show a request above the input. Check the command, target or permissions
+  before allowing it once or for this turn. Decline to keep the current scope. Read-only sessions
+  decline permission increases. Requests without a clear command or file target and requests to
+  allow writes for the rest of the session are declined. Answer a question by selecting an option or
+  entering text. Skip questions when needed. Do not enter secrets. Requests for secret input are
+  skipped.
+- Stop asks Codex to interrupt the current turn. If it does not respond within four seconds, uBench
+  closes the process. A connection loss triggers a history check for the known turn. uBench never
+  resends the prompt automatically. Check the files if the outcome could not be confirmed.
+
+#### Inspect a turn
+
+Public Codex messages appear alongside commands, file reads, edits and tool calls. While a turn is
+running, groups are expanded. Once it ends, successful groups collapse to a summary. Failed or
+stopped groups stay expanded. Select a group to toggle it. Expand a single row to inspect its
+details and copy a command or its output. **Show full output** expands long previews. The row shows
+an exit code when available and the duration reported by Codex or observed locally. A failed command
+can be followed by a successful turn. Retries reported by Codex and stopped calls have separate
+indicators.
+
+uBench uses a local Codex App Server over standard input and output. If the CLI does not support
+this connection, uBench can use JSON execution before submitting the prompt. This mode may deliver
+output only after a command finishes. Other agents retain their CLI output. Older status-only
+records cannot reveal missing command details.
+
+Each turn retains up to 160 steps, with up to 128 KiB per output and 512 KiB of combined step
+output. Truncated output is marked. Common credentials are masked. Review the output before sharing
+it.
+
+#### History and limits
+
+- The desktop app keeps an index and separate local turn files per project. The index and each file
+  have a 12 MiB limit. Open an earlier page to load up to 12 more turns. Editing a draft only
+  updates the index. The first save converts existing history. Older versions cannot read the new
+  index. Review sensitive content before sending. Attachments are kept in memory and must be added
+  again after reopening. A turn accepts eight attachments totaling 24,000 characters. Interrupted
+  requests never restart automatically. If another window saved first, export your draft before
+  reloading.
+- uBench reuses up to three idle Codex connections for about three minutes. The thread, directory,
+  permissions and configuration must match. Codex can also resume a saved session. A new
+  conversation from a reply, a change of access or an agent without native resume uses recent
+  completed messages (up to 12 exchanges and 24,000 characters). Switching agents starts a separate
+  conversation.
 - Git previews compare text before and after a turn, including other edits made at the same time.
-  Large changes, binary or sensitive files and changes to HEAD may prevent a full preview.
-  Check the Git panel in Development. Projects without Git still support conversation.
+  Large changes, binary or sensitive files and changes to HEAD may prevent a full preview. Check the
+  Git panel in Development. Projects without Git still support conversation.
 
 ### Inspect projects and background sessions
 
-Click the project name in the top bar or conversation sidebar to open **Select project**. In both workbenches, projects are
-grouped by workspace. The current workspace opens first, followed by the other nonempty workspaces
-in their saved order. Click a heading to expand or collapse it. The count includes projects only.
-Worktrees appear under their parent projects.
+Click the project name in the top bar or conversation sidebar to open **Select project**. In both
+workbenches, projects are grouped by workspace. The current workspace opens first, followed by the
+other nonempty workspaces in their saved order. Click a heading to expand or collapse it. The count
+includes projects only. Worktrees appear under their parent projects.
 
 Search by workspace, project, Worktree, branch or path. Matches expand across workspaces. Clear the
 search to restore the previous groups. Selecting a project or Worktree also switches to its
@@ -532,13 +590,33 @@ the file yourself.
 
 ### Workbench validation
 
-- Linux x64 desktop tests in Chinese at 1440 × 900 and English at 840 × 680 covered project
-  conversations, attachments, queueing and stopping, inline diffs, terminal output, search,
-  renaming, moving to Done and deleting a conversation while keeping its edits. Returning to
-  Development preserved the API input, editor draft, selection and focus. The installed Codex CLI
-  used a loopback Responses server to verify native resume across project changes, separate drafts
-  and starting from a selected reply. Tests used isolated profiles and simulated title bars.
-  Native Windows and macOS interaction and live model accounts remain unverified.
+- On an isolated Linux x64 desktop, a simulated Codex App Server handled four turns in one process.
+  Checks covered events before the start response, a one-time command approval, a question, an
+  additional instruction, interruption and continuation. After a simulated disconnect, uBench
+  recovered the recorded answer without a duplicate submission. Separate protocol checks with Codex
+  CLI 0.172.0-alpha.2 and a loopback service verified that returning to the CLI default restored its
+  model and that Fast stayed off after a model change.
+
+- Tests cover loading older turns, saving drafts without rewriting completed turns and keeping
+  history shared by two conversations until both release it. In a Node.js sample with 32 turns and
+  about 16 MiB of history, the draft update encoded about 5.6 KB of index data. This check excludes
+  disk writes and desktop input latency.
+
+- The installed Codex CLI connected to a loopback model simulator on an isolated Linux x64 desktop.
+  The model and reasoning effort selected in the conversation reached the simulator. A separate
+  request verified the Fast service tier. Two shell commands returned exit codes 0 and 1. The
+  conversation showed their outputs and durations, kept the intermediate update and displayed the
+  final reply once. The turn succeeded. Automated tests covered output limits, credential masking
+  and reloading activity from local history.
+
+- Linux x64 desktop tests in Chinese at 1440 × 900 and English at 840 × 680 covered project the
+  compact conversation list, branch visibility, the single toolbar in the input, attachments,
+  queueing and stopping, command summaries, inline diffs, terminal output, search, renaming, moving
+  to Done and deleting a conversation while keeping its edits. Returning to Development preserved
+  the API input, editor draft, selection and focus. The installed Codex CLI used a loopback
+  Responses server to verify native resume across project changes, separate drafts and starting from
+  a selected reply. Tests used isolated profiles and simulated title bars. Native Windows and macOS
+  interaction and live model accounts remain unverified.
 
 - Isolated Linux x64 desktop tests used a test Agent to verify activity, hiding and unhiding,
   interrupt and force stop, and recovery after a restart with uncommitted changes. Codex CLI
@@ -6103,9 +6181,9 @@ narrow windows. Hover for full names. Keyboard focus follows the interface palet
 
 In a temporary project, isolated Linux desktop tests open and close Files, Git, GitHub and Working
 directory from the right rail. With the inspector closed, the rail stays visible and the keyboard
-shortcut reopens the last tool. Component checks verify the reopen hint after dragging the
-inspector closed on either side. Linux desktop inspection also verifies the Changes and Working
-directory icons and panel toggles in dark and light themes.
+shortcut reopens the last tool. Component checks verify the reopen hint after dragging the inspector
+closed on either side. Linux desktop inspection also verifies the Changes and Working directory
+icons and panel toggles in dark and light themes.
 
 #### Highlight-color checks on Windows
 

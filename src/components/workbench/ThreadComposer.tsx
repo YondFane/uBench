@@ -3,11 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { tx, localizeMessage } from "../../lib/i18n";
 import type { FileData } from "../../lib/file-document";
 import { sensitivePath } from "../../lib/workbench/context";
-import { validSettings } from "../../lib/workbench/agent-diagnostics";
+import type { Catalog, CodexSettings } from "../../lib/workbench/types";
 import {
   busy,
   readAgents,
-  modelAgents,
   type Thread,
   type ThreadStore,
   type Location,
@@ -16,9 +15,15 @@ import type { ResourceKey } from "./Bridge";
 import { useDesk } from "./Bridge";
 import { Agent, Btn, Sheet } from "./Common";
 import { Icon } from "./Icons";
-import { CodexFields } from "./CodexFields";
+import { ThreadPrompt } from "./ThreadPrompt";
+import { ThreadModels, effortLabel } from "./ThreadModels";
 
-type Popup = "agent" | "model" | "access" | "where" | "attach";
+type Popup = "model" | "access" | "where" | "attach";
+function fitDraft(field: HTMLTextAreaElement) {
+  field.style.height = "1px";
+  field.style.height = Math.min(165, field.scrollHeight) + "px";
+}
+
 function Files({
   thread,
   store,
@@ -166,14 +171,24 @@ export function ThreadComposer({
 }) {
   const { host, go } = useDesk();
   const [open, set] = useState<Popup>();
-  const [settings, change] = useState(t.settings);
+  const [catalog, setCatalog] = useState<Catalog>();
+
   const [preview, show] = useState<number>();
-  const [nextAgent, confirmAgent] = useState("");
+  const [nextAgent, confirmAgent] = useState<{ agent: string; settings: CodexSettings }>();
   const [fromAt, mention] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const fresh = t.turns.length === 0;
   const enabled = host.agents.some((a) => a.id === t.agent);
   const running = busy(t);
+  const latest = t.turns.at(-1);
+  const prompt = latest?.prompts?.[0];
+  const canSteer =
+    latest?.status === "running" &&
+    latest.live &&
+    !prompt &&
+    !!t.draft.trim() &&
+    !t.attachments.length;
+  const [steering, setSteering] = useState(false);
   const stopped = t.turns.at(-1)?.status === "stopping";
   const write = readAgents.has(t.agent);
   const toggle = (name: Popup) => set(open === name ? undefined : name);
@@ -182,11 +197,11 @@ export function ThreadComposer({
     requestAnimationFrame(() => input.current?.focus());
   };
   useEffect(() => {
-    if (!open || open === "model") return;
+    if (!open) return;
     function click(e: PointerEvent) {
       if (
         !popup.current?.contains(e.target as Node) &&
-        !(e.target as HTMLElement).closest(".tw-bar,.tw-where")
+        !(e.target as HTMLElement).closest(".tw-bar")
       )
         set(undefined);
     }
@@ -205,11 +220,35 @@ export function ThreadComposer({
     };
   }, [open]);
   useLayoutEffect(() => {
-    const a = input.current;
-    if (!a) return;
-    a.style.height = "1px";
-    a.style.height = Math.min(165, a.scrollHeight) + "px";
+    if (input.current) fitDraft(input.current);
   }, [t.draft, input]);
+  useLayoutEffect(() => {
+    const field = input.current;
+    const box = field?.parentElement;
+    if (!field || !box) return;
+    let width = field.clientWidth;
+    const layout = () => {
+      if (field.clientWidth !== width) {
+        width = field.clientWidth;
+        fitDraft(field);
+      }
+      const menu = popup.current;
+      if (!menu) return;
+      const bottom = box.getBoundingClientRect().bottom;
+      const space = Math.floor(window.innerHeight - bottom - 20);
+      const below = fresh && space >= 186;
+      menu.toggleAttribute("data-below", below);
+      menu.style.maxHeight = Math.min(372, below ? space : bottom - 60) + "px";
+    };
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(box);
+    window.addEventListener("resize", layout);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", layout);
+    };
+  }, [input, fresh, open]);
   useEffect(() => {
     if (fresh) input.current?.focus({ preventScroll: true });
   }, [fresh, input]);
@@ -225,16 +264,19 @@ export function ThreadComposer({
   const branch = t.branch || location?.branch;
   return (
     <div className="tw-wrap tw-compose" data-new={fresh || undefined}>
-      {fresh && (
-        <div className="tw-welcome">
-          <Icon name="sparkle" size={38} />
-          <h1>{tx("想在 {project} 里做什么？", { project: host.project || host.label })}</h1>
-        </div>
-      )}
+      {fresh && <h1 className="tw-welcome">{tx("我们要构建什么？")}</h1>}
       {!enabled && (
         <button className="tw-hint" onClick={() => go("agents")}>
           {tx("启用 Agent")} <Icon name="next" />
         </button>
+      )}
+      {prompt && latest?.status === "running" && (
+        <ThreadPrompt
+          key={latest.id + "/" + prompt.token}
+          run={latest.id}
+          store={store}
+          request={prompt}
+        />
       )}
       {t.queue.length > 0 && (
         <div className="tw-queue">
@@ -289,7 +331,7 @@ export function ThreadComposer({
             running
               ? tx("输入补充要求，按 Enter 排入下一轮")
               : fresh
-                ? tx("输入问题或描述想做的改动…")
+                ? tx("描述任务或提问，输入 @ 引用文件")
                 : tx("继续对话，输入 @ 引用文件")
           }
           value={t.draft}
@@ -319,6 +361,7 @@ export function ThreadComposer({
         <div className="tw-bar">
           <button
             title={tx("添加上下文")}
+            aria-expanded={open === "attach"}
             onClick={() => {
               mention(false);
               toggle("attach");
@@ -326,28 +369,10 @@ export function ThreadComposer({
           >
             <Icon name="plus" size={20} />
           </button>
-          <i />
-          <button title={tx("选择 Agent")} disabled={running} onClick={() => toggle("agent")}>
-            <Agent id={t.agent} />
-            <Icon name="down" size={13} />
-          </button>
-          {modelAgents.has(t.agent) && (
-            <button
-              className="tw-model"
-              disabled={running}
-              title={tx("选择模型")}
-              onClick={() => {
-                change(t.settings);
-                toggle("model");
-              }}
-            >
-              <span>{t.settings.model || tx("默认模型")}</span>
-              <Icon name="down" size={13} />
-            </button>
-          )}
           <button
             className="tw-access"
             disabled={running}
+            aria-expanded={open === "access"}
             title={tx("访问权限")}
             onClick={() => toggle("access")}
           >
@@ -355,6 +380,53 @@ export function ThreadComposer({
             <span>{write ? (t.readOnly ? tx("只读") : tx("目录写入")) : tx("CLI 权限")}</span>
             <Icon name="down" size={13} />
           </button>
+          <button
+            className="tw-where"
+            title={path}
+            aria-expanded={open === "where"}
+            onClick={() => toggle("where")}
+          >
+            <Icon name={branch ? "branches" : "files"} size={15} />
+            <span>{branch || path.split(/[\\/]/).filter(Boolean).at(-1) || host.label}</span>
+            <Icon name="down" size={13} />
+          </button>
+          <button
+            className="tw-model"
+            data-chosen={!!t.settings.model}
+            disabled={running}
+            aria-expanded={open === "model"}
+            title={tx("选择模型")}
+            onClick={() => toggle("model")}
+          >
+            <Agent id={t.agent} />
+            {t.settings.model && (
+              <span>
+                {(t.agent === "codex" &&
+                  catalog?.models.find((m) => m.slug === t.settings.model)?.name) ||
+                  t.settings.model}
+              </span>
+            )}
+            {t.settings.effort && <small>{effortLabel(t.settings.effort)}</small>}
+            {t.settings.fast && <Icon name="bolt" size={14} />}
+            <Icon name="down" size={13} />
+          </button>
+          {canSteer && (
+            <button
+              className="tw-steer"
+              title={tx("追加到本轮")}
+              disabled={blocked || steering}
+              onClick={() => {
+                setSteering(true);
+                void store.steer().finally(() => {
+                  setSteering(false);
+                  input.current?.focus();
+                });
+              }}
+            >
+              <Icon name="up" size={15} />
+              <span>{tx("追加到本轮")}</span>
+            </button>
+          )}
           {running ? (
             <button
               className="tw-send tw-stop"
@@ -375,22 +447,7 @@ export function ThreadComposer({
           )}
         </div>
       </div>
-      <div className="tw-below">
-        <button className="tw-where" title={path} onClick={() => toggle("where")}>
-          <Icon name="files" size={14} />
-          <span>{host.project || host.label}</span>
-          {branch && (
-            <>
-              {" "}
-              / <Icon name="branches" size={13} />
-              <span>{branch}</span>
-            </>
-          )}
-          {fresh && <Icon name="down" size={13} />}
-        </button>
-        {running && <small>{tx("Enter 排队")}</small>}
-      </div>
-      {open && open !== "model" && (
+      {open && (
         <div className="tw-pop tw-compose-pop" data-menu={open} ref={popup}>
           {open === "attach" &&
             (location ? (
@@ -398,32 +455,29 @@ export function ThreadComposer({
             ) : (
               <small>{tx("工作目录已失效，请选择其他目录新建会话。")}</small>
             ))}
-          {open === "agent" && (
-            <>
-              {!fresh && <small>{tx("切换 Agent 将新建会话，原对话保留。")}</small>}
-              {host.agents.map((a) => (
-                <button
-                  key={a.id}
-                  onClick={() => {
-                    if (!fresh && a.id !== t.agent) {
-                      set(undefined);
-                      confirmAgent(a.id);
-                    } else {
-                      if (a.id !== t.agent)
-                        store.choose(a.id, { directory: path, branch: branch || "" });
-                      close();
-                    }
-                  }}
-                >
-                  <Agent id={a.id} />
-                  {a.id === t.agent && <Icon name="check" />}
-                </button>
-              ))}
-              <button onClick={() => go("agents")}>
-                <Icon name="settings" />
-                {tx("Agent 管理")}
-              </button>
-            </>
+          {open === "model" && (
+            <ThreadModels
+              catalog={catalog}
+              setCatalog={setCatalog}
+              thread={t}
+              threads={store.get().threads}
+              change={(settings) => store.edit({ settings })}
+              manage={() => {
+                set(undefined);
+                go("agents");
+              }}
+              pick={(agent, settings) => {
+                if (agent !== t.agent && (!fresh || (t.readOnly && !readAgents.has(agent)))) {
+                  set(undefined);
+                  confirmAgent({ agent, settings });
+                  return;
+                }
+                if (agent !== t.agent)
+                  store.choose(agent, { directory: path, branch: branch || "" });
+                store.edit({ settings });
+                close();
+              }}
+            />
           )}
           {open === "access" && (
             <>
@@ -480,58 +534,32 @@ export function ThreadComposer({
       )}
       {nextAgent && (
         <Sheet
-          title={tx("用所选 Agent 新建会话？")}
-          close={() => confirmAgent("")}
+          title={fresh ? tx("确认切换智能体？") : tx("用所选 Agent 新建会话？")}
+          close={() => confirmAgent(undefined)}
           footer={
             <>
-              <Btn onClick={() => confirmAgent("")}>{tx("取消")}</Btn>
+              <Btn onClick={() => confirmAgent(undefined)}>{tx("取消")}</Btn>
               <Btn
                 tone="primary"
                 onClick={() => {
-                  store.choose(nextAgent, { directory: path, branch: branch || "" });
-                  confirmAgent("");
+                  store.choose(nextAgent.agent, { directory: path, branch: branch || "" });
+                  store.edit({ settings: nextAgent.settings });
+                  confirmAgent(undefined);
                 }}
               >
-                {tx("新建会话")}
+                {fresh ? tx("确认切换") : tx("新建会话")}
               </Btn>
             </>
           }
         >
-          <Agent id={nextAgent} />
-          <p>{tx("之前的消息和附件不会发送给新的 Agent。")}</p>
-        </Sheet>
-      )}
-      {open === "model" && (
-        <Sheet
-          title={tx("选择模型")}
-          close={close}
-          footer={
-            <>
-              <Btn onClick={close}>{tx("取消")}</Btn>
-              <Btn
-                tone="primary"
-                disabled={!validSettings(settings)}
-                onClick={() => {
-                  store.edit({ settings });
-                  close();
-                }}
-              >
-                {tx("保存")}
-              </Btn>
-            </>
-          }
-        >
-          {t.agent === "codex" ? (
-            <CodexFields value={settings} change={change} />
-          ) : (
-            <input
-              data-autofocus
-              maxLength={128}
-              aria-label={tx("模型名称")}
-              placeholder={tx("CLI 默认模型")}
-              value={settings.model}
-              onChange={(e) => change({ ...settings, model: e.target.value.trim() })}
-            />
+          <Agent id={nextAgent.agent} />
+          {!fresh && <p>{tx("之前的消息和附件不会发送给新的 Agent。")}</p>}
+          {t.readOnly && (
+            <p>
+              {readAgents.has(nextAgent.agent)
+                ? tx("新会话将保持只读。")
+                : tx("目标智能体不支持只读，继续后将使用其 CLI 权限，可能修改文件。")}
+            </p>
           )}
         </Sheet>
       )}

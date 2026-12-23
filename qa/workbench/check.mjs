@@ -134,6 +134,8 @@ async function main(options) {
     await record({ startup: document.body.innerText.slice(0, 440), w: innerWidth, h: innerHeight });
     const scenarios = {
       threads_codex: threadCodex,
+      threads_controls: threadControls,
+      threads_layout: threadLayout,
       threads,
       replay,
       fresh,
@@ -3377,9 +3379,35 @@ async function signatures(options) {
 async function threadCodex(options) {
   await click(".wb-switch button:nth-child(2)");
   const editor = ".tw-box textarea";
-  await input(editor, "QA_LOOPBACK QA_PLAN");
+  await click(".tw-model");
+  await wait(".tw-model-search button", (e) => !e.disabled, 18000);
+  const model = visible(".tw-model-list button").find(
+    (e) => e.getAttribute("aria-pressed") === "false",
+  );
+  if (model) {
+    await click(model);
+    await click(".tw-model");
+    await wait(
+      ".tw-model-list button",
+      (e) => e.title === model.title && e.getAttribute("aria-pressed") === "true",
+    );
+    const slider = await wait(".tw-slider input");
+    await input(".tw-slider input", slider.max);
+  }
+  await shot("00-catalog");
+  key(await wait(".tw-model-search input"), "Escape");
+  await input(editor, "QA_LOOPBACK QA_PLAN QA_PUBLIC_STEPS");
   await click(".tw-send");
-  await wait(".tw-turn .wb-chat-answer", (e) => e.textContent.includes("QA_RESULT"), 30000);
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("QA_RESULT"), 30000);
+  check(
+    visible(".tw-note").some((e) => e.textContent.includes("QA_CHECKING")),
+    "Missing intermediate Codex message",
+  );
+  check(
+    !visible(".tw-note").some((e) => e.textContent.includes("QA_RESULT")),
+    "Duplicated final Codex message",
+  );
+  await shot("06-codex");
   const select = async (index) => {
     await click(".tw aside .tw-project");
     await click(
@@ -3401,7 +3429,7 @@ async function threadCodex(options) {
   );
   await click(".tw-send");
   await wait(
-    ".tw-turn .wb-chat-answer",
+    ".tw-turn > .wb-chat-answer",
     (e) => e.textContent.includes("QA_SESSION_RESTORED"),
     30000,
   );
@@ -3441,15 +3469,70 @@ async function threads(options) {
   };
   check(!visible(".wb-nav,.wb-foot,.wb-top,.wb-compose").length, "Unexpected task controls");
   check(visible(".tw-bar .wb-agent")[0].textContent.includes("Codex"), "Missing default agent");
+  check(visible(".tw main>header")[0].clientHeight <= 44, "Header is too tall");
+  check(visible(".tw-bar .tw-where").length === 1, "Working directory not in composer");
+  await click(".tw-where");
+  await wait(".tw-compose-pop button", (el) => el.textContent.includes(options.projects[0]));
+  await click(".tw-where");
+  await wait(() => !visible(".tw-compose-pop").length);
   await shot("01-new");
   await click(".tw-access");
   await press("只读", ".tw-compose-pop");
   check((await wait(".tw-access")).textContent.includes(tx("只读")), "Did not switch to read-only");
+  await click(".tw-model");
+  await input(".tw-model-search input", "sonnet");
+  await click(
+    await wait(
+      ".tw-model-list button",
+      (b) => b.title === "sonnet" && b.querySelector("small")?.textContent.includes("Claude"),
+    ),
+  );
+  await wait(".tw-model", (e) => e.textContent.includes("sonnet"));
+  check((await wait(".tw-access")).textContent.includes(tx("只读")), "Agent switch widened access");
+  await click(".tw-model");
+  await input(".tw-model-search input", "qa-model");
+  await click(
+    await wait(
+      ".tw-model-list button",
+      (e) => e.title === "qa-model" && e.textContent.includes("QA Model"),
+    ),
+  );
+  check(
+    (await wait(".tw-access")).textContent.includes(tx("只读")),
+    "Return to Codex widened access",
+  );
   await click(".tw-access");
   await press("目录写入", ".tw-compose-pop");
   await click(".tw-model");
-  await wait(".wb-codex-options");
-  await press("取消");
+  await input(".tw-model-search input", "qa-model");
+  await click(
+    await wait(
+      ".tw-model-list button",
+      (e) => e.title === "qa-model" && e.textContent.includes("QA Model"),
+    ),
+  );
+  await click(".tw-model");
+  await click(".tw-effort button");
+  await click(".tw-effort button");
+  await click(await wait(".tw-model-list button", (b) => b.title === tx("CLI 默认模型")));
+  await click(".tw-model");
+  await click(await wait(".tw-model-list button", (b) => b.title === "qa-model"));
+  await click(".tw-model");
+  check(
+    (await wait(".tw-effort button")).getAttribute("aria-pressed") === "false",
+    "Fast unexpectedly restored",
+  );
+  await click(".tw-effort button");
+  await input(".tw-slider input", "4");
+  const popover = (await wait(".tw-compose-pop")).getBoundingClientRect();
+  check(popover.bottom <= innerHeight && popover.top >= 0, "Clipped model picker");
+  if (innerHeight >= 650)
+    check(
+      popover.top > (await wait(".tw-box")).getBoundingClientRect().bottom,
+      "Draft covered by menu",
+    );
+  await shot("01-model");
+  key(await wait(".tw-model-search input"), "Escape");
   const modifier = options.titlebar === "macos" ? { metaKey: true } : { ctrlKey: true };
   check(!key(await wait(editor), "Enter", { shiftKey: true }), "Shift+Enter sent a message");
   await input(editor, "@");
@@ -3463,6 +3546,19 @@ async function threads(options) {
     en ? "Configure the server port" : "让服务支持通过环境变量配置端口，保留原来的默认值。",
   );
   await wait(".tw-files");
+  await wait('.tw-group-title[aria-expanded="false"]', (e) => e.textContent.includes("git branch"));
+  check(!visible(".tw-branch").length, "Successful commands not collapsed");
+  check(visible(".tw-box")[0].clientHeight < 110, "Input takes too much space");
+  await click(".tw-group-title");
+  check(visible(".tw-step-title").length === 4, "Command lifecycle not paired");
+  await click(".tw-step-title");
+  await wait(".tw-detail pre", (e) => e.textContent.includes("M server.js"));
+  await shot("02-activity");
+  await click(".tw-tools button");
+  check((await wait(".tw-detail pre")).textContent.length > 2600, "Output did not expand");
+  check(!document.body.textContent.includes("QA_PRIVATE_COMMAND"), "Unmasked output");
+  await click(".tw-step-title");
+  await click(".tw-group-title");
   await click(".tw-files");
   check(visible(".tw-file").length === 2, "Missing changes");
   await click(await wait(".tw-file button", (e) => e.textContent.includes("server.js")));
@@ -3470,16 +3566,27 @@ async function threads(options) {
   await shot("02-changes");
   await click(".tw-files");
   await message(en ? "How do I start it on port 8080?" : "怎么临时用 8080 端口启动？");
-  await wait(".tw-turn .wb-chat-answer", (e) => e.textContent.includes("8080"));
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("8080"));
   await shot("03-chat");
   await click(".tw main>header button[aria-pressed]");
   await wait(".tw-output");
   check(!document.body.textContent.includes("QA_PRIVATE_COMMAND"), "Leaked tool payload");
   await shot("04-output");
+  const transcript = await wait(".tw-stream");
+  if (transcript.scrollHeight > transcript.clientHeight + 48) {
+    transcript.scrollTop = 0;
+    await click(".tw-jump");
+    await wait(
+      () =>
+        !visible(".tw-jump").length &&
+        transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 2,
+    );
+  }
   check(key(await wait(editor), "Escape"), "Could not close terminal with Escape");
   await wait(() => !visible(".tw-output").length);
-  await click(".tw-bar button:nth-of-type(2)");
-  await click(await wait(".tw-compose-pop button", (e) => e.textContent.includes("Claude")));
+  await click(".tw-model");
+  await input(".tw-model-search input", "Claude");
+  await click(await wait(".tw-model-list button", (e) => e.textContent.includes("Claude")));
   await press("取消");
   check(visible(".tw-turn").length === 2, "Lost the original conversation");
   await click(menu);
@@ -3493,11 +3600,28 @@ async function threads(options) {
   await wait(".tw-stop");
   await message(queued);
   await wait(".tw-queue");
+  await wait(".tw-step[data-state=running]");
   await shot("05-running");
   await click(".tw-stop");
   await wait(editor, (e) => e.value === queued);
+  await side();
+  check(visible(".tw-thread").length === 2, "Missing project conversations");
+  check(!visible(".tw-row-label small").length, "Branch names should be opt-in");
+  await click(".tw-label > button:last-child");
+  const branchButton = await wait(".tw-pop button", (b) => b.textContent.includes(tx("分支名称")));
+  await click(branchButton);
+  await wait(() => visible(".tw-row-label small").length === 2);
+  await click(branchButton);
+  check(key(await wait(".tw-pop button"), "Escape"), "List options did not close");
+  if (!small) {
+    await click(".tw aside .tw-fold");
+    await wait(".tw-mini .tw-fold");
+    check(!visible(".tw aside").length, "Could not hide conversation list");
+    await click(".tw-mini .tw-fold");
+  }
   check(key(await wait(editor), "KeyK", modifier), "Search shortcut not handled");
   await input(".tw-search input", "8080");
+  await wait(() => visible(".tw-thread").length === 1);
   check(visible(".tw-thread").length === 1, "Search included unrelated messages");
   await click(".tw-thread");
   await click(menu);
@@ -3520,4 +3644,140 @@ async function threads(options) {
   await side();
   await click(".tw-back");
   check((await wait(".api-target input")).value === options.url, "Development state lost");
+}
+
+async function threadLayout(options) {
+  const directory = options.projects[0];
+  const titles = [
+    "订单列表分页与筛选",
+    "修复订单重复提交",
+    "核对库存扣减逻辑",
+    "整理接口文档",
+    "排查支付回调超时",
+    "补充订单取消测试",
+    "检查数据库索引",
+    "分析本地启动日志",
+    "清理过期配置",
+    "梳理项目结构",
+  ];
+  const threads = titles.map((title, i) => ({
+    id: crypto.randomUUID(),
+    title,
+    directory,
+    at: Date.now() - i * i * 7 * 60000,
+    branch: i === 1 ? "feature/checkout-" + "retry-".repeat(35) : "release",
+    agent: i % 3 === 2 ? "claude" : "codex",
+    settings: { model: i === 1 ? "local/" + "large-".repeat(18) : "gpt-6.2-sol", effort: "high" },
+    readOnly: false,
+    unread: i === 2,
+    done: i > 7,
+    draft: "",
+    queue: [],
+    attachments: [],
+    turns: [
+      {
+        id: crypto.randomUUID(),
+        prompt: title,
+        status: "complete",
+        answer: "已完成。",
+        log: "",
+        events: [],
+        references: [],
+        files: [],
+        elapsedMs: 37200,
+      },
+    ],
+  }));
+  const commands = ["git status --short", "node --test src/order.test.mjs", "git diff --check"];
+  const steps = commands.map((title, id) => ({
+    id,
+    title,
+    kind: "command",
+    state: "done",
+    input: "",
+    output: "",
+    durationMs: 160,
+    exitCode: 0,
+    startedMs: id * 180,
+    truncated: false,
+  }));
+  const turn = threads[0].turns[0];
+  turn.prompt = "给订单列表增加分页，并支持按订单状态筛选。";
+  turn.steps = steps;
+  turn.answer =
+    "已更新 `GET /orders`，支持按状态筛选和分页。未传参数时默认返回前 20 条订单。\n\n- 先筛选再分页，总数只统计符合条件的订单。\n- 保留原来的排序，并补充了空结果和末页测试。\n\n订单接口的 12 项测试全部通过。";
+  turn.files = ["server.js", "src/order.test.mjs"].map((path, i) => ({
+    path,
+    added: i ? 24 : 18,
+    removed: i ? 0 : 5,
+    patch: "",
+  }));
+  threads[0].turns.push({
+    ...turn,
+    id: crypto.randomUUID(),
+    files: [],
+    elapsedMs: 3200,
+    prompt: "怎么查询第二页已付款的订单？",
+    steps: [],
+    answer:
+      "可以这样请求，每页返回 20 条记录。\n\n```http\nGET /orders?status=paid&page=2&pageSize=20\n```",
+  });
+  threads[1].turns[0].steps = [
+    ...steps.slice(0, 2),
+    { ...steps[2], title: "git diff --check " + "src/".repeat(100), state: "failed", exitCode: 1 },
+  ];
+  await invoke("workbench_threads_save", {
+    directory,
+    revision: "",
+    data: JSON.stringify({ version: 1, active: threads[0].id, threads }),
+  });
+  await click(".wb-switch button:nth-child(2)");
+  await wait(".tw-files");
+  check(visible(".tw-thread").length === 8, "Unexpected conversation count");
+  await shot("01-history");
+  await click(visible(".tw-thread")[1]);
+  await wait('.tw-step[data-state="failed"]');
+  check(visible(".tw-branch").length === 1, "Failed command group collapsed");
+  for (const el of visible(".tw-bar,.tw-thread,.tw-step-title,.tw-stream,.tw main>header")) {
+    check(el.scrollWidth <= el.clientWidth + 1, "Overflow in " + el.className);
+  }
+  await shot("02-long");
+  await click(".tw-new");
+  await wait(".tw-welcome");
+  await shot("03-empty");
+}
+
+async function threadControls() {
+  await click(".wb-switch button:nth-child(2)");
+  const editor = ".tw-box textarea";
+  const send = async (text) => {
+    await input(editor, text);
+    await click(".tw-send:not(.tw-stop)");
+  };
+  await send("review");
+  await wait(".tw-request pre", (e) => e.textContent.includes("git diff"));
+  await shot("01-permission");
+  await click(".tw-request .tw-decision");
+  await click(await wait(".tw-request fieldset button", (e) => e.textContent === "Chinese"));
+  await shot("02-questions");
+  await click(".tw-request .tw-decision");
+  await wait(".tw-note", (e) => e.textContent.includes("Waiting for your changes"));
+  await input(editor, "include tests");
+  await shot("03-steer");
+  await click(".tw-steer");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("STEERED"));
+  check(
+    visible(".tw-turn").length === 1 &&
+      visible(".tw-prompt").some((e) => e.textContent.includes("include tests")),
+    "Steer lost or duplicated",
+  );
+  await send("interrupt");
+  await wait(".tw-note", (e) => e.textContent.includes("Checking the workspace"));
+  await click(".tw-stop");
+  await wait(".tw-send:not(.tw-stop)");
+  await send("continue");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("RESUMED"));
+  await send("recover");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("RESTORED"));
+  await shot("04-recovered");
 }

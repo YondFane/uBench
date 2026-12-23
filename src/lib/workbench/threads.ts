@@ -1,3 +1,4 @@
+import { cleanStep, validSteps, type Step } from "./timeline.ts";
 import { localizeMessage, tx } from "../i18n.ts";
 import { AgentFailure, validSettings } from "./agent-diagnostics.ts";
 import { redact, safeAttachment, sensitivePath } from "./context.ts";
@@ -13,13 +14,42 @@ import {
 
 export type Location = { directory: string; branch: string };
 export type Patch = { path: string; added: number; removed: number; patch: string };
+export type Question = { question: string; options: string[] };
+export type Approval = {
+  kind: "prompt";
+  token: number;
+  action: "command" | "files" | "permissions" | "question";
+  detail: string;
+  reason: string;
+  questions: Question[];
+};
+export type Signal =
+  | Approval
+  | { kind: "live"; model: string; reused: boolean }
+  | { kind: "resolved"; token: number }
+  | { kind: "recovering" };
+type Control =
+  | { kind: "steer"; text: string }
+  | { kind: "reply"; token: number; answers: string[]; allow: boolean };
+export const pageSize = 12;
 export type Turn = {
+  archived?: boolean;
+  live?: boolean;
+  recovering?: boolean;
+  model?: string;
+  prompts?: Approval[];
+  additions?: string[];
+  localContext?: boolean;
   id: string;
   prompt: string;
   references: string[];
   answer: string;
   log: string;
   events: ActivityKind[];
+  steps?: Step[];
+  startedAt?: number;
+  elapsedMs?: number;
+  historyClipped?: boolean;
   status: "waiting" | "running" | "stopping" | "complete" | "failed" | "stopped";
   error?: string;
   files: Patch[];
@@ -57,13 +87,17 @@ export type ThreadJob = {
   resume?: string;
 };
 export type Reply = Outcome & {
+  steps?: Step[];
   resumable: boolean;
   branch: string | null;
   changes: { files: Patch[]; partial: boolean };
 };
 export interface ThreadIO {
   read(directory: string): Promise<Snapshot>;
-  save(directory: string, revision: string, data: string): Promise<string>;
+  save(directory: string, revision: string, data: string, pages?: Turn[]): Promise<string>;
+  page?(directory: string, keys: string[]): Promise<Turn[]>;
+  search?(directory: string, keys: string[], query: string): Promise<string[]>;
+  control?(id: string, action: Control): Promise<void>;
   run(job: ThreadJob, onFrame: (frame: Frame) => void): Promise<Reply>;
   cancel(id: string): Promise<void>;
 }
@@ -105,9 +139,16 @@ function validate(t: Thread) {
       (m) =>
         m &&
         validId(m.id) &&
+        (m.archived === undefined ||
+          (m.archived === true && ["complete", "failed", "stopped"].includes(m.status))) &&
+        (m.model === undefined || typeof m.model === "string") &&
+        (m.additions === undefined || (Array.isArray(m.additions) && strings(...m.additions))) &&
         strings(m.prompt, m.answer, m.log, m.error ?? "") &&
         Array.isArray(m.references) &&
         strings(...m.references) &&
+        (m.steps === undefined || validSteps(m.steps)) &&
+        (m.elapsedMs === undefined || (Number.isSafeInteger(m.elapsedMs) && m.elapsedMs >= 0)) &&
+        (m.startedAt === undefined || Number.isSafeInteger(m.startedAt)) &&
         Array.isArray(m.events) &&
         m.events.every((v) => activities.includes(v)) &&
         ["waiting", "running", "stopping", "complete", "failed", "stopped"].includes(m.status) &&
@@ -122,26 +163,68 @@ function validate(t: Thread) {
     )
   );
 }
-export function encodeThreads(s: Book) {
+function header(turn: Turn): Turn {
+  return {
+    id: turn.id,
+    status: turn.status,
+    prompt: turn.prompt.slice(0, 70),
+    archived: true,
+    log: "",
+    answer: "",
+    events: [],
+    files: [],
+    references: [],
+  };
+}
+export function encodeThreads(
+  s: Book,
+  incremental?: { known: Set<string>; pending: Map<string, Turn> },
+) {
   const book: Book = {
     version: 1,
     active: s.active,
     threads: s.threads.map((t) => ({
       ...t,
       draft: redact(t.draft),
-      turns: busy(t)
-        ? t.turns.map((turn, i) =>
-            i === t.turns.length - 1 ? { ...turn, answer: "", log: "" } : turn,
-          )
-        : t.turns,
+      turns: t.turns.map((turn, i) => {
+        if (i === t.turns.length - 1 && busy(t))
+          return {
+            ...turn,
+            answer: "",
+            log: "",
+            steps: undefined,
+            prompts: undefined,
+            recovering: undefined,
+            live: undefined,
+          };
+        if (!incremental || turn.archived) return turn;
+        if (!incremental.known.has(turn.id)) incremental.pending.set(turn.id, turn);
+        return header(turn);
+      }),
       attachments: [],
       queue: t.queue.map((q) => ({ text: q.text, attachments: [] })),
     })),
   };
-  return JSON.stringify(book);
+  if (incremental) return JSON.stringify({ ...book, version: 2 });
+  // Reclaim older tool details first. Never evict prompts, replies or unsent drafts.
+  // 优先回收旧的工具详情，始终保留提问、回复和待发草稿。
+  let raw = JSON.stringify(book);
+  const bytes = new TextEncoder();
+  let size = bytes.encode(raw).length;
+  if (size <= 12 * 1024 * 1024) return raw;
+  for (const t of [...book.threads].reverse()) {
+    t.turns = t.turns.map((turn) => {
+      if (size <= 11 * 1024 * 1024 || !turn.steps?.length) return turn;
+      size -= bytes.encode(JSON.stringify(turn.steps)).length;
+      return { ...turn, steps: undefined, historyClipped: true };
+    });
+  }
+  raw = JSON.stringify(book);
+  return raw;
 }
 export function decodeThreads(raw: string): Book {
   const s: Book = JSON.parse(raw);
+  if ((s as { version: number })?.version === 2) s.version = 1;
   if (
     s?.version !== 1 ||
     !Array.isArray(s.threads) ||
@@ -152,9 +235,15 @@ export function decodeThreads(raw: string): Book {
     throw Error(tx("会话记录格式无效，已保留原文件。"));
   for (const t of s.threads) {
     t.attachments = [];
+    for (const turn of t.turns) {
+      delete turn.prompts;
+      delete turn.live;
+      delete turn.recovering;
+    }
     if (busy(t)) {
       const turn = t.turns.at(-1)!;
       turn.status = "failed";
+      delete turn.startedAt;
       turn.error = tx("上次请求中断，请检查工作目录后再试。");
       delete t.resume;
     }
@@ -171,8 +260,25 @@ export function promptFor(t: Thread, input: Input) {
     let remaining = 24000;
     for (const turn of t.turns.slice(-12).reverse()) {
       if (turn.status !== "complete") continue;
-      const text = [tx("用户"), turn.prompt, tx("助手"), turn.answer].join("\n");
-      if (text.length > remaining) break;
+      const question = [turn.prompt, ...(turn.additions ?? [])].join("\n");
+      let text = [tx("用户"), question, tx("助手"), turn.answer].join("\n");
+      if (text.length > remaining) {
+        if (remaining >= 512) {
+          const q = question.slice(0, Math.min(6000, Math.floor(remaining / 3)));
+          const budget = Math.max(0, remaining - q.length - 80);
+          const answer =
+            turn.answer.length > budget
+              ? turn.answer.slice(0, Math.floor(budget / 2)) +
+                "\n…\n" +
+                turn.answer.slice(-Math.floor(budget / 2))
+              : turn.answer;
+          text = [tx("用户"), q + (q.length < question.length ? "…" : ""), tx("助手"), answer].join(
+            "\n",
+          );
+          rows.unshift(text);
+        }
+        break;
+      }
       rows.unshift(text);
       remaining -= text.length;
     }
@@ -204,6 +310,10 @@ export class ThreadStore {
     saveError: "",
   };
   private revision = "";
+  private savedTurns = new Set<string>();
+  private generation = 0;
+  private expanded = new Set<string>();
+  private steering = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
   private saving = Promise.resolve();
   private delay?: ReturnType<typeof setTimeout>;
@@ -253,15 +363,80 @@ export class ThreadStore {
         snapshot.data === null
           ? { active: first.id, threads: [first] }
           : decodeThreads(snapshot.data);
+      this.generation++;
+      this.expanded.clear();
+      this.savedTurns = new Set(
+        book.threads.flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id)),
+      );
       this.dirty = false;
       this.revision = snapshot.revision;
       this.set({ ...book, ready: true, error: "", saveError: "" });
       this.show(this.visible);
+      await this.hydrate(book.active);
     } catch (err) {
       this.error(err);
     } finally {
       this.loading = false;
     }
+  }
+  async hydrate(id: string, older = false): Promise<boolean> {
+    const t = this.thread(id);
+    const generation = this.generation;
+    if (!t || !this.io.page) return true;
+    const keys = (older ? t.turns : t.turns.slice(-pageSize))
+      .filter((m) => m.archived)
+      .slice(-pageSize)
+      .map((m) => m.id);
+    if (!keys.length) return true;
+    try {
+      const rows = await this.io.page(this.root, keys);
+      if (
+        rows.length !== keys.length ||
+        !validate({ ...t, turns: rows }) ||
+        rows.some(
+          (m, i) =>
+            m.id !== keys[i] || m.archived || !["complete", "failed", "stopped"].includes(m.status),
+        )
+      )
+        throw Error(tx("会话详情不完整，未覆盖原记录。"));
+      const now = this.thread(id);
+      if (!now || generation !== this.generation) return false;
+      if (older) this.expanded.add(id);
+      const loaded = new Map(rows.map((m) => [m.id, m]));
+      this.replace(
+        id,
+        { turns: now.turns.map((m) => (m.archived ? (loaded.get(m.id) ?? m) : m)) },
+        true,
+      );
+      return true;
+    } catch (e) {
+      this.error(e);
+      return false;
+    }
+  }
+  async searchHistory(needle: string) {
+    if (!needle || !this.io.search) return [];
+    const keys = [
+      ...new Set(
+        this.state.threads.flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id)),
+      ),
+    ];
+    return keys.length ? this.io.search(this.root, keys, needle) : [];
+  }
+  private compact() {
+    if (!this.io.page) return;
+    let changed = false;
+    const threads = this.state.threads.map((t) => {
+      if (this.expanded.has(t.id)) return t;
+      const keep = t.id === this.state.active || busy(t) ? pageSize : 0;
+      const turns = t.turns.map((m, i) => {
+        if (m.archived || i >= t.turns.length - keep || !this.savedTurns.has(m.id)) return m;
+        changed = true;
+        return header(m);
+      });
+      return { ...t, turns };
+    });
+    if (changed) this.set({ threads });
   }
   configure(locations: Location[], agents: string[]) {
     this.locations = locations;
@@ -278,8 +453,28 @@ export class ThreadStore {
       if (this.state.saveError || !this.dirty) return;
       this.dirty = false;
       try {
-        const next = encodeThreads(this.state);
-        this.revision = await this.io.save(this.root, this.revision, next);
+        const pending = new Map<string, Turn>();
+        const next = encodeThreads(
+          this.state,
+          this.io.page ? { known: this.savedTurns, pending } : undefined,
+        );
+        const keys = this.io.page
+          ? this.state.threads.flatMap((t) =>
+              t.turns
+                .filter((m) => m.archived || pending.has(m.id) || this.savedTurns.has(m.id))
+                .map((m) => m.id),
+            )
+          : [];
+        this.revision = await this.io.save(
+          this.root,
+          this.revision,
+          next,
+          this.io.page ? [...pending.values()] : undefined,
+        );
+        if (this.io.page) {
+          this.savedTurns = new Set(keys);
+          this.compact();
+        }
       } catch (err) {
         this.dirty = true;
         this.set({ saveError: localizeMessage(err) });
@@ -314,10 +509,12 @@ export class ThreadStore {
   select(id: string) {
     if (!this.thread(id)) return;
     this.set({ error: "" });
+    this.expanded.delete(this.state.active);
     this.update({
       active: id,
       threads: this.state.threads.map((t) => (t.id === id ? { ...t, unread: false } : t)),
     });
+    void this.hydrate(id);
   }
   create(loc: Location, agent: string, force = false) {
     const reuse =
@@ -338,6 +535,7 @@ export class ThreadStore {
     this.add(blank(loc, agent));
   }
   private add(t: Thread) {
+    this.expanded.delete(this.state.active);
     const threads = this.state.threads.filter(
       (x) => x.turns.length || x.draft || x.attachments.length,
     );
@@ -347,7 +545,8 @@ export class ThreadStore {
   choose(agent: string, loc: Location) {
     const t = this.active;
     if (!t) return;
-    if (t.turns.length) this.create(loc, agent, true);
+    if (t.turns.length)
+      this.add({ ...blank(loc, agent), readOnly: t.readOnly && readAgents.has(agent) });
     else
       this.replace(t.id, {
         agent,
@@ -367,6 +566,7 @@ export class ThreadStore {
       readOnly: t.readOnly,
       turns: t.turns.slice(0, index + 1),
     });
+    void this.hydrate(this.state.active);
   }
   rename(id: string, title: string) {
     if (title.trim()) this.replace(id, { title: redact(title.trim()).slice(0, 100) });
@@ -387,14 +587,14 @@ export class ThreadStore {
     const threads = this.state.threads.filter((t) => t.id !== id);
     if (!threads.length) threads.push(blank(loc, agent));
     for (const turn of old.turns) this.retries.delete(turn.id);
+    this.expanded.delete(id);
     this.positions.delete(id);
-    this.update({
-      threads,
-      active:
-        this.state.active === id
-          ? (threads.find((t) => !t.done) ?? threads[0]).id
-          : this.state.active,
-    });
+    const switchThread = this.state.active === id;
+    const active = switchThread
+      ? (threads.find((t) => !t.done) ?? threads[0]).id
+      : this.state.active;
+    this.update({ threads, active });
+    if (switchThread) void this.hydrate(active);
     void this.flush();
   }
   attach(a: Attachment) {
@@ -424,6 +624,10 @@ export class ThreadStore {
   async send() {
     const t = this.active;
     if (!t || !t.draft.trim() || this.state.saveError) return;
+    if (this.io.page && t.turns.slice(-pageSize).some((m) => m.archived)) {
+      if ((await this.hydrate(t.id)) && this.active?.id === t.id) await this.send();
+      return;
+    }
     const item = {
       text: redact(t.draft.trim()),
       attachments: t.attachments.map((a) => safeAttachment(a)),
@@ -445,6 +649,78 @@ export class ThreadStore {
     const t = this.thread(id);
     if (!t || t.turns.at(-1)?.id !== run || !busy(t)) return;
     this.replace(id, { turns: [...t.turns.slice(0, -1), { ...t.turns.at(-1)!, ...patch }] }, live);
+  }
+  async steer() {
+    const t = this.active,
+      turn = t?.turns.at(-1);
+    if (
+      !t ||
+      turn?.status !== "running" ||
+      !turn.live ||
+      !t.draft.trim() ||
+      !this.io.control ||
+      this.steering.has(turn.id) ||
+      turn.prompts?.length
+    )
+      return;
+    if (t.attachments.length) return this.error(tx("附有文件的消息请按 Enter 排队。"));
+    const text = redact(t.draft.trim());
+    if (text.length > 16000) return this.error(tx("消息或附件过长，请拆分后发送。"));
+    let settled!: () => void;
+    this.steering.set(
+      turn.id,
+      new Promise<void>((resolve) => {
+        settled = resolve;
+      }),
+    );
+    this.replace(t.id, { draft: "" });
+    try {
+      await this.io.control(turn.id, { kind: "steer", text });
+      const current = this.thread(t.id)?.turns.at(-1);
+      if (current?.id === turn.id)
+        this.turn(t.id, turn.id, { additions: [...(current.additions ?? []), text] });
+    } catch (e) {
+      const current = this.thread(t.id);
+      if (current)
+        this.replace(t.id, { draft: [t.draft, current.draft].filter(Boolean).join("\n") });
+      this.error(e);
+    } finally {
+      this.steering.delete(turn.id);
+      settled();
+    }
+  }
+  async reply(id: string, token: number, allow: boolean, answers: string[]) {
+    const t = this.active,
+      turn = t?.turns.at(-1);
+    if (
+      !t ||
+      !turn ||
+      turn.id !== id ||
+      turn.status !== "running" ||
+      !turn.prompts?.some((p) => p.token === token) ||
+      !this.io.control
+    )
+      return;
+    try {
+      await this.io.control(id, {
+        kind: "reply",
+        token,
+        allow,
+        answers: answers.map((v) => redact(v.trim())),
+      });
+      this.turn(
+        t.id,
+        id,
+        {
+          prompts: this.thread(t.id)
+            ?.turns.at(-1)
+            ?.prompts?.filter((p) => p.token !== token),
+        },
+        true,
+      );
+    } catch (e) {
+      this.error(e);
+    }
   }
   async stop(id: string) {
     const t = this.thread(id);
@@ -503,6 +779,7 @@ export class ThreadStore {
       answer: "",
       log: "",
       events: [],
+      localContext: !thread.resume && thread.turns.some((m) => m.status === "complete"),
       status: waiting ? "waiting" : "running",
       files: [],
     };
@@ -541,6 +818,9 @@ export class ThreadStore {
           .replace(/^session id:.*$/gim, "session id: […]"),
       );
     const events: ActivityKind[] = [];
+    const steps = new Map<number, Step>();
+    const sanitize = (s: Step) => cleanStep(s, clean);
+    let startedAt: number | undefined;
     let log = "",
       answer = "",
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -548,6 +828,32 @@ export class ThreadStore {
       if (!this.sending.has(run)) return;
       if (f.activity === "started" && this.thread(id)?.turns.at(-1)?.status === "stopping")
         void this.stop(id);
+      const signal = f.signal;
+      if (signal) {
+        const current = this.thread(id)?.turns.at(-1);
+        if (signal.kind === "live")
+          this.turn(id, run, { live: true, model: clean(signal.model) }, true);
+        else if (signal.kind === "recovering")
+          this.turn(id, run, { live: false, recovering: true, prompts: [] }, true);
+        else {
+          const prompts = (current?.prompts ?? []).filter((p) => p.token !== signal.token);
+          if (signal.kind === "prompt")
+            prompts.push({
+              ...signal,
+              reason: clean(signal.reason),
+              detail: clean(signal.detail),
+              questions: signal.questions.map((q) => ({
+                question: clean(q.question),
+                options: q.options.map(clean),
+              })),
+            });
+          this.turn(id, run, { prompts }, true);
+        }
+      }
+      if (f.step) {
+        steps.set(f.step.id, sanitize(f.step));
+        if (steps.size > 160) steps.delete(steps.keys().next().value!);
+      }
       if (f.activity) {
         events.push(f.activity);
         if (events.length > 80) events.shift();
@@ -557,7 +863,17 @@ export class ThreadStore {
         else answer = (answer + f.text).slice(-64000);
       }
       timer ??= setTimeout(() => {
-        this.turn(id, run, { log: clean(log), answer: clean(answer), events: [...events] }, true);
+        this.turn(
+          id,
+          run,
+          {
+            log: clean(log),
+            answer: clean(answer),
+            steps: [...steps.values()],
+            events: [...events],
+          },
+          true,
+        );
         timer = undefined;
       }, 85);
     };
@@ -574,8 +890,9 @@ export class ThreadStore {
           if (!this.locations.some((l) => l.directory === directory))
             throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
           if (!this.agents.includes(agent)) throw Error(tx("请在 Agent 管理中启用此 Agent。"));
-          this.turn(id, run, { status: "running" });
         }
+        startedAt = Date.now();
+        this.turn(id, run, { status: "running", startedAt });
         this.sending.add(run);
         out = await this.io.run(job, report);
         out = { ...out, stdout: clean(out.stdout), stderr: clean(out.stderr) };
@@ -598,6 +915,10 @@ export class ThreadStore {
         else if (first) writers.values().next().value?.();
       }
     }
+    // The turn and steer replies use separate IPC calls. Seal history only after both settle.
+    // 轮次结果与追加回执通过不同的 IPC 调用返回，两者都结束后再封存本轮历史。
+    const pending = this.steering.get(run);
+    if (pending) await pending;
     const t = this.thread(id);
     if (!t || t.turns.at(-1)?.id !== run) return;
     const files =
@@ -606,8 +927,16 @@ export class ThreadStore {
         .map((f) => ({ ...f, patch: redact(f.patch) })) ?? [];
     const finish: Turn = {
       ...turn,
+      additions: t.turns.at(-1)?.additions,
+      model: t.turns.at(-1)?.model,
       status,
       error,
+      elapsedMs: out?.elapsedMs ?? (startedAt ? Math.max(0, Date.now() - startedAt) : undefined),
+      steps:
+        out?.steps?.map(sanitize) ??
+        [...steps.values()].map((s) =>
+          s.state === "running" ? { ...s, state: "stopped" as const } : s,
+        ),
       answer: (out?.stdout ?? clean(answer)).slice(-64000),
       log: (out?.stderr ?? clean(log)).slice(-24000),
       truncated:
@@ -616,7 +945,7 @@ export class ThreadStore {
       files,
       partial: out?.changes.partial || files.length !== (out?.changes.files.length ?? 0),
     };
-    const resume = status === "complete" && out?.resumable ? run : undefined;
+    const resume = out?.resumable ? run : !startedAt ? thread.resume : undefined;
     if (status !== "complete" && item.attachments.length) this.retries.set(run, item);
     const proceed = status === "complete" && t.turns.at(-1)?.status !== "stopping";
     this.replace(id, {

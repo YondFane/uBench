@@ -62,6 +62,19 @@ class Plan(BaseHTTPRequestHandler):
                 },
             },
         ]
+        if "QA_PUBLIC_STEPS" in content and self.server.requests == 1:
+            note = {**message, "id": "msg_note", "phase": "commentary",
+                    "content": [{"type": "output_text", "text": "QA_CHECKING", "annotations": []}]}
+            for event in events[1:-1]:
+                event["output_index"] = 1
+            events[1:1] = [
+                {"type": "response.output_item.added", "output_index": 0,
+                 "item": {**note, "status": "in_progress", "content": []}},
+                {"type": "response.output_text.delta", "item_id": "msg_note",
+                 "content_index": 0, "output_index": 0, "delta": "QA_CHECKING"},
+                {"type": "response.output_item.done", "output_index": 0, "item": note},
+            ]
+            events[-1]["response"]["output"].insert(0, note)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

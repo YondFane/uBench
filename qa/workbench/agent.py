@@ -10,6 +10,93 @@ import sys
 import time
 from pathlib import Path
 
+def controls_server():
+    # A fenced test peer exercises live requests, early frames, transport loss and reuse.
+    # 隔离测试端验证轮中请求、早到事件、连接中断和复用。
+    base = Path(__file__).resolve().parents[1]
+    thread = "10210110-1111-4921-b812-123456789012"
+    turn = ""
+    model = "qa-live"
+    def emit(**event):
+        print(json.dumps(event), flush=True)
+
+    def notification(method, **fields):
+        emit(method=method, params={"threadId": thread, "turnId": turn, **fields})
+
+    def message(text, phase="final_answer"):
+        notification("item/completed", item={"id": phase, "type": "agentMessage", "phase": phase, "text": text})
+
+    def end(status="completed"):
+        notification("turn/completed", turn={"id": turn, "status": status})
+
+    for line in sys.stdin:
+        row = json.loads(line)
+        method, params, key = row.get("method"), row.get("params", {}), row.get("id")
+        if method == "initialize":
+            emit(id=key, result={"userAgent": "qa"})
+        elif method == "model/list":
+            emit(id=key, result={"data": [{"id": model, "model": model, "displayName": "QA Live", "isDefault": True}]})
+        elif method == "config/read":
+            emit(id=key, result={"config": {"model": model}})
+        elif method in ("thread/start", "thread/resume"):
+            assert params["approvalPolicy"] == "on-request"
+            assert params["serviceTier"] == "default"
+            if method == "thread/resume":
+                assert params["threadId"] == thread
+            emit(id=key, result={"thread": {"id": thread}, "cwd": str(Path.cwd()),
+                                "sandbox": {"type": "workspaceWrite"}, "model": model,
+                                "serviceTier": "default", "approvalPolicy": "on-request"})
+        elif method == "turn/start":
+            turn = params["input"][0]["text"].strip().splitlines()[-1]
+            assert params["threadId"] == thread
+            with (base / "turns.log").open("a") as f:
+                f.write(turn + " " + str(os.getpid()) + "\n")
+            message("Checking the workspace", "commentary")
+            emit(id=key, result={"turn": {"id": turn}})
+            if turn == "review":
+                emit(id=701, method="item/commandExecution/requestApproval",
+                     params={"turnId": turn, "threadId": thread, "reason": "Inspect changes",
+                             "command": "git diff --stat", "cwd": str(Path.cwd())})
+            elif turn == "recover":
+                return
+            elif turn == "continue":
+                message("RESUMED")
+                end()
+        elif key == 701:
+            assert row["result"] == {"decision": "accept"}
+            emit(id=702, method="item/tool/requestUserInput", params={
+                "turnId": turn, "threadId": thread, "questions": [
+                    {"id": "language", "question": "Documentation language?", "options": [{"label": "Chinese"}, {"label": "English"}]}]})
+        elif key == 702:
+            assert row["result"]["answers"]["language"]["answers"] == ["Chinese"]
+            message("Waiting for your changes", "commentary")
+        elif method == "turn/steer":
+            assert params["expectedTurnId"] == turn and params["input"][0]["text"] == "include tests"
+            emit(id=key, result={"turnId": turn})
+            time.sleep(0.25)
+            message("STEERED")
+            notification("item/completed", item={"id": "cmd", "type": "commandExecution", "command": "git status", "exitCode": 0})
+            end()
+        elif method == "turn/interrupt":
+            assert params["turnId"] == turn
+            (base / "interrupted").write_text(turn)
+            emit(id=key, result={})
+            end("interrupted")
+        elif method == "thread/read":
+            assert params["threadId"] == thread
+            emit(id=key, result={"thread": {"id": thread, "turns": [
+                {"id": "recover", "status": "completed", "items": [
+                    {"id": "answer", "type": "agentMessage", "phase": "final_answer", "text": "RESTORED"}]}]}})
+
+
+if "app-server" in sys.argv and "threads_controls-" in __file__:
+    controls_server()
+    sys.exit()
+
+if "app-server" in sys.argv:
+    # Exercise the exec-only fallback without reading a prompt.
+    # 不读取提示词，验证仅支持 exec 的兼容路径。
+    sys.exit(2)
 if "--version" in sys.argv:
     print("workbench-qa 1")
     sys.exit()
@@ -22,6 +109,14 @@ if sys.argv[-2:] == ["debug", "models"]:
         "instructions": "fixture" * 40000,
         "supported_reasoning_levels": [{"effort": "high"}],
     }
+    if ".qa-workbench.local" in __file__ and "threads-" in __file__:
+        model.update(
+            display_name="QA Model",
+            additional_speed_tiers=["fast"],
+            supported_reasoning_levels=[
+                {"effort": level} for level in ["low", "medium", "high", "max"]
+            ],
+        )
     print(json.dumps({"models": [model]}))
     sys.exit()
 prompt = sys.stdin.read()
@@ -35,12 +130,31 @@ if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Pa
         print(json.dumps({"type": kind, **fields}), flush=True)
     emit("thread.started", thread_id=thread)
     emit("turn.started")
-    emit("item.started", item={"type":"command_execution","command":"QA_PRIVATE_COMMAND"})
     chinese = "本次问题" in prompt
+    note = (
+        "我先检查项目配置和工作目录。"
+        if chinese
+        else "I’ll check the project settings and working directory."
+    )
+    emit("item.completed", item={"type": "agent_message", "id": "note", "text": note})
+    commands = [
+        ("git status --short", "M server.js\nTOKEN=QA_PRIVATE_COMMAND\n" + "sample output\n" * 240),
+        ("node --version", "v22.18.0"),
+        ("git branch --show-current", "release"),
+    ]
+    for i, (command, output) in enumerate(commands):
+        record = {"type": "command_execution", "id": str(i), "command": command}
+        emit("item.started", item=record)
+        emit("item.completed", item={
+            **record, "exit_code": 0, "duration_ms": 35 + i * 230, "aggregated_output": output
+        })
+    read = {"type": "command_execution", "id": "read", "command": "cat server.js"}
+    emit("item.started", item=read)
     if "Inspect the configuration" in prompt or "检查配置文件" in prompt:
         time.sleep(60)
     elif "Configure the server port" in prompt or "支持通过环境变量配置端口" in prompt:
         assert "workspace-write" in sys.argv and "resume" not in sys.argv
+        assert {"qa-model", 'service_tier="fast"', "model_reasoning_effort=max"} <= set(sys.argv)
         assert "const port = 3000" in prompt
         Path("server.js").write_text("const port = Number(process.env.PORT || 3000);\n")
         Path("PORT.md").write_text("Configure the server with PORT.\n")
@@ -48,7 +162,7 @@ if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Pa
     else:
         assert "resume" in sys.argv and thread in sys.argv
         answer = "在项目根目录运行 `PORT=8080 node server.js`，仅对这次启动生效。" if chinese else "Use `PORT=8080 node server.js` to override the port."
-    emit("item.completed", item={"type":"command_execution"})
+    emit("item.completed", item={**read, "exit_code": 0, "aggregated_output": "const port = 3000;"})
     emit("item.completed", item={"type":"agent_message","text":answer})
     emit("turn.completed")
     sys.exit()

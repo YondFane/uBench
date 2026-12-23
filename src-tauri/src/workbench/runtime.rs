@@ -117,6 +117,12 @@ impl Run {
         Ok(())
     }
 
+    // An idle server has no active turn and is owned solely by the in-memory pool.
+    // 空闲服务没有运行中的轮次，只由内存连接池持有。
+    pub fn parked(&mut self) -> Result<()> {
+        self.record.pid = None;
+        self.save()
+    }
     pub fn finished(&mut self) -> Result<()> {
         if let Some(pid) = self
             .record
@@ -168,6 +174,7 @@ pub(super) fn lock_removed(
     };
     let mut records = Vec::new();
     for key in keys(previous)?.difference(&keys(next)?) {
+        jobs.forget_thread(key);
         if jobs.lookup(key, None)?.is_some() {
             return Err(UNKNOWN.into());
         }

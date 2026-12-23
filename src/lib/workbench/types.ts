@@ -63,9 +63,15 @@ export interface Attachment {
   path?: string;
   line?: number;
 }
-export type CodexSettings = { model: string; effort: string };
+export type CodexSettings = { model: string; effort: string; fast?: boolean };
 export type Catalog = {
-  models: { slug: string; efforts: { effort: string }[] }[];
+  models: {
+    slug: string;
+    name?: string;
+    default_effort?: string;
+    fast?: boolean;
+    efforts: { effort: string }[];
+  }[];
   warning: "timeout" | "auth" | "network" | "unavailable" | null;
 };
 export type AgentLog = {
@@ -209,6 +215,8 @@ export type Probe = {
   resumable: boolean;
 };
 export type Frame = {
+  signal?: import("./threads.ts").Signal;
+  step?: import("./timeline.ts").Step;
   elapsedMs: number;
   stream: "stdout" | "stderr";
   text: string;

@@ -6,6 +6,7 @@ pub(crate) mod jobs;
 pub(crate) mod mcp;
 pub(crate) mod resources;
 pub(crate) mod runtime;
+mod timeline;
 
 use std::path::{Path, PathBuf};
 use tauri::Manager;

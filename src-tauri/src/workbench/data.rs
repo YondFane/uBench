@@ -1,3 +1,4 @@
+pub(crate) mod pages;
 use super::{background, project, storage, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -106,28 +107,32 @@ pub(crate) async fn workbench_threads_save(
     directory: String,
     revision: String,
     data: String,
+    pages: Option<Vec<serde_json::Value>>,
 ) -> Result<String> {
     let jobs = jobs.inner().clone();
     background(move || {
         if data.len() > LIMIT
             || !serde_json::from_str::<serde_json::Value>(&data)
-                .is_ok_and(|v| v["version"] == 1 && v["threads"].is_array())
+                .is_ok_and(|v| (v["version"] == 1 || v["version"] == 2) && v["threads"].is_array())
         {
             return Err("工作台数据无效或超过 12 MiB，未写入。".into());
         }
         let folder = storage(&app)?.join("threads");
         let mut removed = Vec::new();
-        let result = replace_with(
-            &path_for(&folder, &directory)?,
-            &data,
-            &revision,
-            |previous, next| {
-                if let Some(previous) = previous {
-                    removed = super::runtime::lock_removed(&folder, &jobs, previous, next)?;
-                }
-                Ok(())
-            },
-        )?;
+        let index = path_for(&folder, &directory)?;
+        let mut retire = Vec::new();
+        let result = replace_with(&index, &data, &revision, |previous, next| {
+            if let Some(previous) = previous {
+                removed = super::runtime::lock_removed(&folder, &jobs, previous, next)?;
+            }
+            retire = pages::prepare(&index, previous, next, pages.unwrap_or_default())?;
+            Ok(())
+        })?;
+        for path in retire {
+            if let Err(e) = std::fs::remove_file(path) {
+                eprintln!("Unable to retire thread details: {e}")
+            }
+        }
         for record in removed {
             record.forget();
         }

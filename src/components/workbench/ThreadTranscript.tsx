@@ -12,6 +12,8 @@ import {
 } from "../../lib/workbench/threads";
 import { Agent, useActions } from "./Common";
 import { Icon } from "./Icons";
+import { Elapsed, TurnActivity, liveLabel } from "./TurnActivity";
+import { stepLog } from "../../lib/workbench/timeline";
 import "./chat.css";
 
 const Answer = memo(function Answer({ value }: { value: string }) {
@@ -116,10 +118,15 @@ const Exchange = memo(function Exchange({
   const { copy } = useActions();
   const running =
     turn.status === "waiting" || turn.status === "running" || turn.status === "stopping";
+  const showingOperation =
+    turn.status === "running" &&
+    !turn.recovering &&
+    !turn.prompts?.length &&
+    turn.steps?.some((s) => s.state === "running" && s.kind !== "message");
   const events = turn.events.filter(
     (e) => !["started", "session", "turn", "complete", "message", "thinking"].includes(e),
   );
-  const last = turn.events.at(-1);
+
   return (
     <section className="tw-turn">
       <div className="tw-prompt">
@@ -131,8 +138,31 @@ const Exchange = memo(function Exchange({
           {turn.references.join(" · ")}
         </div>
       )}
-      <Agent id={agent} />
-      {events.length > 0 && (
+      {turn.additions?.map((text, i) => (
+        <div className="tw-prompt tw-addition" key={i}>
+          <div>
+            <small>{tx("本轮追加")}</small>
+            {text}
+          </div>
+        </div>
+      ))}
+      <div className="tw-byline">
+        <Agent id={agent} />
+        {turn.model && <small title={turn.model}>{turn.model}</small>}
+        <Elapsed turn={turn} />
+      </div>
+      {turn.localContext && (
+        <div className="tw-hint">{tx("本轮引用了本地近期对话，较长内容可能已截断。")}</div>
+      )}
+      {turn.historyClipped && <div className="tw-hint">{tx("较早的执行详情已清理。")}</div>}
+      {turn.steps?.length ? (
+        <TurnActivity
+          steps={turn.steps}
+          running={running}
+          render={(value) => <Answer value={value} />}
+        />
+      ) : null}
+      {!turn.steps?.length && events.length > 0 && (
         <details className="tw-steps">
           <summary>
             {events.length === 1
@@ -145,16 +175,18 @@ const Exchange = memo(function Exchange({
         </details>
       )}
       {turn.answer && (!running ? <Answer value={turn.answer} /> : <pre>{turn.answer}</pre>)}
-      {running && (
+      {running && !showingOperation && (
         <div className="tw-activity">
           <i className="tw-spin" />
           {turn.status === "waiting"
             ? tx("此目录有其他会话正在写入，已排队。")
             : turn.status === "stopping"
               ? tx("正在停止")
-              : last
-                ? activityLabel(last)
-                : tx("正在回复")}
+              : turn.recovering
+                ? tx("正在重新连接并核对本轮结果")
+                : turn.prompts?.length
+                  ? tx("等待你的回复")
+                  : liveLabel(turn)}
         </div>
       )}
       {turn.error && (
@@ -213,6 +245,7 @@ export function ThreadTranscript({
 }) {
   const stream = useRef<HTMLDivElement>(null);
   const follow = useRef(!store.positions.has(thread.id));
+  const [showJump, setShowJump] = useState(!follow.current);
   const [limit, setLimit] = useState(() => store.positions.get(thread.id)?.limit ?? 35);
   const latest = thread.turns.at(-1)!;
   const [logId, choose] = useState("");
@@ -220,8 +253,17 @@ export function ThreadTranscript({
   const log = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const saved = store.positions.get(thread.id);
-    if (saved && stream.current) stream.current.scrollTop = saved.top;
-  }, [thread.id, store]);
+    if (saved && stream.current && !latest.archived) stream.current.scrollTop = saved.top;
+  }, [thread.id, store, latest.archived]);
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = stream.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
@@ -229,45 +271,75 @@ export function ThreadTranscript({
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [output, terminal]);
-  const first = Math.max(0, thread.turns.length - limit);
+  const unloaded = thread.turns.reduce((last, m, i) => (m.archived ? i + 1 : last), 0);
+  const first = Math.max(unloaded, thread.turns.length - limit);
+  const [loading, setLoading] = useState(false);
   return (
     <>
-      <div
-        className="tw-stream"
-        ref={stream}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-          if (follow.current) store.positions.delete(thread.id);
-          else store.positions.set(thread.id, { top: el.scrollTop, limit });
-        }}
-      >
-        <article className="tw-wrap">
-          {first > 0 && (
-            <button
-              className="tw-older"
-              onClick={() => {
-                const el = stream.current;
-                if (!el) return;
-                const height = el.scrollHeight;
-                setLimit((v) => v + 35);
-                requestAnimationFrame(() => (el.scrollTop += el.scrollHeight - height));
-              }}
-            >
-              {tx("查看更早的消息")}
-            </button>
-          )}
-          {thread.turns.slice(first).map((turn, j) => (
-            <Exchange
-              key={turn.id}
-              index={j + first}
-              turn={turn}
-              latest={turn === latest}
-              store={store}
-              agent={thread.agent}
-            />
-          ))}
-        </article>
+      <div className="tw-scroller">
+        <div
+          className="tw-stream"
+          ref={stream}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            if (follow.current !== atEnd) setShowJump(!atEnd);
+            follow.current = atEnd;
+            if (follow.current) store.positions.delete(thread.id);
+            else store.positions.set(thread.id, { top: el.scrollTop, limit });
+          }}
+        >
+          <article className="tw-wrap">
+            {first > 0 && (
+              <button
+                className="tw-older"
+                disabled={loading}
+                onClick={async () => {
+                  const el = stream.current;
+                  if (!el) return;
+                  const height = el.scrollHeight;
+                  if (unloaded === first) {
+                    setLoading(true);
+                    const ok = await store.hydrate(thread.id, true);
+                    setLoading(false);
+                    if (!ok) return;
+                  }
+                  setLimit((v) => v + 35);
+                  requestAnimationFrame(() => (el.scrollTop += el.scrollHeight - height));
+                }}
+              >
+                {tx("查看更早的消息")}
+              </button>
+            )}
+            {thread.turns.slice(first).map((turn, j) => (
+              <Exchange
+                key={turn.id}
+                index={j + first}
+                turn={turn}
+                latest={turn === latest}
+                store={store}
+                agent={thread.agent}
+              />
+            ))}
+          </article>
+        </div>
+        {showJump && (
+          <button
+            className="tw-jump"
+            title={tx("回到最新消息")}
+            aria-label={tx("回到最新消息")}
+            onClick={() => {
+              const el = stream.current;
+              if (!el) return;
+              follow.current = true;
+              store.positions.delete(thread.id);
+              setShowJump(false);
+              el.scrollTop = el.scrollHeight;
+            }}
+          >
+            <Icon name="latest" size={17} />
+          </button>
+        )}
       </div>
       {terminal && (
         <div className="tw-output">
@@ -280,7 +352,7 @@ export function ThreadTranscript({
               onChange={(e) => choose(e.target.value)}
             >
               <option value="">{tx("最近一轮")}</option>
-              {thread.turns.slice(0, -1).map((m) => (
+              {thread.turns.slice(unloaded, -1).map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.prompt.slice(0, 40)}
                 </option>
@@ -295,7 +367,9 @@ export function ThreadTranscript({
               {thread.directory} {thread.branch}
             </span>
             {"\n"}
-            {output.events.map(activityLabel).join(" · ")}
+            {output.steps?.length
+              ? stepLog(output.steps)
+              : output.events.map(activityLabel).join(" · ")}
             {"\n"}
             {[output.log || output.error, output.answer].filter(Boolean).join("\n") ||
               (busy(thread) && output === latest ? tx("等待响应") : tx("没有终端输出"))}

@@ -1,4 +1,4 @@
-use super::{jobs::Frame, runtime::Run, Result};
+use super::{jobs::Frame, runtime::Run, timeline::Timeline, Result};
 use serde_json::Value;
 
 const LINE_LIMIT: usize = 1024 * 1024;
@@ -13,11 +13,18 @@ pub(super) struct Events {
     pub message: String,
     pub error: Option<String>,
     thread: Option<String>,
+    pub timeline: Option<Timeline>,
 }
 
 impl Events {
-    // Parse only complete lines. Tool output, reasoning and thread IDs never enter the transcript.
-    // 只解析完整行，工具输出、思考内容和会话标识均不进入日志。
+    pub fn conversation() -> Self {
+        Self {
+            timeline: Some(Timeline::default()),
+            ..Self::default()
+        }
+    }
+    // Only conversations request public details. Keep task events status-only.
+    // 仅项目会话请求公开详情，任务事件仍只提供状态。
     pub fn push(&mut self, text: &str, elapsed: u64, report: &mut impl FnMut(Frame)) {
         for part in text.split_inclusive('\n') {
             if self.line.len() + part.len() > LINE_LIMIT {
@@ -31,7 +38,7 @@ impl Events {
             if part.ends_with('\n') {
                 if !self.skipping {
                     let line = std::mem::take(&mut self.line);
-                    if let Some(kind) = self.event(&line) {
+                    if let Some(kind) = self.event(&line, elapsed) {
                         report(Frame::event(kind, elapsed));
                     } else if !self.structured
                         && !line.trim().is_empty()
@@ -42,8 +49,14 @@ impl Events {
                             stream: "stdout",
                             text: line,
                             activity: None,
+                            step: None,
+                            signal: None,
                         });
                     }
+                }
+                if let Some(t) = &mut self.timeline {
+                    t.clipped |= self.skipping;
+                    t.flush(elapsed, true, report);
                 }
                 self.skipping = false;
             }
@@ -57,7 +70,7 @@ impl Events {
         Ok(())
     }
 
-    fn event(&mut self, line: &str) -> Option<&'static str> {
+    fn event(&mut self, line: &str, elapsed: u64) -> Option<&'static str> {
         let row: Value = serde_json::from_str(line).ok()?;
         let name = row["type"].as_str()?;
         self.structured = true;
@@ -72,6 +85,11 @@ impl Events {
                 Some("complete")
             }
             "error" | "turn.failed" => {
+                if name == "error" && row["will_retry"] == true {
+                    if let Some(t) = &mut self.timeline {
+                        t.retry(row["message"].as_str().unwrap_or_default(), elapsed);
+                    }
+                }
                 self.failed |= name == "turn.failed";
                 self.error = row["error"]["message"]
                     .as_str()
@@ -82,6 +100,9 @@ impl Events {
             "item.started" | "item.updated" | "item.completed" => {
                 let item = &row["item"];
                 let done = name == "item.completed";
+                if let Some(t) = &mut self.timeline {
+                    t.item(item, done, elapsed);
+                }
                 if item["status"] == "failed" {
                     return Some("itemFailed");
                 }
@@ -127,6 +148,30 @@ mod tests {
         assert_eq!(stream.message, "结果");
         assert_eq!(events.len(), 5);
         assert!(!serde_json::to_string(&events).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn conversations_pair_cli_output_and_do_not_promote_interrupted_progress() {
+        let mut stream = Events::conversation();
+        let mut captured = Vec::new();
+        let mut push = |frame| captured.push(frame);
+        stream.push(
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"searching"}}
+{"type":"item.started","item":{"type":"command_execution","id":"x","command":"git status"}}
+"#,
+            5,
+            &mut push,
+        );
+        stream.push(r#"{"type":"item.completed","item":{"type":"command_execution","id":"x","exit_code":1,"aggregated_output":"no repository"}}
+"#,28,&mut push);
+        let timeline = stream.timeline.unwrap();
+        assert!(!timeline.ends_with_answer());
+        let rows = serde_json::to_value(timeline.finish()).unwrap();
+        assert_eq!(rows[0]["output"], "searching");
+        assert_eq!(rows[1]["exitCode"], 1);
+        assert_eq!(rows[1]["durationMs"], 23);
+        assert_eq!(rows[1]["output"], "no repository");
+        assert_eq!(rows.as_array().unwrap().len(), 2);
     }
 
     #[test]

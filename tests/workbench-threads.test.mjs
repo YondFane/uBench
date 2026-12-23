@@ -281,3 +281,283 @@ test("changing enabled agents returns waiting messages without losing the comple
   assert.equal(store.active.queue.length, 0);
   await store.flush();
 });
+
+const command = (overrides = {}) => ({
+  id: 1,
+  kind: "command",
+  state: "running",
+  title: "git status",
+  input: "",
+  output: "",
+  exitCode: null,
+  durationMs: null,
+  startedMs: 50,
+  truncated: false,
+  ...overrides,
+});
+test("paired activity survives reload with credentials removed, outside prompts and drafts", async () => {
+  const client = io(),
+    store = await open(client);
+  store.edit({ settings: { model: "test-model", effort: "high", fast: true } });
+  const { run } = await ask(store, "Inspect project");
+  const { job, report, resolve } = client.calls[0];
+  assert.equal(job.codex.fast, true);
+  report({ step: command(), text: "", stream: "stdout", elapsedMs: 50 });
+  report({ step: command({ output: "checking now" }), text: "", stream: "stdout", elapsedMs: 100 });
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  const current = store.active.turns[0];
+  assert.equal(current.steps.length, 1);
+  assert.equal(current.steps[0].output, "checking now");
+  assert.doesNotMatch(encodeThreads(store.get()), /checking now/);
+  const steps = [
+    command({ state: "failed", exitCode: 1, output: "TOKEN=fake-secret", durationMs: 64 }),
+    command({
+      id: 2,
+      kind: "tool",
+      state: "done",
+      title: "service",
+      input: '{"token":"fake-secret"}',
+      output: "OK",
+    }),
+    command({ id: 3, state: "done", title: "cat .env", output: "fake-secret" }),
+    command({ id: 4, kind: "message", state: "done", output: "interim" }),
+  ];
+  resolve({ ...answer("all done"), steps, elapsedMs: 61200 });
+  await run;
+  const raw = client.books.get(loc.directory).data;
+  assert.doesNotMatch(raw, /fake-secret/);
+  const reopened = decodeThreads(raw).threads[0];
+  const turn = reopened.turns[0];
+  assert.equal(turn.status, "complete");
+  assert.equal(turn.elapsedMs, 61200);
+  assert.equal(turn.steps[0].exitCode, 1);
+  assert.equal(turn.steps[2].kind, "read");
+  assert.equal(turn.steps[3].output, "interim");
+  assert.equal(reopened.settings.fast, true);
+  const second = await ask(store, "Next");
+  assert.doesNotMatch(client.calls[1].job.prompt, /interim|git status/);
+  client.calls[1].resolve(answer("ok"));
+  await second.run;
+});
+test("timeline validates stored fields, groups adjacent calls and keeps active operations live", async () => {
+  const { validSteps, groupSteps, activeStep, stepLog } =
+    await import("../src/lib/workbench/timeline.ts");
+  const list = [
+    command(),
+    command({ id: 2, state: "failed", exitCode: 2 }),
+    command({ id: 3, kind: "message", state: "done", output: "progress" }),
+    command({ id: 4, state: "done" }),
+  ];
+  assert.ok(validSteps(list));
+  assert.ok(!validSteps([command(), command()]));
+  assert.ok(!validSteps([command({ output: {} })]));
+  assert.deepEqual(
+    groupSteps(list).map((g) => g.length),
+    [2, 1, 1],
+  );
+  assert.equal(activeStep(list).id, 1);
+  assert.equal(activeStep(list.slice(1)), undefined);
+  assert.match(stepLog(list), /progress/);
+});
+test("large activity history releases older detail before risking a project write failure", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "Keep my message");
+  client.calls[0].resolve(answer("Keep reply"));
+  await run;
+  const book = structuredClone(store.get());
+  const t = book.threads[0];
+  t.turns = Array.from({ length: 32 }, () => ({
+    ...t.turns[0],
+    id: crypto.randomUUID(),
+    steps: Array.from({ length: 4 }, (_, i) =>
+      command({ id: i + 1, output: "o".repeat(124000), state: "done" }),
+    ),
+  }));
+  const raw = encodeThreads(book);
+  assert.ok(Buffer.byteLength(raw) < 12 * 1024 * 1024);
+  const kept = decodeThreads(raw).threads[0];
+  assert.equal(kept.turns.length, 32);
+  assert.equal(kept.turns[0].historyClipped, true);
+  assert.equal(kept.turns.at(-1).steps.length, 4);
+  assert.ok(kept.turns.every((turn) => turn.answer === "Keep reply"));
+});
+
+test("changing agent preserves read-only, even when a new thread is required", async () => {
+  const client = io(),
+    store = await open(client);
+  store.edit({ readOnly: true });
+  const { run } = await ask(store, "Inspect");
+  client.calls[0].resolve(answer("done"));
+  await run;
+  const first = store.active.id;
+  store.choose("claude", loc);
+  assert.notEqual(store.active.id, first);
+  assert.equal(store.active.readOnly, true);
+  const next = await ask(store, "Inspect too");
+  assert.equal(client.calls[1].job.readOnly, true);
+  client.calls[1].resolve({ ...answer("ok"), resumable: false });
+  await next.run;
+});
+
+test("stopping an acknowledged turn retains its native resume key and large local fallback keeps both ends", async () => {
+  const client = io(),
+    store = await open(client);
+  const a = await ask(store, "Keep the overview");
+  client.calls[0].resolve(answer("START" + "x".repeat(30000) + "END"));
+  await a.run;
+  const b = await ask(store, "pending");
+  await store.stop(store.active.id);
+  await b.run;
+  const c = await ask(store, "continue");
+  assert.equal(client.calls[2].job.resume, client.calls[1].job.id);
+  await store.stop(store.active.id);
+  await c.run;
+  store.edit({ readOnly: true });
+  const d = await ask(store, "after permission change");
+  const { prompt, resume } = client.calls[3].job;
+  assert.equal(resume, undefined);
+  assert.match(prompt, /Keep the overview/);
+  assert.match(prompt, /START/);
+  assert.match(prompt, /END/);
+  assert.ok(prompt.length < 24100);
+  client.calls[3].resolve(answer("ok"));
+  await d.run;
+});
+
+test("steer targets one turn, keeps pending questions ephemeral and never automatically retries a refused steer", async () => {
+  const client = io(),
+    control = [];
+  client.control = async (id, action) => {
+    control.push({ id, action });
+    if (action.text === "refuse") throw Error("closed");
+  };
+  const store = await open(client);
+  const { run } = await ask(store, "draft");
+  const { job, report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "sample", reused: false } });
+  store.edit({ draft: "include checks" });
+  await store.steer();
+  assert.deepEqual(control[0], { id: job.id, action: { kind: "steer", text: "include checks" } });
+  assert.deepEqual(store.active.turns[0].additions, ["include checks"]);
+  assert.equal(store.active.queue.length, 0);
+  report({
+    signal: {
+      kind: "prompt",
+      token: 2,
+      action: "question",
+      reason: "private challenge",
+      detail: "TOKEN=fake_value",
+      questions: [{ question: "Choose", options: ["One", "Two"] }],
+    },
+  });
+  assert.ok(!store.active.turns[0].prompts[0].detail.includes("fake_value"));
+  await store.flush();
+  assert.ok(!client.books.get(loc.directory).data.includes("private challenge"));
+  await store.reply(job.id, 1, true, ["One"]);
+  assert.equal(control.length, 1);
+  await store.reply(job.id, 2, true, ["Two"]);
+  assert.equal(control.length, 2);
+  store.edit({ draft: "refuse" });
+  await store.steer();
+  assert.equal(store.active.draft, "refuse");
+  assert.equal(client.calls.length, 1);
+  resolve(answer("done"));
+  await run;
+  assert.deepEqual(store.active.turns[0].additions, ["include checks"]);
+  assert.equal(store.active.turns[0].prompts, undefined);
+});
+
+test("desktop index writes new bodies once, pages earlier conversations, searches and shares forks", async () => {
+  const client = io(),
+    saved = new Map(),
+    writes = [];
+  const save = client.save;
+  client.save = async (root, revision, data, pages) => {
+    writes.push(pages.length);
+    for (const turn of pages) saved.set(turn.id, structuredClone(turn));
+    return save(root, revision, data);
+  };
+  client.page = async (_, keys) => keys.map((k) => structuredClone(saved.get(k)));
+  client.search = async (_, keys, q) => keys.filter((k) => saved.get(k).answer.includes(q));
+  const store = await open(client);
+  for (let i = 0; i < 14; i++) {
+    const { run } = await ask(store, "ask " + i);
+    client.calls[i].resolve(answer("output-" + i + " " + "x".repeat(4000)));
+    await run;
+  }
+  assert.equal(
+    writes.reduce((a, b) => a + b),
+    14,
+  );
+  store.edit({ draft: "still typing" });
+  await store.flush();
+  assert.equal(writes.at(-1), 0);
+  assert.ok(!client.books.get(loc.directory).data.includes("output-"));
+  const restored = await open(client);
+  assert.equal(restored.active.turns.filter((t) => t.archived).length, 2);
+  assert.equal((await restored.searchHistory("output-0")).length, 1);
+  assert.match(restored.active.turns.at(-1).answer, /output-13/);
+  await restored.hydrate(restored.active.id, true);
+  assert.match(restored.active.turns[0].answer, /output-0/);
+  restored.fork(4);
+  await restored.flush();
+  assert.equal(writes.at(-1), 0);
+  assert.equal(restored.active.turns.length, 5);
+  const fork = restored.active.id;
+  restored.remove(fork, loc, "codex");
+  await restored.flush();
+  assert.notEqual(restored.active.id, fork);
+  assert.match(restored.active.turns.at(-1).answer, /output-13/);
+  assert.equal(restored.active.turns.filter((t) => t.archived).length, 2);
+});
+
+test("v1 migration retries safely after a rejected index write and does not replace missing pages", async () => {
+  const first = io(),
+    store = await open(first);
+  const { run } = await ask(store, "old");
+  first.calls[0].resolve(answer("legacy answer"));
+  await run;
+  const legacy = first.books.get(loc.directory).data;
+  const save = first.save;
+  let reject = true;
+  first.page = async () => [];
+  first.save = async (root, rev, data, pages) => {
+    if (reject) throw Error("conflict");
+    assert.equal(pages.length, 1);
+    return save(root, rev, data);
+  };
+  const restored = await open(first);
+  restored.edit({ draft: "typing" });
+  await restored.flush();
+  assert.equal(first.books.get(loc.directory).data, legacy);
+  reject = false;
+  restored.retrySave();
+  await restored.flush();
+  assert.equal(JSON.parse(first.books.get(loc.directory).data).version, 2);
+  const missing = await open(first);
+  assert.ok(missing.get().error);
+  await missing.send();
+  assert.equal(first.calls.length, 1);
+});
+
+test("an accepted steer arriving after the result is saved with the original turn", async () => {
+  const client = io(),
+    store = await open(client);
+  let accept;
+  client.control = () =>
+    new Promise((resolve) => {
+      accept = resolve;
+    });
+  const { run } = await ask(store, "draft");
+  client.calls[0].report({ signal: { kind: "live", model: "sample", reused: false } });
+  store.edit({ draft: "include checks" });
+  const steer = store.steer();
+  client.calls[0].resolve(answer("done"));
+  await new Promise((resolve) => setImmediate(resolve));
+  accept();
+  await Promise.all([steer, run]);
+  const restored = await open(client);
+  assert.deepEqual(restored.active.turns[0].additions, ["include checks"]);
+  assert.equal(restored.active.turns[0].status, "complete");
+});

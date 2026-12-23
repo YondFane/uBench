@@ -7,6 +7,7 @@ export const defaults: CodexSettings = { model: "", effort: "" };
 export function validSettings(value: CodexSettings) {
   return (
     !!value &&
+    (value.fast === undefined || typeof value.fast === "boolean") &&
     typeof value.model === "string" &&
     (!value.model || /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value.model)) &&
     (value.effort === "" || efforts.includes(value.effort))
