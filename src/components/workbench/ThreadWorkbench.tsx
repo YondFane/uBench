@@ -341,13 +341,17 @@ function ProjectThreads({
       ? tx("等待你的回复")
       : busy(t)
         ? tx("正在回复")
-        : last?.status === "failed"
-          ? tx("执行失败")
-          : t.unread
-            ? tx("有新回复")
-            : t.done
-              ? tx("已完成")
-              : tx("继续对话");
+        : last?.status === "unconfirmed"
+          ? last.checking
+            ? tx("正在核对上次结果")
+            : tx("结果待确认")
+          : last?.status === "failed"
+            ? tx("执行失败")
+            : t.unread
+              ? tx("有新回复")
+              : t.done
+                ? tx("已完成")
+                : tx("继续对话");
     const title = [label, t.agent, t.branch, t.directory, status].filter(Boolean).join(" · ");
     const open = (el: HTMLElement) => {
       const { right, bottom } = el.getBoundingClientRect();
@@ -394,8 +398,10 @@ function ProjectThreads({
           <span className="tw-status">
             {asking ? (
               <i className="tw-pending" title={status} />
-            ) : busy(t) ? (
+            ) : last?.checking || busy(t) ? (
               <i className="tw-spin" />
+            ) : last?.status === "unconfirmed" ? (
+              <i className="tw-pending" title={status} />
             ) : last?.status === "failed" ? (
               <Icon name="warning" size={13} />
             ) : t.unread ? (

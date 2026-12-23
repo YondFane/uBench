@@ -656,6 +656,12 @@ def run(args):
                 assert json.loads(trace.read_text().splitlines()[-1]).get("result") == "passed"
 
             launch_desktop()
+            if args.suite == "threads_images":
+                index, = folder.glob("data/**/threads/projects/*.json")
+                assert "data:image" not in index.read_text()
+                pages = list(index.with_suffix(".turns").glob("*.json"))
+                assert len(pages) == 3 and all("base64," not in page.read_text() for page in pages)
+                assert len((folder / "turns.log").read_text().splitlines()) == 3
             if args.suite == "threads_controls":
                 turns = [row.split() for row in (folder / "turns.log").read_text().splitlines()]
                 assert [name for name, _ in turns] == ["review", "interrupt", "continue", "recover", "writer"]
@@ -674,6 +680,10 @@ def run(args):
                     assert "prompts" not in page and "Documentation language?" not in body.read_text()
                     pages.append(page)
                 assert pages[0]["additions"] == ["include tests"]
+                notices = [step for step in pages[0]["steps"] if step["kind"] == "retry"]
+                assert len(notices) == 4 and len({step["retryGroup"] for step in notices}) == 1
+                assert all(f"{i}/5" in step["output"] for i, step in enumerate(notices, 2))
+                assert "reconnecting" not in pages[0]
                 assert pages[1]["status"] == "stopped"
                 assert pages[4]["status"] == "failed" and not pages[5]["localContext"]
                 assert [page["answer"] for page in pages] == [

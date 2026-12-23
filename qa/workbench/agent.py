@@ -3,6 +3,7 @@
 测试标准输入、启动目录、Unicode 和进程取消。
 """
 
+import base64
 import json
 import os
 import signal
@@ -66,7 +67,24 @@ def controls_server():
             emit(id=key, result={"turn": {"id": turn}})
             notification("thread/tokenUsage/updated", tokenUsage={"last": {"totalTokens": 84000},
                          "total": {"totalTokens": 480000}, "modelContextWindow": 200000})
-            if auto:
+            if "threads_images-" in __file__:
+                count = len((base / "turns.log").read_text().splitlines())
+                assert "data:image" not in params["input"][0]["text"]
+                if count < 3:
+                    assert len(params["input"]) == 2
+                    image = params["input"][1]
+                    assert image["type"] == "image" and image["url"].startswith("data:image/png;base64,")
+                    png = base64.b64decode(image["url"].split(",")[1], validate=True)
+                    assert png.startswith(bytes.fromhex("89504e470d0a1a0a"))
+                    assert ("Explain the spike" in turn) == (count == 2)
+                    for event in ("item/started", "item/completed"):
+                        notification(event, item={"type": "userMessage", "id": "request", "content": params["input"]})
+                    message("IMAGE_ONLY" if count == 1 else "WITH_TEXT")
+                else:
+                    assert len(params["input"]) == 1 and turn == "continue"
+                    message("TEXT_ONLY")
+                end()
+            elif auto:
                 assert params["approvalsReviewer"] == reviewer and params["approvalPolicy"] == "on-request"
                 notification("thread/tokenUsage/updated", tokenUsage={"last": {"totalTokens": 180000},
                              "modelContextWindow": 200000})
@@ -105,6 +123,27 @@ def controls_server():
         elif key == 702:
             assert row["result"]["answers"]["language"]["answers"] == ["Chinese"]
             message("Waiting for your changes", "commentary")
+            for index, code in enumerate([0, None, 0, 0, 1, 0, 0, 1, 1, 0]):
+                script = ["git status", "Get-ChildItem; node --test tests/*.test.mjs", "git branch"][min(index, 2)]
+                notification("item/started" if code is None else "item/completed", item={
+                    "id": f"check-{index}", "type": "commandExecution",
+                    "command": rf'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -Command "{script}"',
+                    "exitCode": code, "durationMs": 125 if code is not None else None,
+                    "aggregatedOutput": "Fixture error" if code else "",
+                })
+            for attempt in range(2, 6):
+                notification("error", willRetry=True, error={"message": f"Reconnecting... {attempt}/5 (timeout)"})
+            notification("item/commandExecution/outputDelta", itemId="check-1", delta="Working")
+            # Resume only once the WebView has opened the details, regardless of screenshot speed.
+            # 等界面展开明细后再恢复，避免截图速度影响事件顺序。
+            for _ in range(600):
+                if '"retryDetailsOpen":true' in (base / "trace.jsonl").read_text():
+                    break
+                time.sleep(0.1)
+            else:
+                raise TimeoutError("Retry details did not open")
+            notification("item/agentMessage/delta", itemId="next", delta="Connection restored")
+            notification("item/completed", item={"id": "next", "type": "agentMessage", "phase": "commentary", "text": "Connection restored"})
         elif method == "turn/steer":
             assert params["expectedTurnId"] == turn and params["input"][0]["text"] == "include tests"
             emit(id=key, result={"turnId": turn})
@@ -124,7 +163,7 @@ def controls_server():
                     {"id": "answer", "type": "agentMessage", "phase": "final_answer", "text": "RESTORED"}]}]}})
 
 
-if "app-server" in sys.argv and ("threads_controls-" in __file__ or "threads_review-" in __file__ or
+if "app-server" in sys.argv and ("threads_images-" in __file__ or "threads_controls-" in __file__ or "threads_review-" in __file__ or
         ("threads-" in __file__ and (Path(__file__).resolve().parent / "structured").exists())):
     controls_server()
     sys.exit()

@@ -17,6 +17,10 @@ pub(crate) struct Step {
     title: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     paths: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_group: Option<u32>,
     input: String,
     output: String,
     started_ms: u64,
@@ -35,6 +39,7 @@ pub(super) struct Timeline {
     answer: Option<u32>,
     explicit: bool,
     pub clipped: bool,
+    pub retry_group: Option<u32>,
 }
 
 fn string(v: &Value) -> &str {
@@ -142,6 +147,18 @@ impl Timeline {
                         2048,
                     );
                 }
+                if let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) {
+                    let summary = match string(&action["type"]) {
+                        "search" => Some(("search", string(&action["query"]))),
+                        "listFiles" => Some(("listFiles", string(&action["path"]))),
+                        _ => None,
+                    };
+                    if let Some((action, value)) = summary {
+                        row.action = Some(action);
+                        row.input = bounded(value, 512);
+                        row.truncated |= value.len() > 512;
+                    }
+                }
                 body = item["aggregatedOutput"]
                     .as_str()
                     .or_else(|| item["aggregated_output"].as_str())
@@ -218,10 +235,10 @@ impl Timeline {
             || item["result"]["isError"] == true
             || !item["error"].is_null()
             || row.exit_code.is_some_and(|code| code != 0);
-        row.state = if failed {
-            "failed"
-        } else if matches!(string(&item["status"]), "interrupted" | "cancelled") {
+        row.state = if matches!(string(&item["status"]), "interrupted" | "cancelled") {
             "stopped"
+        } else if failed {
+            "failed"
         } else if done {
             "done"
         } else {
@@ -302,10 +319,14 @@ impl Timeline {
     }
 
     pub fn retry(&mut self, reason: &str, ms: u64) {
+        let group = *self.retry_group.get_or_insert(self.next + 1);
         let row = self.row("", "retry", ms);
+        row.retry_group = Some(group);
+        row.truncated = reason.len() > 2048;
         row.state = "done";
         row.output = bounded(reason, 2048);
         row.dirty = true;
+        self.bound();
     }
 
     fn bound(&mut self) {
@@ -392,6 +413,34 @@ mod tests {
         assert_eq!(rows[0].paths, ["docs/a,b.md", "test.cs"]);
         assert_eq!(rows[1].paths, ["docs/README.md"]);
     }
+    #[test]
+    fn interrupted_commands_keep_their_exit_code_and_structured_actions() {
+        let mut t = Timeline::default();
+        for (id, actions) in [
+            ("a", json!([{"type":"search","query":"workbench"}])),
+            ("b", json!([{"type":"listFiles","path":"src"}])),
+            (
+                "c",
+                json!([{"type":"search","query":"a"},{"type":"unknown"}]),
+            ),
+        ] {
+            t.item(
+                &json!({"type":"commandExecution","id":id,"commandActions":actions,
+                "exitCode":130,"status":"interrupted"}),
+                true,
+                80,
+            );
+        }
+        let rows = t.finish();
+        assert!(rows
+            .iter()
+            .all(|s| s.state == "stopped" && s.exit_code == Some(130)));
+        assert_eq!(rows[0].action, Some("search"));
+        assert_eq!(rows[0].input, "workbench");
+        assert_eq!(rows[1].action, Some("listFiles"));
+        assert_eq!(rows[2].action, None);
+    }
+
     #[test]
     fn pairs_overlapping_commands_and_excludes_private_content() {
         let mut t = Timeline::default();

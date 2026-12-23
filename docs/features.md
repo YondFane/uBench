@@ -87,7 +87,9 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
    If the branch changes while a message waits for the directory, the message and attachments return
    to the draft.
 3. Choose a trusted CLI, model and access level. Type `@` or click **+** to attach a text file,
-   selection or terminal output. Click the attachment to inspect it before sending.
+   selection or terminal output. For a Codex model that accepts images, copy a screenshot or image
+   and paste it into the message with Ctrl+V or Command+V. Click a thumbnail to preview it or **×**
+   to remove it. Send images alone or with text. During a reply, images queue for the next turn.
 4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
    more messages. Edit or remove them before they run. Stop ends the current turn and returns
    pending text to the draft. Writes in one directory run in order in this window. Use separate
@@ -163,9 +165,12 @@ use their own supported controls.
 
 #### Add instructions and answer requests
 
-- While Codex is working, type a follow-up and choose **Add to this turn**. This requires a live App
-  Server turn. Press Enter to queue a separate message, including attachments. Check activity before
-  resending an unconfirmed follow-up.
+- During a reply, type a message and choose **Queue for next turn** or press Enter. Up to eight
+  messages run in order after each preceding turn succeeds. You can withdraw a message. Stopping,
+  changing permissions or detecting a branch change returns unsent messages to the draft.
+- **Add to this turn** sends text once to the connected Codex turn. Attachments, pending requests
+  and reconnection prevent this action. If delivery is unconfirmed, the text returns to the draft.
+  Check the execution log before sending it again.
 - Permission requests appear above the input. Check the command, target or permissions before
   allowing it once or for this turn. Decline to keep the current scope. Read-only sessions decline
   permission increases. Requests without a clear command or file target and requests to allow writes
@@ -181,13 +186,17 @@ in the other window and choose **Resend** to continue the same conversation.
 
 #### Inspect a turn
 
-Public Codex messages appear alongside commands, file reads, edits and tool calls. While a turn is
-running, groups are expanded. Once it ends, successful groups collapse to a summary. Failed or
-stopped groups stay expanded. Select a group to toggle it. Expand a single row to inspect its
-details and copy a command or its output. **Show full output** expands long previews. The row shows
-an exit code when available and the duration reported by Codex or observed locally. A failed command
-can be followed by a successful turn. Retries reported by Codex and stopped calls have separate
-indicators.
+Command groups count each retained step once and show how many are running, succeeded, failed or
+stopped. A failed command can belong to a successful turn. Running groups open by default. Collapse
+a group to keep it closed as output arrives. Successful groups collapse when the turn ends.
+
+Rows show a short description, elapsed time and the exit code when available. Expand a row to check
+the masked command and output before copying. **Show full output** expands long previews.
+
+Consecutive retry notifications share one row. The fraction comes from Codex when available. Expand
+the row to see the notifications received. Local command output can continue during a reconnection.
+New model text or the end of the turn collapses the row. **Execution log** keeps the individual
+notices.
 
 uBench uses a local Codex App Server over standard input and output. For legacy read-only or
 workspace write sessions, uBench can use JSON execution before submitting the prompt if the CLI
@@ -216,13 +225,22 @@ it.
 
 #### History and limits
 
+- While working, uBench periodically saves summaries of finished steps without command output or
+  attachment bodies. After a restart, opening an interrupted Codex conversation checks the original
+  turn using local history. The saved run, native conversation, turn and working directory must
+  match. An older record, a busy process or missing history may leave **Result unconfirmed**. Choose
+  **Check again** to read history without sending a message. Check the working tree before starting
+  another turn.
 - The desktop app keeps an index and separate local turn files per project. The index and each file
   have a 12 MiB limit. Open an earlier page to load up to 12 more turns. Editing a draft only
   updates the index. The first save converts existing history. Older versions cannot read the new
-  index. Review sensitive content before sending. Attachments are kept in memory and must be added
-  again after reopening. A turn accepts eight attachments totaling 24,000 characters. Interrupted
-  requests never restart automatically. If another window saved first, export your draft before
-  reloading.
+  index. Interrupted requests never restart automatically. If another window saved first, export
+  your draft before reloading.
+- Each message accepts up to eight attachments. Text attachments can total 24,000 characters. PNG,
+  JPEG, WebP and GIF images can total 8 MiB and require a compatible Codex App Server and model.
+  Review screenshots for sensitive content before sending. uBench keeps recent previews in memory
+  and saves only attachment names in conversation history. Paste the images again after reopening.
+  The CLI and provider may keep their own copies.
 - uBench reuses up to three idle Codex connections for about three minutes. The thread, directory,
   permissions and configuration must match. Codex can also resume a saved session. Switching among
   the three approval modes keeps the native conversation. A new conversation from a reply or an
@@ -650,6 +668,24 @@ the file yourself.
 
 ### Workbench validation
 
+- On an isolated Linux x64 desktop, Ctrl+V pasted a PNG from the system clipboard. Chinese and
+  English windows verified image preview and removal. A simulated Codex App Server received
+  image-only and mixed messages, then a text message with no image attached. The saved index and
+  turn files contained no image data.
+- The desktop app used Codex CLI 0.172.0-alpha.2 to send a pasted PNG with Enter. A local test
+  endpoint confirmed the image dimensions and verified that a later text-only message had no new
+  image. A separate CLI request delivered eight PNG images totaling 8,361,680 bytes. Automated tests
+  cover the echoed message size, queued images, retries and restoring failed messages. Native
+  Windows and macOS clipboard behavior and live model recognition remain unverified.
+
+- An isolated Linux x64 desktop replayed ten commands and four retry notices from a simulated Codex
+  App Server in Chinese at 1280 × 1050 and English at 840 × 740. Both windows showed one running
+  command, six successes and three failures. Model output collapsed the notices and enabled **Add to
+  this turn**. All four notices remained in the saved turn. Native Windows and macOS checks for
+  these controls are pending.
+- Automated checks cover command counts after completion, failure or interruption, masked copying,
+  an unacknowledged follow-up and read-only recovery from paginated and legacy history. Mismatched
+  directories and turns remain unconfirmed.
 - Desktop checks on isolated Linux x64 used temporary projects in Chinese and English at 1440 × 900
   and 840 × 700. They covered workspace switching, an empty workspace, draft recovery, search across
   projects, a working tree diff, file preview and adding a file to a conversation. Both tabs and

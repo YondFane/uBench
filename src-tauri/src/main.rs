@@ -463,6 +463,7 @@ fn main() {
             workbench::codex::workbench_agent_models,
             workbench::jobs::workbench_run,
             workbench::jobs::workbench_thread_run,
+            workbench::jobs::workbench_thread_check,
             workbench::jobs::interaction::workbench_thread_control,
             workbench::data::workbench_threads_read,
             workbench::data::pages::workbench_thread_page,

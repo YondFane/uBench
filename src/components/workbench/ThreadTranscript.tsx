@@ -137,26 +137,49 @@ const Exchange = memo(function Exchange({
   store: ThreadStore;
 }) {
   const { copy } = useActions();
+  const pictures = store.sentPictures(turn.id);
+  const references = pictures
+    ? turn.references.filter((name) => !pictures.some((image) => image.title === name))
+    : turn.references;
+  const [selectedImage, selectImage] = useState<number>();
+  const preview = selectedImage === undefined ? undefined : pictures?.[selectedImage];
   const running =
     turn.status === "waiting" || turn.status === "running" || turn.status === "stopping";
   const showingOperation =
     turn.status === "running" &&
     !turn.recovering &&
     !turn.prompts?.length &&
-    turn.steps?.some((s) => s.state === "running" && s.kind !== "message");
+    (turn.reconnecting !== undefined ||
+      turn.steps?.some((s) => s.state === "running" && s.kind !== "message"));
   const events = turn.events.filter(
     (e) => !["started", "session", "turn", "complete", "message", "thinking"].includes(e),
   );
 
   return (
     <section className="tw-turn">
-      <div className="tw-prompt">
-        <div>{turn.prompt}</div>
-      </div>
-      {turn.references.length > 0 && (
+      {pictures && (
+        <div className="tw-sent-images">
+          {pictures.map((picture, i) => (
+            <button key={i} title={tx("预览")} onClick={() => selectImage(i)}>
+              <img src={picture.image} alt={picture.title} />
+            </button>
+          ))}
+        </div>
+      )}
+      {preview && (
+        <Sheet wide title={preview.title} close={() => selectImage(undefined)}>
+          <img className="tw-picture-preview" src={preview.image} alt={preview.title} />
+        </Sheet>
+      )}
+      {turn.prompt && (
+        <div className="tw-prompt">
+          <div>{turn.prompt}</div>
+        </div>
+      )}
+      {references.length > 0 && (
         <div className="tw-refs">
           <Icon name="link" />
-          {turn.references.join(" · ")}
+          {references.join(" · ")}
         </div>
       )}
       {turn.additions?.map((text, i) => (
@@ -180,6 +203,8 @@ const Exchange = memo(function Exchange({
         <TurnActivity
           steps={turn.steps}
           running={running}
+          startedAt={turn.startedAt}
+          reconnecting={turn.reconnecting}
           render={(value) => <Answer value={value} />}
         />
       ) : null}
@@ -227,6 +252,20 @@ const Exchange = memo(function Exchange({
             <pre>{note}</pre>
           </details>
         ))}
+      {turn.steerUnconfirmed && (
+        <p className="tw-hint">{tx("发送结果待确认，请先核对执行记录。")}</p>
+      )}
+      {turn.status === "unconfirmed" && (
+        <div className="tw-hint" role="status">
+          {turn.checking ? tx("正在核对上次结果") : tx("结果待确认")}
+          {latest && !turn.checking && (
+            <button onClick={() => void store.checkResult(store.get().active)}>
+              <Icon name="refresh" size={13} />
+              {tx("重新核对")}
+            </button>
+          )}
+        </div>
+      )}
       {turn.status === "stopped" && <p className="tw-hint">{tx("已停止本轮")}</p>}
       {turn.truncated && <p className="tw-hint">{tx("输出已截断")}</p>}
       {turn.files.length > 0 && <Changes files={turn.files} />}
@@ -248,17 +287,12 @@ const Exchange = memo(function Exchange({
             <button title={tx("从这里新开会话")} onClick={() => store.fork(index)}>
               <Icon name="fork" size={15} />
             </button>
-          ) : (
-            <button
-              onClick={() => {
-                const t = store.active;
-                if (t) store.edit({ draft: [t.draft, turn.prompt].filter(Boolean).join("\n") });
-              }}
-            >
+          ) : turn.prompt || pictures ? (
+            <button onClick={() => store.restoreInput(turn)}>
               <Icon name="edit" size={14} />
               {tx("放回输入框")}
             </button>
-          )}
+          ) : null}
         </div>
       )}
     </section>

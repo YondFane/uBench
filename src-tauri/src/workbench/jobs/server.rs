@@ -1,8 +1,12 @@
+pub(super) mod recovery;
 use super::*;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
 
-const LIMIT: u64 = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+// Codex echoes the entire user message twice. Each frame needs room for base64 and text.
+// Codex 会回传两次完整用户消息，单帧需要容纳 Base64 编码后的图片和文字。
+const LIMIT: u64 = 12 * 1024 * 1024;
 const CLOSED: &str = "Codex App Server disconnected.";
 
 fn receive(stdout: impl Read + Send + 'static, tx: SyncSender<Bytes>) {
@@ -97,9 +101,54 @@ fn open(job: &ThreadRequest, cwd: &Path, resume: Option<&str>) -> Value {
     }
 }
 
+pub(super) fn validate_images(job: &ThreadRequest) -> Result<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    const INVALID: &str = "图片无效，请粘贴 PNG、JPEG、WebP 或 GIF 图片。";
+    const LIMIT_ERROR: &str = "每条消息的图片合计不能超过 8 MiB。";
+    if job.images.is_empty() {
+        return Ok(());
+    }
+    if job.agent != "codex" {
+        return Err("此 Agent 暂不支持图片，请切换到 Codex。".into());
+    }
+    if job.images.len() > 8 {
+        return Err("每条消息最多附加 8 项。".into());
+    }
+    let mut remaining = MAX_IMAGE_BYTES;
+    for image in &job.images {
+        let (prefix, data) = image.split_once(',').ok_or(INVALID)?;
+        if data.len() > remaining.div_ceil(3) * 4 {
+            return Err(LIMIT_ERROR.into());
+        }
+        let bytes = STANDARD.decode(data).map_err(|_| INVALID)?;
+        remaining = remaining.checked_sub(bytes.len()).ok_or(LIMIT_ERROR)?;
+        // Accept inline clipboard bytes only. Never let the provider fetch a URL or open a local path.
+        // 仅接收剪贴板内联数据，不允许通过图片参数请求外部网址或打开本地路径。
+        let valid = match prefix {
+            "data:image/png;base64" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "data:image/jpeg;base64" => bytes.starts_with(b"\xff\xd8\xff"),
+            "data:image/webp;base64" => {
+                bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+            }
+            "data:image/gif;base64" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+            _ => false,
+        };
+        if !valid {
+            return Err(INVALID.into());
+        }
+    }
+    Ok(())
+}
+
 fn start(job: &ThreadRequest, thread: &str) -> Value {
-    let mut params =
-        json!({"threadId":thread,"input":[{"type":"text","text":job.prompt,"text_elements":[]}]});
+    let mut input = vec![json!({"type":"text","text":job.prompt,"text_elements":[]})];
+    input.extend(
+        job.images
+            .iter()
+            .map(|url| json!({"type":"image","url":url})),
+    );
+    let mut params = json!({"threadId":thread});
+    params["input"] = Value::Array(input);
     if let Some(settings) = &job.codex {
         if !settings.effort.is_empty() {
             params["effort"] = json!(settings.effort);
@@ -148,6 +197,13 @@ pub(super) struct Turn {
 }
 
 impl Turn {
+    fn end_retry(&mut self, ms: u64, report: &mut impl FnMut(Frame)) {
+        if self.timeline.retry_group.take().is_some() {
+            let mut frame = Frame::event("turn", ms);
+            frame.signal = Some(json!({"kind":"retryEnd"}));
+            report(frame);
+        }
+    }
     fn notification(&mut self, method: &str, p: &Value, ms: u64, report: &mut impl FnMut(Frame)) {
         if self.id.is_empty() || p["threadId"] != self.thread {
             return;
@@ -156,6 +212,7 @@ impl Turn {
             if p["turn"]["id"] != self.id {
                 return;
             }
+            self.end_retry(ms, report);
             self.completed = true;
             self.interrupted = p["turn"]["status"] == "interrupted";
             let ok = p["turn"]["status"] == "completed";
@@ -171,6 +228,11 @@ impl Turn {
         if p["turnId"] != self.id {
             return;
         }
+        if method == "item/agentMessage/delta"
+            && p["delta"].as_str().is_some_and(|s| !s.trim().is_empty())
+        {
+            self.end_retry(ms, report);
+        }
         match method {
             "thread/tokenUsage/updated" => {
                 let usage = &p["tokenUsage"];
@@ -185,6 +247,11 @@ impl Turn {
             "item/started" | "item/completed" => {
                 let item = &p["item"];
                 let done = method == "item/completed";
+                if item["type"] == "agentMessage"
+                    && item["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+                {
+                    self.end_retry(ms, report);
+                }
                 if done && item["type"] == "agentMessage" && item["phase"] != "commentary" {
                     self.answer = item["text"].as_str().unwrap_or_default().to_owned();
                 }
@@ -197,8 +264,10 @@ impl Turn {
                 let message = p["error"]["message"].as_str().unwrap_or_default();
                 if p["willRetry"] == true {
                     self.timeline.retry(message, ms);
+                    self.timeline.flush(ms, true, report);
                     report(Frame::event("warning", ms));
                 } else {
+                    self.end_retry(ms, report);
                     self.error = message.to_owned();
                 }
             }
@@ -291,6 +360,10 @@ impl Wire {
     }
     fn call(&mut self, ticket: &Ticket, row: Value, secs: u64) -> Result<Value> {
         let key = row["id"].clone();
+        let paged = matches!(
+            row["method"].as_str(),
+            Some("thread/turns/list" | "thread/items/list")
+        );
         let resume = (row["method"] == "thread/resume")
             .then(|| row["params"]["threadId"].as_str().map(str::to_owned))
             .flatten();
@@ -311,6 +384,9 @@ impl Wire {
             }
             if row["id"] != key {
                 continue;
+            }
+            if matches!(row["error"]["code"].as_i64(), Some(-32601 | -32602)) && paged {
+                return Err(recovery::UNSUPPORTED.into());
             }
             if let Some(err) = row["error"]["message"].as_str() {
                 if resume
@@ -633,6 +709,13 @@ struct Early {
 }
 impl Early {
     fn push(&mut self, row: Value, ms: u64) -> Result<()> {
+        if matches!(
+            row["method"].as_str(),
+            Some("item/started" | "item/completed")
+        ) && row["params"]["item"]["type"] == "userMessage"
+        {
+            return Ok(());
+        }
         self.bytes += row.to_string().len();
         if self.events.len() >= 512 || self.bytes > LIMIT as usize {
             return Err("会话事件过多，请检查本轮结果。".into());
@@ -644,6 +727,7 @@ impl Early {
 
 fn resume_after_disconnect(
     ticket: &Ticket,
+    cwd: &Path,
     cmd: Command,
     record: &mut Run,
     turn: &mut Turn,
@@ -656,15 +740,8 @@ fn resume_after_disconnect(
     release(ticket);
     record.finished()?;
     let mut link = Wire::launch(ticket, cmd, Some(record))?;
-    let read = link.call(
-        ticket,
-        request(
-            "thread/read",
-            24,
-            json!({"threadId":turn.thread,"includeTurns":true}),
-        ),
-        10,
-    )?;
+    let read =
+        recovery::read_turn(&mut link, ticket, cwd, &turn.thread, &turn.id)?.ok_or(CLOSED)?;
     if turn.restore(&read, ms, report) {
         Ok(())
     } else {
@@ -860,6 +937,7 @@ pub(super) fn run(
                 break;
             };
             turn.id = turn_id.to_owned();
+            record.confirm(&turn.thread, &turn.id)?;
             interaction::ready(&model, reused, ms, report);
             for (event, at) in std::mem::take(&mut early.events) {
                 turn.handle(event, &wire, &mut ctrl, job.read_only, at, report)?;
@@ -884,6 +962,7 @@ pub(super) fn run(
         && !turn.id.is_empty()
         && resume_after_disconnect(
             ticket,
+            cwd,
             command(config, cwd)?,
             record,
             &mut turn,
@@ -892,9 +971,14 @@ pub(super) fn run(
         )
         .is_err()
     {
+        let mut frame = Frame::event("turn", elapsed());
+        frame.signal = Some(json!({"kind":"unconfirmed"}));
+        report(frame);
         turn.error = "连接已中断，无法确认本轮结果。请检查文件和执行记录，未自动重发。".into()
     }
-    let success = turn.completed && turn.error.is_empty() && !turn.interrupted && !cancelled;
+    let cancelled =
+        cancelled || turn.interrupted || ticket.worker.requested.load(Ordering::Acquire);
+    let success = turn.completed && turn.error.is_empty() && !cancelled;
     if !turn.timeline.ends_with_answer() {
         turn.answer.clear()
     }
@@ -1201,6 +1285,69 @@ mod tests {
     }
 
     #[test]
+    fn full_image_echo_fits_one_frame_and_never_fills_the_early_event_queue() {
+        let (tx, rx) = sync_channel(2);
+        let mut data = vec![b'A'; MAX_IMAGE_BYTES.div_ceil(3) * 4 + 64 * 1024];
+        data.extend_from_slice(b"\n{}\n");
+        receive(std::io::Cursor::new(data), tx);
+        assert!(rx.recv().unwrap().1.unwrap().len() > MAX_IMAGE_BYTES);
+        assert_eq!(rx.recv().unwrap().1.unwrap(), b"{}\n");
+
+        let mut early = Early::default();
+        for method in ["item/started", "item/completed"] {
+            let row = json!({"method":method,"params":{"item":{"type":"userMessage"}}});
+            early.push(row, 1).unwrap();
+        }
+        assert!(early.events.is_empty());
+        assert_eq!(early.bytes, 0);
+    }
+
+    #[test]
+    fn images_are_inline_only_and_belong_to_exactly_one_turn() {
+        let mut job:ThreadRequest=serde_json::from_value(json!({"id":"run","thread":"session","directory":"/","agent":"codex","prompt":"inspect","readOnly":true})).unwrap();
+        let png="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+        assert_eq!(
+            start(&job, "thread")["params"]["input"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        job.images = vec![png.into(), png.into()];
+        validate_images(&job).unwrap();
+        let sent = start(&job, "thread");
+        assert_eq!(sent["params"]["input"][0]["text"], "inspect");
+        assert_eq!(
+            sent["params"]["input"][1],
+            json!({"type":"image","url":png})
+        );
+        assert_eq!(sent["params"]["input"].as_array().unwrap().len(), 3);
+        assert!(!open(&job, Path::new("/"), Some("thread"))
+            .to_string()
+            .contains("base64"));
+        job.agent = "claude".into();
+        assert!(validate_images(&job).is_err());
+        job.agent = "codex".into();
+        for invalid in [
+            "https://example.test/img.png",
+            "file:///tmp/image.png",
+            "data:image/png;base64,AA==",
+            "data:image/png;base64,?",
+            "data:image/svg+xml;base64,PHN2Zy8+",
+        ] {
+            job.images = vec![invalid.into()];
+            assert!(validate_images(&job).is_err());
+        }
+        job.images = vec![png.into(); 9];
+        assert!(validate_images(&job).is_err());
+        job.images = vec![format!(
+            "data:image/png;base64,{}",
+            "A".repeat(12 * 1024 * 1024)
+        )];
+        assert!(validate_images(&job).is_err());
+    }
+
+    #[test]
     fn resume_preserves_model_effort_and_scope_and_keeps_prompt_out_of_setup() {
         let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
         let job:ThreadRequest=serde_json::from_value(json!({"id":"run","thread":"session","directory":cwd,"agent":"codex","prompt":"my prompt","readOnly":true,"codex":{"model":"sample","effort":"high","fast":true}})).unwrap();
@@ -1229,6 +1376,59 @@ mod session_tests {
             thread: "thread".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn retries_are_scoped_and_only_model_output_or_terminal_events_end_them() {
+        let mut turn = active();
+        let mut rows = vec![];
+        let mut report = |frame: Frame| rows.push(frame);
+        let params = json!({"threadId":"thread","turnId":"run","willRetry":true,"error":{"message":"timeout"}});
+        for i in 0..4 {
+            turn.notification("error", &params, i, &mut report);
+        }
+        let group = turn.timeline.retry_group.unwrap();
+        for (method, thread, id, delta) in [
+            ("item/commandExecution/outputDelta", "thread", "run", "text"),
+            ("item/agentMessage/delta", "thread", "other", "text"),
+            ("item/agentMessage/delta", "other", "run", "text"),
+            ("item/agentMessage/delta", "thread", "run", "  "),
+        ] {
+            turn.notification(
+                method,
+                &json!({"threadId":thread,"turnId":id,"delta":delta}),
+                9,
+                &mut report,
+            );
+            assert_eq!(turn.timeline.retry_group, Some(group));
+        }
+        turn.notification(
+            "item/agentMessage/delta",
+            &json!({"threadId":"thread","turnId":"run","delta":"ok"}),
+            10,
+            &mut report,
+        );
+        assert!(turn.timeline.retry_group.is_none());
+        turn.notification("error", &params, 11, &mut report);
+        assert_ne!(turn.timeline.retry_group, Some(group));
+        turn.notification("error",&json!({"threadId":"thread","turnId":"run","willRetry":false,"error":{"message":"failed"}}),12,&mut report);
+        assert!(turn.timeline.retry_group.is_none());
+        assert_eq!(turn.error, "failed");
+        turn.notification("error", &params, 13, &mut report);
+        turn.notification(
+            "turn/completed",
+            &json!({"threadId":"thread","turn":{"id":"run","status":"interrupted"}}),
+            14,
+            &mut report,
+        );
+        assert!(turn.timeline.retry_group.is_none() && turn.interrupted);
+        assert_eq!(
+            rows.iter()
+                .filter(|f| f.signal.as_ref().is_some_and(|s| s["kind"] == "retryEnd"))
+                .count(),
+            3
+        );
+        assert_eq!(rows.iter().filter(|f| f.step.is_some()).count(), 6);
     }
 
     #[test]

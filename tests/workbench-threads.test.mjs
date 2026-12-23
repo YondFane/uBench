@@ -146,7 +146,7 @@ test("stop returns queued prompts to the draft and never restarts interrupted wo
   await ask(store, "queued");
   store.edit({ draft: "unsent" });
   const restored = decodeThreads(encodeThreads(store.get())).threads[0];
-  assert.equal(restored.turns[0].status, "failed");
+  assert.equal(restored.turns[0].status, "unconfirmed");
   assert.equal(restored.draft, "queued\nunsent");
   assert.equal(restored.queue.length, 0);
   await store.stop(store.active.id);
@@ -955,4 +955,460 @@ test("switching conversations cannot submit a second decision during an approval
   );
   resolve(answer("granted"));
   await run;
+});
+
+test("command totals reflect the last update per ID even for concurrent identical commands", async () => {
+  const { summarizeSteps, commandTitle, cleanStep } =
+    await import("../src/lib/workbench/timeline.ts");
+  const rows = [0, null, 0, 0, 1, 0, 0, 1, 1, 0].map((exitCode, i) =>
+    command({
+      id: i + 1,
+      exitCode,
+      state: exitCode === null ? "running" : exitCode ? "failed" : "done",
+    }),
+  );
+  assert.deepEqual(summarizeSteps(rows), { total: 10, running: 1, done: 6, failed: 3, stopped: 0 });
+  for (const [state, exitCode, done, failed, stopped] of [
+    ["done", 0, 7, 3, 0],
+    ["failed", 101, 6, 4, 0],
+    ["stopped", null, 6, 3, 1],
+  ]) {
+    const last = command({ id: 2, state, exitCode });
+    assert.deepEqual(summarizeSteps([...rows, last, last]), {
+      total: 10,
+      running: 0,
+      done,
+      failed,
+      stopped,
+    });
+  }
+  const ps = (script) =>
+    commandTitle(
+      command({
+        title:
+          'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command "' +
+          script +
+          '"',
+      }),
+    );
+  assert.equal(ps("Get-ChildItem; node --test tests/*.test.mjs"), "检查项目并运行 Node 测试");
+  assert.equal(ps("Get-ChildItem; ./build.ps1"), "执行 PowerShell 脚本");
+  assert.equal(ps("Get-Content src\\threads.ts"), "读取 threads.ts");
+  assert.equal(ps("git status"), "git status");
+  assert.equal(ps("Get-ChildItem; Write-Output 'node --test'"), "执行 PowerShell 脚本");
+  assert.equal(
+    commandTitle(command({ title: "/bin/zsh -lc 'pnpm test:backend'" })),
+    "运行 Rust 后端测试",
+  );
+  const action = cleanStep(command({ action: "search", input: "workbench" }), (v) => v);
+  assert.equal(action.kind, "command");
+  assert.equal(commandTitle(action), "搜索 workbench");
+  assert.equal(
+    commandTitle(command({ action: "listFiles", input: "project/src" })),
+    "列出目录 src",
+  );
+});
+
+test("only model recovery ends a retry group and history preserves the ordered notifications", async () => {
+  const { groupSteps, retryProgress, executionLog } =
+    await import("../src/lib/workbench/timeline.ts");
+  const client = io(),
+    store = await open(client);
+  client.control = async () => assert.fail("must not steer during reconnect");
+  const { run } = await ask(store, "inspect");
+  const { report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "sample", reused: false } });
+  const rows = [2, 3, 4, 5].map((n) =>
+    command({
+      id: n,
+      kind: "retry",
+      state: "done",
+      retryGroup: 2,
+      output: "Reconnecting... " + n + "/5 (network)",
+      title: "",
+    }),
+  );
+  for (const step of rows) report({ step });
+  report({ step: command({ id: 6, output: "local output" }) });
+  assert.equal(store.active.turns.at(-1).reconnecting, 2);
+  store.edit({ draft: "draft" });
+  await store.steer();
+  assert.equal(store.active.draft, "draft");
+  assert.equal(retryProgress(rows[3]), "5/5");
+  for (const output of ["", "timeout 5/5", "Reconnecting 6/5", "Reconnecting 2/0"])
+    assert.equal(retryProgress(command({ output })), "");
+  report({ signal: { kind: "retryEnd" } });
+  assert.equal(store.active.turns.at(-1).reconnecting, undefined);
+  const later = { ...rows[0], id: 7, retryGroup: 7 };
+  report({ step: later });
+  assert.equal(store.active.turns.at(-1).reconnecting, 7);
+  resolve({ ...answer("done"), steps: [...rows, later] });
+  await run;
+  assert.equal(client.calls.length, 1);
+  const saved = (await open(client)).active.turns[0];
+  assert.equal(saved.reconnecting, undefined);
+  assert.deepEqual(
+    groupSteps(saved.steps).map((s) => s.length),
+    [4, 1],
+  );
+  assert.equal(executionLog(saved.steps).match(/Reconnecting/g).length, 5);
+});
+
+test("crash checkpoints preserve only completed summaries, restore drafts and check once without a send", async () => {
+  const client = io(),
+    store = await open(client);
+  store.setAccess("full");
+  store.attach({ title: "file.txt", text: "transient attachment", page: "files" });
+  const { run } = await ask(store, "inspect");
+  const { report, job, resolve } = client.calls[0];
+  report({
+    step: command({
+      title: "echo private-script",
+      output: "transient attachment",
+      state: "done",
+      exitCode: 0,
+    }),
+  });
+  report({ step: command({ id: 2, output: "not done" }) });
+  report({ step: command({ id: 3, kind: "message", output: "interim", state: "done" }) });
+  report({
+    step: command({
+      id: 4,
+      kind: "retry",
+      state: "done",
+      title: "",
+      output: "Reconnecting 2/5 token=hidden",
+      retryGroup: 4,
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 135));
+  await ask(store, "queued");
+  const snap = client.books.get(loc.directory);
+  assert.doesNotMatch(
+    snap.data,
+    /private-script|transient attachment|not done|interim|hidden|reconnecting|full/,
+  );
+  const reopened = io();
+  reopened.books.set(loc.directory, snap);
+  let done,
+    checks = 0;
+  reopened.check = async (...args) => {
+    assert.deepEqual(args, [job.thread, job.id, job.directory]);
+    checks++;
+    return new Promise((r) => {
+      done = r;
+    });
+  };
+  const restore = new ThreadStore(loc.directory, reopened);
+  restore.configure([loc], agents);
+  const loading = restore.load(loc, "codex");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(restore.active.turns[0].checking, true);
+  assert.deepEqual(
+    restore.active.turns[0].steps.map((s) => s.id),
+    [1, 4],
+  );
+  assert.equal(restore.active.draft, "queued");
+  assert.equal(restore.active.access, "ask");
+  await restore.send();
+  await restore.checkResult(job.thread);
+  done({ status: "complete", answer: "verified token=secret", elapsedMs: 200, error: "" });
+  await loading;
+  const other = await open(reopened);
+  assert.equal(other.active.turns.length, 1);
+  assert.equal(other.active.turns[0].status, "complete");
+  assert.equal(other.active.resume, job.id);
+  assert.doesNotMatch(other.active.turns[0].answer, /secret/);
+  assert.equal(other.active.queue.length, 0);
+  assert.equal(other.active.draft, "queued");
+  assert.equal(reopened.calls.length, 0);
+  assert.equal(checks, 1);
+  await store.stop(job.thread);
+  resolve(answer("stop"));
+  await run;
+});
+
+test("inconclusive checks never adopt a different directory, replay or archive an unknown result", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "read");
+  const { job, report, resolve } = client.calls[0];
+  report({ signal: { kind: "recovering" } });
+  report({ signal: { kind: "unconfirmed" } });
+  resolve({ ...answer(""), success: false });
+  await run;
+  assert.equal(store.active.turns[0].status, "unconfirmed");
+  let checks = 0;
+  client.check = async () => {
+    checks++;
+    return null;
+  };
+  const closed = new ThreadStore(loc.directory, client);
+  closed.configure([tree], agents);
+  await closed.load(loc, "codex");
+  assert.equal(checks, 0);
+  const other = await open(client);
+  assert.equal(checks, 1);
+  assert.equal(other.active.resume, undefined);
+  assert.equal(other.canRetry(other.active.turns[0]), false);
+  const pending = new Map();
+  encodeThreads(other.get(), { known: new Set(), pending });
+  assert.equal(pending.size, 0);
+  client.check = async () => ({ status: "failed", error: "reported failure", answer: "" });
+  await other.checkResult(job.thread);
+  assert.equal(other.active.turns[0].status, "failed");
+  assert.equal(client.calls.length, 1);
+});
+
+test("an unacknowledged steer survives a restart as an unsent draft, never a queued instruction", async () => {
+  const client = io(),
+    store = await open(client);
+  let reject,
+    calls = 0;
+  client.control = () =>
+    new Promise((_, r) => {
+      reject = r;
+      calls++;
+    });
+  const { run } = await ask(store, "start");
+  const { report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "sample", reused: false } });
+  store.edit({ draft: "check again" });
+  const pending = store.steer();
+  await store.flush();
+  const restored = (await open(client)).active;
+  assert.equal(restored.draft, "check again");
+  assert.ok(restored.turns[0].steerUnconfirmed);
+  store.edit({ draft: "extra" });
+  await store.steer();
+  reject(Error("transport closed"));
+  await pending;
+  resolve(answer("done"));
+  await run;
+  assert.equal(store.active.draft, "check again\nextra");
+  assert.equal(store.active.queue.length, 0);
+  assert.ok(store.active.turns[0].steerUnconfirmed);
+  assert.equal(calls, 1);
+  assert.equal(client.calls.length, 1);
+});
+
+test("only text can steer a connected turn, queued attachments and the ninth message stay recoverable", async () => {
+  const { steerBlocked } = await import("../src/lib/workbench/threads.ts");
+  const client = io(),
+    store = await open(client);
+  client.control = async () => assert.fail("Unexpected steering request");
+  const { run } = await ask(store, "inspect");
+  const { report } = client.calls[0];
+  assert.match(steerBlocked(store.active), /连接/);
+  report({ signal: { kind: "live", model: "test", reused: false } });
+  assert.equal(steerBlocked(store.active), "");
+  store.attach({ title: "test.md", text: "transient attachment", page: "files" });
+  store.edit({ draft: "message 1" });
+  assert.match(steerBlocked(store.active), /文件/);
+  await store.steer();
+  await store.send();
+  for (let i = 2; i <= 9; i++) await ask(store, "message " + i);
+  assert.equal(store.active.queue.length, 8);
+  assert.equal(store.active.draft, "message 9");
+  store.dequeue(0, true);
+  assert.equal(store.active.draft, "message 1\nmessage 9");
+  assert.equal(store.active.attachments[0].text, "transient attachment");
+  assert.equal(client.calls.length, 1);
+  await store.stop(store.active.id);
+  await run;
+  assert.equal(store.active.queue.length, 0);
+  assert.equal(store.active.draft.split("\n").length, 9);
+});
+
+test("a late checked result cannot override a changed project or an unrelated active conversation", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "inspect");
+  const reopen = io();
+  reopen.books.set(loc.directory, client.books.get(loc.directory));
+  let finish;
+  reopen.check = () =>
+    new Promise((done) => {
+      finish = done;
+    });
+  const next = new ThreadStore(loc.directory, reopen);
+  next.configure([loc, tree], agents);
+  const loading = next.load(loc, "codex");
+  await new Promise((done) => setImmediate(done));
+  const original = next.active.id;
+  next.create(tree, "codex", true);
+  next.edit({ draft: "other message" });
+  next.configure([tree], agents);
+  finish({ status: "complete", answer: "not here", error: "" });
+  await loading;
+  assert.equal(next.active.draft, "other message");
+  assert.equal(next.active.turns.length, 0);
+  const prior = next.get().threads.find((t) => t.id === original);
+  assert.equal(prior.turns[0].status, "unconfirmed");
+  assert.equal(prior.turns[0].answer, "");
+  assert.equal(reopen.calls.length, 0);
+  await next.flush();
+  await store.stop(store.active.id);
+  await run;
+});
+
+const clipboardImage = (name = "capture.png", type = "image/png") =>
+  new File(["pixel"], name, { type });
+const inlineImage =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+
+test("clipboard images use native inputs without leaking into history, follow-ups or other conversations", async () => {
+  const client = io(),
+    store = await open(client);
+  const file = clipboardImage("original-private-name.png");
+  await store.pasteImages([file], async () => inlineImage);
+  await store.flush();
+  assert.doesNotMatch(client.books.get(loc.directory).data, /base64|original-private-name/);
+  const first = store.send();
+  await store.flush();
+  const { job, resolve } = client.calls[0];
+  assert.deepEqual(job.images, [inlineImage]);
+  assert.equal(store.active.attachments.length, 0);
+  assert.equal(store.active.turns[0].prompt, "");
+  assert.ok(store.active.title);
+  assert.doesNotMatch(job.prompt, /base64|original-private-name/);
+  assert.equal(store.sentPictures(job.id)[0].image, inlineImage);
+  resolve(answer("Result " + inlineImage));
+  await first;
+  const saved = client.books.get(loc.directory).data;
+  assert.doesNotMatch(saved, /iVBORw0|base64|original-private-name/);
+  const pages = { known: new Set(), pending: new Map() };
+  encodeThreads(store.get(), pages);
+  assert.doesNotMatch(JSON.stringify([...pages.pending.values()]), /iVBORw0|base64/);
+  assert.equal((await open(client)).sentPictures(job.id), undefined);
+  const next = await ask(store, "next");
+  assert.equal(client.calls[1].job.images, undefined);
+  assert.doesNotMatch(client.calls[1].job.prompt, /base64/);
+  client.calls[1].resolve(answer("done"));
+  await next.run;
+});
+
+test("restoring a failed image-only turn preserves the draft and does not duplicate pictures", async () => {
+  const client = io(),
+    store = await open(client);
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  const run = store.send();
+  await store.flush();
+  client.calls[0].resolve({ ...answer(""), success: false });
+  await run;
+  const turn = store.active.turns[0];
+  store.edit({ draft: "Explain this" });
+  store.restoreInput(turn);
+  store.restoreInput(turn);
+  assert.equal(store.active.draft, "Explain this");
+  assert.deepEqual(
+    store.active.attachments.map((a) => a.image),
+    [inlineImage],
+  );
+  await store.flush();
+  const reopened = await open(client);
+  assert.equal(reopened.active.attachments.length, 0);
+  assert.equal(reopened.canRetry(reopened.active.turns[0]), false);
+  await store.load(loc, "codex", true);
+  assert.equal(store.sentPictures(turn.id), undefined);
+  assert.equal(store.canRetry(store.active.turns[0]), false);
+});
+
+test("images and text queue together, cannot steer and survive withdrawal and explicit retry", async () => {
+  const client = io(),
+    store = await open(client);
+  client.control = async () => assert.fail("Images cannot steer");
+  const { run } = await ask(store, "start");
+  client.calls[0].report({ signal: { kind: "live", model: "sample", reused: false } });
+  store.edit({ draft: "Explain chart" });
+  store.attach({ title: "a.txt", page: "files", text: "metadata" });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  await store.steer();
+  await store.send();
+  assert.equal(client.calls.length, 1);
+  assert.equal(store.active.queue.length, 1);
+  assert.doesNotMatch(encodeThreads(store.get()), /base64/);
+  store.dequeue(0, true);
+  assert.equal(store.active.attachments[1].image, inlineImage);
+  await store.send();
+  client.calls[0].resolve(answer("done"));
+  for (let i = 0; i < 10 && !client.calls[1]; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  const second = client.calls[1];
+  assert.deepEqual(second.job.images, [inlineImage]);
+  assert.match(second.job.prompt, /metadata/);
+  assert.match(second.job.prompt, /Explain chart/);
+  second.resolve({ ...answer(""), success: false });
+  await run;
+  const retry = store.retry(store.active.turns.at(-1));
+  await store.flush();
+  assert.deepEqual(client.calls[2].job.images, [inlineImage]);
+  client.calls[2].resolve(answer("ok"));
+  await retry;
+});
+
+test("slow image reads reserve order, prevent premature sends and respect removal and thread switches", async () => {
+  const client = io(),
+    store = await open(client);
+  const original = store.active.id;
+  let done;
+  const read = store.pasteImages(
+    [clipboardImage()],
+    () =>
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+  );
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  const waiting = store.active.attachments;
+  assert.equal(waiting[0].image, "");
+  assert.notEqual(waiting[0].title, waiting[1].title);
+  store.edit({ draft: "look" });
+  await store.send();
+  assert.equal(client.calls.length, 0);
+  store.edit({ attachments: waiting.slice(1) });
+  store.create(tree, "codex", true);
+  done(inlineImage);
+  await read;
+  assert.equal(store.active.attachments.length, 0);
+  store.select(original);
+  assert.equal(store.active.attachments.length, 1);
+  assert.equal(store.active.attachments[0].title, waiting[1].title);
+  store.edit({ attachments: [] });
+  await store.flush();
+});
+
+test("image size, count and provider checks reject before reading, and corrupt data keeps existing text", async () => {
+  const client = io(),
+    store = await open(client);
+  const fail = async () => assert.fail("Should not read an unsupported paste");
+  store.edit({ draft: "draft" });
+  await store.pasteImages([{ size: 8 * 1024 * 1024 + 1 }], fail);
+  assert.match(store.get().error, /8 MiB/);
+  await store.pasteImages(Array(9).fill(clipboardImage()), fail);
+  assert.match(store.get().error, /8 项/);
+  await store.pasteImages([clipboardImage("sample.svg", "image/svg+xml")]);
+  assert.match(store.get().error, /PNG/);
+  await store.pasteImages([clipboardImage()], async () => {
+    throw Error("corrupt");
+  });
+  assert.equal(store.active.attachments.length, 0);
+  assert.equal(store.active.draft, "draft");
+  store.choose("claude", loc);
+  await store.pasteImages([clipboardImage()], fail);
+  assert.match(store.get().error, /Codex/);
+  assert.equal(store.active.attachments.length, 0);
+  await store.flush();
+});
+
+test("paste reads image files once and leaves text or an HTML image URL to normal paste handling", async () => {
+  const { pastedPictures } = await import("../src/lib/workbench/thread-images.ts");
+  const file = clipboardImage();
+  const item = { kind: "file", type: "image/png", getAsFile: () => file };
+  assert.deepEqual(pastedPictures({ items: [item], files: [file] }), [file]);
+  assert.deepEqual(pastedPictures({ items: [item], files: [] }), [file]);
+  assert.deepEqual(
+    pastedPictures({ items: [{ kind: "string", type: "text/html" }], files: [] }),
+    [],
+  );
 });

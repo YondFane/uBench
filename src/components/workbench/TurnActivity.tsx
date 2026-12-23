@@ -1,7 +1,10 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useState, useSyncExternalStore } from "react";
 import { tx } from "../../lib/i18n";
 import {
   activeStep,
+  commandTitle,
+  retryProgress,
+  summarizeSteps,
   duration,
   groupSteps,
   stepFiles,
@@ -21,15 +24,35 @@ const symbols: Record<Step["kind"], SymbolName> = {
   message: "sparkle",
 };
 
+const listeners = new Set<() => void>();
+let clock = Date.now();
+let timer: ReturnType<typeof setInterval> | undefined;
+function tick() {
+  clock = Date.now();
+  for (const listener of listeners) listener();
+}
+function subscribe(listener: () => void) {
+  if (!listeners.size) {
+    clock = Date.now();
+    timer = setInterval(tick, 1000);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) clearInterval(timer);
+  };
+}
+const idle = () => () => {};
+const currentTime = () => clock;
+const zero = () => 0;
+function useElapsed(start?: number) {
+  const now = useSyncExternalStore(start ? subscribe : idle, start ? currentTime : zero, zero);
+  return start ? Math.max(0, now - start) : undefined;
+}
+
 export function Elapsed({ turn }: { turn: Turn }) {
-  const [now, setNow] = useState(Date.now);
-  const start = turn.startedAt;
-  useEffect(() => {
-    if (!start) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [start]);
-  const ms = turn.elapsedMs ?? (start ? Math.max(0, now - start) : undefined);
+  const elapsed = useElapsed(turn.elapsedMs === undefined ? turn.startedAt : undefined);
+  const ms = turn.elapsedMs ?? elapsed;
   return ms === undefined ? null : (
     <span className="tw-time">{tx("已工作 {time}", { time: duration(ms) })}</span>
   );
@@ -38,7 +61,7 @@ export function Elapsed({ turn }: { turn: Turn }) {
 function groupName(kind: Step["kind"], n: number, live: boolean) {
   switch (kind) {
     case "command":
-      return live ? tx("正在运行 {n} 条命令", { n }) : tx("执行了 {n} 条命令", { n });
+      return tx("共 {n} 条", { n });
     case "files":
       return live ? tx("正在修改文件") : tx("文件修改 · {n} 次", { n });
     case "read":
@@ -54,7 +77,7 @@ function groupName(kind: Step["kind"], n: number, live: boolean) {
 
 export function liveLabel(turn: Turn) {
   const active = activeStep(turn.steps ?? []);
-  if (active?.kind === "retry") return tx("正在重试请求");
+  if (turn.reconnecting !== undefined) return tx("正在重连");
   if (active?.kind === "message") return tx("正在回复");
   if (active?.kind === "command") return tx("正在执行命令");
   if (active?.kind === "plan") return tx("正在制定计划");
@@ -62,30 +85,36 @@ export function liveLabel(turn: Turn) {
   return turn.events.at(-1) === "thinking" ? tx("思考中") : tx("正在回复");
 }
 
-const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
+const StepLine = memo(function StepLine({ step: s, start }: { step: Step; start?: number }) {
   const [open, toggle] = useState(false);
   const [all, expand] = useState(false);
   const { copy } = useActions();
   const running = s.state === "running";
   const failed = s.state === "failed";
   const long = s.output.length > 2600;
-  const title = s.kind === "read" && s.input ? s.input : s.title || groupName(s.kind, 1, running);
+  const title =
+    commandTitle(s) || (s.kind === "command" ? tx("执行命令") : groupName(s.kind, 1, running));
+  const elapsed = useElapsed(running && start ? start + s.startedMs : undefined);
   const status = [
+    s.state === "stopped" ? tx("已停止") : "",
     s.exitCode !== null
       ? tx("退出码 {code}", { code: s.exitCode })
       : failed
         ? tx("执行失败")
         : running
           ? tx("执行中")
-          : s.state === "stopped"
-            ? tx("已停止")
-            : "",
-    s.durationMs !== null ? duration(s.durationMs) : "",
+          : "",
+    elapsed !== undefined ? duration(elapsed) : s.durationMs !== null ? duration(s.durationMs) : "",
   ]
     .filter(Boolean)
     .join(" · ");
   const detailTitle =
-    s.title && (s.title !== title || s.title.length > 56 || s.title.includes("\n"));
+    s.title &&
+    (s.kind === "command" ||
+      s.kind === "read" ||
+      s.title !== title ||
+      s.title.length > 56 ||
+      s.title.includes("\n"));
   return (
     <div className="tw-step" data-state={s.state}>
       <button
@@ -117,7 +146,8 @@ const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
               <Icon name="open" size={13} />
             </button>
           ))}
-          {detailTitle && (
+          {s.summaryOnly && <span>{tx("仅保留了此步骤的摘要。")}</span>}
+          {!s.summaryOnly && detailTitle && (
             <div className="tw-command">
               <code>{s.title}</code>
               <button title={tx("复制")} onClick={() => void copy(s.title)}>
@@ -129,6 +159,7 @@ const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
           {s.output ? (
             <pre tabIndex={0}>{long && !all ? s.output.slice(0, 2600) + "…" : s.output}</pre>
           ) : (
+            !s.summaryOnly &&
             (s.kind === "read" || s.kind === "command") && (
               <span>{running ? tx("等待响应") : tx("没有终端输出")}</span>
             )
@@ -139,7 +170,7 @@ const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
                 {all ? tx("收起输出") : s.truncated ? tx("显示保留的输出") : tx("显示完整输出")}
               </button>
             )}
-            {s.title && !detailTitle && (
+            {!s.summaryOnly && s.title && !detailTitle && (
               <button onClick={() => void copy(s.title)}>
                 <Icon name="copy" size={13} />
                 {s.kind === "command" || s.kind === "read" ? tx("复制命令") : tx("复制")}
@@ -152,33 +183,75 @@ const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
               </button>
             )}
           </div>
-          {s.truncated && <span>{tx("输出已截断")}</span>}
+          {!s.summaryOnly && s.truncated && <span>{tx("输出已截断")}</span>}
         </div>
       )}
     </div>
   );
 });
 
-function Group({ steps, running }: { steps: Step[]; running: boolean }) {
+function Retry({ steps, active }: { steps: Step[]; active: boolean }) {
+  const [open, set] = useState(false);
+  const progress = retryProgress(steps.at(-1)!);
+  return (
+    <div className="tw-group tw-retry">
+      <button className="tw-group-title" aria-expanded={open} onClick={() => set(!open)}>
+        {active ? <i className="tw-spin" /> : <Icon name="refresh" size={14} />}
+        <span>
+          {active
+            ? [tx("正在重连"), progress].filter(Boolean).join(" ")
+            : tx("重连记录 · {n} 条", { n: steps.length })}
+        </span>
+        <Icon name={open ? "down" : "next"} size={13} />
+      </button>
+      {open && (
+        <div className="tw-branch">
+          {steps.map((s) => (
+            <div key={s.id}>
+              {s.output || tx("未提供原因")}
+              {s.truncated && tx("输出已截断")}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Group({ steps, running, start }: { steps: Step[]; running: boolean; start?: number }) {
   const [expanded, set] = useState<boolean>();
   const last = steps.at(-1)!;
-  const live = steps.some((s) => s.state === "running");
-  const failures = steps.filter((s) => s.state === "failed").length;
-  const open = expanded ?? (running || steps.some((s) => s.state !== "done"));
-  const preview = last.kind === "read" && last.input ? last.input : last.title;
+  const counts = summarizeSteps(steps);
+  const live = counts.running > 0;
+  const open = expanded ?? (running || counts.done !== counts.total);
+  const preview = commandTitle(activeStep(steps) ?? last);
+  const command = last.kind === "command" || last.kind === "read";
   return (
     <div className="tw-group">
       <button className="tw-group-title" aria-expanded={open} onClick={() => set(!open)}>
         <Icon name={symbols[last.kind]} size={14} />
-        <span>{groupName(last.kind, steps.length, live)}</span>
-        {failures > 0 && <small>{tx("{n} 项失败", { n: failures })}</small>}
+        <span className="tw-counts">
+          <span>{groupName(last.kind, counts.total, live)}</span>
+          {command && live && <span>{tx("{n} 条运行中", { n: counts.running })}</span>}
+          {command && counts.done > 0 && <span>{tx("{n} 条成功", { n: counts.done })}</span>}
+          {counts.failed > 0 && (
+            <small>
+              {command
+                ? tx("{n} 条失败", { n: counts.failed })
+                : tx("{n} 项失败", { n: counts.failed })}
+            </small>
+          )}
+          {command && counts.stopped > 0 && (
+            <span>{tx("{n} 条已停止", { n: counts.stopped })}</span>
+          )}
+        </span>
         {!open && <em title={preview}>{preview}</em>}
         <Icon name={open ? "down" : "next"} size={13} />
       </button>
       {open && (
         <div className="tw-branch">
           {steps.map((s) => (
-            <StepLine key={s.id} step={s} />
+            <StepLine key={s.id} step={s} start={start} />
           ))}
         </div>
       )}
@@ -189,23 +262,31 @@ function Group({ steps, running }: { steps: Step[]; running: boolean }) {
 export function TurnActivity({
   steps,
   running,
+  startedAt,
+  reconnecting,
   render,
 }: {
   steps: Step[];
   running: boolean;
+  startedAt?: number;
+  reconnecting?: number;
   render: (text: string) => React.ReactNode;
 }) {
   return groupSteps(steps).map((group) => {
     const first = group[0];
+    if (first.kind === "retry") {
+      const active = running && reconnecting === (first.retryGroup ?? first.id);
+      return <Retry key={first.id + "-" + active} steps={group} active={active} />;
+    }
     return first.kind === "message" ? (
       <div key={first.id} className="tw-note">
         {first.state === "running" ? first.output : render(first.output)}
         {first.truncated && <small>{tx("输出已截断")}</small>}
       </div>
-    ) : group.length === 1 && first.kind !== "plan" && first.kind !== "retry" ? (
-      <StepLine key={first.id} step={first} />
+    ) : group.length === 1 && first.kind !== "plan" ? (
+      <StepLine key={first.id} step={first} start={startedAt} />
     ) : (
-      <Group key={first.id} steps={group} running={running} />
+      <Group key={first.id} steps={group} running={running} start={startedAt} />
     );
   });
 }

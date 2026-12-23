@@ -470,8 +470,7 @@
     width: calc(100% - 28px);
   }
   .tw-access span,
-  .tw-bar .tw-model small,
-  .tw-bar .tw-steer span {
+  .tw-bar .tw-model small {
     display: none;
   }
   .tw .tw-bar button:not(.tw-send) {

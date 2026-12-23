@@ -1,3 +1,12 @@
+import {
+  isPicture,
+  imageBytes,
+  maxImageBytes,
+  readPicture,
+  withoutImageData,
+  type ThreadAttachment,
+  type Picture,
+} from "./thread-images.ts";
 import { cleanStep, validSteps, type Step } from "./timeline.ts";
 import { localizeMessage, tx } from "../i18n.ts";
 import { AgentFailure, validSettings } from "./agent-diagnostics.ts";
@@ -66,6 +75,8 @@ export type Signal =
   | { kind: "live"; model: string; reused: boolean }
   | { kind: "resolved"; token: number }
   | { kind: "writerWait" }
+  | { kind: "retryEnd" }
+  | { kind: "unconfirmed" }
   | { kind: "recovering" };
 type Control =
   | { kind: "steer"; text: string }
@@ -79,6 +90,10 @@ export type Turn = {
   denials?: string[];
   live?: boolean;
   recovering?: boolean;
+  reconnecting?: number;
+  checking?: boolean;
+  pendingSteer?: string;
+  steerUnconfirmed?: boolean;
   writerWait?: boolean;
   model?: string;
   prompts?: Approval[];
@@ -94,13 +109,13 @@ export type Turn = {
   startedAt?: number;
   elapsedMs?: number;
   historyClipped?: boolean;
-  status: "waiting" | "running" | "stopping" | "complete" | "failed" | "stopped";
+  status: "unconfirmed" | "waiting" | "running" | "stopping" | "complete" | "failed" | "stopped";
   error?: string;
   files: Patch[];
   partial?: boolean;
   truncated?: boolean;
 };
-type Input = { text: string; attachments: Attachment[] };
+type Input = { text: string; attachments: ThreadAttachment[] };
 export type Thread = {
   id: string;
   title: string;
@@ -114,7 +129,7 @@ export type Thread = {
   done: boolean;
   unread: boolean;
   draft: string;
-  attachments: Attachment[];
+  attachments: ThreadAttachment[];
   queue: Input[];
   turns: Turn[];
   resume?: string;
@@ -126,6 +141,7 @@ export type ThreadJob = {
   directory: string;
   branch?: string;
   prompt: string;
+  images?: string[];
   readOnly: boolean;
   access?: Access;
   model?: string;
@@ -139,7 +155,15 @@ export type Reply = Outcome & {
   branch: string | null;
   changes: { files: Patch[]; partial: boolean };
 };
+export type CheckedResult = {
+  status: "complete" | "failed" | "stopped";
+  answer: string;
+  error: string;
+  elapsedMs?: number;
+  truncated?: boolean;
+};
 export interface ThreadIO {
+  check?(thread: string, run: string, directory: string): Promise<CheckedResult | null>;
   read(directory: string): Promise<Snapshot>;
   save(directory: string, revision: string, data: string, pages?: Turn[]): Promise<string>;
   page?(directory: string, keys: string[]): Promise<Turn[]>;
@@ -152,6 +176,22 @@ type Book = { version: 1; active: string; threads: Thread[] };
 type View = Book & { ready: boolean; saveError: string; error: string };
 export const busy = (t: Thread) =>
   ["waiting", "running", "stopping"].includes(t.turns.at(-1)?.status ?? "");
+export function draftReady(t: Thread) {
+  const pictures = t.attachments.filter(isPicture);
+  return (t.draft.trim().length > 0 || pictures.length > 0) && pictures.every((p) => !!p.image);
+}
+
+export function steerBlocked(t: Thread) {
+  const turn = t.turns.at(-1);
+  if (t.agent !== "codex") return tx("此 Agent 仅支持排队。");
+  if (t.attachments.length) return tx("附有文件的消息请按 Enter 排队。");
+  if (turn?.prompts?.length) return tx("请先处理本轮请求，再追加消息。");
+  if (turn?.pendingSteer) return tx("正在等待追加回执。");
+  if (turn?.reconnecting !== undefined) return tx("重连期间无法追加。");
+  if (turn?.status !== "running" || !turn.live || turn.recovering)
+    return tx("本轮尚未连接，暂时无法追加。");
+  return "";
+}
 const blank = (location: Location, agent: string): Thread => ({
   ...location,
   id: crypto.randomUUID(),
@@ -203,7 +243,10 @@ function validate(t: Thread) {
         (m.startedAt === undefined || Number.isSafeInteger(m.startedAt)) &&
         Array.isArray(m.events) &&
         m.events.every((v) => activities.includes(v)) &&
-        ["waiting", "running", "stopping", "complete", "failed", "stopped"].includes(m.status) &&
+        (m.pendingSteer === undefined || typeof m.pendingSteer === "string") &&
+        ["waiting", "running", "stopping", "complete", "failed", "stopped", "unconfirmed"].includes(
+          m.status,
+        ) &&
         Array.isArray(m.files) &&
         m.files.every(
           (f) =>
@@ -228,6 +271,31 @@ function header(turn: Turn): Turn {
     references: [],
   };
 }
+// A crash checkpoint retains completed operations, never command bodies or streamed replies.
+// 中断快照只保留已结束操作的摘要，不保存命令正文或流式回复。
+function checkpoint(turn: Turn) {
+  const steps = turn.steps
+    ?.filter((s) => s.state !== "running" && s.kind !== "message" && s.kind !== "plan")
+    .map((s) => ({
+      ...s,
+      title:
+        s.kind === "retry"
+          ? ""
+          : s.kind === "command"
+            ? tx("执行命令")
+            : s.kind === "read"
+              ? tx("读取文件")
+              : s.title.slice(0, 120),
+      summaryOnly: s.kind !== "retry",
+      input: "",
+      paths: undefined,
+      action: undefined,
+      output: s.kind === "retry" ? s.output.slice(0, 512) : "",
+      truncated:
+        s.truncated || !!s.input || !!s.title || s.output.length > (s.kind === "retry" ? 512 : 0),
+    }));
+  return steps?.length ? steps : undefined;
+}
 export function encodeThreads(
   s: Book,
   incremental?: { known: Set<string>; pending: Map<string, Turn> },
@@ -240,12 +308,23 @@ export function encodeThreads(
       access: t.access === "full" ? "ask" : t.access,
       draft: redact(t.draft),
       turns: t.turns.map((turn, i) => {
+        if (turn.status === "unconfirmed")
+          return {
+            ...turn,
+            checking: undefined,
+            steps: checkpoint(turn),
+            answer: "",
+            log: "",
+            files: [],
+          };
         if (i === t.turns.length - 1 && busy(t))
           return {
             ...turn,
             answer: "",
             log: "",
-            steps: undefined,
+            steps: checkpoint(turn),
+            writerWait: undefined,
+            reconnecting: undefined,
             prompts: undefined,
             runningAccess: undefined,
             recovering: undefined,
@@ -294,14 +373,33 @@ export function decodeThreads(raw: string): Book {
       delete turn.prompts;
       delete turn.live;
       delete turn.recovering;
+      delete turn.checking;
+      delete turn.reconnecting;
+      delete turn.runningAccess;
+      delete turn.writerWait;
+      if (turn.pendingSteer) {
+        t.draft = [turn.pendingSteer, t.draft].filter(Boolean).join("\n");
+        turn.steerUnconfirmed = true;
+        delete turn.pendingSteer;
+      }
     }
     if (busy(t)) {
       const turn = t.turns.at(-1)!;
-      turn.status = "failed";
+      if (turn.status === "waiting") {
+        t.draft = [turn.prompt, ...t.queue.map((q) => q.text), t.draft].filter(Boolean).join("\n");
+        t.queue = [];
+        turn.status = "stopped";
+      } else if (t.agent === "codex") {
+        turn.status = "unconfirmed";
+        turn.steps = turn.steps?.filter((s) => s.state !== "running");
+      } else {
+        turn.status = "failed";
+        turn.error = tx("上次请求中断，请检查工作目录后再试。");
+      }
       delete turn.startedAt;
-      turn.error = tx("上次请求中断，请检查工作目录后再试。");
       delete t.resume;
     }
+    if (t.turns.at(-1)?.status === "unconfirmed") delete t.resume;
     if (t.queue.length) {
       t.draft = [...t.queue.map((q) => q.text), t.draft].filter(Boolean).join("\n");
       t.queue = [];
@@ -339,8 +437,11 @@ export function promptFor(t: Thread, input: Input) {
     }
   }
   if (rows.length) rows.unshift(tx("近期对话"));
-  for (const a of input.attachments) rows.push(tx("本次附件"), a.title, a.text);
-  rows.push(tx("本次问题"), input.text);
+  for (const a of input.attachments) {
+    rows.push(tx("本次附件"), a.title);
+    if (!isPicture(a)) rows.push(a.text);
+  }
+  if (input.text) rows.push(tx("本次问题"), input.text);
   return redact(rows.join("\n\n"));
 }
 export function matchingThreads(threads: Thread[], needle: string, historyHits: Set<string>) {
@@ -411,6 +512,24 @@ export class ThreadStore {
   private sending = new Set<string>();
   private writers = new Map<string, Map<string, () => void>>();
   private retries = new Map<string, Input>();
+  // Keep recent previews outside the serialized book and its archived pages.
+  // 最近的图片预览只在内存中保留，不进入会话索引或历史分页。
+  private pictures = new Map<string, Picture[]>();
+  sentPictures(run: string) {
+    return this.pictures.get(run);
+  }
+  private rememberPictures(run: string, pictures: Picture[]) {
+    if (!pictures.length) return;
+    this.pictures.set(run, pictures);
+    let size = 0;
+    for (const [id, items] of [...this.pictures].reverse()) {
+      size += imageBytes(items);
+      if (size > 4 * maxImageBytes) {
+        this.pictures.delete(id);
+        this.retries.delete(id);
+      }
+    }
+  }
   readonly positions = new Map<string, { top: number; limit: number }>();
   private visible = false;
   private locations: Location[] = [];
@@ -455,6 +574,8 @@ export class ThreadStore {
           ? { active: first.id, threads: [first] }
           : decodeThreads(snapshot.data);
       this.generation++;
+      this.pictures.clear();
+      this.retries.clear();
       this.expanded.clear();
       this.savedTurns = new Set(
         book.threads.flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id)),
@@ -463,12 +584,68 @@ export class ThreadStore {
       this.revision = snapshot.revision;
       this.set({ ...book, ready: true, error: "", saveError: "" });
       this.show(this.visible);
-      await this.hydrate(book.active);
+      await Promise.all([this.hydrate(book.active), this.checkResult(book.active)]);
     } catch (err) {
       this.error(err);
     } finally {
       this.loading = false;
     }
+  }
+  async checkResult(id: string) {
+    const thread = this.thread(id);
+    const turn = thread?.turns.at(-1);
+    if (
+      !thread ||
+      thread.agent !== "codex" ||
+      turn?.status !== "unconfirmed" ||
+      turn.checking ||
+      !this.io.check ||
+      !this.agents.includes("codex") ||
+      !this.locations.some((l) => l.directory === thread.directory)
+    )
+      return;
+    const generation = this.generation;
+    this.replace(id, { turns: [...thread.turns.slice(0, -1), { ...turn, checking: true }] }, true);
+    let result: CheckedResult | null = null;
+    try {
+      result = await this.io.check(id, turn.id, thread.directory);
+    } catch {
+      // Missing records, locked directories and older providers cannot prove a failure.
+      // 缺失记录、目录占用或旧版服务都不能证明本轮失败。
+    }
+    const current = this.thread(id);
+    const latest = current?.turns.at(-1);
+    if (
+      generation !== this.generation ||
+      !current ||
+      latest?.id !== turn.id ||
+      latest.status !== "unconfirmed"
+    )
+      return;
+    if (
+      !result ||
+      !["complete", "failed", "stopped"].includes(result.status) ||
+      !this.locations.some((l) => l.directory === current.directory) ||
+      !this.agents.includes("codex")
+    ) {
+      this.replace(
+        id,
+        { turns: [...current.turns.slice(0, -1), { ...latest, checking: undefined }] },
+        true,
+      );
+      return;
+    }
+    const restored: Turn = {
+      ...latest,
+      checking: undefined,
+      status: result.status,
+      answer: redact(withoutImageData(result.answer)).slice(-64000),
+      error: redact(withoutImageData(result.error)).slice(0, 4096),
+      elapsedMs: result.elapsedMs ?? latest.elapsedMs,
+      truncated: latest.truncated || result.truncated || result.answer.length > 64000,
+    };
+    this.replace(id, { resume: turn.id, turns: [...current.turns.slice(0, -1), restored] });
+    await this.flush();
   }
   async hydrate(id: string, older = false): Promise<boolean> {
     const t = this.thread(id);
@@ -632,6 +809,7 @@ export class ThreadStore {
       threads: this.state.threads.map((t) => (t.id === id ? { ...t, unread: false } : t)),
     });
     void this.hydrate(id);
+    void this.checkResult(id);
   }
   create(requested: Location, agent: string, force = false) {
     const loc = this.locations.find((l) => l.directory === requested.directory) ?? requested;
@@ -714,7 +892,10 @@ export class ThreadStore {
     if (!old || busy(old)) return;
     const threads = this.state.threads.filter((t) => t.id !== id);
     if (!threads.length) threads.push(blank(loc, agent));
-    for (const turn of old.turns) this.retries.delete(turn.id);
+    for (const turn of old.turns) {
+      this.retries.delete(turn.id);
+      this.pictures.delete(turn.id);
+    }
     this.expanded.delete(id);
     this.positions.delete(id);
     const switchThread = this.state.active === id;
@@ -725,12 +906,47 @@ export class ThreadStore {
     if (switchThread) void this.hydrate(active);
     void this.flush();
   }
+  async pasteImages(files: File[], read = readPicture) {
+    const t = this.active;
+    if (!t || !files.length) return;
+    if (t.agent !== "codex") return this.error(tx("此 Agent 暂不支持图片，请切换到 Codex。"));
+    if (t.attachments.length + files.length > 8) return this.error(tx("每条消息最多附加 8 项。"));
+    if (imageBytes(t.attachments) + files.reduce((sum, f) => sum + f.size, 0) > maxImageBytes)
+      return this.error(tx("每条消息的图片合计不能超过 8 MiB。"));
+    const used = new Set(t.attachments.map((a) => a.title));
+    let n = 1;
+    const pending = files.map((file) => {
+      let title = tx("图片 {n}", { n: n++ });
+      while (used.has(title)) title = tx("图片 {n}", { n: n++ });
+      used.add(title);
+      return { title, bytes: file.size, image: "" };
+    });
+    // Reserve slots synchronously so rapid pastes, removal and conversation switches preserve their targets.
+    // 先同步占位，连续粘贴、移除图片和切换会话都不会打乱图片归属。
+    this.replace(t.id, { attachments: [...t.attachments, ...pending] }, true);
+    const updates = new Map<ThreadAttachment, Picture>();
+    let failed = false;
+    try {
+      const urls = await Promise.all(files.map(async (file) => read(file)));
+      pending.forEach((slot, i) => updates.set(slot, { ...slot, image: urls[i] }));
+    } catch {
+      failed = true;
+    }
+    const current = this.thread(t.id);
+    if (!current || !pending.some((p) => current.attachments.includes(p))) return;
+    const attachments = current.attachments
+      .filter((a) => !failed || !pending.some((p) => p === a))
+      .map((a) => updates.get(a) ?? a);
+    this.replace(t.id, { attachments });
+    if (failed && this.state.active === t.id)
+      this.error(tx("图片无效，请粘贴 PNG、JPEG、WebP 或 GIF 图片。"));
+  }
   attach(a: Attachment) {
     const t = this.active;
     if (!t) return;
     if (t.attachments.length >= 8) throw Error(tx("每条消息最多附加 8 项。"));
     const attachments = [...t.attachments, safeAttachment(a)];
-    if (attachments.reduce((n, v) => n + v.text.length, 0) > 24000)
+    if (attachments.reduce((n, v) => n + (isPicture(v) ? 0 : v.text.length), 0) > 24000)
       throw Error(tx("附件内容合计不能超过 24000 个字符。"));
     this.edit({ attachments });
   }
@@ -751,7 +967,14 @@ export class ThreadStore {
   }
   async send() {
     let t = this.active;
-    if (!t || !t.draft.trim() || this.state.saveError) return;
+    if (
+      !t ||
+      !draftReady(t) ||
+      this.state.saveError ||
+      t.turns.at(-1)?.checking ||
+      t.turns.at(-1)?.status === "stopping"
+    )
+      return;
     if (this.io.page && t.turns.slice(-pageSize).some((m) => m.archived)) {
       // Loading history must not authorize a different draft or a different access mode.
       // 等待历史记录时，不能将发送操作套用到新草稿或其他权限模式。
@@ -765,19 +988,25 @@ export class ThreadStore {
         current.attachments !== t.attachments ||
         current.settings !== t.settings ||
         current.access !== t.access ||
-        current.readOnly !== t.readOnly
+        current.readOnly !== t.readOnly ||
+        (busy(t) && (!busy(current) || current.turns.at(-1)?.id !== t.turns.at(-1)?.id))
       )
         return this.error(tx("消息或设置已更改，请确认后重新发送。"));
       t = current;
     }
+    if (t.turns.at(-1)?.checking || t.turns.at(-1)?.status === "stopping") return;
+    if (t.agent !== "codex" && t.attachments.some(isPicture))
+      return this.error(tx("此 Agent 暂不支持图片，请切换到 Codex。"));
+    if (imageBytes(t.attachments) > maxImageBytes)
+      return this.error(tx("每条消息的图片合计不能超过 8 MiB。"));
     const item = {
       text: redact(t.draft.trim()),
-      attachments: t.attachments.map((a) => safeAttachment(a)),
+      attachments: t.attachments.map((a) => (isPicture(a) ? a : safeAttachment(a))),
     };
     if (
       item.text.length > 16000 ||
       item.attachments.length > 8 ||
-      item.attachments.reduce((n, a) => n + a.text.length, 0) > 24000
+      item.attachments.reduce((n, a) => n + (isPicture(a) ? 0 : a.text.length), 0) > 24000
     )
       return this.error(tx("消息或附件过长，请拆分后发送。"));
     if (busy(t)) {
@@ -798,14 +1027,15 @@ export class ThreadStore {
     if (
       !t ||
       turn?.status !== "running" ||
-      !turn.live ||
+      this.state.saveError ||
       !t.draft.trim() ||
       !this.io.control ||
       this.steering.has(turn.id) ||
       turn.prompts?.length
     )
       return;
-    if (t.attachments.length) return this.error(tx("附有文件的消息请按 Enter 排队。"));
+    const reason = steerBlocked(t);
+    if (reason) return this.error(reason);
     const text = redact(t.draft.trim());
     if (text.length > 16000) return this.error(tx("消息或附件过长，请拆分后发送。"));
     let settled!: () => void;
@@ -815,16 +1045,24 @@ export class ThreadStore {
         settled = resolve;
       }),
     );
-    this.replace(t.id, { draft: "" });
+    this.replace(t.id, {
+      draft: "",
+      turns: [...t.turns.slice(0, -1), { ...turn, pendingSteer: text }],
+    });
     try {
+      void this.flush();
       await this.io.control(turn.id, { kind: "steer", text });
       const current = this.thread(t.id)?.turns.at(-1);
       if (current?.id === turn.id)
-        this.turn(t.id, turn.id, { additions: [...(current.additions ?? []), text] });
+        this.turn(t.id, turn.id, {
+          pendingSteer: undefined,
+          additions: [...(current.additions ?? []), text],
+        });
     } catch (e) {
       const current = this.thread(t.id);
       if (current)
         this.replace(t.id, { draft: [t.draft, current.draft].filter(Boolean).join("\n") });
+      this.turn(t.id, turn.id, { pendingSteer: undefined, steerUnconfirmed: true });
       this.error(e);
     } finally {
       this.steering.delete(turn.id);
@@ -887,7 +1125,7 @@ export class ThreadStore {
     const t = this.thread(id);
     if (!t || !busy(t)) return;
     const run = t.turns.at(-1)!.id;
-    this.turn(id, run, { status: "stopping" });
+    this.turn(id, run, { status: "stopping", reconnecting: undefined });
     this.writers.get(t.directory)?.get(run)?.();
     if (this.sending.has(run)) {
       try {
@@ -896,6 +1134,19 @@ export class ThreadStore {
         this.error(err);
       }
     }
+  }
+  restoreInput(turn: Turn) {
+    const t = this.active;
+    if (!t || !t.turns.includes(turn)) return;
+    const saved = this.retries.get(turn.id)?.attachments ?? this.sentPictures(turn.id) ?? [];
+    const attachments = [...t.attachments, ...saved.filter((a) => !t.attachments.includes(a))];
+    if (attachments.length > 8) return this.error(tx("每条消息最多附加 8 项。"));
+    if (imageBytes(attachments) > maxImageBytes)
+      return this.error(tx("每条消息的图片合计不能超过 8 MiB。"));
+    this.edit({
+      attachments,
+      draft: t.draft === turn.prompt ? t.draft : [t.draft, turn.prompt].filter(Boolean).join("\n"),
+    });
   }
   canRetry(turn: Turn) {
     return (
@@ -940,6 +1191,8 @@ export class ThreadStore {
       this.writers.set(directory, writers);
     }
     this.retries.delete(thread.turns.at(-1)?.id ?? "");
+    const pictures = item.attachments.filter(isPicture);
+    this.rememberPictures(run, pictures);
     const turn: Turn = {
       id: run,
       prompt: item.text,
@@ -956,7 +1209,8 @@ export class ThreadStore {
     const next: Thread = {
       ...thread,
       branch: thread.branch || location?.branch || "",
-      title: thread.title || item.text.replace(/\s+/g, " ").slice(0, 58),
+      title:
+        thread.title || (item.text || pictures[0]?.title || "").replace(/\s+/g, " ").slice(0, 58),
       done: false,
       at: Date.now(),
       turns: [...thread.turns, turn],
@@ -978,13 +1232,14 @@ export class ThreadStore {
       readOnly,
       access: thread.access,
       prompt: promptFor(thread, item),
+      ...(pictures.length ? { images: pictures.map((p) => p.image) } : {}),
       resume: thread.resume,
       ...(agent === "codex" ? { codex: settings } : { model: settings.model }),
     };
     const prompt = job.prompt.replaceAll("\r\n", "\n");
     const clean = (text: string) =>
       redact(
-        text
+        withoutImageData(text)
           .replaceAll("\r\n", "\n")
           .replaceAll(prompt, "")
           .replace(/^session id:.*$/gim, "session id: […]"),
@@ -993,6 +1248,9 @@ export class ThreadStore {
     const steps = new Map<number, Step>();
     const sanitize = (s: Step) => cleanStep(s, clean);
     let startedAt: number | undefined;
+    let checkpointDue = false,
+      unknown = false,
+      historyClipped = false;
     let log = "",
       answer = "",
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -1003,7 +1261,11 @@ export class ThreadStore {
       const signal = f.signal;
       if (signal) {
         const current = this.thread(id)?.turns.at(-1);
-        if (signal.kind === "usage") {
+        if (signal.kind === "retryEnd") {
+          this.turn(id, run, { reconnecting: undefined }, true);
+        } else if (signal.kind === "unconfirmed") {
+          unknown = true;
+        } else if (signal.kind === "usage") {
           const usage = signal.window ? { used: signal.used, window: signal.window } : null;
           this.turn(id, run, { usage }, true);
           return;
@@ -1016,7 +1278,12 @@ export class ThreadStore {
           this.turn(id, run, { live: true, writerWait: false, model: clean(signal.model) }, true);
         else if (signal.kind === "writerWait") this.turn(id, run, { writerWait: true }, true);
         else if (signal.kind === "recovering")
-          this.turn(id, run, { live: false, recovering: true, prompts: [] }, true);
+          this.turn(
+            id,
+            run,
+            { live: false, recovering: true, reconnecting: undefined, prompts: [] },
+            true,
+          );
         else {
           const prompts = (current?.prompts ?? []).filter((p) => p.token !== signal.token);
           if (signal.kind === "prompt")
@@ -1035,8 +1302,25 @@ export class ThreadStore {
         }
       }
       if (f.step) {
-        steps.set(f.step.id, sanitize(f.step));
-        if (steps.size > 160) steps.delete(steps.keys().next().value!);
+        const step = sanitize(f.step);
+        if (
+          step.state !== "running" &&
+          !["message", "plan"].includes(step.kind) &&
+          steps.get(step.id)?.state !== step.state
+        )
+          checkpointDue = true;
+        if (
+          step.kind === "retry" &&
+          !steps.has(step.id) &&
+          this.thread(id)?.turns.at(-1)?.status === "running" &&
+          !this.thread(id)?.turns.at(-1)?.recovering
+        )
+          this.turn(id, run, { reconnecting: step.retryGroup ?? step.id }, true);
+        steps.set(step.id, step);
+        if (steps.size > 160) {
+          historyClipped = true;
+          steps.delete(steps.keys().next().value!);
+        }
       }
       if (f.activity) {
         events.push(f.activity);
@@ -1055,9 +1339,11 @@ export class ThreadStore {
             answer: clean(answer),
             steps: [...steps.values()],
             events: [...events],
+            historyClipped,
           },
-          true,
+          !checkpointDue,
         );
+        checkpointDue = false;
         timer = undefined;
       }, 85);
     };
@@ -1082,6 +1368,7 @@ export class ThreadStore {
         out = await this.io.run(job, report);
         out = { ...out, stdout: clean(out.stdout), stderr: clean(out.stderr) };
         if (out.cancelled) status = "stopped";
+        else if (unknown) status = "unconfirmed";
         else if (out.resumeError === "policy")
           throw Error(tx("无法确认 Codex 的审批模式，已停止发送。请检查 CLI 版本和权限配置。"));
         else if (out.resumeError === "interrupted")
@@ -1121,6 +1408,8 @@ export class ThreadStore {
       ...turn,
       runningAccess: undefined,
       additions: t.turns.at(-1)?.additions,
+      steerUnconfirmed: t.turns.at(-1)?.steerUnconfirmed,
+      historyClipped,
       usage: t.turns.at(-1)?.usage,
       denials: t.turns.at(-1)?.denials,
       model: t.turns.at(-1)?.model,
@@ -1144,8 +1433,20 @@ export class ThreadStore {
       !out && error === tx("该目录已有会话正在写入，请稍后重试或选择其他工作目录。");
     const branchChanged = !out && error === tx("工作目录的分支已改变，请在当前分支新建会话。");
     const notStarted = !startedAt || branchChanged;
-    const resume = out?.resumable ? run : notStarted || lockDenied ? thread.resume : undefined;
-    if (status !== "complete" && item.attachments.length) this.retries.set(run, item);
+    const resume =
+      status === "unconfirmed"
+        ? undefined
+        : out?.resumable
+          ? run
+          : notStarted || lockDenied
+            ? thread.resume
+            : undefined;
+    if (
+      status !== "complete" &&
+      item.attachments.length &&
+      (!pictures.length || this.pictures.has(run))
+    )
+      this.retries.set(run, item);
     const stopping = t.turns.at(-1)?.status === "stopping";
     const proceed = status === "complete" && !stopping;
     const unsent = notStarted && !stopping && queued !== "retry" ? [item, ...t.queue] : t.queue;

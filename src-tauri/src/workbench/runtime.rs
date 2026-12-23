@@ -18,6 +18,7 @@ struct Record {
     pid: Option<u32>,
     checkout: Option<PathBuf>,
     thread: Option<String>,
+    turn: Option<String>,
     development: Option<String>,
 }
 
@@ -52,8 +53,18 @@ pub(crate) struct Run {
     _lock: fs::File,
 }
 
+fn valid_turn(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
+}
+
 impl Run {
     pub fn begin(folder: &Path, task: &str, key: &str) -> Result<Self> {
+        let mut run = Self::acquire(folder, task)?;
+        run.record.run = id(key)?.to_owned();
+        Ok(run)
+    }
+
+    pub fn acquire(folder: &Path, task: &str) -> Result<Self> {
         let file = path(folder, task)?;
         fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
         let lock = fs::File::options()
@@ -64,11 +75,10 @@ impl Run {
             .open(file.with_extension("lock"))
             .map_err(|e| e.to_string())?;
         lock.try_lock().map_err(|_| UNKNOWN.to_owned())?;
-        let mut record = read(&file)?;
+        let record = read(&file)?;
         if record.pid.is_some_and(BackgroundChild::possibly_running) {
             return Err(UNKNOWN.into());
         }
-        record.run = id(key)?.to_owned();
         Ok(Self {
             file,
             record,
@@ -90,8 +100,34 @@ impl Run {
             self.record.checkout = Some(checkout);
             self.record.thread = None;
         }
+        self.record.turn = None;
         self.record.development = Some(self.record.run.clone());
         Ok(self.record.thread.clone())
+    }
+
+    // Bind only the acknowledged turn, never a provider ID from editable history.
+    // 只绑定服务已确认的轮次，绝不采用可编辑历史中的原生标识。
+    pub fn confirm(&mut self, thread: &str, turn: &str) -> Result<()> {
+        if !self.resumable()
+            || self.record.thread.as_deref() != Some(id(thread)?)
+            || !valid_turn(turn)
+        {
+            return Err(INVALID.into());
+        }
+        self.record.turn = Some(turn.to_owned());
+        self.save()
+    }
+
+    pub fn original(&self, key: &str, cwd: &Path) -> Option<(&str, &str)> {
+        if !self.resumable()
+            || key != self.record.run
+            || self.record.checkout.as_deref() != Some(cwd)
+        {
+            return None;
+        }
+        let thread = id(self.record.thread.as_deref()?).ok()?;
+        let turn = self.record.turn.as_deref()?;
+        valid_turn(turn).then_some((thread, turn))
     }
 
     fn save(&self) -> Result<()> {
@@ -271,6 +307,29 @@ mod tests {
         }
         assert!(!path(folder, &task).unwrap().exists());
         assert!(path(folder, &other).unwrap().exists());
+    }
+
+    #[test]
+    fn recovery_binds_only_an_acknowledged_turn_to_its_run_and_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (task, key, thread) = (unique(), unique(), unique());
+        let mut record = Run::begin(&root, &task, &key).unwrap();
+        record.developer(&root, None).unwrap();
+        record.remember(&thread).unwrap();
+        assert!(record.original(&key, &root).is_none());
+        assert!(record.confirm(&unique(), "t").is_err());
+        record.confirm(&thread, "t").unwrap();
+        drop(record);
+        let record = Run::acquire(&root, &task).unwrap();
+        assert_eq!(record.original(&key, &root), Some((thread.as_str(), "t")));
+        assert!(record.original(&unique(), &root).is_none());
+        assert!(record.original(&key, &root.join("runs")).is_none());
+        drop(record);
+        let next = unique();
+        let mut record = Run::begin(&root, &task, &next).unwrap();
+        record.developer(&root, Some(&key)).unwrap();
+        assert!(record.original(&next, &root).is_none());
     }
 
     #[test]

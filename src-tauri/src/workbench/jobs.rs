@@ -824,6 +824,8 @@ pub(crate) struct ThreadRequest {
     resume: Option<String>,
     agent: String,
     prompt: String,
+    #[serde(default)]
+    images: Vec<String>,
     read_only: bool,
     access: Option<Access>,
     codex: Option<codex::Options>,
@@ -868,6 +870,7 @@ fn thread_run(
     ticket: &Ticket,
     mut report: impl FnMut(Frame),
 ) -> Result<ThreadResult> {
+    server::validate_images(&job)?;
     let cwd = project(&job.directory)?;
     // Ask may approve edits and must share the directory lock and Git baseline.
     // 请我批准模式可以授权编辑，同样需要目录写锁和 Git 基线。
@@ -943,6 +946,9 @@ fn thread_run(
             )? {
                 return Ok(outcome);
             }
+            if !job.images.is_empty() {
+                return Err("发送图片需要支持图片输入的 Codex App Server，本轮未发送。".into());
+            }
             if job.access.is_some() {
                 return Err(server::POLICY.into());
             }
@@ -1007,6 +1013,28 @@ fn thread_run(
         resume_error: None,
         changes,
     })
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_thread_check(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jobs>,
+    thread: String,
+    run: String,
+    directory: String,
+) -> Result<Option<server::recovery::CheckedResult>> {
+    id(&thread)?;
+    let ticket = state.reserve(&run, Some(&thread))?;
+    let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    background(move || {
+        let cwd = project(&directory)?;
+        let record = Run::acquire(&storage(&app)?.join("threads"), &thread)?;
+        let Some((native, turn)) = record.original(&run, &cwd) else {
+            return Ok(None);
+        };
+        server::recovery::check(&config, &cwd, &ticket, native, turn)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1139,6 +1167,7 @@ mod tests {
                 resume: None,
                 agent: "writer".into(),
                 prompt: prompt.into(),
+                images: vec![],
                 read_only: false,
                 access: None,
                 codex: None,
@@ -1233,6 +1262,7 @@ mod tests {
             resume: Some(previous),
             agent: "codex".into(),
             prompt: "skip".into(),
+            images: vec![],
             read_only: true,
             access: None,
             codex: None,

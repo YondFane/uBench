@@ -135,6 +135,7 @@ async function main(options) {
     const scenarios = {
       threads_codex: threadCodex,
       threads_controls: threadControls,
+      threads_images: threadImages,
       threads_review: threadReview,
       threads_layout: threadLayout,
       threads_spaces: threadSpaces,
@@ -3821,6 +3822,76 @@ async function checkContextTip(percent) {
   }
 }
 
+async function threadImages(options) {
+  await click(".wb-switch button:nth-child(2)");
+  const editor = ".tw-box textarea";
+  const field = await wait(editor);
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = 240;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#202334";
+  ctx.fillRect(0, 0, 480, 240);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 22px sans-serif";
+  ctx.fillText("API latency", 24, 40);
+  [32, 55, 38, 72, 150, 79, 66, 30, 42, 38, 25, 23].forEach((value, i) => {
+    ctx.fillStyle = i === 4 ? "#ff987b" : "#8c8af7";
+    ctx.fillRect(26 + 36 * i, 218 - value, 27, value);
+  });
+  const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  async function paste(native = false) {
+    field.focus();
+    if (native) {
+      await record({ nativePaste: true });
+      await wait(".tw-thumb", () => true, 18000);
+      return;
+    }
+    const data = new DataTransfer();
+    data.items.add(new File([png], "sample.png", { type: "image/png" }));
+    data.setData("text/plain", "unwanted clipboard fallback");
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    field.dispatchEvent(event);
+    check(event.defaultPrevented, "Image paste left a text fallback");
+    await wait(".tw-thumb");
+  }
+  await paste(options.nativePaste);
+  check(!field.value, "Unexpected pasted text");
+  await click(".tw-attachments button:first-child");
+  await wait(".tw-picture-preview");
+  await shot("01-preview");
+  await click(".wb-sheet[open] .wb-modal-heading button");
+  await click(".tw-attachments button:last-child");
+  check(
+    !visible(".tw-thumb").length && visible(".tw-send:disabled").length,
+    "Attachment not removed",
+  );
+  await paste(options.nativePaste);
+  await wait(".tw-send:not(:disabled)");
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(".wb-chat-answer", (e) => e.textContent.includes("IMAGE_ONLY"), 20000);
+  await input(editor, "Explain the spike in this chart");
+  await paste();
+  await shot("02-draft");
+  await click(".tw-send:not(:disabled)");
+  await wait(".wb-chat-answer", (e) => e.textContent.includes("WITH_TEXT"), 20000);
+  check(visible(".tw-sent-images img").length === 2, "Missing image previews");
+  await shot("03-sent");
+  await click(".tw-sent-images button");
+  await wait(".tw-picture-preview");
+  await click(".wb-sheet[open] .wb-modal-heading button");
+  await input(editor, "continue");
+  await click(".tw-send:not(:disabled)");
+  await wait(".wb-chat-answer", (e) => e.textContent.includes("TEXT_ONLY"), 20000);
+  // The answer can be visible before the final turn is saved.
+  // 最后一轮写入历史之前，界面可能已显示回复。
+  await wait(async () => {
+    const { data } = await invoke("workbench_threads_read", { directory: options.projects[0] });
+    const turns = data && JSON.parse(data).threads[0]?.turns;
+    return turns?.length === 3 && turns.every((turn) => turn.status === "complete");
+  });
+}
 async function threadControls() {
   await click(".wb-switch button:nth-child(2)");
   const editor = ".tw-box textarea";
@@ -3841,7 +3912,24 @@ async function threadControls() {
   await click(".tw-request .tw-decision");
   await wait(".tw-note", (e) => e.textContent.includes("Waiting for your changes"));
   await input(editor, "include tests");
+  await wait(".tw-retry", (e) => e.textContent.includes("5/5"));
+  check(
+    visible(".tw-retry").length === 1 && visible(".tw-steer:disabled").length === 1,
+    "Retry grouping or steering guard",
+  );
+  check(
+    visible(".tw-step").length === 10 &&
+      visible('.tw-step[data-state="running"]').length === 1 &&
+      visible('.tw-step[data-state="failed"]').length === 3,
+    "Incorrect command counts",
+  );
   await shot("03-steer");
+  await click(".tw-retry button");
+  check(visible(".tw-retry .tw-branch > div").length === 4, "Missing retry details");
+  await record({ retryDetailsOpen: true });
+  await wait(".tw-steer:not(:disabled)");
+  check(!visible(".tw-retry .tw-branch").length, "Retry group did not collapse");
+  await shot("03-restored");
   await click(".tw-steer");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("STEERED"));
   check(

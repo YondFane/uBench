@@ -2,10 +2,13 @@ import { useState, useRef, useLayoutEffect, useEffect, type RefObject } from "re
 import { invoke } from "@tauri-apps/api/core";
 import { tx, localizeMessage } from "../../lib/i18n";
 import type { FileData } from "../../lib/file-document";
+import { isPicture, pastedPictures } from "../../lib/workbench/thread-images";
 import { sensitivePath } from "../../lib/workbench/context";
 import type { Catalog, CodexSettings } from "../../lib/workbench/types";
 import {
   busy,
+  draftReady,
+  steerBlocked,
   contextUsage,
   type Access,
   readAgents,
@@ -230,6 +233,8 @@ export function ThreadComposer({
 
   const [confirmFull, setFull] = useState(false);
   const [preview, show] = useState<number>();
+  const ready = draftReady(t);
+  const attachment = preview === undefined ? undefined : t.attachments[preview];
   const [nextAgent, confirmAgent] = useState<{ agent: string; settings: CodexSettings }>();
   const [fromAt, mention] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
@@ -238,12 +243,7 @@ export function ThreadComposer({
   const running = busy(t);
   const latest = t.turns.at(-1);
   const prompt = latest?.prompts?.[0];
-  const canSteer =
-    latest?.status === "running" &&
-    latest.live &&
-    !prompt &&
-    !!t.draft.trim() &&
-    !t.attachments.length;
+  const reason = steerBlocked(t);
   const [steering, setSteering] = useState(false);
   const stopped = t.turns.at(-1)?.status === "stopping";
   const write = readAgents.has(t.agent);
@@ -309,7 +309,7 @@ export function ThreadComposer({
     if (fresh) input.current?.focus({ preventScroll: true });
   }, [fresh, input]);
   function send() {
-    if (!blocked && enabled && !stopped) {
+    if (ready && !blocked && enabled && !stopped && !latest?.checking) {
       set(undefined);
       void store.send();
       input.current?.focus();
@@ -345,7 +345,10 @@ export function ThreadComposer({
             <div key={i}>
               <Icon name="sort" />
               <span>
-                {tx("排队中")} · {m.text}
+                {tx("排队中")} ·{" "}
+                {[m.text, ...m.attachments.filter(isPicture).map((a) => a.title)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
               <button
                 title={tx("撤回编辑")}
@@ -368,8 +371,20 @@ export function ThreadComposer({
           <div className="tw-attachments">
             {t.attachments.map((a, i) => (
               <span key={i}>
-                <button title={tx("预览")} onClick={() => show(i)}>
-                  <Icon name="file" />
+                <button
+                  title={tx("预览")}
+                  disabled={isPicture(a) && !a.image}
+                  onClick={() => show(i)}
+                >
+                  {isPicture(a) ? (
+                    a.image ? (
+                      <img className="tw-thumb" src={a.image} alt="" />
+                    ) : (
+                      <i className="tw-spin" />
+                    )
+                  ) : (
+                    <Icon name="file" />
+                  )}
                   {a.title}
                 </button>
                 <button
@@ -391,11 +406,20 @@ export function ThreadComposer({
           placeholder={
             running
               ? tx("输入补充要求，按 Enter 排入下一轮")
-              : fresh
-                ? tx("描述任务或提问，输入 @ 引用文件")
-                : tx("继续对话，输入 @ 引用文件")
+              : t.agent === "codex"
+                ? tx("输入消息、粘贴图片或输入 @ 引用文件")
+                : fresh
+                  ? tx("描述任务或提问，输入 @ 引用文件")
+                  : tx("继续对话，输入 @ 引用文件")
           }
           value={t.draft}
+          onPaste={(event) => {
+            const files = pastedPictures(event.clipboardData);
+            if (!files.length) return;
+            event.preventDefault();
+            set(undefined);
+            void store.pasteImages(files);
+          }}
           onChange={(e) => {
             const draft = e.target.value;
             store.edit({ draft });
@@ -419,6 +443,35 @@ export function ThreadComposer({
             }
           }}
         />
+        {running && !stopped && ready && (
+          <div className="tw-followup">
+            {reason && <span>{reason}</span>}
+            <button
+              className="tw-enqueue"
+              disabled={blocked || !enabled || t.queue.length >= 8}
+              onClick={send}
+            >
+              {tx("排入下一轮")} <kbd>↵</kbd>
+            </button>
+            {t.agent === "codex" && (
+              <button
+                className="tw-steer"
+                title={tx("追加到本轮")}
+                disabled={blocked || !enabled || steering || !!reason}
+                onClick={() => {
+                  setSteering(true);
+                  void store.steer().finally(() => {
+                    setSteering(false);
+                    input.current?.focus();
+                  });
+                }}
+              >
+                <Icon name="up" size={15} />
+                <span>{tx("追加到本轮")}</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="tw-bar">
           <button
             title={tx("添加上下文")}
@@ -475,23 +528,6 @@ export function ThreadComposer({
             <Icon name="down" size={13} />
           </button>
           <ContextRing thread={t} />
-          {canSteer && (
-            <button
-              className="tw-steer"
-              title={tx("追加到本轮")}
-              disabled={blocked || steering}
-              onClick={() => {
-                setSteering(true);
-                void store.steer().finally(() => {
-                  setSteering(false);
-                  input.current?.focus();
-                });
-              }}
-            >
-              <Icon name="up" size={15} />
-              <span>{tx("追加到本轮")}</span>
-            </button>
-          )}
           {running ? (
             <button
               className="tw-send tw-stop"
@@ -504,7 +540,7 @@ export function ThreadComposer({
             <button
               className="tw-send"
               title={tx("发送")}
-              disabled={!enabled || !t.draft.trim() || blocked}
+              disabled={!enabled || !ready || blocked || latest?.checking}
               onClick={send}
             >
               <Icon name="up" size={20} />
@@ -704,9 +740,13 @@ export function ThreadComposer({
           )}
         </Sheet>
       )}
-      {preview !== undefined && t.attachments[preview] && (
-        <Sheet title={t.attachments[preview].title} close={() => show(undefined)}>
-          <pre>{t.attachments[preview].text}</pre>
+      {attachment && (
+        <Sheet title={attachment.title} wide={isPicture(attachment)} close={() => show(undefined)}>
+          {isPicture(attachment) ? (
+            <img className="tw-picture-preview" src={attachment.image} alt={attachment.title} />
+          ) : (
+            <pre>{attachment.text}</pre>
+          )}
         </Sheet>
       )}
     </div>

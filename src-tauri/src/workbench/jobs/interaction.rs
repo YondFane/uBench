@@ -326,7 +326,8 @@ impl Controls {
     ) {
         let result = match cmd.action {
             Action::Steer { text } => {
-                if self.steering.is_some()
+                if turn.timeline.retry_group.is_some()
+                    || self.steering.is_some()
                     || !self.pending.is_empty()
                     || text.trim().is_empty()
                     || text.len() > 32768
