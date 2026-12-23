@@ -77,11 +77,10 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
 
 ### Use project conversations in the AI workbench
 
-1. Use the workspace name in the sidebar to search and switch workspaces. In **Conversations**,
-   select a project to see conversations ordered by recent activity. Use the display settings to
-   show branches or hide agent icons and times. Ctrl+K or Command+K searches conversations across
-   the current workspace. Work continues in the background and your draft stays with the
-   conversation.
+1. Use the workspace name in the left sidebar to search and switch workspaces. Select a project to
+   see conversations ordered by recent activity. Use the display settings to show branches or hide
+   agent icons and times. Ctrl+K or Command+K searches conversations across the current workspace.
+   Work continues in the background and your draft stays with the conversation.
 2. Choose **New session** or press Ctrl+N or Command+N. Check the directory and branch below the
    input. Choose another Worktree before sending the first message. Conversations stay in their
    original directory. If you switch branches, start a new conversation on the checked-out branch.
@@ -104,15 +103,17 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
 
 #### Inspect changes, files and terminals
 
-- **Changed files** in the left sidebar shows the current Git state in the conversation directory,
-  including edits from other tools. Click a file to see staged, unstaged or untracked content. A
-  file can have both staged and unstaged changes. Large lists have pages. Hiding the sidebar pauses
-  automatic updates. Reopening it refreshes the current page. Chat also works outside Git
-  repositories.
-- Open **Files** at the top right to search, expand or refresh the tree. Click a file to preview it.
-  Choose the plus button or **Add to conversation** in the context menu to attach text. Previewing a
-  file leaves attachments unchanged. Automatic refresh waits for slow reads to finish and pauses
-  while the tree is hidden.
+Click the folder icon at the top right to open the sidebar. Select **Files** or **Changed files**.
+When a tab has focus, use the left and right arrow keys to switch. Reopening the sidebar restores
+the last tab. Only the visible tab refreshes automatically.
+
+- **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
+  to conversation** in the context menu to attach text. Previewing a file leaves attachments
+  unchanged. Switching tabs preserves the search and expanded folders.
+- **Changed files** shows the current Git state in the conversation directory, including edits from
+  other tools. Click a file to inspect staged, unstaged or untracked content. A file can have both
+  staged and unstaged changes. Switching tabs keeps the current page of a large list. Chat and file
+  browsing also work outside Git repositories.
 - Open **Terminal** at the top right for an interactive shell below the input in the conversation
   directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
   **End terminal process** closes the selected shell. Commands you type in the shell run with your
@@ -651,14 +652,17 @@ the file yourself.
 
 - Desktop checks on isolated Linux x64 used temporary projects in Chinese and English at 1440 × 900
   and 840 × 700. They covered workspace switching, an empty workspace, draft recovery, search across
-  projects, a working tree diff, file preview and adding a file to a conversation. A real shell
-  retained a variable across tab changes and hiding the terminal, then wrote a file in the
-  conversation directory. After a branch switch in that shell, a new conversation showed the
+  projects, a working tree diff, file preview and adding a file to a conversation. Both tabs and
+  their controls fit a 220 px right sidebar. Keyboard switching and restoring the selected tab and
+  file search after reopening passed. Native Windows and macOS checks for the tabs are pending.
+- A real shell retained a variable across tab changes and hiding the terminal, then wrote a file in
+  the conversation directory. After a branch switch in that shell, a new conversation showed the
   checked-out branch.
 - Automated checks cover changing drafts while history loads, withdrawing access before dispatch,
   preventing duplicate approvals and recovering a message after a branch switch. They also cover
-  pausing hidden panels, slow directory reads and a delayed terminal close after switching
-  workspaces.
+  pausing hidden panels, keeping expanded directories and the Git page when switching tabs,
+  resetting the page for another directory, slow directory reads and a delayed terminal close after
+  switching workspaces.
 - A test Codex App Server reported 42% context usage. Another run reached 90%, then dropped to 6%.
   The test confirmed that a one-time approval identified the denied command. Local CLI checks
   verified the sandbox and approval settings for all three modes. Native Windows and macOS checks

@@ -3942,14 +3942,39 @@ async function threadSpaces(options) {
   await input(".tw-search input", "test draft");
   await click(".tw-hit");
   await wait(editor, (e) => e.value === "test draft 77");
-  await side();
-  await click(".tw-nav button:last-child");
-  await click(await wait(".tw-git-file", (e) => e.title === "server.js"));
+  if (visible(".tw-mask").length) await click(".tw-mask");
+  await action("文件和变更文件");
+  const tabs = visible(".tw-explorer [role=tab]");
+  check(
+    tabs.length === 2 &&
+      tabs[0].textContent === tx("文件") &&
+      tabs[1].textContent === tx("变更文件") &&
+      !visible(".tw aside [role=tab]").length,
+    "File tabs must share the right sidebar",
+  );
+  const bar = await wait(".tw-explorer-bar");
+  const grip = await wait(".tw-grip-right");
+  for (let n = 0; n < 5; n++) {
+    key(grip, "ArrowRight");
+    await pause(35);
+  }
+  await wait(() => grip.getAttribute("aria-valuenow") === "220");
+  check(bar.scrollWidth <= bar.clientWidth, "File controls overflow the narrow sidebar");
+  for (const tab of tabs) check(tab.scrollWidth <= tab.clientWidth, "Clipped file tab");
+  grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(() => grip.getAttribute("aria-valuenow") === "286");
+  await wait(".tw-node");
+  await shot("03-tree");
+  await click(tabs[1]);
+  const changed = await wait(".tw-git-file", (e) => e.title === "server.js");
+  check(!visible(".tw-explorer input").length, "File search covers changes");
+  await shot("03-changes");
+  await click(changed);
   await wait(".tw-git-diff", (e) => e.textContent.includes("3000"));
   await shot("03-diff");
   await click(".wb-sheet[open] .wb-modal-heading button");
-  if (visible(".tw-mask").length) await click(".tw-mask");
-  await action("文件");
+  key(tabs[1], "ArrowLeft");
+  await wait(() => document.activeElement === tabs[0] && visible(".tw-explorer input").length);
   await click(await wait(".tw-node button", (e) => e.title === "server.js"));
   await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
   await click(".tw-doc-title button:last-child");
@@ -3958,7 +3983,15 @@ async function threadSpaces(options) {
   await click(".tw-node .tw-ref");
   await wait(".tw-attachments");
   await shot("04-files");
-  await action("文件");
+  await click(tabs[1]);
+  await wait(".tw-git-file");
+  await action("文件和变更文件");
+  await wait(() => !visible(".tw-explorer").length);
+  await action("文件和变更文件");
+  await wait(".tw-git-file");
+  await click(".tw-explorer [role=tab]:first-child");
+  await wait(".tw-explorer input", (e) => e.value === "server");
+  await action("文件和变更文件");
   await action("终端");
   const first = await wait(".tw-pty .session-panel");
   const id = first.dataset.sessionId;
@@ -3994,7 +4027,6 @@ async function threadSpaces(options) {
   await click(".tw-end");
   await wait(() => !visible(".tw-pty").length);
   await side();
-  await click(".tw-nav button:first-child");
   await click(".tw-new");
   await wait(".tw-where", (e) => e.textContent.includes("qa-shell-branch"));
   await wait(editor, (e) => !e.value);

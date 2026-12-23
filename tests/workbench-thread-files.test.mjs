@@ -280,7 +280,7 @@ test("a late shell close refreshes the remounted dock and leaves the other works
   }
 });
 
-test("a slow directory read completes before polling again and a hidden tree stays idle", async (t) => {
+async function mountExplorer(t) {
   const dom = new JSDOM('<div id="root"></div>', {
     url: "http://localhost/",
     pretendToBeVisual: true,
@@ -305,6 +305,30 @@ test("a slow directory read completes before polling again and a hidden tree sta
   const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
+  t.after(async () => {
+    t.mock.timers.reset();
+    await act(async () => root.unmount());
+    delete globalThis.ResizeObserver;
+    await server.close();
+    clearMocks();
+    dom.window.close();
+  });
+  const { ThreadExplorer } = await server.ssrLoadModule(
+    "/src/components/workbench/ThreadExplorer.tsx",
+  );
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const render = (hidden, directory = "/repo") =>
+    act(async () =>
+      root.render(h(ThreadExplorer, { key: directory, directory, hidden, close() {}, store: {} })),
+    );
+  const query = (selector) => document.querySelector(selector);
+  const click = (selector) => act(async () => query(selector).click());
+  const tick = (ms) => act(async () => t.mock.timers.tick(ms));
+  return { render, tick, click, query };
+}
+
+test("a slow directory read completes before polling again and a hidden tree stays idle", async (t) => {
+  const { render, tick } = await mountExplorer(t);
   const delayed = Promise.withResolvers();
   let reads = 0;
   mockIPC(async (cmd) => {
@@ -315,42 +339,100 @@ test("a slow directory read completes before polling again and a hidden tree sta
     if (cmd === "git_file_status") return null;
     throw Error(cmd);
   });
-  try {
-    const { ThreadExplorer } = await server.ssrLoadModule(
-      "/src/components/workbench/ThreadExplorer.tsx",
-    );
-    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-    const render = (hidden) =>
-      act(async () =>
-        root.render(h(ThreadExplorer, { directory: "/repo", hidden, close() {}, store: {} })),
+  await render(false);
+  await tick(1);
+  assert.equal(reads, 1);
+  await tick(6001);
+  assert.equal(reads, 1);
+  await act(async () =>
+    delayed.resolve({
+      entries: [{ name: "order.ts", path: "order.ts", directory: false }],
+      partial: false,
+    }),
+  );
+  assert.ok(document.querySelector('.tw-node button[title="order.ts"]'));
+  await tick(6001);
+  assert.equal(reads, 2);
+  await render(true);
+  await tick(12001);
+  assert.equal(reads, 2);
+  await render(false);
+  await tick(1);
+  assert.equal(reads, 3);
+});
+
+test("right sidebar keeps both tabs, refreshes only the visible one and remembers the selection", async (t) => {
+  const { render, tick, click, query } = await mountExplorer(t);
+  const calls = [];
+  mockIPC(async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "files_list")
+      return { entries: [{ name: "src", path: "src", directory: !args.path }], partial: false };
+    if (cmd === "git_file_status") return null;
+    if (cmd === "git_snapshot")
+      return {
+        root: args.directory,
+        branch: "main",
+        references: [],
+        changes: [],
+        page: { index: args.page, count: 2, total: 10 },
+        truncated: false,
+      };
+    throw Error(cmd);
+  });
+  const press = (key) =>
+    act(async () => {
+      query("[role=tab][aria-selected=true]").dispatchEvent(
+        new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
       );
-    const tick = (ms) => act(async () => t.mock.timers.tick(ms));
-    await render(false);
-    await tick(1);
-    assert.equal(reads, 1);
-    await tick(6001);
-    assert.equal(reads, 1);
-    await act(async () =>
-      delayed.resolve({
-        entries: [{ name: "order.ts", path: "order.ts", directory: false }],
-        partial: false,
-      }),
-    );
-    assert.ok(document.querySelector('.tw-node button[title="order.ts"]'));
-    await tick(6001);
-    assert.equal(reads, 2);
-    await render(true);
-    await tick(12001);
-    assert.equal(reads, 2);
-    await render(false);
-    await tick(1);
-    assert.equal(reads, 3);
-  } finally {
-    t.mock.timers.reset();
-    await act(async () => root.unmount());
-    delete globalThis.ResizeObserver;
-    await server.close();
-    clearMocks();
-    dom.window.close();
-  }
+    });
+  const selected = (index) => {
+    const tabs = document.querySelectorAll(".tw-explorer [role=tab]");
+    assert.equal(tabs.length, 2);
+    for (const [i, tab] of tabs.entries()) {
+      assert.equal(tab.getAttribute("aria-selected"), String(i === index));
+      assert.equal(tab.tabIndex, i === index ? 0 : -1);
+      const panel = document.getElementById(tab.getAttribute("aria-controls"));
+      assert.equal(panel.hidden, i !== index);
+      assert.equal(panel.getAttribute("aria-label"), tab.textContent);
+    }
+  };
+  await render(false);
+  await tick(1);
+  selected(0);
+  assert.ok(!calls.some(([cmd]) => cmd === "git_snapshot"));
+  await click(".tw-node button");
+  await tick(1);
+  calls.length = 0;
+  await press("ArrowRight");
+  selected(1);
+  assert.equal(document.activeElement, query("[role=tab]:last-child"));
+  await click(".tw-pages button:last-child");
+  await tick(6100);
+  assert.ok(calls.every(([cmd]) => cmd === "git_snapshot"));
+  assert.equal(calls.at(-1)[1].page, 1);
+  await press("Home");
+  selected(0);
+  assert.equal(query(".tw-node button").getAttribute("aria-expanded"), "true");
+  calls.length = 0;
+  await tick(6100);
+  assert.ok(calls.some(([cmd]) => cmd === "files_list"));
+  assert.ok(!calls.some(([cmd]) => cmd === "git_snapshot"));
+  await press("End");
+  selected(1);
+  assert.equal(calls.at(-1)[1].page, 1);
+  calls.length = 0;
+  await click(".tw-explorer-bar > button:first-of-type");
+  assert.deepEqual(calls, [["git_snapshot", { directory: "/repo", selectedOnly: true, page: 1 }]]);
+  await render(true);
+  calls.length = 0;
+  await tick(12000);
+  assert.equal(calls.length, 0);
+  await render(false, "/other");
+  selected(1);
+  assert.deepEqual(calls, [["git_snapshot", { directory: "/other", selectedOnly: true, page: 0 }]]);
+  await press("ArrowLeft");
+  selected(0);
+  await tick(1);
+  assert.equal(query(".tw-node button").getAttribute("aria-expanded"), "false");
 });

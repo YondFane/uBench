@@ -66,8 +66,8 @@ Session** terminates the selected process.
 
 Hover over the project or Worktree title for its full path and right-click it to copy the path. The
 main toolbar extends to the window’s right edge, above the editor, tool panel and right-hand tool
-rail. It is 42 px high, matching the width of both side rails. Open Agent management from the
-left rail and Settings from the top right.
+rail. It is 42 px high, matching the width of both side rails. Open Agent management from the left
+rail and Settings from the top right.
 
 **Settings → Appearance → Toolbar style** switches both side rails and the bottom bar between
 **Icons and text** and **Icons only**. The bottom bar keeps CPU usage, memory in use, free disk
@@ -96,14 +96,15 @@ beside **Databases** to add a connection.
 
 ### Work with AI
 
-Open the **AI workbench** from the top bar. Choose a workspace and project on the left.
-Select a conversation or start one with Ctrl+N or Command+N. Check the directory and permissions,
-attach a file with `@` and press Enter. Continue in the same conversation or queue follow-ups.
-The agent works in the selected directory without a separate acceptance or merge step.
+Open the **AI workbench** from the top bar. Choose a workspace and project on the left. Select a
+conversation or start one with Ctrl+N or Command+N. Check the directory and permissions, attach a
+file with `@` and press Enter. Continue in the same conversation or queue follow-ups. The agent
+works in the selected directory without a separate acceptance or merge step.
 
-Open **Changed files** on the left to review the current Git changes. A diff below a reply covers
-that turn. Use **Files** at the top right to preview project files or **Terminal** to open a shell
-below the composer. Commands you enter there run with your local user permissions.
+Click the folder icon at the top right. In the right sidebar, choose **Files** to preview project
+files or **Changed files** to inspect current Git changes. A diff below a reply covers that turn.
+Use **Terminal** to open a shell below the composer. Commands you enter there run with your local
+user permissions.
 
 Development keeps its Agent chats and separate task tools under **All features**. Use those tools
 for isolated task Worktrees, checks, project memory, MCP tools and release preparation. Review

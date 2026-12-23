@@ -1,5 +1,23 @@
-import { useState, useRef, useLayoutEffect } from "react";
+import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { tx } from "../../lib/i18n";
+
+export function useLayoutFlag(name: "fold" | "files" | "changes") {
+  const key = "ubench.ai.layout." + name;
+  const [value, set] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch {}
+  }, [key, value]);
+  return [value, set] as const;
+}
+
 type Edge = "bottom" | "right" | "left";
 const range = { bottom: [140, 240, 720], left: [206, 252, 440], right: [220, 286, 520] };
 export function PanelHandle({ edge }: { edge: Edge }) {

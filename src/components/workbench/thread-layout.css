@@ -82,33 +82,6 @@
   border-top: 1px solid var(--tw-edge);
   border-radius: 0;
 }
-.tw-nav {
-  container-type: inline-size;
-  display: flex;
-  gap: 3px;
-  margin: 0 10px 9px;
-  padding: 3px;
-  background: var(--tw-hover);
-  border-radius: 9px;
-  font-size: 12px;
-}
-.tw .tw-nav button {
-  justify-content: center;
-  flex: 1;
-  color: var(--wb-muted);
-  white-space: nowrap;
-  padding: 3px;
-}
-@container (max-width: 215px) {
-  .tw-nav svg {
-    display: none;
-  }
-}
-.tw .tw-nav button[aria-selected="true"] {
-  background: var(--wb-card);
-  color: var(--ui-text);
-  box-shadow: 0 1px 3px #0002;
-}
 .tw .tw-project-row,
 .tw .tw-hit {
   width: 100%;
@@ -228,6 +201,49 @@
 .tw .tw-tree-bar button {
   padding: 4px;
 }
+.tw-explorer-bar {
+  flex: none;
+  padding: 0 6px 0 9px;
+  border-bottom: 1px solid var(--wb-line);
+  margin-bottom: 6px;
+}
+.tw-explorer-bar > button {
+  flex: none;
+}
+.tw-nav {
+  display: flex;
+  gap: 6px;
+  margin-right: auto;
+}
+.tw .tw-nav button {
+  position: relative;
+  height: 38px;
+  border-radius: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--wb-muted);
+  white-space: nowrap;
+}
+.tw .tw-nav button[aria-selected="true"] {
+  color: var(--ui-text);
+}
+.tw-nav button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 2px -1px;
+  height: 2px;
+  background: var(--tw-accent);
+}
+.tw-file-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.tw-git .tw-tree-bar {
+  padding: 3px 6px 6px;
+  gap: 6px;
+}
 .tw-tree {
   overflow: auto;
   min-height: 0;
@@ -235,7 +251,7 @@
   padding: 0 7px 12px;
 }
 .tw-tree p,
-.tw-explorer > p {
+.tw-file-panel > p {
   font-size: 12px;
   color: var(--wb-muted);
   overflow-wrap: anywhere;

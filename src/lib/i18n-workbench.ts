@@ -1113,6 +1113,7 @@ export const workbenchMessages = {
   保留审查意见: "Keep review",
   本地对比: "Local diff",
   "{n} 个文件": "{n} files",
+  文件和变更文件: "Files and changes",
   变更文件: "Changed files",
   任务检查点: "Task checkpoints",
   任务开始: "Task start",

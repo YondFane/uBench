@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { tx, localizeMessage } from "../../lib/i18n";
 import type { FileData } from "../../lib/file-document";
 import { gitFileKey, type GitFileState } from "../../lib/git-file-status";
@@ -8,7 +8,8 @@ import { sensitivePath } from "../../lib/workbench/context";
 import type { ThreadStore } from "../../lib/workbench/threads";
 import { FileTypeIcon } from "../FileTypeIcon";
 import { Icon } from "./Icons";
-import { PanelHandle } from "./ThreadPanelHandle";
+import { ThreadChanges } from "./ThreadChanges";
+import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
 
 type Entry = { path: string; name: string; directory: boolean; symlink?: boolean };
 type Listing = { entries: Entry[]; partial: boolean };
@@ -167,7 +168,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   revision,
   close,
   store,
-  hidden,
+  hidden: covered,
 }: {
   directory: string;
   revision?: string;
@@ -175,6 +176,11 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   store: ThreadStore;
   hidden: boolean;
 }) {
+  const [changes, showChanges] = useLayoutFlag("changes");
+  const hidden = covered || changes;
+  const id = useId();
+  const filesPanel = id + "-files";
+  const changesPanel = id + "-changes";
   const body = useRef<HTMLDivElement>(null);
   const [saved] = useState<State>(
     () => views.get(directory) ?? { expanded: new Set(), query: "", scroll: 0 },
@@ -235,13 +241,46 @@ export const ThreadExplorer = memo(function ThreadExplorer({
     }
   }
   return (
-    <section className="tw-explorer" aria-label={tx("文件")} hidden={hidden}>
+    <section className="tw-explorer" aria-label={tx("文件和变更文件")} hidden={covered}>
       <PanelHandle edge="right" />
-      <div className="tw-tree-bar">
-        <strong title={directory}>{tx("文件")}</strong>
-        <button title={tx("全部折叠")} onClick={() => expand(new Set())}>
-          <Icon name="up" size={15} />
-        </button>
+      <div className="tw-tree-bar tw-explorer-bar">
+        <div
+          className="tw-nav"
+          role="tablist"
+          aria-label={tx("项目文件")}
+          title={directory}
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === "Home" ? false : event.key === "End" ? true : !changes;
+            event.currentTarget.querySelectorAll("button")[Number(next)].focus();
+            showChanges(next);
+          }}
+        >
+          <button
+            role="tab"
+            aria-controls={filesPanel}
+            aria-selected={!changes}
+            tabIndex={changes ? -1 : 0}
+            onClick={() => showChanges(false)}
+          >
+            {tx("文件")}
+          </button>
+          <button
+            role="tab"
+            aria-controls={changesPanel}
+            aria-selected={changes}
+            tabIndex={changes ? 0 : -1}
+            onClick={() => showChanges(true)}
+          >
+            {tx("变更文件")}
+          </button>
+        </div>
+        {!changes && (
+          <button title={tx("全部折叠")} onClick={() => expand(new Set())}>
+            <Icon name="up" size={15} />
+          </button>
+        )}
         <button title={tx("刷新")} onClick={() => refresh((n) => n + 1)}>
           <Icon name="refresh" size={15} />
         </button>
@@ -249,48 +288,63 @@ export const ThreadExplorer = memo(function ThreadExplorer({
           <Icon name="close" />
         </button>
       </div>
-      <div className="tw-search">
-        <Icon name="search" size={15} />
-        <input
-          placeholder={tx("搜索文件")}
-          value={query}
-          onChange={(e) => {
-            saved.scroll = 0;
-            search(e.target.value);
-          }}
-        />
-      </div>
-      {(error || git.error) && <p role="alert">{error || git.error}</p>}
-      {git.truncated && <p>{tx("仅显示部分 Git 状态")}</p>}
       <div
-        ref={body}
-        className="tw-tree"
-        onScroll={(e) => {
-          if (!hidden) saved.scroll = e.currentTarget.scrollTop;
-        }}
+        className="tw-file-panel"
+        id={filesPanel}
+        role="tabpanel"
+        aria-label={tx("文件")}
+        hidden={changes}
       >
-        <div>
-          <Tree
-            key={query.trim()}
-            path=""
-            query={query.trim()}
-            depth={0}
-            directory={directory}
-            revision={version + focus}
-            hidden={hidden}
-            expanded={expanded}
-            states={git.states}
-            toggle={(path) =>
-              expand((prev) => {
-                const next = new Set(prev);
-                if (!next.delete(path)) next.add(path);
-                return next;
-              })
-            }
-            attach={(path) => void attach(path)}
+        <div className="tw-search">
+          <Icon name="search" size={15} />
+          <input
+            aria-label={tx("搜索文件")}
+            placeholder={tx("搜索文件")}
+            value={query}
+            onChange={(e) => {
+              saved.scroll = 0;
+              search(e.target.value);
+            }}
           />
         </div>
+        {(error || git.error) && <p role="alert">{error || git.error}</p>}
+        {git.truncated && <p>{tx("仅显示部分 Git 状态")}</p>}
+        <div
+          ref={body}
+          className="tw-tree"
+          onScroll={(e) => {
+            if (!hidden) saved.scroll = e.currentTarget.scrollTop;
+          }}
+        >
+          <div>
+            <Tree
+              key={query.trim()}
+              path=""
+              query={query.trim()}
+              depth={0}
+              directory={directory}
+              revision={version + focus}
+              hidden={hidden}
+              expanded={expanded}
+              states={git.states}
+              toggle={(path) =>
+                expand((prev) => {
+                  const next = new Set(prev);
+                  if (!next.delete(path)) next.add(path);
+                  return next;
+                })
+              }
+              attach={(path) => void attach(path)}
+            />
+          </div>
+        </div>
       </div>
+      <ThreadChanges
+        id={changesPanel}
+        directory={directory}
+        revision={version}
+        visible={!covered && changes}
+      />
     </section>
   );
 });

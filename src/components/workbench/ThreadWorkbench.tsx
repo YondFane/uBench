@@ -26,9 +26,8 @@ import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
 import { ThreadFiles } from "./ThreadFiles";
 import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
-import { PanelHandle } from "./ThreadPanelHandle";
+import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
 import { useShellDock } from "./ThreadDock";
-import { ThreadChanges } from "./ThreadChanges";
 import "./threads.css";
 import "./thread-layout.css";
 
@@ -70,22 +69,6 @@ function relative(at: number, now: number) {
 }
 function name(t: Thread) {
   return t.title || t.draft.slice(0, 42) || tx("新建会话");
-}
-function useLayoutFlag(name: string) {
-  const key = "ubench.ai.layout." + name;
-  const [value, set] = useState(() => {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(key, value ? "1" : "0");
-    } catch {}
-  }, [key, value]);
-  return [value, set] as const;
 }
 const selectedThreads = new Map<string, string>();
 export default function ThreadWorkbench() {
@@ -159,7 +142,6 @@ function ProjectThreads({
   const active = store.active;
   const [fold, setFold] = useLayoutFlag("fold");
   const [explorer, showExplorer] = useLayoutFlag("files");
-  const [changes, showChanges] = useLayoutFlag("changes");
   const available = !!active && configured.some((l) => l.directory === active.directory);
   const revision = active?.turns.at(busy(active) ? -2 : -1)?.id;
   const directory = available ? active.directory : "";
@@ -289,7 +271,6 @@ function ProjectThreads({
   }
   function create() {
     clear();
-    showChanges(false);
     store.create(locations.find((l) => l.directory === directory) ?? loc, defaultAgent);
     requestAnimationFrame(() => editor.current?.focus());
   }
@@ -318,7 +299,6 @@ function ProjectThreads({
       } else if ((host.mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && active) {
         if (e.code === "KeyN") create();
         else if (e.code === "KeyK") {
-          showChanges(false);
           setFold(false);
           setMobile(narrow);
           setSearch(true);
@@ -461,7 +441,6 @@ function ProjectThreads({
             title={tx("搜索工作区会话")}
             aria-expanded={search}
             onClick={() => {
-              showChanges(false);
               setSearch(!search);
               setQuery("");
             }}
@@ -511,87 +490,35 @@ function ProjectThreads({
             <Icon name="config" size={15} />
           </button>
         </div>
-        <div
-          className="tw-nav"
-          role="tablist"
-          aria-label={tx("AI 工作台")}
-          onKeyDown={(event) => {
-            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : changes ? 0 : 1;
-            const tab = event.currentTarget.querySelectorAll("button")[next];
-            tab.focus();
-            tab.click();
-          }}
-        >
-          <button
-            role="tab"
-            aria-controls="tw-side-content"
-            tabIndex={changes ? -1 : 0}
-            aria-selected={!changes}
-            onClick={() => showChanges(false)}
-          >
-            <Icon name="sessions" size={14} />
-            {tx("会话列表")}
-          </button>
-          <button
-            role="tab"
-            aria-controls="tw-side-content"
-            tabIndex={changes ? 0 : -1}
-            aria-selected={changes}
-            onClick={() => {
-              setSearch(false);
-              setQuery("");
-              showChanges(true);
+        <div className="tw-history">
+          <ProjectGroups
+            projects={projects}
+            current={host.projectId}
+            library={library}
+            empty={!visible.length}
+            query={query}
+            select={(p, id) => {
+              if (id) selectedThreads.set(JSON.stringify([host.workspaceId, p.id]), id);
+              clear();
+              host.selectProject(p.id);
             }}
           >
-            <Icon name="git" size={14} />
-            {tx("变更文件")}
-          </button>
+            {visible.filter((t) => !t.done).map(row)}
+            {archived.length > 0 && (
+              <>
+                <button
+                  className="tw-archive"
+                  aria-expanded={expanded || !!query}
+                  onClick={() => expand(!expanded)}
+                >
+                  <Icon name={expanded || query ? "down" : "next"} size={14} />
+                  {tx("已完成")} <span>{archived.length}</span>
+                </button>
+                {(expanded || query) && archived.map(row)}
+              </>
+            )}
+          </ProjectGroups>
         </div>
-        {changes ? (
-          <ThreadChanges
-            key={directory}
-            directory={directory}
-            revision={revision}
-            visible={narrow ? mobile : !fold}
-          />
-        ) : (
-          <div
-            className="tw-history"
-            id="tw-side-content"
-            role="tabpanel"
-            aria-label={tx("会话列表")}
-          >
-            <ProjectGroups
-              projects={projects}
-              current={host.projectId}
-              library={library}
-              empty={!visible.length}
-              query={query}
-              select={(p, id) => {
-                if (id) selectedThreads.set(JSON.stringify([host.workspaceId, p.id]), id);
-                clear();
-                host.selectProject(p.id);
-              }}
-            >
-              {visible.filter((t) => !t.done).map(row)}
-              {archived.length > 0 && (
-                <>
-                  <button
-                    className="tw-archive"
-                    aria-expanded={expanded || !!query}
-                    onClick={() => expand(!expanded)}
-                  >
-                    <Icon name={expanded || query ? "down" : "next"} size={14} />
-                    {tx("已完成")} <span>{archived.length}</span>
-                  </button>
-                  {(expanded || query) && archived.map(row)}
-                </>
-              )}
-            </ProjectGroups>
-          </div>
-        )}
         <button className="tw-back" onClick={back}>
           <Icon name="terminal" size={18} />
           {tx("返回开发工作台")}
@@ -624,7 +551,7 @@ function ProjectThreads({
                 <Icon name="terminal" size={18} />
               </button>
               <button
-                title={tx("文件")}
+                title={tx("文件和变更文件")}
                 disabled={!available}
                 aria-pressed={explorer && available}
                 onClick={() => showExplorer(!explorer)}

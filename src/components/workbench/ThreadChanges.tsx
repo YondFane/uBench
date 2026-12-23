@@ -80,15 +80,16 @@ export const ThreadChanges = memo(function ThreadChanges({
   directory,
   revision,
   visible,
+  id,
 }: {
   directory: string;
-  revision?: string;
+  revision: number;
+  id: string;
   visible: boolean;
 }) {
   const [snapshot, set] = useState<GitSnapshot | null>(null);
   const [error, fail] = useState("");
   const [page, go] = useState(0);
-  const [version, refresh] = useState(0);
   const [item, select] = useState<Selection>();
   const reading = useRef<Promise<GitSnapshot> | null>(null);
   useEffect(() => {
@@ -134,18 +135,25 @@ export const ThreadChanges = memo(function ThreadChanges({
       window.removeEventListener("focus", load);
       document.removeEventListener("visibilitychange", load);
     };
-  }, [directory, revision, page, version, visible]);
+  }, [directory, revision, page, visible]);
   const info = snapshot?.page;
   if (!directory)
     return (
-      <div className="tw-history" id="tw-side-content" role="tabpanel" aria-label={tx("变更文件")}>
+      <div
+        className="tw-history"
+        id={id}
+        hidden={!visible}
+        role="tabpanel"
+        aria-label={tx("变更文件")}
+      >
         <p>{tx("工作目录已失效，请选择其他目录新建会话。")}</p>
       </div>
     );
   return (
     <div
       className="tw-history tw-git"
-      id="tw-side-content"
+      id={id}
+      hidden={!visible}
       role="tabpanel"
       aria-label={tx("变更文件")}
     >
@@ -153,9 +161,6 @@ export const ThreadChanges = memo(function ThreadChanges({
         <Icon name="branches" size={14} />
         <strong title={directory}>{snapshot?.branch || directory.split(/[\\/]/).at(-1)}</strong>
         {snapshot && <small>{info?.total ?? snapshot.changes.length}</small>}
-        <button title={tx("刷新")} onClick={() => refresh((v) => v + 1)}>
-          <Icon name="refresh" size={14} />
-        </button>
       </div>
       {error ? (
         <p role="alert">{error}</p>
