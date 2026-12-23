@@ -148,6 +148,18 @@ impl Turn {
 use std::sync::mpsc::Receiver;
 const UNAVAILABLE: &str = "无法确认 Codex 使用的模型，请刷新列表或明确选择模型。";
 const RESUME: &str = "原会话不可用，请取消恢复选项后新建会话。";
+pub(super) const WRITER_BUSY: &str = "ubench:codex-writer-busy";
+pub(super) const RESUME_INTERRUPTED: &str = "ubench:codex-resume-interrupted";
+
+fn writer_conflict(error: &Value, thread: &str) -> bool {
+    if error["code"] != -32600 {
+        return false;
+    }
+    let message = error["message"].as_str().unwrap_or_default();
+    ["already has an active writer", "is closing"]
+        .iter()
+        .any(|suffix| message.contains(&format!("thread {thread} {suffix}")))
+}
 const TIMEOUT: &str = "命令执行超时，请重试。";
 const IDLE: Duration = Duration::from_secs(180);
 
@@ -217,6 +229,9 @@ impl Wire {
     }
     fn call(&mut self, ticket: &Ticket, row: Value, secs: u64) -> Result<Value> {
         let key = row["id"].clone();
+        let resume = (row["method"] == "thread/resume")
+            .then(|| row["params"]["threadId"].as_str().map(str::to_owned))
+            .flatten();
         self.send(row)?;
         let until = Instant::now() + Duration::from_secs(secs);
         while Instant::now() < until {
@@ -236,11 +251,50 @@ impl Wire {
                 continue;
             }
             if let Some(err) = row["error"]["message"].as_str() {
+                if resume
+                    .as_deref()
+                    .is_some_and(|id| writer_conflict(&row["error"], id))
+                {
+                    return Err(WRITER_BUSY.into());
+                }
                 return Err(err.chars().take(1024).collect());
             }
             return Ok(row["result"].clone());
         }
         Err(TIMEOUT.into())
+    }
+    // Only retry acquisition before turn/start. Never replay user input.
+    // 只在发起轮次前重试获取会话，绝不重复发送用户输入。
+    fn open_thread(
+        &mut self,
+        ticket: &Ticket,
+        mut setup: Value,
+        waiting: impl FnOnce(),
+    ) -> Result<Value> {
+        if setup["method"] != "thread/resume" {
+            return self.call(ticket, setup, 45);
+        }
+        let result = match self.call(ticket, setup.clone(), 45) {
+            Err(e) if e == WRITER_BUSY => {
+                waiting();
+                for _ in 0..30 {
+                    if ticket.cancelled() || ticket.worker.requested.load(Ordering::Acquire) {
+                        return Err("已取消任务。".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                setup["id"] = json!(18);
+                self.call(ticket, setup, 8)
+            }
+            result => result,
+        };
+        result.map_err(|e| {
+            if e == CLOSED || e == TIMEOUT {
+                RESUME_INTERRUPTED.into()
+            } else {
+                e
+            }
+        })
     }
     fn models(&mut self, ticket: &Ticket) -> Result<Vec<Value>> {
         let mut cursor = Value::Null;
@@ -623,13 +677,19 @@ pub(super) fn run(
             setup["params"]["model"] = json!(wire.default_model(ticket, cwd)?);
         }
         let expected = setup["params"]["model"].as_str().map(str::to_owned);
-        let result = wire.call(ticket, setup, 45).map_err(|e| {
-            if resume.is_some() && (e.contains("not found") || e.contains("no rollout")) {
-                RESUME.to_owned()
-            } else {
-                e
-            }
-        })?;
+        let result = wire
+            .open_thread(ticket, setup, || {
+                let mut f = Frame::event("session", elapsed());
+                f.signal = Some(json!({"kind":"writerWait"}));
+                report(f);
+            })
+            .map_err(|e| {
+                if resume.is_some() && (e.contains("not found") || e.contains("no rollout")) {
+                    RESUME.to_owned()
+                } else {
+                    e
+                }
+            })?;
         let (thread, model) = verify(&result, cwd, job, resume, expected.as_deref())?;
         record.remember(&thread)?;
         (wire, thread, model)
@@ -807,6 +867,55 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_retry_is_scoped_to_the_same_thread_and_only_reopens_it() {
+        let error = json!({"code":-32600,"message":"thread t1 already has an active writer"});
+        assert!(writer_conflict(&error, "t1"));
+        assert!(!writer_conflict(&error, "t2"));
+        assert!(!writer_conflict(
+            &json!({"code":-1,"message":error["message"]}),
+            "t1"
+        ));
+        for mode in ["ready", "busy", "cancel", "closed"] {
+            let ticket = Jobs::default()
+                .reserve(&uuid::Uuid::new_v4().to_string(), None)
+                .unwrap();
+            let (write, sent) = sync_channel(4);
+            let (send, rx) = sync_channel(4);
+            let mut wire = Wire {
+                write,
+                rx,
+                log: Output::new("stderr"),
+                sequence: 0,
+            };
+            let reply = |v: Value| send.send((0, Ok(v.to_string().into_bytes()))).unwrap();
+            reply(json!({"id":2,"error":error}));
+            if mode == "ready" {
+                reply(json!({"id":18,"result":{"key":"ok"}}))
+            } else if mode != "closed" {
+                reply(json!({"id":18,"error":error}))
+            }
+            drop(send);
+            let setup = request("thread/resume", 2, json!({"threadId":"t1"}));
+            let result = wire.open_thread(&ticket, setup, || {
+                if mode == "cancel" {
+                    ticket.worker.stop()
+                }
+            });
+            let calls: Vec<_> = sent.try_iter().collect();
+            assert!(calls
+                .iter()
+                .all(|v| v["method"] == "thread/resume" && v["params"]["threadId"] == "t1"));
+            assert_eq!(calls.len(), if mode == "cancel" { 1 } else { 2 });
+            match mode {
+                "ready" => assert_eq!(result.unwrap()["key"], "ok"),
+                "busy" => assert_eq!(result.unwrap_err(), WRITER_BUSY),
+                "closed" => assert_eq!(result.unwrap_err(), RESUME_INTERRUPTED),
+                _ => assert!(result.is_err()),
+            }
+        }
+    }
 
     #[test]
     fn stream_scopes_notifications_and_keeps_commentary_without_repeating_the_answer() {

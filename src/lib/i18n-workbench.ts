@@ -1,4 +1,20 @@
 export const workbenchMessages = {
+  "恢复 Codex 会话时连接中断。本轮未发送，请重新发送。":
+    "Connection lost while resuming Codex. The message was not sent. Choose Resend to try again.",
+  "无法解析此文件链接。": "Could not parse this file link.",
+  "链接不在会话工作目录内。": "This link points outside the conversation’s working directory.",
+  文件预览: "File preview",
+  关闭文件预览: "Close file preview",
+  用系统应用打开: "Open in default app",
+  源码: "Source",
+  "指定行已不存在，正在显示当前文件。":
+    "The requested line no longer exists. Showing the current file.",
+  "在编辑器中打开以阅读 PDF。": "Open in the editor to read this PDF.",
+  "转到第 {line} 行": "Go to line {line}",
+  "Codex 会话仍被占用。本轮未发送，请在其他窗口结束操作后重试。":
+    "This Codex conversation is still in use. Nothing was sent. Retry after the other session finishes.",
+  "正在等待 Codex 释放会话，稍后自动重试连接":
+    "Waiting for Codex to release the conversation before reconnecting",
   "本轮已结束或不支持此操作。": "This turn ended or does not support that action.",
   "请检查本轮的提问和回答。": "Check the questions and answers for this turn.",
   "未确认本次操作，请检查执行记录后再试。":

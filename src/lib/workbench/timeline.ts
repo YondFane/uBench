@@ -1,5 +1,6 @@
 import { tx } from "../i18n.ts";
 import { sensitivePath } from "./context.ts";
+import { looksLikeFile, type FileTarget } from "./thread-links.ts";
 
 const kinds = ["command", "read", "files", "tool", "message", "plan", "retry"] as const;
 export type Step = {
@@ -7,6 +8,7 @@ export type Step = {
   kind: (typeof kinds)[number];
   state: "running" | "done" | "stopped" | "failed";
   title: string;
+  paths?: string[];
   input: string;
   output: string;
   startedMs: number;
@@ -27,6 +29,10 @@ export function validSteps(steps: Step[]) {
         kinds.includes(s.kind) &&
         ["running", "done", "stopped", "failed"].includes(s.state) &&
         [s.title, s.input, s.output].every((v) => typeof v === "string") &&
+        (s.paths === undefined ||
+          (Array.isArray(s.paths) &&
+            s.paths.length <= 32 &&
+            s.paths.every((p) => typeof p === "string" && p.length > 0 && p.length <= 4096))) &&
         natural(s.startedMs) &&
         (s.durationMs === null || natural(s.durationMs)) &&
         (s.exitCode === null || Number.isSafeInteger(s.exitCode)) &&
@@ -44,14 +50,56 @@ export function cleanStep(s: Step, clean: (value: string) => string): Step {
       /^(?:(?:\S+\/)?(?:ba|z)?sh -[lc]+ ["']?)?(?:cat|head|tail|less|type|Get-Content)\s+[^|;&]+$/i.test(
         title,
       ));
-  const sensitive = [title, input].some((v) => v.split(/[\s"'=,;:(){}]+/).some(sensitivePath));
+  const paths = s.paths?.filter((path) => !sensitivePath(path) && clean(path) === path);
+  const sensitive = [title, input, ...(s.paths ?? [])].some((v) =>
+    v.split(/[\s"'=,;:(){}]+/).some(sensitivePath),
+  );
   return {
     ...s,
+    ...(paths ? { paths } : {}),
     kind: read ? "read" : s.kind,
     title,
     input,
     output: sensitive ? tx("敏感文件内容已排除。") : clean(s.output),
   };
+}
+
+function stepPaths(s: Step): string[] {
+  if (s.paths) return s.paths;
+  if (s.truncated) return [];
+  if (s.kind === "files") return s.title && !s.title.includes(", ") ? [s.title] : [];
+  if (s.kind !== "read") return [];
+  if (s.input && !s.input.includes(", ")) return [s.input];
+  const match =
+    /^(?:(?:\S+\/)?(?:ba|z)?sh -[lc]+ ["']?)?(?:cat|head|tail|less|type|Get-Content)\s+(?:-n\s+\d+\s+|--\s+)?["']?([^\s"'|;&]+)["']?$/.exec(
+      s.title,
+    );
+  return match ? [match[1]] : [];
+}
+
+export function stepFiles(s: Step): FileTarget[] {
+  const paths = stepPaths(s)
+    .filter((p) => !sensitivePath(p))
+    .map((path) => ({ path }));
+  if (paths.length || s.kind !== "command") return paths;
+  // Limit diagnostic links to a few explicit source locations. Never run the displayed command.
+  // 仅提取少量明确标有行号的源文件位置，绝不执行展示的命令。
+  const files: FileTarget[] = [];
+  const matches = s.output.matchAll(
+    /(?:^|[\s("'[>])((?:[a-z]:[\\/])?[\p{L}\p{M}\p{N}_.@/\\+-]+\.[a-z0-9]+):([1-9]\d{0,7})(?=[:\s)\]]|$)/giu,
+  );
+  for (const [, path, n] of matches) {
+    const line = Number(n);
+    if (
+      !looksLikeFile(path) ||
+      sensitivePath(path) ||
+      files.some((f) => f.path === path && f.line === line)
+    )
+      continue;
+    files.push({ path, line });
+    if (files.length === 8) break;
+  }
+  return files;
 }
 
 export function groupSteps(steps: Step[]) {

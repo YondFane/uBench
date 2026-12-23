@@ -3558,13 +3558,42 @@ async function threads(options) {
   check((await wait(".tw-detail pre")).textContent.length > 2600, "Output did not expand");
   check(!document.body.textContent.includes("QA_PRIVATE_COMMAND"), "Unmasked output");
   await click(".tw-step-title");
+  await click(await wait(".tw-step-title", (b) => b.textContent.includes("server.js")));
+  await click(".tw-step-file");
+  await wait(".tw-source", (e) => e.textContent.includes("process.env.PORT"));
+  await click(".tw-doc-title button:last-child");
   await click(".tw-group-title");
   await click(".tw-files");
   check(visible(".tw-file").length === 2, "Missing changes");
   await click(await wait(".tw-file button", (e) => e.textContent.includes("server.js")));
   await wait(".tw-patch .added", (e) => e.textContent.includes("process.env.PORT"));
   await shot("02-changes");
+  await click(".tw-patch .added .tw-open-line");
+  await wait(".tw-source mark", (e) => e.textContent.includes("process.env.PORT"));
+  await click(".tw-doc-title button:last-child");
   await click(".tw-files");
+  const doc = await wait('.tw-turn a[data-thread-link="./PORT.md"]');
+  check(!doc.hasAttribute("href"), "Raw link exposed to the webview");
+  await click(doc);
+  await wait(".tw-doc-body h1");
+  check(
+    (await wait(".tw-doc-tools")).getBoundingClientRect().right <= innerWidth,
+    "File tools clipped",
+  );
+  await shot("02-document");
+  await click(".tw-doc-modes button:last-child");
+  await wait(".tw-source", (e) => e.textContent.includes("[server.js]"));
+  await click(".tw-doc-modes button:first-child");
+  await click(".tw-doc-body a[data-thread-link]");
+  await wait(".tw-source mark", (e) => e.textContent.includes("process.env.PORT"));
+  await click(".tw-doc-title button:first-child");
+  await wait(".tw-doc-body h1");
+  check(key(await wait(".tw-doc-body"), "Escape"), "Preview didn't handle Escape");
+  await wait(() => !visible(".tw-doc").length);
+  check(document.activeElement === doc, "Preview did not restore focus");
+  key(doc, "Enter");
+  await wait(".tw-doc-body h1");
+  await click(".tw-doc-title button:last-child");
   await message(en ? "How do I start it on port 8080?" : "怎么临时用 8080 端口启动？");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("8080"));
   await shot("03-chat");
@@ -3780,4 +3809,20 @@ async function threadControls() {
   await send("recover");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("RESTORED"));
   await shot("04-recovered");
+  await send("writer");
+  await wait(".tw-activity", (e) =>
+    e.textContent.includes(tx("正在等待 Codex 释放会话，稍后自动重试连接")),
+  );
+  await wait(".tw-error", (e) =>
+    e.textContent.includes(tx("Codex 会话仍被占用。本轮未发送，请在其他窗口结束操作后重试。")),
+  );
+  await shot("05-writer");
+  await press("重新发送", ".tw-reply-actions");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("WRITER_READY"));
+  await shot("06-resumed");
+  await click(await wait(".tw-turn a[data-thread-link]", (e) => e.textContent === "WRITER_READY"));
+  await wait(".tw-source mark", (e) => e.textContent.includes("const port"));
+  await click(".tw-doc-edit");
+  await wait(".file-editor .cm-content", (e) => e.textContent.includes("const port"));
+  await shot("07-editor");
 }

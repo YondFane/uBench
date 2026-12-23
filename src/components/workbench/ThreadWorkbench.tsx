@@ -22,6 +22,7 @@ import { Btn, Sheet, useActions } from "./Common";
 import { Icon } from "./Icons";
 import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
+import { ThreadFiles } from "./ThreadFiles";
 import "./threads.css";
 
 const library = new Map<string, ThreadStore>();
@@ -512,7 +513,13 @@ function ProjectThreads({
           </div>
         )}
         {active ? (
-          <>
+          <ThreadFiles
+            key={JSON.stringify([active.id, active.directory])}
+            directory={active.directory}
+            available={locations.some((l) => l.directory === active.directory)}
+            revision={active.turns.at(busy(active) ? -2 : -1)?.id}
+            error={(reason) => store.error(reason)}
+          >
             {active.turns.length > 0 && (
               <ThreadTranscript
                 key={active.id}
@@ -531,7 +538,7 @@ function ProjectThreads({
               loc={loc}
               blocked={!!state.saveError}
             />
-          </>
+          </ThreadFiles>
         ) : (
           !state.error && <div className="tw-empty">{tx("正在加载…")}</div>
         )}

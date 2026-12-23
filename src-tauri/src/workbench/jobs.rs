@@ -827,6 +827,8 @@ pub(crate) struct ThreadResult {
     result: Outcome,
     branch: Option<String>,
     resumable: bool,
+    #[serde(rename = "resumeError", skip_serializing_if = "Option::is_none")]
+    resume_error: Option<&'static str>,
     changes: crate::git::turn::Changes,
 }
 
@@ -949,6 +951,25 @@ fn thread_run(
     let stopped = ticket.cancelled() || ticket.worker.requested.load(Ordering::Acquire);
     ticket.worker.stop();
     record.finished()?;
+    // The session record now uses this run's key even if the writer refused the resume.
+    // 即使写入占用阻止了恢复，会话记录也已使用本轮的恢复标识。
+    let resume_error = match result.as_ref().err().map(String::as_str) {
+        Some(server::WRITER_BUSY) => Some("busy"),
+        Some(server::RESUME_INTERRUPTED) => Some("interrupted"),
+        _ => None,
+    };
+    if !stopped && thread.is_some() && resume_error.is_some() {
+        return Ok(ThreadResult {
+            result: Outcome {
+                cancelled: false,
+                ..Outcome::stopped(began)
+            },
+            branch,
+            resumable: record.resumable(),
+            resume_error,
+            changes: Default::default(),
+        });
+    }
     let result = match result {
         Err(_) if stopped => Outcome::stopped(began),
         other => other?,
@@ -965,6 +986,7 @@ fn thread_run(
         result,
         branch,
         resumable,
+        resume_error: None,
         changes,
     })
 }

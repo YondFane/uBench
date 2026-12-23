@@ -43,6 +43,12 @@ def controls_server():
             assert params["serviceTier"] == "default"
             if method == "thread/resume":
                 assert params["threadId"] == thread
+                attempts = base / "resume.log"
+                with attempts.open("a") as log:
+                    print(key, file=log)
+                if len(attempts.read_text().splitlines()) <= 3:
+                    emit(id=key, error={"code": -32600, "message": f"thread {thread} already has an active writer"})
+                    continue
             emit(id=key, result={"thread": {"id": thread}, "cwd": str(Path.cwd()),
                                 "sandbox": {"type": "workspaceWrite"}, "model": model,
                                 "serviceTier": "default", "approvalPolicy": "on-request"})
@@ -61,6 +67,9 @@ def controls_server():
                 return
             elif turn == "continue":
                 message("RESUMED")
+                end()
+            elif turn == "writer":
+                message("[WRITER_READY](./server.js#L1)")
                 end()
         elif key == 701:
             assert row["result"] == {"decision": "accept"}
@@ -157,8 +166,12 @@ if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Pa
         assert {"qa-model", 'service_tier="fast"', "model_reasoning_effort=max"} <= set(sys.argv)
         assert "const port = 3000" in prompt
         Path("server.js").write_text("const port = Number(process.env.PORT || 3000);\n")
-        Path("PORT.md").write_text("Configure the server with PORT.\n")
-        answer = "已修改 `server.js`，启动时读取 **PORT**，未设置时仍使用 `3000`。\n\n配置示例已写入 `PORT.md`。" if chinese else "The server now reads **PORT** and falls back to `3000`. I added an example to PORT.md."
+        Path("PORT.md").write_text(
+            ("# 服务端口配置\n\n设置环境变量 `PORT` 可修改启动端口。默认端口为 **3000**。\n\n## 临时启动\n\n" if chinese
+             else "# Server port\n\nSet `PORT` to override the default port of **3000**.\n\n## Run locally\n\n")
+            + "```sh\nPORT=8080 node server.js\n```\n\n[server.js](server.js#L1)\n"
+        )
+        answer = "已修改 `server.js`，启动时读取 **PORT**，未设置时仍使用 `3000`。\n\n[查看《服务端口配置.md》](./PORT.md)" if chinese else "The server now reads **PORT** and falls back to `3000`. [View PORT.md](./PORT.md)"
     else:
         assert "resume" in sys.argv and thread in sys.argv
         answer = "在项目根目录运行 `PORT=8080 node server.js`，仅对这次启动生效。" if chinese else "Use `PORT=8080 node server.js` to override the port."

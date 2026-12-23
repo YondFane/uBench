@@ -8,10 +8,59 @@ import { tx } from "./i18n.ts";
 import { linkedNoteId } from "./note-blocks.ts";
 import { noteCodeLanguage } from "./note-code-language.ts";
 import { previewAssetPath, previewImageData } from "./preview-assets.ts";
+import { looksLikeFile } from "./workbench/thread-links.ts";
 
 type PreviewImage = { source: string; alt: string; title: string | null };
 type FenceHighlight = { pending: Set<LanguageDescription>; remaining: number };
 const markdown = new MarkdownIt({ html: false, linkify: false, breaks: false });
+// Chat links are inert until the owning conversation resolves them. Never expose file: to WebView navigation.
+// 聊天链接由所属会话解析，不允许 WebView 直接跳转到本地文件。
+const chatMarkdown = new MarkdownIt({ html: false, linkify: false, breaks: false });
+chatMarkdown.validateLink = (href) => /^file:\//i.test(href) || markdown.validateLink(href);
+chatMarkdown.core.ruler.push("conversation_links", (state) => {
+  const mark = (node: MarkdownToken, href: string) => {
+    node.attrSet("role", "link");
+    node.attrSet("tabindex", "0");
+    node.attrSet("data-thread-link", href);
+  };
+  for (const token of state.tokens) {
+    if (token.type !== "inline" || !token.children) continue;
+    let inLink = false;
+    token.children = token.children.flatMap((child) => {
+      if (child.type === "link_open") {
+        inLink = true;
+        mark(child, String(child.attrGet("href") ?? ""));
+      } else if (child.type === "link_close") inLink = false;
+      else if (!inLink && child.type === "code_inline" && looksLikeFile(child.content)) {
+        mark(child, child.content);
+      } else if (!inLink && child.type === "text" && child.content.includes(".")) {
+        const result: MarkdownToken[] = [];
+        let cursor = 0;
+        const part = (value: string) => {
+          const text = new state.Token("text", "", 0);
+          text.content = value;
+          result.push(text);
+        };
+        for (const match of child.content.matchAll(/[^\s"'<>，。！？【】《》、：；（）]+/gu)) {
+          const path = match[0].replace(/[,.;!?]+$/, "");
+          if (!looksLikeFile(path)) continue;
+          part(child.content.slice(cursor, match.index));
+          const start = new state.Token("link_open", "a", 1);
+          mark(start, path);
+          result.push(start);
+          part(path);
+          result.push(new state.Token("link_close", "a", -1));
+          cursor = match.index + path.length;
+        }
+        if (cursor) {
+          part(child.content.slice(cursor));
+          return result;
+        }
+      }
+      return [child];
+    });
+  }
+});
 type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 const rasterImage = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+={0,2}$/i;
 const highlightLimit = 64 * 1024;
@@ -177,6 +226,7 @@ export function renderMarkdownPreview(
     noteBlocks?: boolean;
     outline?: boolean;
     links?: boolean;
+    threadLinks?: boolean;
   },
 ) {
   const images: PreviewImage[] = [];
@@ -184,12 +234,12 @@ export function renderMarkdownPreview(
     ? { pending: new Set(), remaining: highlightLimit }
     : undefined;
   const env = { images, tasks: options?.tasks, fenceHighlight, noteBlocks: options?.noteBlocks };
-  const tokens = markdown.parse(source, env);
+  const tokens = (options?.threadLinks ? chatMarkdown : markdown).parse(source, env);
   const outline = options?.outline ? markdownHeadings(tokens, true) : [];
   const html = DOMPurify.sanitize(markdown.renderer.render(tokens, markdown.options, env), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["img", "iframe", "style", "form"],
-    FORBID_ATTR: options?.links === false ? ["style", "href"] : ["style"],
+    FORBID_ATTR: options?.links === false || options?.threadLinks ? ["style", "href"] : ["style"],
   });
   return {
     markup: { __html: html },

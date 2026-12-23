@@ -40,7 +40,7 @@ export interface Host {
   addProject: () => void;
   open: (page: DevPage) => void;
   openRelated: (target: { trace: string } | { url: string }) => void;
-  openFile: (path: string, line?: number) => void;
+  openFile: (path: string, line?: number, directory?: string) => void;
   goToTree: (path: string) => Promise<void>;
   changed: () => void;
   protect: (operation: () => Promise<void | (() => void)>) => void;

@@ -135,6 +135,10 @@ that mode requires confirmation.
   closes the process. A connection loss triggers a history check for the known turn. uBench never
   resends the prompt automatically. Check the files if the outcome could not be confirmed.
 
+If Codex reports that the original conversation is in use or closing, uBench waits briefly and
+retries the connection once. If it is still busy, the message remains unsent. Finish the operation
+in the other window and choose **Resend** to continue the same conversation.
+
 #### Inspect a turn
 
 Public Codex messages appear alongside commands, file reads, edits and tool calls. While a turn is
@@ -153,6 +157,22 @@ records cannot reveal missing command details.
 Each turn retains up to 160 steps, with up to 128 KiB per output and 512 KiB of combined step
 output. Truncated output is marked. Common credentials are masked. Review the output before sharing
 it.
+
+#### Open files from a conversation
+
+- Click a file link, standalone filename or path in a reply to preview the current file on disk. The
+  preview opens on the right and overlays the conversation in narrow windows. You can also expand a
+  read or edit and click a file path. In a turn’s changes, use the open button beside the filename
+  or click a new line number in the diff to jump to the source.
+- For Markdown, switch between **Preview** and **Source**. Relative links in a document start at its
+  containing folder. Use the back arrow to return to the previous document. Press Esc to close the
+  preview. Choose **Open in editor** to continue in Development.
+- Use the toolbar to refresh, copy the path or reveal the file in the file manager. Common documents
+  and images can also open in the default app. Web links open in the default browser.
+- Relative paths in replies start at the conversation’s working directory. Absolute paths, `file:`
+  and `sandbox:` links must also point to local files inside that directory. Line references such as
+  `#L12` and `:12:3` are supported. The preview reports missing files, paths outside the directory
+  and unsupported formats. Text previews are limited to 2 MiB.
 
 #### History and limits
 
@@ -609,14 +629,25 @@ the file yourself.
   final reply once. The turn succeeded. Automated tests covered output limits, credential masking
   and reloading activity from local history.
 
-- Linux x64 desktop tests in Chinese at 1440 × 900 and English at 840 × 680 covered project the
-  compact conversation list, branch visibility, the single toolbar in the input, attachments,
-  queueing and stopping, command summaries, inline diffs, terminal output, search, renaming, moving
-  to Done and deleting a conversation while keeping its edits. Returning to Development preserved
-  the API input, editor draft, selection and focus. The installed Codex CLI used a loopback
-  Responses server to verify native resume across project changes, separate drafts and starting from
-  a selected reply. Tests used isolated profiles and simulated title bars. Native Windows and macOS
-  interaction and live model accounts remain unverified.
+- Isolated Linux x64 desktop tests used a wide dark window in Chinese and a narrow light window in
+  English. Both covered opening files from replies, activity and diff lines, switching Markdown
+  modes, following links, going back and restoring keyboard focus with Esc. Automated tests covered
+  Chinese and English paths, Windows drive letters, line numbers, directory boundaries, symlinks and
+  system app file type restrictions. Revealing files and opening the default app remain unverified
+  on native Windows and macOS.
+- Two Codex CLI 0.172.0-alpha.2 processes using a loopback model simulator reproduced the active
+  writer error. After release, the second process resumed the same conversation. The simulator
+  received only one request. Automated tests covered persistent contention, cancellation while
+  waiting and a lost connection during resume.
+
+- Linux x64 desktop tests in Chinese at 1440 × 900 and English at 840 × 680 covered the compact
+  conversation list, branch visibility, the single toolbar in the input, attachments, queueing and
+  stopping, command summaries, inline diffs, terminal output, search, renaming, moving to Done and
+  deleting a conversation while keeping its edits. Returning to Development preserved the API input,
+  editor draft, selection and focus. The installed Codex CLI used a loopback Responses server to
+  verify native resume across project changes, separate drafts and starting from a selected reply.
+  Tests used isolated profiles and simulated title bars. Native Windows and macOS interaction and
+  live model accounts remain unverified.
 
 - Isolated Linux x64 desktop tests used a test Agent to verify activity, hiding and unhiding,
   interrupt and force stop, and recovery after a restart with uncommitted changes. Codex CLI

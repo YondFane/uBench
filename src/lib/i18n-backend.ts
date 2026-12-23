@@ -1,4 +1,5 @@
 export const backendMessages: Record<string, string> = {
+  "仅支持用系统应用打开文档或图片。": "Only documents and images can be opened with a system app.",
   "项目复制已取消。": "Project copy was cancelled.",
   "目标目录已存在，请改用其他名称。":
     "The destination folder already exists. Choose a different name.",

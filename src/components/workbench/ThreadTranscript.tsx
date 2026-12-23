@@ -18,7 +18,7 @@ import "./chat.css";
 
 const Answer = memo(function Answer({ value }: { value: string }) {
   const html = useMemo(
-    () => renderMarkdownPreview(value, { links: false, highlightFences: true }).markup,
+    () => renderMarkdownPreview(value, { threadLinks: true, highlightFences: true }).markup,
     [value],
   );
   return <div className="wb-chat-answer" dangerouslySetInnerHTML={html} />;
@@ -36,20 +36,41 @@ function FileChange({ file }: { file: Patch }) {
   const ix = file.path.lastIndexOf("/");
   return (
     <div className="tw-file">
-      <button aria-expanded={open} title={file.path} onClick={() => setOpen(!open)}>
-        <Icon name="file" />
-        <span>{file.path.slice(ix + 1)}</span>
-        {ix > 0 && <small>{file.path.slice(0, ix)}</small>}
-        <Counts {...file} />
-        <Icon name={open ? "down" : "next"} size={13} />
-      </button>
+      <div className="tw-file-row">
+        <button aria-expanded={open} title={file.path} onClick={() => setOpen(!open)}>
+          <Icon name="file" />
+          <span>{file.path.slice(ix + 1)}</span>
+          {ix > 0 && <small>{file.path.slice(0, ix)}</small>}
+          <Counts {...file} />
+          <Icon name={open ? "down" : "next"} size={13} />
+        </button>
+        <button
+          className="tw-open-file"
+          data-thread-path={file.path}
+          title={tx("打开文件")}
+          aria-label={tx("打开文件")}
+        >
+          <Icon name="open" size={14} />
+        </button>
+      </div>
       {open && (
         <div className="tw-patch" tabIndex={0}>
           {parseGitDiff(file.patch).map((line, index) =>
             isDiffCodeLine(line) ? (
               <div key={index} className={line.kind}>
                 <i>{line.oldLine}</i>
-                <i>{line.newLine}</i>
+                {line.newLine ? (
+                  <button
+                    className="tw-open-line"
+                    data-thread-path={file.path}
+                    data-line={line.newLine}
+                    title={tx("转到第 {line} 行", { line: line.newLine })}
+                  >
+                    {line.newLine}
+                  </button>
+                ) : (
+                  <i />
+                )}
                 <code>
                   {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "} {line.text}
                 </code>
@@ -182,11 +203,13 @@ const Exchange = memo(function Exchange({
             ? tx("此目录有其他会话正在写入，已排队。")
             : turn.status === "stopping"
               ? tx("正在停止")
-              : turn.recovering
-                ? tx("正在重新连接并核对本轮结果")
-                : turn.prompts?.length
-                  ? tx("等待你的回复")
-                  : liveLabel(turn)}
+              : turn.writerWait
+                ? tx("正在等待 Codex 释放会话，稍后自动重试连接")
+                : turn.recovering
+                  ? tx("正在重新连接并核对本轮结果")
+                  : turn.prompts?.length
+                    ? tx("等待你的回复")
+                    : liveLabel(turn)}
         </div>
       )}
       {turn.error && (

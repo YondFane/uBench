@@ -3278,16 +3278,26 @@ export function App() {
       setAiActive(false);
       void openDeveloper(page).catch((reason) => setError(localizeMessage(reason)));
     },
-    openFile: (path, line) => {
+    openFile: (path, line, directory = benchDirectory) => {
       setAiActive(false);
       leaveTools();
       void leaveDocuments()
         .then((ok) => {
           if (!ok) return;
+          if (directory !== benchDirectory) {
+            const project = currentWorkspace.current?.projects.find(
+              (p) => p.id === benchProject?.id,
+            );
+            const tree = project?.worktrees?.find((w) => !w.missing && w.path === directory);
+            if (!project || (directory !== project.directory && !tree))
+              throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
+            if (!update((previous) => selectProject(previous, project.id, tree?.id))) return;
+            clearConnectionSelection();
+          }
           selectSidebarView("projects");
           setPanePage("files");
           setGitDiffSource(null);
-          return editor.open(benchDirectory, path, line);
+          return editor.open(directory, path, line);
         })
         .catch((reason) => setError(localizeMessage(reason)));
     },

@@ -561,3 +561,90 @@ test("an accepted steer arriving after the result is saved with the original tur
   assert.deepEqual(restored.active.turns[0].additions, ["include checks"]);
   assert.equal(restored.active.turns[0].status, "complete");
 });
+
+test("a busy writer never resends the prompt, and explicit retry resumes the saved native session", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "Inspect the project");
+  client.calls[0].resolve(answer("Previous response"));
+  await first.run;
+  const next = await ask(store, "Create README.md");
+  const second = client.calls[1];
+  assert.equal(second.job.resume, client.calls[0].job.id);
+  second.report({ signal: { kind: "writerWait" } });
+  assert.equal(store.active.turns.at(-1).writerWait, true);
+  second.resolve({ ...answer(""), success: false, resumeError: "busy" });
+  await next.run;
+  await store.flush();
+  const restored = await open(client);
+  const turn = restored.active.turns.at(-1);
+  assert.equal(turn.status, "failed");
+  assert.ok(turn.error && !turn.writerWait);
+  assert.equal(restored.active.resume, second.job.id);
+  assert.equal(client.calls.length, 2);
+  const retry = restored.retry(turn);
+  await restored.flush();
+  const third = client.calls[2];
+  assert.equal(third.job.resume, second.job.id);
+  assert.doesNotMatch(third.job.prompt, /Previous response/);
+  third.resolve(answer("Created README.md"));
+  await retry;
+  assert.equal(restored.active.turns.at(-1).status, "complete");
+});
+
+test("activity opens exact paths and diagnostics without exposing sensitive files or executing commands", async () => {
+  const { cleanStep, stepFiles, validSteps } = await import("../src/lib/workbench/timeline.ts");
+  const step = cleanStep(
+    command({
+      paths: ["docs/a, b.md", ".env", "source/config.ts"],
+      input: "a, b.md, .env, config.ts",
+    }),
+    (v) => v,
+  );
+  assert.ok(validSteps([step]));
+  assert.ok(!validSteps([command({ paths: [false] })]));
+  assert.deepEqual(stepFiles(step), [{ path: "docs/a, b.md" }, { path: "source/config.ts" }]);
+  assert.deepEqual(stepFiles(command({ kind: "read", title: "cat src/server.ts" })), [
+    { path: "src/server.ts" },
+  ]);
+  assert.deepEqual(stepFiles(command({ kind: "read", title: "cat .env" })), []);
+  assert.deepEqual(stepFiles(command({ kind: "read", title: "cat a.ts; type b.ts" })), []);
+  assert.deepEqual(
+    stepFiles(
+      command({
+        output:
+          "src/server.ts:7:3 error\n  at connect (src/server.ts:7:3)\nC:\\repo\\a.ts:8:1\n.env:2:0",
+      }),
+    ),
+    [
+      { path: "src/server.ts", line: 7 },
+      { path: "C:\\repo\\a.ts", line: 8 },
+    ],
+  );
+});
+
+test("directory locks keep the last resume key, and a lost resume connection keeps the new one", async () => {
+  const client = io();
+  const store = await open(client);
+  const initial = await ask(store, "Inspect");
+  client.calls[0].resolve(answer("Found configuration"));
+  await initial.run;
+  const original = client.run;
+  client.run = async () => {
+    throw Error("该目录已有会话正在写入，请稍后重试或选择其他工作目录。");
+  };
+  await (
+    await ask(store, "Write documentation")
+  ).run;
+  assert.equal(store.active.resume, client.calls[0].job.id);
+  client.run = original;
+  const retry = store.retry(store.active.turns.at(-1));
+  await store.flush();
+  const second = client.calls[1];
+  assert.equal(second.job.resume, client.calls[0].job.id);
+  second.resolve({ ...answer(""), success: false, resumeError: "interrupted" });
+  await retry;
+  assert.equal(store.active.turns.at(-1).status, "failed");
+  assert.equal(store.active.resume, second.job.id);
+  assert.equal(client.calls.length, 2);
+});

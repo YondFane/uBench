@@ -508,6 +508,57 @@ pub async fn file_reveal(
     .await
     .map_err(|error| error.to_string())?
 }
+fn system_document(directory: &str, path: &str) -> Result<PathBuf, String> {
+    let (_, target) = resolve(directory, path)?;
+    // Check the resolved extension too, so a document link cannot launch a program.
+    // 核对实际文件的扩展名，避免通过文档链接启动程序。
+    let allowed = |file: &Path| {
+        let ext = file
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "md" | "mdown"
+                | "markdown"
+                | "txt"
+                | "log"
+                | "pdf"
+                | "json"
+                | "jpg"
+                | "jpeg"
+                | "png"
+                | "webp"
+                | "gif"
+                | "csv"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+        )
+    };
+    if !target.is_file() || !allowed(&target) || !allowed(Path::new(path)) {
+        return Err("仅支持用系统应用打开文档或图片。".into());
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub async fn file_open_document(
+    app: tauri::AppHandle,
+    directory: String,
+    path: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_opener::OpenerExt;
+        let target = system_document(&directory, &path)?;
+        app.opener()
+            .open_path(target.to_string_lossy(), None::<&str>)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub(crate) fn version(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -1406,6 +1457,27 @@ mod tests {
             assert!(save(root, "link", "bad", "", true).is_err());
         }
     }
+    #[test]
+    fn system_documents_stay_inside_the_root_and_cannot_launch_programs() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("repo");
+        std::fs::create_dir(&project).unwrap();
+        let root = project.to_str().unwrap();
+        std::fs::write(project.join("分析 报告.MD"), "aaa").unwrap();
+        std::fs::write(project.join("script.cmd"), "bbb").unwrap();
+        std::fs::write(dir.path().join("outside.md"), "ccc").unwrap();
+        assert!(system_document(root, "分析 报告.MD").is_ok());
+        for name in ["script.cmd", "../outside.md", "missing.md", ""] {
+            assert!(system_document(root, name).is_err());
+        }
+        #[cfg(unix)]
+        for target in ["script.cmd", "../outside.md"] {
+            let alias = format!("{}.md", target.rsplit('/').next().unwrap());
+            std::os::unix::fs::symlink(target, project.join(&alias)).unwrap();
+            assert!(system_document(root, &alias).is_err());
+        }
+    }
+
     #[test]
     fn reads_pdf_as_a_readonly_preview() {
         let dir = tempfile::tempdir().expect("fixture");

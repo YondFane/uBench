@@ -15,6 +15,8 @@ pub(crate) struct Step {
     kind: &'static str,
     state: &'static str,
     title: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    paths: Vec<String>,
     input: String,
     output: String,
     started_ms: u64,
@@ -130,6 +132,7 @@ impl Timeline {
                     .as_array()
                     .filter(|a| !a.is_empty() && a.iter().all(|c| c["type"] == "read"))
                 {
+                    row.paths = file_paths(actions);
                     row.input = bounded(
                         &actions
                             .iter()
@@ -150,6 +153,7 @@ impl Timeline {
             }
             "files" => {
                 if let Some(files) = item["changes"].as_array() {
+                    row.paths = file_paths(files);
                     let paths: Vec<_> = files
                         .iter()
                         .filter_map(|f| f["path"].as_str())
@@ -354,11 +358,40 @@ impl Timeline {
     }
 }
 
+// Preserve literal file names, including commas, without turning a clipped path into a link.
+// 保留逗号等文件名字符，不把截断的路径用作链接。
+fn file_paths(items: &[Value]) -> Vec<String> {
+    let mut remaining = 4096;
+    items
+        .iter()
+        .filter_map(|item| item["path"].as_str())
+        .filter(|path| !path.trim().is_empty())
+        .take(32)
+        .take_while(|path| {
+            if path.len() > remaining {
+                return false;
+            }
+            remaining -= path.len();
+            true
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn file_targets_retain_names_and_follow_changes() {
+        let mut t = Timeline::default();
+        t.item(&json!({"type":"fileChange","id":"a","changes":[{"path":"docs/a,b.md"},{"path":"test.cs"}]}),true,1);
+        t.item(&json!({"type":"commandExecution","id":"b","command":"cat README.md","commandActions":[{"type":"read","name":"README.md","path":"docs/README.md"}]}),true,2);
+        let rows = t.finish();
+        assert_eq!(rows[0].paths, ["docs/a,b.md", "test.cs"]);
+        assert_eq!(rows[1].paths, ["docs/README.md"]);
+    }
     #[test]
     fn pairs_overlapping_commands_and_excludes_private_content() {
         let mut t = Timeline::default();

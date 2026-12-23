@@ -1,6 +1,12 @@
 import { memo, useEffect, useState } from "react";
 import { tx } from "../../lib/i18n";
-import { activeStep, duration, groupSteps, type Step } from "../../lib/workbench/timeline";
+import {
+  activeStep,
+  duration,
+  groupSteps,
+  stepFiles,
+  type Step,
+} from "../../lib/workbench/timeline";
 import type { Turn } from "../../lib/workbench/threads";
 import { useActions } from "./Common";
 import { Icon, type SymbolName } from "./Icons";
@@ -95,6 +101,22 @@ const StepLine = memo(function StepLine({ step: s }: { step: Step }) {
       </button>
       {open && (
         <div className="tw-detail">
+          {stepFiles(s).map(({ path, line }, i) => (
+            <button
+              className="tw-step-file"
+              key={i}
+              title={path}
+              data-thread-path={path}
+              data-line={line}
+            >
+              <Icon name="file" size={14} />
+              <span>
+                {path}
+                {line && ":" + line}
+              </span>
+              <Icon name="open" size={13} />
+            </button>
+          ))}
           {detailTitle && (
             <div className="tw-command">
               <code>{s.title}</code>

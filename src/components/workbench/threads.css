@@ -613,8 +613,13 @@
 .tw-file + .tw-file {
   border-top: 1px solid var(--wb-line);
 }
-.tw .tw-file button {
-  width: 100%;
+.tw-file-row {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+.tw .tw-file-row > button:first-child {
+  flex: 1;
   padding: 8px 13px;
   color: var(--tw-sub);
 }
@@ -641,7 +646,8 @@
   min-width: 100%;
   white-space: pre;
 }
-.tw-patch i {
+.tw-patch i,
+.tw-patch .tw-open-line {
   color: var(--wb-muted);
   width: 50px;
   flex: none;
@@ -1262,5 +1268,194 @@
 
   .tw-request {
     max-height: 28vh;
+  }
+}
+
+.tw-body,
+.tw-conversation,
+.tw-doc {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.tw-conversation,
+.tw-doc {
+  flex-direction: column;
+}
+.tw-body[data-preview] .tw-wrap {
+  width: min(820px, calc(100% - 32px));
+}
+.tw .wb-chat-answer [data-thread-link],
+.tw .wb-chat-answer :not(pre) > code[data-thread-link] {
+  color: var(--wb-blue);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.tw .wb-chat-answer [data-thread-link]:hover {
+  text-decoration-color: currentColor;
+}
+.tw .wb-chat-answer [data-thread-link]:focus-visible {
+  outline: 2px solid var(--tw-accent);
+  border-radius: 3px;
+}
+.tw .tw-step-file {
+  display: flex;
+  max-width: 100%;
+  color: var(--wb-blue);
+  font-size: 13px;
+  margin-block: 3px;
+}
+.tw-step-file span,
+.tw-doc-title strong,
+.tw-doc-path span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw .tw-open-file {
+  color: var(--wb-muted);
+}
+.tw-patch .tw-open-line {
+  justify-content: flex-end;
+  color: var(--wb-blue);
+  padding-block: 0;
+  min-height: 0;
+  border-radius: 0;
+}
+.tw .tw-open-line:hover {
+  text-decoration: underline;
+}
+.tw-doc {
+  flex: 0 0 clamp(360px, 36vw, 740px);
+  background: var(--wb-canvas);
+  border-left: 1px solid var(--tw-edge);
+  font-size: 13px;
+}
+.tw-doc-title,
+.tw-doc-tools,
+.tw-doc-path,
+.tw-doc-modes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--wb-muted);
+  flex: none;
+}
+.tw-doc-title,
+.tw-doc-tools {
+  padding: 5px 12px;
+}
+.tw-doc-title {
+  padding-left: 18px;
+  padding-top: 10px;
+}
+.tw-doc-title strong {
+  flex: 1;
+  color: var(--ui-text);
+  font-size: 14px;
+  font-weight: 550;
+  margin-left: 4px;
+}
+.tw-doc-tools {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wb-line);
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.tw-doc-modes {
+  border-radius: 8px;
+  background: var(--tw-hover);
+  padding: 2px;
+  gap: 0;
+}
+.tw .tw-doc-modes button {
+  min-height: 25px;
+  padding: 3px 9px;
+}
+.tw-doc-modes button[aria-pressed="true"] {
+  background: var(--tw-active);
+  color: var(--ui-text);
+}
+.tw .tw-doc-edit {
+  margin-left: auto;
+  color: var(--tw-sub);
+  white-space: nowrap;
+}
+.tw-doc-message {
+  color: var(--wb-red);
+  padding: 12px 18px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 25%;
+  overflow: auto;
+}
+.tw-doc-body {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  padding: 18px 22px 30px;
+  font-size: 14px;
+  line-height: 1.75;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.tw-doc-body:focus-visible {
+  outline: 1px solid var(--tw-edge);
+  outline-offset: -1px;
+}
+.tw-doc-body img {
+  max-width: 100%;
+  height: auto;
+}
+.tw .tw-doc-body .wb-chat-answer h1 {
+  font-size: 22px;
+  font-weight: 600;
+}
+.tw .tw-doc-body .wb-chat-answer h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tw .tw-doc-body .wb-chat-answer > :first-child {
+  margin-top: 0;
+}
+.tw-doc-body .wb-chat-answer :is(ol, ul) {
+  padding-left: 1.6em;
+}
+.tw-source {
+  margin: 0;
+  font: 13px/1.7 var(--wb-mono);
+  white-space: pre;
+  tab-size: 4;
+}
+.tw-source mark {
+  background: color-mix(in srgb, var(--wb-blue) 25%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+.tw-doc-path {
+  padding: 7px 17px;
+  gap: 7px;
+  border-top: 1px solid var(--wb-line);
+  font-size: 12px;
+  user-select: text;
+}
+@media (max-width: 1350px) {
+  .tw-body[data-preview] .tw-access span,
+  .tw-body[data-preview] .tw-bar .tw-model small {
+    display: none;
+  }
+}
+@media (max-width: 1099px) {
+  .tw-doc {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 540px);
+    z-index: 2;
+    box-shadow: -6px 4px 20px #0002;
   }
 }

@@ -587,6 +587,7 @@ fn main() {
             files::file_open_dropped,
             files::file_import_dropped,
             files::file_reveal,
+            files::file_open_document,
             files::file_save_copy,
             files::file_read,
             files::file_save,

@@ -658,13 +658,14 @@ def run(args):
             launch_desktop()
             if args.suite == "threads_controls":
                 turns = [row.split() for row in (folder / "turns.log").read_text().splitlines()]
-                assert [name for name, _ in turns] == ["review", "interrupt", "continue", "recover"]
-                assert len({pid for _, pid in turns}) == 1
+                assert [name for name, _ in turns] == ["review", "interrupt", "continue", "recover", "writer"]
+                assert len({pid for _, pid in turns[:4]}) == 1
+                assert len((folder / "resume.log").read_text().splitlines()) == 4
                 assert (folder / "interrupted").read_text() == "interrupt"
                 index, = folder.glob("data/**/threads/projects/*.json")
                 book = json.loads(index.read_text())
                 thread, = book["threads"]
-                assert book["version"] == 2 and len(thread["turns"]) == 4
+                assert book["version"] == 2 and len(thread["turns"]) == 6
                 pages = []
                 for entry in thread["turns"]:
                     assert entry["archived"] and not entry["answer"]
@@ -674,7 +675,10 @@ def run(args):
                     pages.append(page)
                 assert pages[0]["additions"] == ["include tests"]
                 assert pages[1]["status"] == "stopped"
-                assert [page["answer"] for page in pages] == ["STEERED", "", "RESUMED", "RESTORED"]
+                assert pages[4]["status"] == "failed" and not pages[5]["localContext"]
+                assert [page["answer"] for page in pages] == [
+                    "STEERED", "", "RESUMED", "RESTORED", "", "[WRITER_READY](./server.js#L1)"
+                ]
             if args.suite == "relaunch":
                 starts = folder / "agent-starts.log"
                 pid = int(starts.read_text().strip())

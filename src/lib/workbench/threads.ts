@@ -27,6 +27,7 @@ export type Signal =
   | Approval
   | { kind: "live"; model: string; reused: boolean }
   | { kind: "resolved"; token: number }
+  | { kind: "writerWait" }
   | { kind: "recovering" };
 type Control =
   | { kind: "steer"; text: string }
@@ -36,6 +37,7 @@ export type Turn = {
   archived?: boolean;
   live?: boolean;
   recovering?: boolean;
+  writerWait?: boolean;
   model?: string;
   prompts?: Approval[];
   additions?: string[];
@@ -87,6 +89,7 @@ export type ThreadJob = {
   resume?: string;
 };
 export type Reply = Outcome & {
+  resumeError?: "busy" | "interrupted";
   steps?: Step[];
   resumable: boolean;
   branch: string | null;
@@ -832,7 +835,8 @@ export class ThreadStore {
       if (signal) {
         const current = this.thread(id)?.turns.at(-1);
         if (signal.kind === "live")
-          this.turn(id, run, { live: true, model: clean(signal.model) }, true);
+          this.turn(id, run, { live: true, writerWait: false, model: clean(signal.model) }, true);
+        else if (signal.kind === "writerWait") this.turn(id, run, { writerWait: true }, true);
         else if (signal.kind === "recovering")
           this.turn(id, run, { live: false, recovering: true, prompts: [] }, true);
         else {
@@ -897,6 +901,10 @@ export class ThreadStore {
         out = await this.io.run(job, report);
         out = { ...out, stdout: clean(out.stdout), stderr: clean(out.stderr) };
         if (out.cancelled) status = "stopped";
+        else if (out.resumeError === "interrupted")
+          throw Error(tx("恢复 Codex 会话时连接中断。本轮未发送，请重新发送。"));
+        else if (out.resumeError === "busy")
+          throw Error(tx("Codex 会话仍被占用。本轮未发送，请在其他窗口结束操作后重试。"));
         else if (!out.success || !out.stdout.trim()) throw new AgentFailure("develop", out);
         else status = "complete";
       }
@@ -945,7 +953,9 @@ export class ThreadStore {
       files,
       partial: out?.changes.partial || files.length !== (out?.changes.files.length ?? 0),
     };
-    const resume = out?.resumable ? run : !startedAt ? thread.resume : undefined;
+    const lockDenied =
+      !out && error === tx("该目录已有会话正在写入，请稍后重试或选择其他工作目录。");
+    const resume = out?.resumable ? run : !startedAt || lockDenied ? thread.resume : undefined;
     if (status !== "complete" && item.attachments.length) this.retries.set(run, item);
     const proceed = status === "complete" && t.turns.at(-1)?.status !== "stopping";
     this.replace(id, {
