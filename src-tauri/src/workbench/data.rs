@@ -67,6 +67,15 @@ fn store_with(
     {
         return Err("工作台数据无效或超过 12 MiB，未写入。".into());
     }
+    replace_with(path, data, revision, before_replace)
+}
+
+fn replace_with(
+    path: &Path,
+    data: &str,
+    revision: &str,
+    before_replace: impl FnOnce(Option<&str>, &str) -> Result<()>,
+) -> Result<String> {
     let _guard = WRITE.lock().map_err(|e| e.to_string())?;
     let current = load(path)?;
     if current.revision != revision {
@@ -83,6 +92,48 @@ fn store_with(
     before_replace(current.data.as_deref(), data)?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(fingerprint(data.as_bytes()))
+}
+
+#[tauri::command]
+pub async fn workbench_threads_read(app: tauri::AppHandle, directory: String) -> Result<Book> {
+    background(move || load(&path_for(&storage(&app)?.join("threads"), &directory)?)).await
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_threads_save(
+    app: tauri::AppHandle,
+    jobs: tauri::State<'_, super::jobs::Jobs>,
+    directory: String,
+    revision: String,
+    data: String,
+) -> Result<String> {
+    let jobs = jobs.inner().clone();
+    background(move || {
+        if data.len() > LIMIT
+            || !serde_json::from_str::<serde_json::Value>(&data)
+                .is_ok_and(|v| v["version"] == 1 && v["threads"].is_array())
+        {
+            return Err("工作台数据无效或超过 12 MiB，未写入。".into());
+        }
+        let folder = storage(&app)?.join("threads");
+        let mut removed = Vec::new();
+        let result = replace_with(
+            &path_for(&folder, &directory)?,
+            &data,
+            &revision,
+            |previous, next| {
+                if let Some(previous) = previous {
+                    removed = super::runtime::lock_removed(&folder, &jobs, previous, next)?;
+                }
+                Ok(())
+            },
+        )?;
+        for record in removed {
+            record.forget();
+        }
+        Ok(result)
+    })
+    .await
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 import {
+  Activity,
   Fragment,
   lazy,
   Suspense,
@@ -51,6 +52,7 @@ import { Icon, pageName } from "./Icons";
 import logo from "../../../site/icon.svg?url";
 
 const Desk = lazy(() => import("./Desk"));
+const ThreadWorkbench = lazy(() => import("./ThreadWorkbench"));
 const Editors = lazy(() => import("./Editors"));
 
 export function DualWorkbench({ host, children }: { host: Host; children: ReactNode }) {
@@ -73,6 +75,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
   }, [host.gitRevision, host.active, store]);
   const resources = useMemo(() => new Map<ResourceKey, Resource>(), [store]);
   const [page, setPage] = useState<AiPage>("tasks");
+  const [threads, setThreads] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [recent, setRecent] = useState<Page[]>([]);
   const [selections, setSelections] = useState<Map<ProjectStore, string | null>>(() => new Map());
@@ -84,13 +87,14 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
   const agent = host.agents.find((a) => a.id === agentId)?.id ?? host.agent;
   const { active, setActive } = host;
   const visited = useRef(false);
-  if (active) visited.current = true;
+  if (active && !threads) visited.current = true;
   const selected = selections.get(store) ?? null;
   const select = (id: string | null) => setSelections((old) => new Map(old).set(store, id));
   const current = active ? page : host.current;
   useEffect(() => {
+    if (active && threads) return;
     setRecent((prev) => [current, ...prev.filter((id) => id !== current)].slice(0, 20));
-  }, [current]);
+  }, [current, active, threads]);
   useEffect(() => {
     setEditor(null);
   }, [store]);
@@ -105,9 +109,15 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
     setEditor(null);
     setActive(false);
   }
+  function enterThreads() {
+    setEditor(null);
+    setThreads(true);
+    setActive(true);
+  }
   function go(next: Page, id?: string | null) {
     setEditor(null);
     if (isAi(next)) {
+      setThreads(false);
       if (id !== undefined) select(id);
       setPage(next);
       setActive(true);
@@ -217,7 +227,9 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
         e.stopImmediatePropagation();
         e.preventDefault();
         if (active) back();
-        else go(page);
+        else enterThreads();
+      } else if (active && threads) {
+        return;
       } else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyK") {
         e.stopImmediatePropagation();
         e.preventDefault();
@@ -250,9 +262,10 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
           className="dual-workbench"
           lang={language}
           data-ai={active || undefined}
+          data-threads={(active && threads) || undefined}
           data-os={host.mac ? "macos" : host.windows ? "windows" : undefined}
         >
-          <TopBar />
+          <TopBar enterThreads={enterThreads} />
           <div className="wb-viewport">
             <div
               className="wb-develop"
@@ -265,9 +278,14 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
               {children}
             </div>
             <div className="wb-ai" hidden={!active} ref={work} tabIndex={-1}>
-              {active && <AiSidebar />}
+              {active && !threads && <AiSidebar />}
               <Suspense fallback={<Loading />}>
-                {visited.current && <AiContent key={store.directory} />}
+                {visited.current && (
+                  <Activity mode={active && threads ? "hidden" : "visible"}>
+                    <AiContent key={store.directory} />
+                  </Activity>
+                )}
+                {active && threads && <ThreadWorkbench />}
               </Suspense>
             </div>
           </div>
@@ -325,8 +343,8 @@ function AiContent() {
   );
 }
 
-function TopBar() {
-  const { host, go, back, guide, page, edit } = useDesk();
+function TopBar({ enterThreads }: { enterThreads: () => void }) {
+  const { host, go, back, guide, edit } = useDesk();
   const { tasks, memories, calls } = useBook();
   const running = tasks.filter(isBusy).length;
   const shortcut = host.mac ? "⌥ A" : "Alt+A";
@@ -371,7 +389,7 @@ function TopBar() {
           aria-label={aiLabel}
           title={`${aiLabel} (${shortcut})`}
           data-running={running || undefined}
-          onClick={() => go(page)}
+          onClick={enterThreads}
         >
           <Icon name="sparkle" />
         </button>

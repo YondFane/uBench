@@ -2,6 +2,9 @@ import { tx } from "../../lib/i18n";
 import type { Page } from "../../lib/workbench/types";
 
 const icons = {
+  panelLeft: "M3 4h18v16H3zM10 4v16",
+  more: "M5 12h.1m6.9 0h.1m6.9 0h.1M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 1 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 1 0 0-2",
+  fork: "M6 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4m12 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4M6 8v2q0 3 3 3h6q3 0 3-3V8m-6 5v4m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4",
   cpu: "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
   ram: "M2 6h20v11h-9v-2h-2v2H2z M6 10v2m4-2v2m4-2v2m4-2v2 M5 17v2m3-2v2m8-2v2m3-2v2",
   disk: "M2 13l4-9h12l4 9v6H2z M2 13h20M6 16h.1m3.9 0h.1",

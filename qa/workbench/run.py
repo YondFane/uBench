@@ -626,7 +626,10 @@ def run(args):
             database(folder, settings),
             redis_db(folder, settings),
             ssh_server(folder, settings),
-            local_codex(folder, environment, args.suite == "codex"),
+            local_codex(
+                folder, environment, args.suite in ("codex", "threads_codex"),
+                expected=2 if args.suite == "threads_codex" else 5,
+            ),
             local_opencode(folder, environment, args.suite == "opencode"),
         ):
 

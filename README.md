@@ -96,17 +96,15 @@ beside **Databases** to add a connection.
 
 ### Work with AI
 
-In a local project, open **Agent chats** to ask a question. Attach a selection, preview the message
-and send it to an enabled Agent. Turn a reply into a task or project memory. **New interactive
-session** opens the CLI directly.
+Open the **AI workbench** from the sparkle in the top bar. Choose a conversation on the left
+or start one with Ctrl+N or Command+N. Check the working directory, attach a file with `@` and
+press Enter. Continue in the same conversation, queue follow-ups or inspect a file diff below
+the reply. The agent works in the selected directory. No separate acceptance or merge step is
+required.
 
-Start with a file selection, Git change, terminal output or failed API request. Review the context
-before sending it to a local Agent CLI. Plan tasks, run up to four in separate Git Worktrees, check
-results and review changes before merging into your local branch.
-
-Use project memory and MCP tools to control shared context. Trace requests across logs, replay
-checks and inspect release requirements. Check any prompt for sensitive data. CLI tools use your
-local permissions. Publishing to GitHub requires separate confirmation.
+Development keeps its Agent chats and separate task tools under **All features**. Use those tools
+for isolated task Worktrees, checks, project memory, MCP tools and release preparation. Review
+sensitive content before sending. CLIs use your local permissions.
 
 [Workbenches, safeguards and limits](docs/features.md#development-and-ai-workbenches)
 

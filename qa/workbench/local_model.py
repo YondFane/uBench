@@ -22,7 +22,7 @@ class Plan(BaseHTTPRequestHandler):
             return
         self.server.requests += 1
         text = "QA_RESULT · one local response" if "QA_PLAN" in content else "QA_PLAN · 步骤一"
-        if self.server.requests == 5:
+        if self.server.requests == self.server.expected:
             # Only a resumed thread has a prior assistant turn, even when the prompt quotes the summary.
             # 即使提示词引用了摘要，也只有恢复原会话才会包含上一轮助手消息。
             resumed = any(
@@ -92,7 +92,7 @@ def install_wrapper(folder, env, client):
 
 
 @contextmanager
-def local_codex(folder, env, enabled):
+def local_codex(folder, env, enabled, expected=5):
     if not enabled:
         yield
         return
@@ -102,6 +102,7 @@ def local_codex(folder, env, enabled):
     env["CODEX_HOME"] = str(config)
     with HTTPServer(("127.0.0.1", 0), Plan) as server:
         server.requests = 0
+        server.expected = expected
         (config / "config.toml").write_text(f"""
 model_provider = "workbench_qa"
 model = "gpt-5"
@@ -122,7 +123,7 @@ enabled = false
             yield
         finally:
             server.shutdown()
-        assert server.requests == 5
+        assert server.requests == expected
 
 
 class Completions(BaseHTTPRequestHandler):

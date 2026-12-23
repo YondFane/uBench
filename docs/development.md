@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # uBench development guide
@@ -252,6 +252,7 @@ sources.
 
 ```sh
 python3 qa/workbench/run.py navigation --build
+python3 qa/workbench/run.py threads --titlebar macos
 python3 qa/workbench/run.py routes
 python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
 python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
@@ -264,6 +265,9 @@ Each run creates generated Git repositories, a separate user profile and a virtu
 `trace.jsonl` and the PNG files in the printed `OUTPUT` directory. The desktop executable and
 outputs in `.qa-workbench.local/` can be removed when the tests are complete.
 
+- Use `threads` for attachments, inline diffs, follow-ups, cancellation and history. Set
+  `UBENCH_QA_CODEX` to an installed Codex executable and run `threads_codex` to verify native
+  resume with a local model simulator, project isolation and branching from a reply.
 - Use `routes` to open each of the 28 guide entries. The `titlebar` scenario with
   `--titlebar windows` or `--titlebar macos` checks spacing and button hit targets using Linux
   WebKit. It only simulates window decorations.

@@ -16,6 +16,7 @@ pub(crate) mod rewrite;
 pub(crate) mod selection;
 pub(crate) mod source;
 mod status;
+pub(crate) mod turn;
 use status::{status, working_changes, StatusScope};
 
 pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
@@ -486,7 +487,7 @@ pub struct Commit {
     #[serde(skip_serializing_if = "Option::is_none")]
     in_current_branch: Option<bool>,
 }
-fn current_branch(directory: &str) -> Result<Option<String>, String> {
+pub(crate) fn current_branch(directory: &str) -> Result<Option<String>, String> {
     let path = Path::new(directory);
     if !path.is_dir() {
         return Err("项目目录不存在。".into());

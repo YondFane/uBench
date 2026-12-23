@@ -78,8 +78,8 @@ async function shot(name) {
   await record({ name, overflow }, name);
 }
 async function ai(id) {
-  if (!visible(".wb-ai").length) await click(".wb-switch button:nth-child(2)");
-  await click('.wb-nav button[data-page="' + id + '"]');
+  if (!visible(".wb-ai").length) await guide(id);
+  else await click('.wb-nav button[data-page="' + id + '"]');
   await wait(".wb-page-" + id + " .wb-head");
   await pause(200);
 }
@@ -133,6 +133,8 @@ async function main(options) {
     await pause(1100);
     await record({ startup: document.body.innerText.slice(0, 440), w: innerWidth, h: innerHeight });
     const scenarios = {
+      threads_codex: threadCodex,
+      threads,
       replay,
       fresh,
       navigation,
@@ -2390,7 +2392,10 @@ async function editor() {
   });
   await pause(180);
   check(key(area, "KeyA", { altKey: true }), "Alt+A not handled");
-  await wait(".wb-ai");
+  await wait(".tw-box textarea");
+  check(key(document.body, "KeyA", { altKey: true }), "Could not return to editor");
+  await wait(".file-editor .cm-content");
+  await ai("tasks");
   check(key(document.body, "ArrowRight"), "Cannot navigate with arrows");
   await wait(".wb-page-parallel");
   check(key(document.body, "ArrowLeft"), "Cannot go back");
@@ -3082,7 +3087,7 @@ async function empty() {
   await click(".wb-switch button:nth-child(2)");
   await wait(".wb-ai .wb-empty");
   await shot("121-start");
-  await click(".wb-return");
+  await press("返回开发工作台", ".tw-empty");
   await guide("terminal");
   await wait(".local-session .terminal-status.running");
   await press("AI 排障", ".local-session");
@@ -3366,4 +3371,152 @@ async function signatures(options) {
   await press("本地检查", ".wb-page-delivery .wb-head");
   await wait(() => !visible(".wb-assets .wb-scroll button").length);
   await shot("98-verification-reset");
+}
+
+async function threadCodex(options) {
+  await click(".wb-switch button:nth-child(2)");
+  const editor = ".tw-box textarea";
+  await input(editor, "QA_LOOPBACK QA_PLAN");
+  await click(".tw-send");
+  await wait(".tw-turn .wb-chat-answer", (e) => e.textContent.includes("QA_RESULT"), 30000);
+  const select = async (index) => {
+    await click(".tw aside .tw-project");
+    await click(
+      await wait(
+        ".wb-project-list .wb-selection button",
+        (e) => e.title === options.projects[index],
+      ),
+    );
+    await wait(".tw-where", (e) => e.title === options.projects[index]);
+  };
+  await input(editor, "continue from the original conversation");
+  await select(1);
+  check(!visible(".tw-turn,.tw-thread").length, "Cross-project transcript");
+  await input(editor, "second project draft");
+  await select(0);
+  check(
+    (await wait(editor)).value === "continue from the original conversation",
+    "Lost project draft",
+  );
+  await click(".tw-send");
+  await wait(
+    ".tw-turn .wb-chat-answer",
+    (e) => e.textContent.includes("QA_SESSION_RESTORED"),
+    30000,
+  );
+  await click(".tw-reply-actions button:last-child");
+  check(
+    visible(".tw-turn").length === 1 && visible(".tw-thread").length === 2,
+    "Fork included later messages",
+  );
+  await select(1);
+  check((await wait(editor)).value === "second project draft", "Wrong project draft");
+  await shot("07-project-switch");
+}
+
+async function threads(options) {
+  await guide("api");
+  await input(".api-target input", options.url);
+  const toggle = ".wb-switch button:nth-child(2)";
+  await click(toggle);
+  const editor = ".tw-box textarea";
+  await wait(editor);
+  const small = innerWidth <= 880;
+  const side = async () => {
+    if (small && !visible(".tw aside").length) await click(".tw-mini .tw-fold");
+  };
+  const menu = ".tw main>header button[aria-pressed]+button";
+  const message = async (text) => {
+    await input(editor, text);
+    const field = await wait(editor);
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+        code: "Enter",
+      }),
+    );
+  };
+  check(!visible(".wb-nav,.wb-foot,.wb-top,.wb-compose").length, "Unexpected task controls");
+  check(visible(".tw-bar .wb-agent")[0].textContent.includes("Codex"), "Missing default agent");
+  await shot("01-new");
+  await click(".tw-access");
+  await press("只读", ".tw-compose-pop");
+  check((await wait(".tw-access")).textContent.includes(tx("只读")), "Did not switch to read-only");
+  await click(".tw-access");
+  await press("目录写入", ".tw-compose-pop");
+  await click(".tw-model");
+  await wait(".wb-codex-options");
+  await press("取消");
+  const modifier = options.titlebar === "macos" ? { metaKey: true } : { ctrlKey: true };
+  check(!key(await wait(editor), "Enter", { shiftKey: true }), "Shift+Enter sent a message");
+  await input(editor, "@");
+  await input(".tw-compose-pop input", "server.js");
+  await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes("server.js")));
+  await wait(".tw-attachments");
+  const en = options.language === "en";
+  const label = en ? "Server port" : "调整服务端口";
+  const queued = en ? "Check deployment settings" : "再看一下部署环境的配置。";
+  await message(
+    en ? "Configure the server port" : "让服务支持通过环境变量配置端口，保留原来的默认值。",
+  );
+  await wait(".tw-files");
+  await click(".tw-files");
+  check(visible(".tw-file").length === 2, "Missing changes");
+  await click(await wait(".tw-file button", (e) => e.textContent.includes("server.js")));
+  await wait(".tw-patch .added", (e) => e.textContent.includes("process.env.PORT"));
+  await shot("02-changes");
+  await click(".tw-files");
+  await message(en ? "How do I start it on port 8080?" : "怎么临时用 8080 端口启动？");
+  await wait(".tw-turn .wb-chat-answer", (e) => e.textContent.includes("8080"));
+  await shot("03-chat");
+  await click(".tw main>header button[aria-pressed]");
+  await wait(".tw-output");
+  check(!document.body.textContent.includes("QA_PRIVATE_COMMAND"), "Leaked tool payload");
+  await shot("04-output");
+  check(key(await wait(editor), "Escape"), "Could not close terminal with Escape");
+  await wait(() => !visible(".tw-output").length);
+  await click(".tw-bar button:nth-of-type(2)");
+  await click(await wait(".tw-compose-pop button", (e) => e.textContent.includes("Claude")));
+  await press("取消");
+  check(visible(".tw-turn").length === 2, "Lost the original conversation");
+  await click(menu);
+  await press("重命名", ".tw-pop");
+  await input("#tw-record input", label);
+  await press("保存");
+  await wait(".tw main>header strong", (e) => e.textContent === label);
+  check(key(await wait(editor), "KeyN", modifier), "New conversation shortcut not handled");
+  await wait(".tw-welcome");
+  await message(en ? "Inspect the configuration" : "检查配置文件，看看还有哪些参数可以提取出来。");
+  await wait(".tw-stop");
+  await message(queued);
+  await wait(".tw-queue");
+  await shot("05-running");
+  await click(".tw-stop");
+  await wait(editor, (e) => e.value === queued);
+  check(key(await wait(editor), "KeyK", modifier), "Search shortcut not handled");
+  await input(".tw-search input", "8080");
+  check(visible(".tw-thread").length === 1, "Search included unrelated messages");
+  await click(".tw-thread");
+  await click(menu);
+  await press("移到已完成", ".tw-pop");
+  await side();
+  await click(".tw-archive");
+  await shot("06-done");
+  await click(await wait(".tw-thread", (e) => e.textContent.includes(label)));
+  await click(menu);
+  await press("移回会话列表", ".tw-pop");
+  await click(menu);
+  await press("删除会话", ".tw-pop");
+  await press("删除");
+  await wait(async () => {
+    const data = (await invoke("workbench_threads_read", { directory: options.projects[0] })).data;
+    return data && !data.includes(label);
+  });
+  const file = await invoke("file_read", { directory: options.projects[0], path: "server.js" });
+  check(file.text.includes("process.env.PORT"), "Deleting a conversation changed project files");
+  await side();
+  await click(".tw-back");
+  check((await wait(".api-target input")).value === options.url, "Development state lost");
 }

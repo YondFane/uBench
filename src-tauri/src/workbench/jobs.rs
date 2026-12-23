@@ -330,7 +330,7 @@ fn agent_command(
     config: &Path,
     agent: &str,
     prompt: &str,
-    reading: bool,
+    flags: &[&str],
     options: Option<&codex::Options>,
     json: bool,
     resume: Option<&str>,
@@ -340,7 +340,7 @@ fn agent_command(
     }
     let (exe, mut args) =
         utermd_local::agents::resolve(config, agent).map_err(|e| e.to_string())?;
-    args.extend(agent_args(agent, reading).iter().map(|s| s.to_string()));
+    args.extend(flags.iter().map(|s| s.to_string()));
     if agent == "codex" {
         if let Some(options) = options {
             codex::configure(&mut args, options)?;
@@ -712,7 +712,7 @@ fn run(
                     config,
                     agent,
                     prompt,
-                    false,
+                    agent_args(agent, false),
                     codex.as_ref(),
                     mode != Mode::Plain,
                     thread.as_deref(),
@@ -733,7 +733,7 @@ fn run(
                     config,
                     agent,
                     prompt,
-                    true,
+                    agent_args(agent, true),
                     codex.as_ref(),
                     mode != Mode::Plain,
                     None,
@@ -755,6 +755,169 @@ fn run(
         record.finished()?;
     }
     result
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ThreadRequest {
+    id: String,
+    thread: String,
+    directory: String,
+    branch: Option<String>,
+    resume: Option<String>,
+    agent: String,
+    prompt: String,
+    read_only: bool,
+    codex: Option<codex::Options>,
+    model: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ThreadResult {
+    #[serde(flatten)]
+    result: Outcome,
+    branch: Option<String>,
+    resumable: bool,
+    changes: crate::git::turn::Changes,
+}
+
+fn writer_lock(folder: &Path, cwd: &Path) -> Result<std::fs::File> {
+    use sha2::{Digest, Sha256};
+    let mut key = cwd.to_str().ok_or("无效的工作区路径。")?.to_string();
+    if cfg!(windows) {
+        key.make_ascii_lowercase()
+    }
+    let path = folder.join("writers");
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.join(format!("{:x}.lock", Sha256::digest(key.as_bytes()))))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock()
+        .map_err(|_| "该目录已有会话正在写入，请稍后重试或选择其他工作目录。".to_owned())?;
+    Ok(lock)
+}
+
+fn thread_run(
+    config: &Path,
+    folder: &Path,
+    job: ThreadRequest,
+    ticket: &Ticket,
+    report: impl FnMut(Frame),
+) -> Result<ThreadResult> {
+    let cwd = project(&job.directory)?;
+    let _lock = (!job.read_only)
+        .then(|| writer_lock(folder, &cwd))
+        .transpose()?;
+    let dir = cwd.to_str().ok_or("无效的工作区路径。")?;
+    let branch = crate::git::current_branch(dir)?;
+    if job.branch.is_some() && job.branch != branch {
+        return Err("工作目录的分支已改变，请在当前分支新建会话。".into());
+    }
+    if job.read_only && !matches!(job.agent.as_str(), "codex" | "claude") {
+        return Err("此 Agent 不支持只读模式。".into());
+    }
+    let mut record = Run::begin(folder, &job.thread, &job.id)?;
+    let codex = job.agent == "codex";
+    if !codex && job.resume.is_some() {
+        return Err("原会话不可用，请取消恢复选项后新建会话。".into());
+    }
+    let thread = record.developer(&cwd, job.resume.as_deref())?;
+    let mut command = agent_command(
+        config,
+        &job.agent,
+        &job.prompt,
+        match (job.agent.as_str(), job.read_only) {
+            ("codex", false) if branch.is_none() => &[
+                "exec",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "workspace-write",
+            ],
+            ("claude", true) => &[
+                "--print",
+                "--output-format",
+                "text",
+                "--tools",
+                "Read,Grep,Glob",
+            ],
+            _ => agent_args(&job.agent, job.read_only),
+        },
+        job.codex.as_ref(),
+        codex,
+        thread.as_deref(),
+    )?;
+    if let Some(name) = job.model.filter(|s| !s.is_empty()) {
+        if !matches!(job.agent.as_str(), "claude" | "opencode" | "gemini" | "pi")
+            || !codex::valid_model(&name)
+        {
+            return Err("请检查模型名称。".into());
+        }
+        command.arg("--model").arg(name);
+    }
+    let track = !job.read_only && branch.is_some();
+    let base = if track {
+        crate::git::turn::Baseline::capture(dir)
+    } else {
+        None
+    };
+    let result = execute_tracked(
+        ticket,
+        command.current_dir(&cwd),
+        job.prompt.into_bytes(),
+        Duration::from_secs(7200),
+        Some((
+            &mut record,
+            if codex {
+                Mode::Development
+            } else {
+                Mode::Plain
+            },
+        )),
+        report,
+    );
+    ticket.worker.stop();
+    record.finished()?;
+    let result = result?;
+    let resumable = codex && record.resumable() && result.success;
+    let changes = base.and_then(|b| b.finish(dir)).unwrap_or_else(|| {
+        let mut empty = crate::git::turn::Changes::default();
+        empty.partial = track;
+        empty
+    });
+    Ok(ThreadResult {
+        result,
+        branch,
+        resumable,
+        changes,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_thread_run(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Jobs>,
+    job: ThreadRequest,
+    output: Channel<Frame>,
+) -> Result<ThreadResult> {
+    id(&job.thread)?;
+    let ticket = state.reserve(&job.id, Some(&job.thread))?;
+    let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    background(move || {
+        thread_run(
+            &config,
+            &storage(&app)?.join("threads"),
+            job,
+            &ticket,
+            |frame| {
+                let _ = output.send(frame);
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -827,6 +990,68 @@ mod tests {
     use super::*;
     fn unique() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn thread_writers_lock_only_their_directory_and_release_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let lock = writer_lock(root, root).unwrap();
+        assert!(writer_lock(root, root).is_err());
+        assert!(writer_lock(root, &root.join("other")).is_ok());
+        drop(lock);
+        assert!(writer_lock(root, root).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn thread_writes_in_place_and_refuses_a_changed_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("project with spaces");
+        std::fs::create_dir(&path).unwrap();
+        let directory = path.to_str().unwrap();
+        crate::git::run(directory, &["init", "-b", "release"]).unwrap();
+        let agent = utermd_local::resolve_program("tee").unwrap();
+        let json = serde_json::json!([{"name":"QA","id":"writer","program":agent,"arguments":["answer.txt"]}]);
+        std::fs::write(root.join("agents.json"), serde_json::to_vec(&json).unwrap()).unwrap();
+        let jobs = Jobs::default();
+        let folder = root.join("threads");
+        let thread = unique();
+        let send = |branch: &str, prompt: &str| {
+            let job = ThreadRequest {
+                id: unique(),
+                thread: thread.clone(),
+                directory: directory.into(),
+                branch: Some(branch.into()),
+                resume: None,
+                agent: "writer".into(),
+                prompt: prompt.into(),
+                read_only: false,
+                codex: None,
+                model: None,
+            };
+            let ticket = jobs.reserve(&job.id, Some(&thread)).unwrap();
+            thread_run(root, &folder, job, &ticket, |_| {})
+        };
+        let answer = send("release", "hello\n").unwrap();
+        assert!(answer.result.success);
+        assert_eq!(
+            serde_json::to_value(answer.changes).unwrap()["files"][0]["path"],
+            "answer.txt"
+        );
+        assert!(send("main", "wrong").is_err());
+        assert_eq!(
+            std::fs::read_to_string(path.join("answer.txt")).unwrap(),
+            "hello\n"
+        );
+        assert_eq!(
+            crate::git::current_branch(directory).unwrap().as_deref(),
+            Some("release")
+        );
+        assert!(crate::git::run(directory, &["rev-parse", "--verify", "HEAD"]).is_err());
+        assert!(crate::git::run(directory, &["ls-files"])
+            .unwrap()
+            .is_empty());
     }
     #[test]
     fn task_activity_tracks_checkout_and_temporary_runs_until_release() {

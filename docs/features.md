@@ -53,9 +53,8 @@ AI pages. In Development, the project list shows projects, worktrees and session
 databases, Redis, notes, global settings and Agent management from the left rail or **All
 features**. Use the right rail for files, search and source control.
 
-In the top bar, select the terminal icon for Development or the sparkle for AI. The active icon
-turns blue for Development or purple for AI. Hover over either icon to see its name and the
-shortcut. A purple dot on the sparkle indicates running tasks. Hover over it to see the count.
+Click the sparkle in the top bar to open project conversations. A purple dot on the sparkle
+indicates running tasks from the task center. Hover over the icon to see the count.
 
 In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
@@ -63,8 +62,7 @@ branches** again to close the history panel.
 
 Use the lower part of the right rail to assign a task, diagnose an issue, review changes, run checks
 or open the release center. The bottom bar displays nonzero running and pending AI task counts.
-Click them to open the task center or notifications. In AI mode, use the bottom bar to return to the
-previous development page.
+Click them to open the task center or notifications. Task tools keep their own records.
 
 | Action                                     | Windows        | macOS          |
 | ------------------------------------------ | -------------- | -------------- |
@@ -73,14 +71,52 @@ previous development page.
 | Change pages with the footer pager focused | Left and Right | Left and Right |
 | Close a dismissible dialog                 | Esc            | Esc            |
 
-Both modes use the same project, Git working directory and branch. Switching keeps development
+Both workbenches share the selected project. Switching keeps development
 pages, editor drafts, terminals and API requests open. Select **Back to development** to return.
 Arrow keys still work inside inputs, terminals and editors. Custom development shortcuts take
 precedence.
 
+### Use project conversations in the AI workbench
+
+1. Select a project in the upper left. The sidebar lists its conversations by recent activity.
+   Use Ctrl+K on Windows or Command+K on macOS to search titles, messages and branches.
+   Use the list settings to show or hide agent icons, branch names and times.
+2. Choose **New session** or press Ctrl+N or Command+N. Check the directory under the input.
+   New conversations default to the current directory. You can choose an existing Worktree
+   before sending. Each conversation stays in its original directory. If its branch changes,
+   start a conversation on the new branch.
+3. Pick an enabled CLI. Choose a model or access level where supported. Codex defaults to
+   workspace write. Codex and Claude also offer read-only modes. Only use trusted CLIs and
+   review their local permissions. Type `@` or click **+** to attach a text file, selection or
+   terminal output. Click the attachment to inspect it before sending.
+4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
+   more messages. Edit or remove them before they run. Stop ends the current turn and returns
+   pending text to the draft. Writes in one directory run in order in this window. Use separate
+   Worktrees for concurrent edits.
+5. Expand activity or the list of changed files below a reply. Select a file to view its diff
+   inline. The terminal button shows activity and available diagnostics by turn. Ask directly
+   for tests or Git operations when needed. uBench adds no automatic checks, commits or merges.
+6. Copy a reply or start another conversation from it in the same directory. Right-click a
+   conversation to rename it, move it to **Done** or restore it. Sending again restores it too.
+   Stop active work before deleting its history. Deletion keeps files, branches and CLI-owned data.
+
+**History and limits**
+
+- Conversations, text drafts, output and diff excerpts are stored locally per project directory,
+  up to 12 MiB. Review sensitive content before sending. Attachments are kept in memory and
+  must be added again after reopening. A turn accepts eight attachments totaling 24,000 characters.
+  Interrupted requests never restart automatically. If another window saved first, export your
+  draft before reloading.
+- Codex can resume its own session in the same directory. A new conversation from a reply,
+  a change of access or an agent without native resume uses recent completed messages
+  (up to 12 exchanges and 24,000 characters). Switching agents starts a separate conversation.
+- Git previews compare text before and after a turn, including other edits made at the same time.
+  Large changes, binary or sensitive files and changes to HEAD may prevent a full preview.
+  Check the Git panel in Development. Projects without Git still support conversation.
+
 ### Inspect projects and background sessions
 
-Click the project name in the top bar to open **Select project**. In both workbenches, projects are
+Click the project name in the top bar or conversation sidebar to open **Select project**. In both workbenches, projects are
 grouped by workspace. The current workspace opens first, followed by the other nonempty workspaces
 in their saved order. Click a heading to expand or collapse it. The count includes projects only.
 Worktrees appear under their parent projects.
@@ -132,7 +168,7 @@ within a budget of 12,000 UTF-16 code units. Previous replies may quote past att
    supports non-interactive input and complete its login.
 
 2. Select **Assign task** from a file, terminal, Git view or log, or enter the goal and acceptance
-   criteria under **AI workbench → Tasks**. Review the selection, file paths, log excerpts and other
+   criteria under **All features → Tasks**. Review the selection, file paths, log excerpts and other
    context. Add or remove text as needed.
 
 3. Choose **Get started**. Check the target, Agent, command and timeout before granting access. With
@@ -350,7 +386,7 @@ The archive is for reference and cannot be imported as a task.
 
 ### Inspect data with MCP tools
 
-In **AI workbench → MCP tools**, choose an Agent or a manual call, then the service and tool.
+In **All features → MCP tools**, choose an Agent or a manual call, then the service and tool.
 Built-in Git tools read the current branch, status and paths. Open the corresponding development
 tool first to inspect database schema and connection state, Redis type and TTL, API response
 metrics, log sources and counts, service status or SSH status. Built-in tools do not run SQL, write
@@ -495,6 +531,14 @@ the file yourself.
   publication.
 
 ### Workbench validation
+
+- Linux x64 desktop tests in Chinese at 1440 × 900 and English at 840 × 680 covered project
+  conversations, attachments, queueing and stopping, inline diffs, terminal output, search,
+  renaming, moving to Done and deleting a conversation while keeping its edits. Returning to
+  Development preserved the API input, editor draft, selection and focus. The installed Codex CLI
+  used a loopback Responses server to verify native resume across project changes, separate drafts
+  and starting from a selected reply. Tests used isolated profiles and simulated title bars.
+  Native Windows and macOS interaction and live model accounts remain unverified.
 
 - Isolated Linux x64 desktop tests used a test Agent to verify activity, hiding and unhiding,
   interrupt and force stop, and recovery after a restart with uncommitted changes. Codex CLI

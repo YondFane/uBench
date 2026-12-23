@@ -132,6 +132,10 @@ impl Run {
         self.save()
     }
 
+    pub fn resumable(&self) -> bool {
+        self.record.thread.is_some() && self.record.development == Some(self.record.run.clone())
+    }
+
     pub fn forget(self) {
         if let Err(error) = fs::remove_file(self.file) {
             if error.kind() != std::io::ErrorKind::NotFound {
@@ -151,7 +155,9 @@ pub(super) fn lock_removed(
 ) -> Result<Vec<Run>> {
     let keys = |data: &str| -> Result<std::collections::HashSet<String>> {
         let book: serde_json::Value = serde_json::from_str(data).map_err(|_| UNKNOWN)?;
-        Ok(book["tasks"]
+        Ok(book
+            .get("tasks")
+            .unwrap_or(&book["threads"])
             .as_array()
             .ok_or(UNKNOWN)?
             .iter()

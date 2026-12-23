@@ -14,7 +14,7 @@ pub(super) struct Options {
     effort: String,
 }
 
-fn valid_model(name: &str) -> bool {
+pub(super) fn valid_model(name: &str) -> bool {
     name.len() <= 128
         && name
             .as_bytes()

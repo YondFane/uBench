@@ -28,6 +28,30 @@ prompt = sys.stdin.read()
 name = Path(sys.argv[0]).name
 if not prompt.strip():
     sys.exit(2)
+if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Path.cwd().parts:
+    assert name == "codex" and "--json" in sys.argv and (Path.cwd() / ".git").is_dir()
+    thread = "41f44a47-d570-4ec4-b3aa-a4d6d9be8105"
+    def emit(kind, **fields):
+        print(json.dumps({"type": kind, **fields}), flush=True)
+    emit("thread.started", thread_id=thread)
+    emit("turn.started")
+    emit("item.started", item={"type":"command_execution","command":"QA_PRIVATE_COMMAND"})
+    chinese = "本次问题" in prompt
+    if "Inspect the configuration" in prompt or "检查配置文件" in prompt:
+        time.sleep(60)
+    elif "Configure the server port" in prompt or "支持通过环境变量配置端口" in prompt:
+        assert "workspace-write" in sys.argv and "resume" not in sys.argv
+        assert "const port = 3000" in prompt
+        Path("server.js").write_text("const port = Number(process.env.PORT || 3000);\n")
+        Path("PORT.md").write_text("Configure the server with PORT.\n")
+        answer = "已修改 `server.js`，启动时读取 **PORT**，未设置时仍使用 `3000`。\n\n配置示例已写入 `PORT.md`。" if chinese else "The server now reads **PORT** and falls back to `3000`. I added an example to PORT.md."
+    else:
+        assert "resume" in sys.argv and thread in sys.argv
+        answer = "在项目根目录运行 `PORT=8080 node server.js`，仅对这次启动生效。" if chinese else "Use `PORT=8080 node server.js` to override the port."
+    emit("item.completed", item={"type":"command_execution"})
+    emit("item.completed", item={"type":"agent_message","text":answer})
+    emit("turn.completed")
+    sys.exit()
 if (
     "QA_RESTART" in prompt
     and ".qa-workbench.local" in Path.cwd().parts

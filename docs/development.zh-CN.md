@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # uBench 开发指南
@@ -210,6 +210,7 @@ Redis 客户端关闭默认可选功能，TLS 复用现有 rustls/ring，凭据�
 
 ```sh
 python3 qa/workbench/run.py navigation --build
+python3 qa/workbench/run.py threads --titlebar macos
 python3 qa/workbench/run.py routes
 python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
 python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
@@ -221,6 +222,7 @@ python3 qa/workbench/run.py automatic
 每次运行创建临时 Git 仓库、独立用户配置和虚拟显示器。查看脚本输出的 `OUTPUT` 目录内的 `trace.jsonl`
 和 PNG 截图。测试完成后可删除 `.qa-workbench.local/` 中的测试程序和产物。
 
+- 用 `threads` 检查会话附件、行内差异、追问、取消和历史记录。将 `UBENCH_QA_CODEX` 指向已安装的 Codex 可执行文件，运行 `threads_codex`，通过本地模拟模型验证原生续聊、项目隔离和从回复另开会话。
 - 用 `routes` 打开导览中全部 28 个入口。`titlebar` 配合 `--titlebar windows` 或 `--titlebar macos`
   在 Linux WebKit 中模拟标题栏布局并检查按钮可点击区域，未调用原生窗口操作。
 - 用 `extensions` 验证按后缀分组、文件计数、语言高亮和在不同视图之间保留选择。
