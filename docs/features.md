@@ -996,9 +996,11 @@ Project and Worktree rows keep their folder icons when hovered or focused, with 
 button. Their inline actions show New terminal and enabled Agents, without a More actions (ellipsis)
 button; right-click the row for its existing menu.
 
-When inline space is insufficient, the terminal/Agent capsule opens to the right of the row and can
-extend beyond the sidebar. Folder icons and names retain their space; wider rows keep the capsule
-inline.
+If the terminal and Agent buttons would shorten the name, they float to the right of the row.
+Otherwise they stay inline. Hover over the name to see the full name and path.
+
+Selecting a project or Worktree brings its row into view. If the window or bottom panel changes
+height, the list keeps that row visible unless you have scrolled away.
 
 Left-click the icon, name or remaining row-label space to expand or collapse the children;
 Enter/Space on the focused row performs the same action. Existing project/session selection and
@@ -1022,7 +1024,12 @@ kept the lock. Confirming returned to the project, and the entry stayed gone aft
 drive, UNC and extended path fixtures and the Windows target compile check passed. Native Windows
 menu verification is pending.
 
-#### Project-action checks on Windows
+#### Project-action checks
+
+- On Linux x64, Chromium ran the workbench with simulated desktop calls and 22 sample projects. At a
+  sidebar width of 284 px, long names kept their space on hover and keyboard focus. Resizing the
+  window and opening the Git panel kept the selected row visible. Scrolling away preserved the
+  reading position. Native Windows and macOS checks for this layout are pending.
 
 - Project-action validation on Windows: six existing sidebar checks, changed-source formatting,
   localization/documentation checks and TypeScript/production build pass. An isolated native
@@ -1031,8 +1038,8 @@ menu verification is pending.
 
 - Visual inspection covers absent ellipsis buttons on active project, Worktree and inactive project
   rows, Chinese/dark 248 px and English/light 176 px layouts, correct right-click target callbacks
-  and retained terminal/Agent quick actions. The fixture does not launch sessions; full-application
-  menu integration and macOS/Linux runtime acceptance remain unverified.
+  and retained terminal/Agent quick actions. The Windows fixture does not launch sessions.
+  Full-application menu integration and native macOS/Linux acceptance remain unverified.
 
 - The production build retains its large-chunk warning.
 

@@ -74,6 +74,30 @@ type ConnectionRemoval = { workspaceId: string } & (
   | { kind: "database"; connection: DatabaseConfig }
 );
 export type SidebarView = "all" | "projects" | "ssh" | "redis" | "database";
+
+function revealSelectedFolder(row: HTMLDivElement | null) {
+  const list = row?.closest<HTMLElement>(".project-list");
+  if (!list || !row) return;
+  let lastHeight = 0;
+  const reveal = () => {
+    const previous = lastHeight;
+    lastHeight = list.clientHeight;
+    if (!lastHeight || lastHeight === previous) return;
+    const { top, bottom } = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    // Leave the scroll position alone when the user has browsed away from the selection.
+    // 用户已滚动到选中行以外的位置时，保留当前浏览位置。
+    if (previous && (item.bottom <= top || item.top >= top + previous)) return;
+    if (item.bottom > bottom) list.scrollTop += Math.ceil(item.bottom - bottom);
+    else if (item.top < top) list.scrollTop -= Math.ceil(top - item.top);
+  };
+  reveal();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(reveal);
+  observer.observe(list);
+  return () => observer.disconnect();
+}
+
 export function Sidebar({
   resizeHandle,
   headerHost,
@@ -309,10 +333,10 @@ export function Sidebar({
   const cancelRemoval = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  function hideQuickActions(restoreFocus = true) {
+  function hideQuickActions() {
     const actions = floatingActions.current;
     if (!actions) return;
-    if (restoreFocus && actions.contains(document.activeElement))
+    if (actions.contains(document.activeElement))
       actions.parentElement?.querySelector<HTMLButtonElement>(".row-label")?.focus();
     floatingActions.current = null;
     if (actions.matches(":popover-open")) actions.hidePopover();
@@ -324,15 +348,13 @@ export function Sidebar({
     const actions = row.querySelector<HTMLDivElement>(".row-actions");
     if (!actions?.showPopover || actions === floatingActions.current) return;
     hideQuickActions();
+    const name = row.querySelector<HTMLElement>(".sidebar-row-name");
+    if (actions.offsetWidth && name && name.scrollWidth <= name.clientWidth) return;
     floatingActions.current = actions;
     actions.setAttribute("popover", "manual");
     actions.showPopover();
     const bounds = actions.getBoundingClientRect();
     const anchor = row.getBoundingClientRect();
-    if (anchor.width >= bounds.width + 96) {
-      hideQuickActions(false);
-      return;
-    }
     // The top layer keeps quick actions clear of narrow labels and the scrolling list's clip.
     // 顶层显示让快捷操作避开窄行标签，同时不受滚动列表裁剪。
     actions.style.left = `${Math.max(8, Math.min(anchor.right - 4, window.innerWidth - bounds.width - 8))}px`;
@@ -918,6 +940,7 @@ export function Sidebar({
     return (
       <div
         className={`sidebar-row folder-row${selected ? " selected" : ""}${!worktree && projectDrop?.id === project.id ? (projectDrop.after ? " project-drop-after" : " project-drop-before") : ""}`}
+        ref={selected ? revealSelectedFolder : undefined}
         data-project-id={worktree ? undefined : project.id}
         style={{ "--depth": depth } as React.CSSProperties}
         onPointerEnter={(event) => showQuickActions(event.currentTarget)}

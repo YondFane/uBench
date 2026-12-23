@@ -198,6 +198,55 @@ test("active project trees move between sections without duplicating pinned chil
     );
     assert.equal(section().querySelector(".activity-count"), null);
     assert.equal(document.querySelector(".folder-toggle, .folder-chevron"), null);
+    await t.test(
+      "the selected folder stays visible without taking over manual scrolling",
+      async () => {
+        const original = workspace;
+        const list = document.querySelector(".project-list");
+        const row = projectRow("empty");
+        let height = 611;
+        let resize;
+        const observer = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = class {
+          constructor(callback) {
+            resize = callback;
+          }
+          observe(target) {
+            assert.equal(target, list);
+          }
+          disconnect() {
+            resize = undefined;
+          }
+        };
+        Object.defineProperty(list, "clientHeight", { configurable: true, get: () => height });
+        list.getBoundingClientRect = () => ({ top: 83, bottom: 83 + height });
+        row.getBoundingClientRect = () => ({
+          top: 677 - list.scrollTop,
+          bottom: 709 - list.scrollTop,
+        });
+        try {
+          workspace = { ...workspace, selectedProject: "empty", selectedSession: null };
+          await render();
+          assert.equal(list.scrollTop, 15);
+          height -= 60;
+          resize();
+          assert.equal(list.scrollTop, 75);
+          list.scrollTop = 0;
+          height -= 20;
+          resize();
+          assert.equal(list.scrollTop, 0);
+          workspace = original;
+          await render();
+          assert.equal(resize, undefined);
+        } finally {
+          globalThis.ResizeObserver = observer;
+          delete row.getBoundingClientRect;
+          delete list.getBoundingClientRect;
+          delete list.clientHeight;
+          workspace = original;
+        }
+      },
+    );
     assert.equal(section().querySelector(".folder-row .icon-chevron"), null);
     assert.equal(sessions().length, 5);
     assert.equal(toggle("Tree").getAttribute("aria-expanded"), "true");
@@ -245,6 +294,26 @@ test("active project trees move between sections without duplicating pinned chil
     assert.equal(actions.hasAttribute("popover"), false);
     assert.equal(actions.style.left, "");
     assert.equal(open, false);
+    const label = narrowRow.querySelector(".sidebar-row-name");
+    Object.defineProperty(actions, "offsetWidth", { value: 97 });
+    let available = 82;
+    Object.defineProperties(label, {
+      clientWidth: { get: () => available },
+      scrollWidth: { get: () => Math.max(93, available) },
+    });
+    narrowRow.getBoundingClientRect = () => ({
+      left: 54,
+      right: 271,
+      top: 80,
+      width: 217,
+      height: 32,
+    });
+    await act(async () =>
+      narrowRow.dispatchEvent(new dom.window.MouseEvent("pointerover", { bubbles: true })),
+    );
+    assert.equal(open, true, "actions must float if they would truncate the project name");
+    await act(async () => window.dispatchEvent(new dom.window.Event("resize")));
+    available = 165;
     narrowRow.getBoundingClientRect = () => ({
       left: 48,
       right: 348,
