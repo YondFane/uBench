@@ -128,6 +128,11 @@ export function activeStep(steps: Step[]) {
   );
 }
 
+export function executionLog(steps: Step[] = [], log = "", error = "") {
+  const commands = steps.filter((s) => s.kind !== "message" && s.kind !== "plan");
+  return [...new Set([stepLog(commands), log, error].filter((s) => s.trim()))].join("\n\n");
+}
+
 export function stepLog(steps: Step[]) {
   return steps
     .map((s) =>

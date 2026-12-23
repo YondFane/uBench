@@ -29,8 +29,52 @@ fn request(method: &str, id: u8, params: Value) -> Value {
     json!({"method":method,"id":id,"params":params})
 }
 
+pub(super) const POLICY: &str =
+    "无法确认 Codex 的审批模式，已停止发送。请检查 CLI 版本和权限配置。";
+
+impl Access {
+    fn policy(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    ) {
+        match self {
+            Self::Ask => ("on-request", "read-only", "readOnly", Some("user")),
+            Self::Auto => (
+                "on-request",
+                "workspace-write",
+                "workspaceWrite",
+                Some("auto_review"),
+            ),
+            Self::Full => ("never", "danger-full-access", "dangerFullAccess", None),
+        }
+    }
+    fn apply(self, params: &mut Value, setup: bool) {
+        let (approval, sandbox, _, reviewer) = self.policy();
+        params["approvalPolicy"] = json!(approval);
+        if setup {
+            params["sandbox"] = json!(sandbox);
+        }
+        if let Some(value) = reviewer {
+            params["approvalsReviewer"] = json!(value);
+        }
+    }
+    fn verified(self, result: &Value) -> bool {
+        let (approval, _, sandbox, reviewer) = self.policy();
+        result["approvalPolicy"] == approval
+            && result["sandbox"]["type"] == sandbox
+            && reviewer.is_none_or(|value| result["approvalsReviewer"] == value)
+    }
+}
+
 fn open(job: &ThreadRequest, cwd: &Path, resume: Option<&str>) -> Value {
     let mut params = json!({"cwd":cwd,"approvalPolicy":if job.read_only {"never"}else{"on-request"},"sandbox":if job.read_only {"read-only"}else{"workspace-write"}});
+    if let Some(access) = job.access {
+        access.apply(&mut params, true);
+    }
     if let Some(settings) = &job.codex {
         if !settings.model.is_empty() {
             params["model"] = json!(settings.model);
@@ -66,22 +110,29 @@ fn start(job: &ThreadRequest, thread: &str) -> Value {
             "default"
         });
     }
+    if let Some(access) = job.access {
+        access.apply(&mut params, false);
+    }
     request("turn/start", 3, params)
 }
 
-fn matches_scope(result: &Value, cwd: &Path, read_only: bool) -> bool {
-    result["approvalPolicy"] == (if read_only { "never" } else { "on-request" })
-        && result["sandbox"]["type"]
-            == if read_only {
-                "readOnly"
-            } else {
-                "workspaceWrite"
-            }
-        && result["cwd"]
-            .as_str()
-            .and_then(|p| Path::new(p).canonicalize().ok())
-            .as_deref()
-            == Some(cwd)
+fn matches_scope(result: &Value, cwd: &Path, read_only: bool, access: Option<Access>) -> bool {
+    access.map_or_else(
+        || {
+            result["approvalPolicy"] == (if read_only { "never" } else { "on-request" })
+                && result["sandbox"]["type"]
+                    == if read_only {
+                        "readOnly"
+                    } else {
+                        "workspaceWrite"
+                    }
+        },
+        |mode| mode.verified(result),
+    ) && result["cwd"]
+        .as_str()
+        .and_then(|p| Path::new(p).canonicalize().ok())
+        .as_deref()
+        == Some(cwd)
 }
 
 #[derive(Default)]
@@ -92,6 +143,7 @@ pub(super) struct Turn {
     answer: String,
     error: String,
     completed: bool,
+    auto_review: bool,
     interrupted: bool,
 }
 
@@ -120,6 +172,16 @@ impl Turn {
             return;
         }
         match method {
+            "thread/tokenUsage/updated" => {
+                let usage = &p["tokenUsage"];
+                let Some(used) = usage["last"]["totalTokens"].as_u64().filter(|v| *v > 0) else {
+                    return;
+                };
+                let window = usage["modelContextWindow"].as_u64().filter(|v| *v > 0);
+                let mut f = Frame::event("turn", ms);
+                f.signal = Some(json!({"kind":"usage","used":used,"window":window}));
+                report(f);
+            }
             "item/started" | "item/completed" => {
                 let item = &p["item"];
                 let done = method == "item/completed";
@@ -392,6 +454,7 @@ struct Scope {
     cwd: PathBuf,
     branch: Option<String>,
     read_only: bool,
+    access: Option<Access>,
     options: Option<codex::Options>,
     program: PathBuf,
     args: Vec<std::ffi::OsString>,
@@ -414,6 +477,7 @@ impl Scope {
             cwd: cwd.to_owned(),
             branch: job.branch.clone(),
             read_only: job.read_only,
+            access: job.access,
             options: job.codex.clone(),
             program: cmd.get_program().into(),
             args: cmd.get_args().map(|p| p.to_owned()).collect(),
@@ -507,6 +571,13 @@ impl Turn {
                 if let Some(response) = ctrl.request(&row, self, readonly, ms, report)? {
                     wire.send(response)?
                 }
+            } else if method == "item/autoApprovalReview/completed"
+                && self.auto_review
+                && p["threadId"] == self.thread
+                && p["turnId"] == self.id
+                && !self.id.is_empty()
+            {
+                ctrl.review(p, ms, report);
             } else if method == "serverRequest/resolved" && p["threadId"] == self.thread {
                 ctrl.resolved(&p["requestId"], ms, report);
             } else {
@@ -612,8 +683,9 @@ fn verify(
         .as_str()
         .filter(|v| id(v).is_ok())
         .ok_or(CLOSED)?;
-    if !matches_scope(result, cwd, job.read_only) || resume.is_some_and(|r| r != thread) {
-        return Err(RESUME.into());
+    if !matches_scope(result, cwd, job.read_only, job.access) || resume.is_some_and(|r| r != thread)
+    {
+        return Err(if job.access.is_some() { POLICY } else { RESUME }.into());
     }
     let actual = result["model"]
         .as_str()
@@ -686,6 +758,17 @@ pub(super) fn run(
             .map_err(|e| {
                 if resume.is_some() && (e.contains("not found") || e.contains("no rollout")) {
                     RESUME.to_owned()
+                } else if job.access.is_some()
+                    && [
+                        "approvalsReviewer",
+                        "auto_review",
+                        "approvalPolicy",
+                        "sandboxPolicy",
+                    ]
+                    .iter()
+                    .any(|field| e.contains(field))
+                {
+                    POLICY.to_owned()
                 } else {
                     e
                 }
@@ -696,6 +779,7 @@ pub(super) fn run(
     };
     let mut turn = Turn {
         thread,
+        auto_review: job.access == Some(Access::Auto),
         ..Default::default()
     };
     let mut ctrl = interaction::Controls::default();
@@ -918,6 +1002,153 @@ mod tests {
     }
 
     #[test]
+    fn permission_modes_validate_sandbox_and_reviewer_on_start_and_resume() {
+        let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let thread = uuid::Uuid::new_v4().to_string();
+        for (mode, policy, sandbox, kind, reviewer) in [
+            ("ask", "on-request", "read-only", "readOnly", Some("user")),
+            (
+                "auto",
+                "on-request",
+                "workspace-write",
+                "workspaceWrite",
+                Some("auto_review"),
+            ),
+            (
+                "full",
+                "never",
+                "danger-full-access",
+                "dangerFullAccess",
+                None,
+            ),
+        ] {
+            let job: ThreadRequest = serde_json::from_value(json!({
+                "id":"run", "thread":"session", "directory":cwd, "agent":"codex",
+                "prompt":"plan", "readOnly":false, "access":mode
+            }))
+            .unwrap();
+            for resume in [None, Some(thread.as_str())] {
+                let params = &open(&job, &cwd, resume)["params"];
+                assert_eq!(params["sandbox"], sandbox);
+                assert_eq!(params["approvalPolicy"], policy);
+                assert_eq!(params["approvalsReviewer"].as_str(), reviewer);
+                assert_eq!(
+                    start(&job, &thread)["params"]["approvalsReviewer"].as_str(),
+                    reviewer
+                );
+                let mut actual = json!({"thread":{"id":thread},"cwd":cwd,"model":"sample","approvalPolicy":policy,"approvalsReviewer":reviewer,"sandbox":{"type":kind}});
+                assert!(verify(&actual, &cwd, &job, resume, None).is_ok());
+                if reviewer.is_some() {
+                    actual["approvalsReviewer"] = Value::Null;
+                    assert!(verify(&actual, &cwd, &job, resume, None).is_err());
+                    actual["approvalsReviewer"] = json!(reviewer);
+                }
+                actual["sandbox"]["type"] = json!("unexpected");
+                assert!(verify(&actual, &cwd, &job, resume, None).is_err());
+            }
+        }
+    }
+    #[test]
+    fn context_usage_is_measured_for_the_current_thread_and_turn() {
+        let mut turn = Turn {
+            thread: "chat".into(),
+            id: "main".into(),
+            ..Default::default()
+        };
+        let mut events = vec![];
+        for (thread, id, used, window) in [
+            ("sub", "main", 40, 80),
+            ("chat", "previous", 99, 100),
+            ("chat", "main", 0, 80),
+            ("chat", "main", 42, 100),
+            ("chat", "main", 12, 0),
+        ] {
+            let update = json!({
+                "threadId":thread,"turnId":id,
+                "tokenUsage":{"total":{"totalTokens":123456},"last":{"totalTokens":used},"modelContextWindow":window}
+            });
+            turn.notification("thread/tokenUsage/updated", &update, 0, &mut |f| {
+                events.push(f.signal.unwrap())
+            });
+        }
+        assert_eq!(
+            events,
+            vec![
+                json!({"kind":"usage","used":42,"window":100}),
+                json!({"kind":"usage","used":12,"window":null})
+            ]
+        );
+    }
+    #[test]
+    fn incomplete_review_shows_the_denial_without_an_approval() {
+        let mut ctrl = interaction::Controls::default();
+        let mut frames = vec![];
+        for (id, action) in [
+            (
+                "command",
+                json!({"type":"command","command":"pwd","cwd":"/","source":"unknown"}),
+            ),
+            (
+                "exec",
+                json!({"type":"execve","program":"pwd","cwd":"/","source":"shell"}),
+            ),
+            (
+                "protocol",
+                json!({"type":"networkAccess","protocol":"other","host":"test","target":"test","port":80}),
+            ),
+            ("patch", json!({"type":"applyPatch","files":[],"cwd":"/"})),
+        ] {
+            let p = json!({
+                "reviewId":id, "turnId":"main", "startedAtMs":1, "completedAtMs":2,
+                "review":{"status":"denied","rationale":"scope"}, "action":action
+            });
+            ctrl.review(&p, 0, &mut |f| frames.push(f.signal.unwrap()));
+        }
+        assert_eq!(frames.len(), 4);
+        assert!(frames.iter().all(|f| f["kind"] == "denial"));
+    }
+
+    #[test]
+    fn auto_review_binds_once_to_a_specific_denial_and_waits_for_confirmation() {
+        let mut ctrl = interaction::Controls::default();
+        let turn = Turn {
+            thread: "chat".into(),
+            id: "main".into(),
+            ..Default::default()
+        };
+        let p = json!({"reviewId":"r","turnId":"main","startedAtMs":1,"completedAtMs":2,"review":{"status":"denied","rationale":"scope"},"action":{"type":"command","source":"unifiedExec","command":"git status","cwd":"/repo"}});
+        let mut frames = vec![];
+        for _ in 0..2 {
+            ctrl.review(&p, 0, &mut |f| frames.push(f.signal.unwrap()));
+        }
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1]["action"], "review");
+        let token = frames[1]["token"].as_u64().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cmd = || interaction::Command {
+            action: interaction::Action::Reply {
+                allow: true,
+                answers: vec![],
+                token,
+            },
+            ack: tx.clone(),
+        };
+        let sent = std::cell::RefCell::new(Value::Null);
+        ctrl.handle(cmd(), &turn, |v| {
+            *sent.borrow_mut() = v;
+            Ok(())
+        });
+        let sent = sent.into_inner();
+        assert_eq!(sent["method"], "thread/approveGuardianDeniedAction");
+        assert_eq!(sent["params"]["event"]["id"], "r");
+        assert_eq!(sent["params"]["event"]["action"]["source"], "unified_exec");
+        assert!(rx.try_recv().is_err());
+        ctrl.ack(&json!({"id":sent["id"],"result":{}}), &turn);
+        assert!(rx.recv().unwrap().is_ok());
+        ctrl.handle(cmd(), &turn, |_| panic!("duplicate grant"));
+        assert!(rx.recv().unwrap().is_err());
+    }
+    #[test]
     fn stream_scopes_notifications_and_keeps_commentary_without_repeating_the_answer() {
         let mut turn = Turn {
             thread: "host".into(),
@@ -984,8 +1215,8 @@ mod tests {
         assert_eq!(turn["params"]["input"][0]["text"], "my prompt");
         let result =
             json!({"approvalPolicy":"on-request","cwd":cwd,"sandbox":{"type":"workspaceWrite"}});
-        assert!(matches_scope(&result, &cwd, false));
-        assert!(!matches_scope(&result, &cwd, true));
+        assert!(matches_scope(&result, &cwd, false, None));
+        assert!(!matches_scope(&result, &cwd, true, None));
     }
 }
 

@@ -113,3 +113,244 @@ test("preview actions stay scoped to the conversation, ignore late reads and sur
     dom.window.close();
   }
 });
+
+test("change tab keeps staged and unstaged edits independent and drops a previous worktree's reply", async () => {
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  for (const key of ["window", "document", "navigator", "Element", "HTMLElement", "Node"]) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const server = await createTestServer();
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  dom.window.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  dom.window.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  const directory = "/repo/sub";
+  const change = (path, index, working, original = null) => ({ path, index, working, original });
+  const snapshot = {
+    root: "/repo",
+    branch: "test",
+    references: [],
+    truncated: false,
+    changes: [
+      change("sub/app.ts", "M", "M"),
+      change("sub/readme.md", "?", "?"),
+      change("sub/.env.local", " ", "M"),
+      change("sub/new.ts", "R", " ", "outside.ts"),
+    ],
+  };
+  let complete;
+  const calls = [];
+  mockIPC(async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "git_snapshot") {
+      if (args.directory !== directory) return new Promise((resolve) => (complete = resolve));
+      if (args.page === 1)
+        return { ...snapshot, changes: [], page: { index: 1, count: 2, total: 4 } };
+      return { ...snapshot, page: { index: 0, count: 2, total: 4 } };
+    }
+    if (cmd === "git_diff") return { text: "", full_file: false, truncated: false };
+    throw Error(cmd);
+  });
+  try {
+    const { ThreadChanges } = await server.ssrLoadModule(
+      "/src/components/workbench/ThreadChanges.tsx",
+    );
+    const render = (path, visible = true) =>
+      act(async () => root.render(h(ThreadChanges, { key: path, directory: path, visible })));
+    const click = (element) => act(async () => element.click());
+    await render("/old", false);
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(calls.length, 0);
+    await render("/old");
+    await render(directory);
+    await act(async () => complete({ ...snapshot, branch: "old", changes: [] }));
+    assert.equal(document.querySelector(".tw-tree-bar strong").textContent, "test");
+    assert.ok(calls.every(([, args]) => args.selectedOnly));
+    const groups = [...document.querySelectorAll(".tw-git details")];
+    assert.deepEqual(
+      groups.map((g) => g.querySelectorAll(".tw-git-file").length),
+      [2, 2, 1],
+    );
+    assert.equal(document.querySelectorAll(".tw-git-file:disabled").length, 2);
+    for (const [index, group] of groups.entries()) {
+      await click(group.querySelector(".tw-git-file"));
+      assert.deepEqual(calls.at(-1), [
+        "git_diff",
+        {
+          directory,
+          path: index === 2 ? "sub/readme.md" : "sub/app.ts",
+          original: null,
+          mode: index === 0 ? "staged" : "working",
+          fullFile: false,
+        },
+      ]);
+      await click(document.querySelector("dialog .wb-modal-heading button"));
+    }
+    await click(document.querySelector(".tw-pages button:last-child"));
+    assert.equal(calls.at(-1)[1].page, 1);
+    assert.equal(document.querySelector(".tw-git-file"), null);
+    const count = calls.length;
+    await render(directory, false);
+    await act(async () => document.dispatchEvent(new window.Event("visibilitychange")));
+    assert.equal(calls.length, count);
+    await render(directory);
+    assert.equal(calls.length, count + 1);
+    assert.equal(calls.at(-1)[1].page, 1);
+    await render("");
+    assert.equal(document.querySelector(".tw-git"), null);
+  } finally {
+    await act(async () => root.unmount());
+    await server.close();
+    clearMocks();
+    dom.window.close();
+  }
+});
+
+test("a late shell close refreshes the remounted dock and leaves the other workspace alone", async () => {
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  for (const key of [
+    "window",
+    "document",
+    "navigator",
+    "Element",
+    "HTMLElement",
+    "Node",
+    "localStorage",
+    "innerHeight",
+  ]) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const server = await createTestServer({
+    plugins: [
+      {
+        name: "test-shell",
+        enforce: "pre",
+        resolveId(id) {
+          if (id.endsWith("/TerminalView")) return "\0thread-terminal";
+        },
+        load(id) {
+          if (id === "\0thread-terminal")
+            return "export function TerminalView(props) { globalThis.threadShell=props; return null; }";
+        },
+      },
+    ],
+  });
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  try {
+    const { useShellDock } = await server.ssrLoadModule("/src/components/workbench/ThreadDock.tsx");
+    function Dock({ workspace }) {
+      const dock = useShellDock(workspace, "/repo", assert.fail);
+      return h("div", null, h("button", { id: "toggle", onClick: dock.toggle }), dock.panel);
+    }
+    const render = (workspace) =>
+      act(async () => root.render(h(Dock, { key: workspace, workspace })));
+    const toggle = () => act(async () => document.getElementById("toggle").click());
+    await render("a");
+    await toggle();
+    const first = globalThis.threadShell;
+    await render("b");
+    assert.ok(!document.querySelector(".tw-pty"));
+    await toggle();
+    const second = globalThis.threadShell;
+    assert.notEqual(first.session.id, second.session.id);
+    await render("a");
+    assert.equal(globalThis.threadShell.session.id, first.session.id);
+    await act(async () => first.onClosed());
+    assert.ok(!document.querySelector(".tw-pty"));
+    await render("b");
+    assert.equal(globalThis.threadShell.session.id, second.session.id);
+  } finally {
+    await act(async () => root.unmount());
+    delete globalThis.threadShell;
+    await server.close();
+    dom.window.close();
+  }
+});
+
+test("a slow directory read completes before polling again and a hidden tree stays idle", async (t) => {
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  for (const key of [
+    "window",
+    "document",
+    "navigator",
+    "Element",
+    "HTMLElement",
+    "Node",
+    "localStorage",
+    "innerWidth",
+  ]) {
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  const server = await createTestServer();
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  const delayed = Promise.withResolvers();
+  let reads = 0;
+  mockIPC(async (cmd) => {
+    if (cmd === "files_list") {
+      reads++;
+      return delayed.promise;
+    }
+    if (cmd === "git_file_status") return null;
+    throw Error(cmd);
+  });
+  try {
+    const { ThreadExplorer } = await server.ssrLoadModule(
+      "/src/components/workbench/ThreadExplorer.tsx",
+    );
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const render = (hidden) =>
+      act(async () =>
+        root.render(h(ThreadExplorer, { directory: "/repo", hidden, close() {}, store: {} })),
+      );
+    const tick = (ms) => act(async () => t.mock.timers.tick(ms));
+    await render(false);
+    await tick(1);
+    assert.equal(reads, 1);
+    await tick(6001);
+    assert.equal(reads, 1);
+    await act(async () =>
+      delayed.resolve({
+        entries: [{ name: "order.ts", path: "order.ts", directory: false }],
+        partial: false,
+      }),
+    );
+    assert.ok(document.querySelector('.tw-node button[title="order.ts"]'));
+    await tick(6001);
+    assert.equal(reads, 2);
+    await render(true);
+    await tick(12001);
+    assert.equal(reads, 2);
+    await render(false);
+    await tick(1);
+    assert.equal(reads, 3);
+  } finally {
+    t.mock.timers.reset();
+    await act(async () => root.unmount());
+    delete globalThis.ResizeObserver;
+    await server.close();
+    clearMocks();
+    dom.window.close();
+  }
+});

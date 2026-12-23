@@ -463,7 +463,6 @@ test("Git history shows full messages, metadata and files without stale commit r
         assert.deepEqual(statuses(), ["Merged", "Merged"]);
         await click('[data-node="refs/heads/release"]');
         assert.deepEqual(statuses(), []);
-        comparisonHead = undefined;
         const first = ".git-dock-commits .git-commit:nth-child(1)";
         pending = Promise.withResolvers();
         await click(first);
@@ -588,6 +587,9 @@ test("Git history shows full messages, metadata and files without stale commit r
         await click('.git-comparison-view [aria-label="Close diff"]');
         assert.equal(central(), null);
 
+        // Keep refs stable during the file-view checks, even when the branch poll fires.
+        // 切换文件视图期间保持分支数据稳定，避免定时刷新触发额外的文件读取。
+        comparisonHead = undefined;
         checkoutRoot = String.raw`\\?\D:\workspace\repo`;
         const directory = `${checkoutRoot}\\src`;
         await act(async () =>

@@ -10,10 +10,10 @@ import {
   type Thread,
   type ThreadStore,
 } from "../../lib/workbench/threads";
-import { Agent, useActions } from "./Common";
+import { Agent, Sheet, useActions } from "./Common";
 import { Icon } from "./Icons";
 import { Elapsed, TurnActivity, liveLabel } from "./TurnActivity";
-import { stepLog } from "../../lib/workbench/timeline";
+import { executionLog } from "../../lib/workbench/timeline";
 import "./chat.css";
 
 const Answer = memo(function Answer({ value }: { value: string }) {
@@ -217,6 +217,16 @@ const Exchange = memo(function Exchange({
           {turn.error}
         </p>
       )}
+      {!turn.prompts?.some((p) => p.action === "review") &&
+        turn.denials?.map((note, i) => (
+          <details className="tw-denial" key={i}>
+            <summary>
+              <Icon name="next" size={13} />
+              {tx("自动审核未通过")}
+            </summary>
+            <pre>{note}</pre>
+          </details>
+        ))}
       {turn.status === "stopped" && <p className="tw-hint">{tx("已停止本轮")}</p>}
       {turn.truncated && <p className="tw-hint">{tx("输出已截断")}</p>}
       {turn.files.length > 0 && <Changes files={turn.files} />}
@@ -274,6 +284,11 @@ export function ThreadTranscript({
   const [logId, choose] = useState("");
   const output = thread.turns.find((m) => m.id === logId) ?? latest;
   const log = useRef<HTMLPreElement>(null);
+  const [paused, pause] = useState(false);
+  const content = useMemo(
+    () => (terminal ? executionLog(output.steps, output.log, output.error) : ""),
+    [terminal, output],
+  );
   useLayoutEffect(() => {
     const saved = store.positions.get(thread.id);
     if (saved && stream.current && !latest.archived) stream.current.scrollTop = saved.top;
@@ -292,8 +307,13 @@ export function ThreadTranscript({
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [latest, terminal, thread.queue.length]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [output, terminal]);
+    pause(false);
+  }, [output.id, terminal]);
+  // Sheet opens its native dialog in an effect. A hidden log has no scroll height.
+  // 弹窗在副作用中打开，隐藏状态下无法测量日志滚动高度。
+  useEffect(() => {
+    if (log.current && !paused) log.current.scrollTop = log.current.scrollHeight;
+  }, [paused, content, terminal, output.id]);
   const unloaded = thread.turns.reduce((last, m, i) => (m.archived ? i + 1 : last), 0);
   const first = Math.max(unloaded, thread.turns.length - limit);
   const [loading, setLoading] = useState(false);
@@ -365,39 +385,37 @@ export function ThreadTranscript({
         )}
       </div>
       {terminal && (
-        <div className="tw-output">
-          <div>
-            <Icon name="terminal" />
-            {tx("终端输出")}
-            <select
-              aria-label={tx("选择消息")}
-              value={logId}
-              onChange={(e) => choose(e.target.value)}
+        <Sheet wide title={tx("执行日志")} subtitle={thread.directory} close={close}>
+          <div className="tw-output">
+            <div>
+              <Icon name="logs" />
+              <select
+                aria-label={tx("选择消息")}
+                value={logId}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">{tx("最近一轮")}</option>
+                {thread.turns.slice(unloaded, -1).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.prompt.slice(0, 40)}
+                  </option>
+                ))}
+              </select>
+              {paused && <button onClick={() => pause(false)}>{tx("回到底部")}</button>}
+            </div>
+            <pre
+              ref={log}
+              tabIndex={0}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                pause(el.scrollHeight - el.clientHeight - el.scrollTop > 32);
+              }}
             >
-              <option value="">{tx("最近一轮")}</option>
-              {thread.turns.slice(unloaded, -1).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.prompt.slice(0, 40)}
-                </option>
-              ))}
-            </select>
-            <button title={tx("关闭")} onClick={close}>
-              <Icon name="close" />
-            </button>
+              {content ||
+                (busy(thread) && output === latest ? tx("等待响应") : tx("本轮没有命令记录"))}
+            </pre>
           </div>
-          <pre ref={log}>
-            <span>
-              {thread.directory} {thread.branch}
-            </span>
-            {"\n"}
-            {output.steps?.length
-              ? stepLog(output.steps)
-              : output.events.map(activityLabel).join(" · ")}
-            {"\n"}
-            {[output.log || output.error, output.answer].filter(Boolean).join("\n") ||
-              (busy(thread) && output === latest ? tx("等待响应") : tx("没有终端输出"))}
-          </pre>
-        </div>
+        </Sheet>
       )}
     </>
   );

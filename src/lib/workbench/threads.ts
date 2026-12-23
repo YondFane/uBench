@@ -15,16 +15,54 @@ import {
 export type Location = { directory: string; branch: string };
 export type Patch = { path: string; added: number; removed: number; patch: string };
 export type Question = { question: string; options: string[] };
+export type Access = "ask" | "auto" | "full";
+export type Usage = { used: number; window: number };
+export function contextUsage(t: Thread) {
+  if (t.agent !== "codex" || (!busy(t) && !t.resume)) return;
+  const latest = t.turns.at(-1);
+  const last =
+    t.resume && latest && busy(t) && latest.usage === undefined ? t.turns.at(-2) : latest;
+  if (
+    !last?.usage ||
+    last.requestedModel !== t.settings.model ||
+    (latest?.model && latest.model !== last.model)
+  )
+    return;
+  const { used, window } = last.usage;
+  if (Number.isSafeInteger(used) && used > 0 && Number.isSafeInteger(window) && window > 0)
+    return { used, window, percent: Math.min(100, Math.round((100 * used) / window)) };
+}
+function reviewDetail(detail: string) {
+  try {
+    const action = JSON.parse(detail);
+    if (typeof action?.cwd !== "string") return detail;
+    if (action.type === "command" && typeof action.command === "string")
+      return [action.command, action.cwd].join("\n");
+    if (
+      action.type === "applyPatch" &&
+      Array.isArray(action.files) &&
+      action.files.every((f: unknown) => typeof f === "string")
+    )
+      return [tx("允许修改这些文件？"), action.cwd, ...action.files].join("\n");
+  } catch {
+    // Older or clipped actions use the original redacted representation.
+    // 旧记录或被截断的操作保留原有的脱敏显示。
+  }
+  return detail;
+}
 export type Approval = {
   kind: "prompt";
   token: number;
-  action: "command" | "files" | "permissions" | "question";
+  submitting?: boolean;
+  action: "review" | "command" | "files" | "permissions" | "question";
   detail: string;
   reason: string;
   questions: Question[];
 };
 export type Signal =
   | Approval
+  | { kind: "usage"; used: number; window: number | null }
+  | { kind: "denial"; reason: string; detail: string }
   | { kind: "live"; model: string; reused: boolean }
   | { kind: "resolved"; token: number }
   | { kind: "writerWait" }
@@ -35,6 +73,10 @@ type Control =
 export const pageSize = 12;
 export type Turn = {
   archived?: boolean;
+  requestedModel?: string;
+  runningAccess?: Access;
+  usage?: Usage | null;
+  denials?: string[];
   live?: boolean;
   recovering?: boolean;
   writerWait?: boolean;
@@ -68,6 +110,7 @@ export type Thread = {
   branch: string;
   settings: CodexSettings;
   readOnly: boolean;
+  access?: Access;
   done: boolean;
   unread: boolean;
   draft: string;
@@ -84,12 +127,13 @@ export type ThreadJob = {
   branch?: string;
   prompt: string;
   readOnly: boolean;
+  access?: Access;
   model?: string;
   codex?: CodexSettings;
   resume?: string;
 };
 export type Reply = Outcome & {
-  resumeError?: "busy" | "interrupted";
+  resumeError?: "busy" | "interrupted" | "policy";
   steps?: Step[];
   resumable: boolean;
   branch: string | null;
@@ -116,6 +160,7 @@ const blank = (location: Location, agent: string): Thread => ({
   agent,
   settings: { model: "", effort: "" },
   readOnly: false,
+  access: agent === "codex" ? "ask" : undefined,
   done: false,
   unread: false,
   draft: "",
@@ -133,6 +178,8 @@ function validate(t: Thread) {
     strings(t.title, t.directory, t.branch, t.agent, t.draft) &&
     Number.isFinite(t.at) &&
     [t.readOnly, t.done, t.unread].every((v) => typeof v === "boolean") &&
+    (t.access === undefined ||
+      (t.agent === "codex" && !t.readOnly && ["ask", "auto", "full"].includes(t.access))) &&
     validSettings(t.settings) &&
     (t.resume === undefined || validId(t.resume)) &&
     Array.isArray(t.queue) &&
@@ -144,6 +191,8 @@ function validate(t: Thread) {
         validId(m.id) &&
         (m.archived === undefined ||
           (m.archived === true && ["complete", "failed", "stopped"].includes(m.status))) &&
+        (m.denials === undefined ||
+          (Array.isArray(m.denials) && m.denials.every((d) => typeof d === "string"))) &&
         (m.model === undefined || typeof m.model === "string") &&
         (m.additions === undefined || (Array.isArray(m.additions) && strings(...m.additions))) &&
         strings(m.prompt, m.answer, m.log, m.error ?? "") &&
@@ -188,6 +237,7 @@ export function encodeThreads(
     active: s.active,
     threads: s.threads.map((t) => ({
       ...t,
+      access: t.access === "full" ? "ask" : t.access,
       draft: redact(t.draft),
       turns: t.turns.map((turn, i) => {
         if (i === t.turns.length - 1 && busy(t))
@@ -197,6 +247,7 @@ export function encodeThreads(
             log: "",
             steps: undefined,
             prompts: undefined,
+            runningAccess: undefined,
             recovering: undefined,
             live: undefined,
           };
@@ -237,6 +288,7 @@ export function decodeThreads(raw: string): Book {
   )
     throw Error(tx("会话记录格式无效，已保留原文件。"));
   for (const t of s.threads) {
+    if (t.access === "full") t.access = "ask";
     t.attachments = [];
     for (const turn of t.turns) {
       delete turn.prompts;
@@ -291,6 +343,38 @@ export function promptFor(t: Thread, input: Input) {
   rows.push(tx("本次问题"), input.text);
   return redact(rows.join("\n\n"));
 }
+export function matchingThreads(threads: Thread[], needle: string, historyHits: Set<string>) {
+  return threads
+    .filter(
+      (t) =>
+        (t.turns.length || t.draft.trim() || t.attachments.length) &&
+        (!needle ||
+          t.turns.some((m) => historyHits.has(m.id)) ||
+          [
+            t.title,
+            t.agent,
+            t.branch,
+            t.draft,
+            ...t.turns.flatMap((m) => [m.prompt, m.answer, ...(m.additions ?? [])]),
+          ].some((s) => s.toLowerCase().includes(needle))),
+    )
+    .sort((a, b) => b.at - a.at);
+}
+
+export async function searchProject(io: ThreadIO, root: string, needle: string, loaded?: Thread[]) {
+  const raw = loaded ? null : (await io.read(root)).data;
+  const threads = loaded ?? (raw ? decodeThreads(raw).threads : []);
+  const keys = [
+    ...new Set(threads.flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id))),
+  ];
+  const hits = keys.length && io.search ? await io.search(root, keys, needle) : [];
+  return matchingThreads(threads, needle, new Set(hits)).map(({ id, title, draft, branch }) => ({
+    id,
+    title: title || draft.slice(0, 42),
+    branch,
+  }));
+}
+
 export const modelAgents = new Set(["codex", "claude", "opencode", "gemini", "pi"]);
 export const readAgents = new Set(["codex", "claude"]);
 function returnQueue(t: Thread) {
@@ -322,6 +406,8 @@ export class ThreadStore {
   private delay?: ReturnType<typeof setTimeout>;
   private loading = false;
   private dirty = false;
+  private preparing?: symbol;
+  private pendingRuns = new Map<string, Input>();
   private sending = new Set<string>();
   private writers = new Map<string, Map<string, () => void>>();
   private retries = new Map<string, Input>();
@@ -341,6 +427,8 @@ export class ThreadStore {
     };
   };
   private set(patch: Partial<View>) {
+    if (patch.active !== undefined && patch.active !== this.state.active)
+      this.preparing = undefined;
     this.state = { ...this.state, ...patch };
     for (const cb of this.listeners) cb();
   }
@@ -444,8 +532,14 @@ export class ThreadStore {
   configure(locations: Location[], agents: string[]) {
     this.locations = locations;
     this.agents = agents;
+    const t = this.active;
+    if (!t || t.turns.length || (t.branch && (t.draft || t.attachments.length))) return;
+    const current = locations.find((l) => l.directory === t.directory);
+    if (current?.branch && current.branch !== t.branch)
+      this.replace(t.id, { branch: current.branch });
   }
   show(visible: boolean) {
+    if (!visible) this.preparing = undefined;
     this.visible = visible;
     if (visible && this.active?.unread) this.replace(this.state.active, { unread: false });
   }
@@ -501,11 +595,31 @@ export class ThreadStore {
     if (live) this.set({ threads });
     else this.update({ threads });
   }
+  setAccess(access: Access) {
+    const t = this.active;
+    if (!t || t.agent !== "codex" || t.access === access) return;
+    // A writer may still be saving or waiting for its directory, before the first IPC call.
+    // 在首次调用桌面端之前，写入请求可能仍在保存或等待目录锁。
+    const turn = t.turns.at(-1);
+    const pending = turn && this.pendingRuns.get(turn.id);
+    const queue = pending ? [pending, ...t.queue] : t.queue;
+    if (pending && turn) {
+      this.pendingRuns.delete(turn.id);
+      void this.stop(t.id);
+    }
+    this.replace(t.id, {
+      access,
+      readOnly: false,
+      ...(queue.length ? returnQueue({ ...t, queue }) : {}),
+    });
+    if (queue.length) this.error(tx("权限已更改，排队消息已放回草稿。"));
+  }
   edit(patch: Partial<Pick<Thread, "draft" | "attachments" | "readOnly" | "settings">>) {
+    if (patch.readOnly !== undefined && this.active && busy(this.active)) return;
     this.replace(
       this.state.active,
       patch.readOnly !== undefined && this.active?.readOnly !== patch.readOnly
-        ? { ...patch, resume: undefined }
+        ? { ...patch, access: undefined, resume: undefined }
         : patch,
     );
   }
@@ -519,7 +633,8 @@ export class ThreadStore {
     });
     void this.hydrate(id);
   }
-  create(loc: Location, agent: string, force = false) {
+  create(requested: Location, agent: string, force = false) {
+    const loc = this.locations.find((l) => l.directory === requested.directory) ?? requested;
     const reuse =
       !force &&
       this.state.threads.find(
@@ -531,7 +646,14 @@ export class ThreadStore {
           t.directory === loc.directory,
       );
     if (reuse) {
-      if (reuse.branch !== loc.branch) this.replace(reuse.id, { branch: loc.branch });
+      if (
+        reuse.branch !== loc.branch ||
+        (agent === "codex" && !reuse.readOnly && reuse.access !== "ask")
+      )
+        this.replace(reuse.id, {
+          branch: loc.branch,
+          access: agent === "codex" && !reuse.readOnly ? "ask" : undefined,
+        });
       this.select(reuse.id);
       return;
     }
@@ -548,14 +670,16 @@ export class ThreadStore {
   choose(agent: string, loc: Location) {
     const t = this.active;
     if (!t) return;
-    if (t.turns.length)
-      this.add({ ...blank(loc, agent), readOnly: t.readOnly && readAgents.has(agent) });
+    const readOnly = t.readOnly && readAgents.has(agent);
+    const access = agent === "codex" && !readOnly ? "ask" : undefined;
+    if (t.turns.length) this.add({ ...blank(loc, agent), readOnly, access });
     else
       this.replace(t.id, {
         agent,
         ...loc,
         settings: { model: "", effort: "" },
-        readOnly: t.readOnly && readAgents.has(agent),
+        readOnly,
+        access: t.directory === loc.directory && agent === t.agent ? t.access : access,
         attachments: t.directory === loc.directory ? t.attachments : [],
       });
   }
@@ -567,6 +691,7 @@ export class ThreadStore {
       title: tx("继续 · {name}", { name: t.title }),
       settings: t.settings,
       readOnly: t.readOnly,
+      access: t.agent === "codex" && !t.readOnly ? "ask" : undefined,
       turns: t.turns.slice(0, index + 1),
     });
     void this.hydrate(this.state.active);
@@ -625,11 +750,25 @@ export class ThreadStore {
     });
   }
   async send() {
-    const t = this.active;
+    let t = this.active;
     if (!t || !t.draft.trim() || this.state.saveError) return;
     if (this.io.page && t.turns.slice(-pageSize).some((m) => m.archived)) {
-      if ((await this.hydrate(t.id)) && this.active?.id === t.id) await this.send();
-      return;
+      // Loading history must not authorize a different draft or a different access mode.
+      // 等待历史记录时，不能将发送操作套用到新草稿或其他权限模式。
+      const intent = (this.preparing = Symbol());
+      if (!(await this.hydrate(t.id)) || this.preparing !== intent || this.state.saveError) return;
+      this.preparing = undefined;
+      const current = this.active;
+      if (!current || current.id !== t.id) return;
+      if (
+        current.draft !== t.draft ||
+        current.attachments !== t.attachments ||
+        current.settings !== t.settings ||
+        current.access !== t.access ||
+        current.readOnly !== t.readOnly
+      )
+        return this.error(tx("消息或设置已更改，请确认后重新发送。"));
+      t = current;
     }
     const item = {
       text: redact(t.draft.trim()),
@@ -695,15 +834,31 @@ export class ThreadStore {
   async reply(id: string, token: number, allow: boolean, answers: string[]) {
     const t = this.active,
       turn = t?.turns.at(-1);
+    const request = turn?.prompts?.find((p) => p.token === token);
     if (
       !t ||
       !turn ||
       turn.id !== id ||
       turn.status !== "running" ||
-      !turn.prompts?.some((p) => p.token === token) ||
+      !request ||
+      request.submitting ||
       !this.io.control
     )
       return;
+    // Switching conversations unmounts the prompt, so keep its pending decision with the turn.
+    // 切换会话会卸载审批界面，等待回执的状态必须保存在本轮请求中。
+    const submitting = (value: boolean) =>
+      this.turn(
+        t.id,
+        id,
+        {
+          prompts: this.thread(t.id)
+            ?.turns.at(-1)
+            ?.prompts?.map((p) => (p.token === token ? { ...p, submitting: value } : p)),
+        },
+        true,
+      );
+    submitting(true);
     try {
       await this.io.control(id, {
         kind: "reply",
@@ -711,19 +866,22 @@ export class ThreadStore {
         allow,
         answers: answers.map((v) => redact(v.trim())),
       });
-      this.turn(
-        t.id,
-        id,
-        {
-          prompts: this.thread(t.id)
-            ?.turns.at(-1)
-            ?.prompts?.filter((p) => p.token !== token),
-        },
-        true,
-      );
     } catch (e) {
       this.error(e);
+      // A missing acknowledgement does not prove that a one-time grant was unused.
+      // 未收到回执不代表单次批准未生效，不能重复发送。
+      if (!allow || request.action !== "review") return submitting(false);
     }
+    this.turn(
+      t.id,
+      id,
+      {
+        prompts: this.thread(t.id)
+          ?.turns.at(-1)
+          ?.prompts?.filter((p) => p.token !== token),
+      },
+      true,
+    );
   }
   async stop(id: string) {
     const t = this.thread(id);
@@ -741,6 +899,7 @@ export class ThreadStore {
   }
   canRetry(turn: Turn) {
     return (
+      !turn.archived &&
       (turn.status === "failed" || turn.status === "stopped") &&
       (!turn.references.length || this.retries.has(turn.id))
     );
@@ -758,8 +917,14 @@ export class ThreadStore {
       if (queued === true) this.replace(id, returnQueue(thread));
       this.error(reason);
     };
-    if (!location) return fail(tx("工作目录已失效，请选择其他目录新建会话。"));
-    if (!this.agents.includes(agent)) return fail(tx("请在 Agent 管理中启用此 Agent。"));
+    const checkTarget = (target: Location | undefined, branch: string) => {
+      if (!target) return tx("工作目录已失效，请选择其他目录新建会话。");
+      if (branch && target.branch && target.branch !== branch)
+        return tx("工作目录的分支已改变，请在当前分支新建会话。");
+      if (!this.agents.includes(agent)) return tx("请在 Agent 管理中启用此 Agent。");
+    };
+    const issue = checkTarget(location, thread.branch);
+    if (issue) return fail(issue);
     if (!validSettings(settings)) return fail(tx("请检查模型名称。"));
     const run = crypto.randomUUID();
     // Serialize writes per directory. The desktop lock also protects other windows.
@@ -782,13 +947,15 @@ export class ThreadStore {
       answer: "",
       log: "",
       events: [],
+      requestedModel: settings.model,
+      runningAccess: thread.access,
       localContext: !thread.resume && thread.turns.some((m) => m.status === "complete"),
       status: waiting ? "waiting" : "running",
       files: [],
     };
     const next: Thread = {
       ...thread,
-      branch: thread.branch || location.branch,
+      branch: thread.branch || location?.branch || "",
       title: thread.title || item.text.replace(/\s+/g, " ").slice(0, 58),
       done: false,
       at: Date.now(),
@@ -799,6 +966,7 @@ export class ThreadStore {
           ? { queue: thread.queue.slice(1) }
           : { draft: "", attachments: [] }),
     };
+    this.pendingRuns.set(run, item);
     this.set({ error: "" });
     this.update({ threads: [next, ...this.state.threads.filter((t) => t.id !== id)] });
     const job: ThreadJob = {
@@ -808,6 +976,7 @@ export class ThreadStore {
       branch: next.branch || undefined,
       agent,
       readOnly,
+      access: thread.access,
       prompt: promptFor(thread, item),
       resume: thread.resume,
       ...(agent === "codex" ? { codex: settings } : { model: settings.model }),
@@ -834,7 +1003,16 @@ export class ThreadStore {
       const signal = f.signal;
       if (signal) {
         const current = this.thread(id)?.turns.at(-1);
-        if (signal.kind === "live")
+        if (signal.kind === "usage") {
+          const usage = signal.window ? { used: signal.used, window: signal.window } : null;
+          this.turn(id, run, { usage }, true);
+          return;
+        } else if (signal.kind === "denial") {
+          const note = clean(
+            [signal.reason, reviewDetail(signal.detail)].filter(Boolean).join("\n"),
+          );
+          this.turn(id, run, { denials: [...(current?.denials ?? []), note].slice(-8) }, true);
+        } else if (signal.kind === "live")
           this.turn(id, run, { live: true, writerWait: false, model: clean(signal.model) }, true);
         else if (signal.kind === "writerWait") this.turn(id, run, { writerWait: true }, true);
         else if (signal.kind === "recovering")
@@ -845,7 +1023,9 @@ export class ThreadStore {
             prompts.push({
               ...signal,
               reason: clean(signal.reason),
-              detail: clean(signal.detail),
+              detail: clean(
+                signal.action === "review" ? reviewDetail(signal.detail) : signal.detail,
+              ),
               questions: signal.questions.map((q) => ({
                 question: clean(q.question),
                 options: q.options.map(clean),
@@ -890,17 +1070,20 @@ export class ThreadStore {
       if (this.state.saveError) throw Error(this.state.saveError);
       if (this.thread(id)?.turns.at(-1)?.status === "stopping") status = "stopped";
       else {
-        if (waiting) {
-          if (!this.locations.some((l) => l.directory === directory))
-            throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
-          if (!this.agents.includes(agent)) throw Error(tx("请在 Agent 管理中启用此 Agent。"));
-        }
+        const issue = checkTarget(
+          this.locations.find((l) => l.directory === directory),
+          next.branch,
+        );
+        if (issue) throw Error(issue);
         startedAt = Date.now();
-        this.turn(id, run, { status: "running", startedAt });
+        this.pendingRuns.delete(run);
         this.sending.add(run);
+        this.turn(id, run, { status: "running", startedAt });
         out = await this.io.run(job, report);
         out = { ...out, stdout: clean(out.stdout), stderr: clean(out.stderr) };
         if (out.cancelled) status = "stopped";
+        else if (out.resumeError === "policy")
+          throw Error(tx("无法确认 Codex 的审批模式，已停止发送。请检查 CLI 版本和权限配置。"));
         else if (out.resumeError === "interrupted")
           throw Error(tx("恢复 Codex 会话时连接中断。本轮未发送，请重新发送。"));
         else if (out.resumeError === "busy")
@@ -915,6 +1098,7 @@ export class ThreadStore {
           : clean(localizeMessage(err)) || interrupt();
     } finally {
       clearTimeout(timer);
+      this.pendingRuns.delete(run);
       this.sending.delete(run);
       if (writers) {
         const first = writers.keys().next().value === run;
@@ -935,7 +1119,10 @@ export class ThreadStore {
         .map((f) => ({ ...f, patch: redact(f.patch) })) ?? [];
     const finish: Turn = {
       ...turn,
+      runningAccess: undefined,
       additions: t.turns.at(-1)?.additions,
+      usage: t.turns.at(-1)?.usage,
+      denials: t.turns.at(-1)?.denials,
       model: t.turns.at(-1)?.model,
       status,
       error,
@@ -955,16 +1142,20 @@ export class ThreadStore {
     };
     const lockDenied =
       !out && error === tx("该目录已有会话正在写入，请稍后重试或选择其他工作目录。");
-    const resume = out?.resumable ? run : !startedAt || lockDenied ? thread.resume : undefined;
+    const branchChanged = !out && error === tx("工作目录的分支已改变，请在当前分支新建会话。");
+    const notStarted = !startedAt || branchChanged;
+    const resume = out?.resumable ? run : notStarted || lockDenied ? thread.resume : undefined;
     if (status !== "complete" && item.attachments.length) this.retries.set(run, item);
-    const proceed = status === "complete" && t.turns.at(-1)?.status !== "stopping";
+    const stopping = t.turns.at(-1)?.status === "stopping";
+    const proceed = status === "complete" && !stopping;
+    const unsent = notStarted && !stopping && queued !== "retry" ? [item, ...t.queue] : t.queue;
     this.replace(id, {
       at: Date.now(),
       branch: out?.branch ?? t.branch,
       resume,
       unread: !this.visible || this.state.active !== id,
       turns: [...t.turns.slice(0, -1), finish],
-      ...(!proceed && t.queue.length ? returnQueue(t) : {}),
+      ...(!proceed && unsent.length ? returnQueue({ ...t, queue: unsent }) : {}),
     });
     const current = this.thread(id);
     if (

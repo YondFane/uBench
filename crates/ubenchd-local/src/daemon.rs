@@ -497,11 +497,24 @@ pub fn ensure_running(directory: &Path, executable: &Path) -> Result<Client> {
     if let Ok(client) = Client::connect(directory) {
         return Ok(client);
     }
-    // Never overwrite the endpoint of a live but incompatible/unresponsive host.
+    // Shutdown unlinks the endpoint before releasing ownership. Only wait in that gap.
+    // 宿主退出时先移除连接文件，再释放锁。仅在两步之间短暂等待。
     let host_lock = private_file(&directory.join("host.lock"))?;
-    host_lock.try_lock().context(
-        "The local session host is running but unavailable; existing sessions were left intact",
-    )?;
+    let endpoint = directory.join("endpoint.json");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match host_lock.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock)
+                if Instant::now() < deadline && !endpoint.try_exists()? =>
+            {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => return Err(error).context(
+                "The local session host is running but unavailable; existing sessions were left intact",
+            ),
+        }
+    }
     host_lock.unlock()?;
     let log = OpenOptions::new()
         .create(true)

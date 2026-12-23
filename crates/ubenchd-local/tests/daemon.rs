@@ -804,6 +804,36 @@ fn session_requires_an_explicit_existing_directory() {
 }
 
 #[test]
+fn restart_waits_for_a_retiring_host_without_replacing_a_published_endpoint() {
+    let directory = std::env::temp_dir().join(format!("uterm-retiring-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let executable = std::path::Path::new(env!("CARGO_BIN_EXE_utermd-local"));
+    let ownership = std::fs::File::create(directory.join("host.lock")).unwrap();
+    ownership.lock().unwrap();
+    let endpoint = directory.join("endpoint.json");
+    std::fs::write(&endpoint, b"unavailable").unwrap();
+    assert!(ensure_running(&directory, executable).is_err());
+    assert_eq!(std::fs::read(&endpoint).unwrap(), b"unavailable");
+
+    std::fs::remove_file(endpoint).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        ownership.unlock().unwrap();
+    });
+    let result = ensure_running(&directory, executable);
+    release.join().unwrap();
+    let host = RunningHost {
+        directory,
+        client: result.expect("restart after the previous owner released the lock"),
+        sessions: vec![],
+    };
+    assert!(matches!(
+        host.client.request(Operation::HostStatus).unwrap(),
+        Reply::HostStatus(status) if status.sessions.is_empty()
+    ));
+}
+
+#[test]
 fn host_management_refuses_live_sessions_and_restarts_after_exit() {
     let mut host = RunningHost::new();
     let generation = host.open("managed");
@@ -1197,7 +1227,13 @@ fn alternate_screen_and_resize_survive_renderer_reattachment() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(25));
     }
-    host.write("full-screen", &generation, "printf '\\033[?1049h\\033[2J\\033[5;8Hfullscreen-marker'; sleep 2; printf '\\033[?1049l'\n");
+    // Keep the alternate screen active until the reattached client has checked the resize.
+    // 等待重新连接的客户端确认窗口尺寸，再退出备用屏幕。
+    host.write(
+        "full-screen",
+        &generation,
+        "printf '\\033[?1049h\\033[2J\\033[5;8Hfullscreen-marker'; read -r done_screen; printf '\\033[?1049lmain-screen-marker'\n",
+    );
     let frame = host.until("full-screen", &generation, "fullscreen-marker");
     assert!(frame.data.windows(8).any(|part| part == b"\x1b[?1049h"));
     host.client
@@ -1210,6 +1246,9 @@ fn alternate_screen_and_resize_survive_renderer_reattachment() {
         .expect("resize");
     let resized = host.read("full-screen", &generation, None);
     assert_eq!((resized.rows, resized.cols), (30, 100));
+    host.write("full-screen", &generation, "\n");
+    let main = host.until("full-screen", &generation, "main-screen-marker");
+    assert!(!String::from_utf8_lossy(&main.data).contains("fullscreen-marker"));
 }
 
 #[test]

@@ -77,33 +77,54 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
 
 ### Use project conversations in the AI workbench
 
-1. Choose a project in the sidebar. Conversations appear in order of recent activity, with one line
-   per conversation by default. Use the display settings beside the project name to show branch
-   names or hide agent icons and times. Use Ctrl+K on Windows or Command+K on macOS to search
-   titles, messages and branches. Hide the sidebar with the panel button. You can still start a
-   conversation from the title bar.
-2. Choose **New session** or press Ctrl+N or Command+N. The input toolbar groups access, the working
-   directory and model selection. Click the branch or folder name to see the full path. The current
-   directory is selected by default. Choose another Worktree before sending the first message. Each
-   conversation stays in its original directory. If its branch changes, start a conversation on the
-   new branch.
-3. Pick an enabled CLI. Choose a model or access level where supported. Codex defaults to workspace
-   write. Codex and Claude also offer read-only modes. Only use trusted CLIs and review their local
-   permissions. Type `@` or click **+** to attach a text file, selection or terminal output. Click
-   the attachment to inspect it before sending.
+1. Use the workspace name in the sidebar to search and switch workspaces. In **Conversations**,
+   select a project to see conversations ordered by recent activity. Use the display settings to
+   show branches or hide agent icons and times. Ctrl+K or Command+K searches conversations across
+   the current workspace. Work continues in the background and your draft stays with the
+   conversation.
+2. Choose **New session** or press Ctrl+N or Command+N. Check the directory and branch below the
+   input. Choose another Worktree before sending the first message. Conversations stay in their
+   original directory. If you switch branches, start a new conversation on the checked-out branch.
+   If the branch changes while a message waits for the directory, the message and attachments return
+   to the draft.
+3. Choose a trusted CLI, model and access level. Type `@` or click **+** to attach a text file,
+   selection or terminal output. Click the attachment to inspect it before sending.
 4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
    more messages. Edit or remove them before they run. Stop ends the current turn and returns
    pending text to the draft. Writes in one directory run in order in this window. Use separate
-   Worktrees for concurrent edits.
-5. Expand a command in the conversation to see its output. Select a changed file to view its diff
-   inline. When reading earlier messages, use the down arrow to jump to the latest message. The
-   terminal button shows activity and available diagnostics by turn. Ask directly for tests or Git
-   operations when needed. uBench adds no automatic checks, commits or merges.
+   Worktrees for concurrent edits. If you edit a message, its attachments, the model or permissions
+   while history loads, check the draft and send it again.
+5. Expand commands to see output. Select a changed file to see the diff for that turn. Open
+   **Execution log** in the conversation menu to inspect commands and diagnostics by turn. Scroll up
+   to pause following. Choose **Jump to bottom** to resume. Ask for tests or Git operations when
+   needed. uBench adds no automatic checks, commits or merges.
 6. Copy a reply or start another conversation from it in the same directory. Right-click a
    conversation to rename it, move it to **Done** or restore it. Sending again restores it too. Stop
    active work before deleting its history. Deletion keeps files, branches and CLI-owned data.
 
+#### Inspect changes, files and terminals
+
+- **Changed files** in the left sidebar shows the current Git state in the conversation directory,
+  including edits from other tools. Click a file to see staged, unstaged or untracked content. A
+  file can have both staged and unstaged changes. Large lists have pages. Hiding the sidebar pauses
+  automatic updates. Reopening it refreshes the current page. Chat also works outside Git
+  repositories.
+- Open **Files** at the top right to search, expand or refresh the tree. Click a file to preview it.
+  Choose the plus button or **Add to conversation** in the context menu to attach text. Previewing a
+  file leaves attachments unchanged. Automatic refresh waits for slow reads to finish and pauses
+  while the tree is hidden.
+- Open **Terminal** at the top right for an interactive shell below the input in the conversation
+  directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
+  **End terminal process** closes the selected shell. Commands you type in the shell run with your
+  local permissions, independently of chat approval settings.
+- Drag a divider to resize a panel. Double-click to restore its default size. Sidebars and file
+  previews can overlay the conversation in narrow windows.
+
 #### Choose a model
+
+The ring beside the model shows the latest context usage reported by Codex. Hover or click to see
+tokens used and the window size. The ring turns red at 90%. Compaction can lower the reading. The
+ring stays hidden without a valid measurement. Account limits are separate.
 
 Open the Agent or model name beside Send. Search across enabled agents and models, or select an
 agent icon to browse. Use the arrow keys and Enter to choose a search result. Switching agents after
@@ -120,17 +141,35 @@ selected model and speed before sending. The reply shows the model it reported. 
 preserve read-only access when switching between them. Switching from read-only to an agent without
 that mode requires confirmation.
 
+#### Choose Codex approval settings
+
+Use the shield in the input area. Changes apply to the next turn. The current turn and follow-ups
+keep their original permissions. If you change permissions before a request starts, its message and
+attachments return to the draft along with other queued messages. Check them before resending.
+
+- **Ask me** is the default for new conversations. Codex can read files and asks for approval before
+  edits and other actions that require permission.
+- **Approve for me** allows workspace writes. Codex reviews additional permissions and explains
+  denials. You can approve an identifiable action once while the turn is still live. Switching
+  conversations keeps the decision buttons disabled until the response arrives.
+- **Full access** requires confirmation. Codex can access files outside the workspace, run commands
+  and use the network within system permissions without asking again. Full access does not carry
+  over to new conversations or app restarts.
+
+Existing read-only and workspace write conversations keep their settings. These three approval modes
+require a compatible Codex App Server. Sending stops if the policy cannot be verified. Other agents
+use their own supported controls.
+
 #### Add instructions and answer requests
 
 - While Codex is working, type a follow-up and choose **Add to this turn**. This requires a live App
   Server turn. Press Enter to queue a separate message, including attachments. Check activity before
   resending an unconfirmed follow-up.
-- Workspace write can show a request above the input. Check the command, target or permissions
-  before allowing it once or for this turn. Decline to keep the current scope. Read-only sessions
-  decline permission increases. Requests without a clear command or file target and requests to
-  allow writes for the rest of the session are declined. Answer a question by selecting an option or
-  entering text. Skip questions when needed. Do not enter secrets. Requests for secret input are
-  skipped.
+- Permission requests appear above the input. Check the command, target or permissions before
+  allowing it once or for this turn. Decline to keep the current scope. Read-only sessions decline
+  permission increases. Requests without a clear command or file target and requests to allow writes
+  for the rest of the session are declined. Answer a question by selecting an option or entering
+  text. Skip questions when needed. Do not enter secrets. Requests for secret input are skipped.
 - Stop asks Codex to interrupt the current turn. If it does not respond within four seconds, uBench
   closes the process. A connection loss triggers a history check for the known turn. uBench never
   resends the prompt automatically. Check the files if the outcome could not be confirmed.
@@ -149,10 +188,10 @@ an exit code when available and the duration reported by Codex or observed local
 can be followed by a successful turn. Retries reported by Codex and stopped calls have separate
 indicators.
 
-uBench uses a local Codex App Server over standard input and output. If the CLI does not support
-this connection, uBench can use JSON execution before submitting the prompt. This mode may deliver
-output only after a command finishes. Other agents retain their CLI output. Older status-only
-records cannot reveal missing command details.
+uBench uses a local Codex App Server over standard input and output. For legacy read-only or
+workspace write sessions, uBench can use JSON execution before submitting the prompt if the CLI
+lacks this connection. This mode may deliver output only after a command finishes. Other agents
+retain their CLI output. Older status-only records cannot reveal missing command details.
 
 Each turn retains up to 160 steps, with up to 128 KiB per output and 512 KiB of combined step
 output. Truncated output is marked. Common credentials are masked. Review the output before sharing
@@ -184,10 +223,10 @@ it.
   requests never restart automatically. If another window saved first, export your draft before
   reloading.
 - uBench reuses up to three idle Codex connections for about three minutes. The thread, directory,
-  permissions and configuration must match. Codex can also resume a saved session. A new
-  conversation from a reply, a change of access or an agent without native resume uses recent
-  completed messages (up to 12 exchanges and 24,000 characters). Switching agents starts a separate
-  conversation.
+  permissions and configuration must match. Codex can also resume a saved session. Switching among
+  the three approval modes keeps the native conversation. A new conversation from a reply or an
+  agent without native resume uses recent completed messages (up to 12 exchanges and 24,000
+  characters). Switching agents starts a separate conversation.
 - Git previews compare text before and after a turn, including other edits made at the same time.
   Large changes, binary or sensitive files and changes to HEAD may prevent a full preview. Check the
   Git panel in Development. Projects without Git still support conversation.
@@ -609,6 +648,21 @@ the file yourself.
   publication.
 
 ### Workbench validation
+
+- Desktop checks on isolated Linux x64 used temporary projects in Chinese and English at 1440 × 900
+  and 840 × 700. They covered workspace switching, an empty workspace, draft recovery, search across
+  projects, a working tree diff, file preview and adding a file to a conversation. A real shell
+  retained a variable across tab changes and hiding the terminal, then wrote a file in the
+  conversation directory. After a branch switch in that shell, a new conversation showed the
+  checked-out branch.
+- Automated checks cover changing drafts while history loads, withdrawing access before dispatch,
+  preventing duplicate approvals and recovering a message after a branch switch. They also cover
+  pausing hidden panels, slow directory reads and a delayed terminal close after switching
+  workspaces.
+- A test Codex App Server reported 42% context usage. Another run reached 90%, then dropped to 6%.
+  The test confirmed that a one-time approval identified the denied command. Local CLI checks
+  verified the sandbox and approval settings for all three modes. Native Windows and macOS checks
+  for these controls are pending.
 
 - On an isolated Linux x64 desktop, a simulated Codex App Server handled four turns in one process.
   Checks covered events before the start response, a one-time command approval, a question, an
@@ -1502,12 +1556,17 @@ acceptance remains pending.
 Background local-session discovery retries every two seconds after each attempt. Connection timeouts
 do not show an error banner; other synchronization failures remain visible.
 
-A timeout does not clear saved sessions.
+A timeout does not clear saved sessions. When an idle local host exits, uBench waits up to one
+second for it to release the lock after it removes its connection file. If a running host still owns
+the lock and publishes a connection file, uBench leaves it and its sessions intact.
 
 #### Validation and limits
 
-- Focused automated tests cover timeout suppression and visibility of other failures; live timeout
+- Focused automated tests cover timeout suppression and visibility of other failures. Live timeout
   recovery remains unverified.
+- Linux tests verified restart after a delayed lock release and preservation of an unavailable
+  host's published endpoint. A real terminal kept its alternate screen during reattachment and a
+  resize, then returned to the main screen.
 
 ### Detach a terminal, switch tabs and set reminders
 

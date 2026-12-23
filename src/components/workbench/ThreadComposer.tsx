@@ -6,6 +6,8 @@ import { sensitivePath } from "../../lib/workbench/context";
 import type { Catalog, CodexSettings } from "../../lib/workbench/types";
 import {
   busy,
+  contextUsage,
+  type Access,
   readAgents,
   type Thread,
   type ThreadStore,
@@ -18,6 +20,59 @@ import { Icon } from "./Icons";
 import { ThreadPrompt } from "./ThreadPrompt";
 import { ThreadModels, effortLabel } from "./ThreadModels";
 
+function AccessName({ mode }: { mode: Access }) {
+  return mode === "ask" ? tx("请我批准") : mode === "auto" ? tx("替我批准") : tx("完全访问");
+}
+
+function ContextRing({ thread }: { thread: Thread }) {
+  const usage = contextUsage(thread);
+  const [pinned, pin] = useState(false);
+  if (!usage) return null;
+  const { used, window: limit, percent } = usage;
+  const label = tx("上下文已用 {n}%", { n: percent });
+  const counts = tx("已用 {used} / {total} 个 Token", {
+    used: used.toLocaleString(),
+    total: limit.toLocaleString(),
+  });
+  return (
+    <button
+      className="tw-usage"
+      data-critical={percent >= 90 || undefined}
+      aria-label={label + " · " + counts}
+      aria-expanded={pinned}
+      onClick={() => pin(!pinned)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") pin(false);
+      }}
+      onBlur={() => pin(false)}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        aria-hidden="true"
+      >
+        <circle cx="10" cy="10" r="8" opacity=".22" />
+        <circle
+          cx="10"
+          cy="10"
+          r="8"
+          pathLength="100"
+          strokeDasharray={percent + " 100"}
+          transform="rotate(-90 10 10)"
+        />
+      </svg>
+      <span role="tooltip">
+        <strong>{label}</strong>
+        <progress value={percent} max={100} />
+        {counts}
+      </span>
+    </button>
+  );
+}
 type Popup = "model" | "access" | "where" | "attach";
 function fitDraft(field: HTMLTextAreaElement) {
   field.style.height = "1px";
@@ -173,6 +228,7 @@ export function ThreadComposer({
   const [open, set] = useState<Popup>();
   const [catalog, setCatalog] = useState<Catalog>();
 
+  const [confirmFull, setFull] = useState(false);
   const [preview, show] = useState<number>();
   const [nextAgent, confirmAgent] = useState<{ agent: string; settings: CodexSettings }>();
   const [fromAt, mention] = useState(false);
@@ -269,6 +325,11 @@ export function ThreadComposer({
         <button className="tw-hint" onClick={() => go("agents")}>
           {tx("启用 Agent")} <Icon name="next" />
         </button>
+      )}
+      {running && t.access && latest?.runningAccess !== t.access && (
+        <div className="tw-hint" role="status">
+          {tx("新权限从下一轮生效，本轮及追加指令仍使用原权限。")}
+        </div>
       )}
       {prompt && latest?.status === "running" && (
         <ThreadPrompt
@@ -371,23 +432,26 @@ export function ThreadComposer({
           </button>
           <button
             className="tw-access"
-            disabled={running}
+            data-full={t.access === "full" || undefined}
+            disabled={!write || (running && t.agent !== "codex")}
             aria-expanded={open === "access"}
             title={tx("访问权限")}
             onClick={() => toggle("access")}
           >
             <Icon name="shield" />
-            <span>{write ? (t.readOnly ? tx("只读") : tx("目录写入")) : tx("CLI 权限")}</span>
-            <Icon name="down" size={13} />
-          </button>
-          <button
-            className="tw-where"
-            title={path}
-            aria-expanded={open === "where"}
-            onClick={() => toggle("where")}
-          >
-            <Icon name={branch ? "branches" : "files"} size={15} />
-            <span>{branch || path.split(/[\\/]/).filter(Boolean).at(-1) || host.label}</span>
+            <span>
+              {t.access ? (
+                <AccessName mode={t.access} />
+              ) : write ? (
+                t.readOnly ? (
+                  tx("只读")
+                ) : (
+                  tx("目录写入")
+                )
+              ) : (
+                tx("CLI 权限")
+              )}
+            </span>
             <Icon name="down" size={13} />
           </button>
           <button
@@ -410,6 +474,7 @@ export function ThreadComposer({
             {t.settings.fast && <Icon name="bolt" size={14} />}
             <Icon name="down" size={13} />
           </button>
+          <ContextRing thread={t} />
           {canSteer && (
             <button
               className="tw-steer"
@@ -447,6 +512,24 @@ export function ThreadComposer({
           )}
         </div>
       </div>
+      <button
+        className="tw-where"
+        title={path}
+        aria-expanded={open === "where"}
+        onClick={() => toggle("where")}
+      >
+        <Icon name="terminal" size={13} />
+        {tx("本机")}
+        <Icon name="files" size={13} />
+        <span>{path.split(/[\\/]/).filter(Boolean).at(-1) || host.project}</span>
+        {branch && (
+          <>
+            <Icon name="branches" size={13} />
+            <span>{branch}</span>
+          </>
+        )}
+        <Icon name="down" size={12} />
+      </button>
       {open && (
         <div className="tw-pop tw-compose-pop" data-menu={open} ref={popup}>
           {open === "attach" &&
@@ -481,10 +564,41 @@ export function ThreadComposer({
           )}
           {open === "access" && (
             <>
+              {t.agent === "codex" && (
+                <>
+                  {(["ask", "auto", "full"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      data-full={mode === "full" || undefined}
+                      onClick={() => {
+                        close();
+                        if (mode === "full" && t.access !== "full") setFull(true);
+                        else store.setAccess(mode);
+                      }}
+                    >
+                      <Icon name="shield" />
+                      <span>
+                        <AccessName mode={mode} />
+                        <small>
+                          {mode === "ask"
+                            ? tx("修改前请求你的批准")
+                            : mode === "auto"
+                              ? tx("工作区可写，额外权限由 Codex 审核")
+                              : tx("关闭 Codex 沙箱与审批提示")}
+                        </small>
+                      </span>
+                      {t.access === mode && <Icon name="check" />}
+                    </button>
+                  ))}
+                  {running && <small>{tx("切换从下一轮生效，排队消息将放回草稿。")}</small>}
+                </>
+              )}
               {write &&
+                (!t.access || t.agent !== "codex") &&
                 [true, false].map((readOnly) => (
                   <button
                     key={String(readOnly)}
+                    disabled={running}
                     onClick={() => {
                       store.edit({ readOnly });
                       close();
@@ -531,6 +645,33 @@ export function ThreadComposer({
             </>
           )}
         </div>
+      )}
+      {confirmFull && (
+        <Sheet
+          title={tx("启用完全访问？")}
+          close={() => setFull(false)}
+          footer={
+            <>
+              <Btn onClick={() => setFull(false)}>{tx("取消")}</Btn>
+              <Btn
+                tone="primary"
+                onClick={() => {
+                  store.setAccess("full");
+                  setFull(false);
+                }}
+              >
+                {tx("启用完全访问")}
+              </Btn>
+            </>
+          }
+        >
+          <p>
+            {tx(
+              "Codex 可在系统权限范围内读写工作区外的文件、访问网络和执行命令，无需逐项批准。仅对当前会话生效。",
+            )}
+          </p>
+          <code>{path}</code>
+        </Sheet>
       )}
       {nextAgent && (
         <Sheet

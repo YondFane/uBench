@@ -667,7 +667,7 @@
   padding: 4px 14px;
 }
 .tw-output {
-  height: min(27vh, 255px);
+  height: min(58vh, 620px);
   display: flex;
   flex-direction: column;
   background: var(--wb-nav);
@@ -689,6 +689,9 @@
   margin-left: auto;
 }
 .tw-output pre {
+  max-height: none;
+  min-height: 0;
+  flex: 1;
   padding: 10px 22px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -777,11 +780,8 @@
   gap: 6px;
   white-space: nowrap;
 }
-.tw .tw-bar :is(.tw-access, .tw-where) {
+.tw .tw-bar .tw-access {
   max-width: 26%;
-}
-.tw-bar .tw-where {
-  color: var(--wb-muted);
 }
 .tw-bar .wb-agent {
   color: inherit;

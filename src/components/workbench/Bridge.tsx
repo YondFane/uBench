@@ -32,6 +32,7 @@ export interface Host {
   label: string;
   project: string;
   projects: Project[];
+  selectWorkspace: (id: string) => void;
   workspaceGroups: Pick<WorkspaceGroup, "id" | "name">[];
   workspaceId: string;
   projectId?: string;

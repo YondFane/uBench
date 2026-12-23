@@ -135,7 +135,9 @@ async function main(options) {
     const scenarios = {
       threads_codex: threadCodex,
       threads_controls: threadControls,
+      threads_review: threadReview,
       threads_layout: threadLayout,
+      threads_spaces: threadSpaces,
       threads,
       replay,
       fresh,
@@ -251,7 +253,7 @@ export async function launch() {
     sessions: [],
     worktrees: [],
   }));
-  if (options.suite === "picker") {
+  if (options.suite === "picker" || options.suite === "threads_spaces") {
     const en = options.language === "en";
     workspace.groups[0].name = en ? "Backend" : "后端服务";
     workspace.groups.push(
@@ -3409,13 +3411,7 @@ async function threadCodex(options) {
   );
   await shot("06-codex");
   const select = async (index) => {
-    await click(".tw aside .tw-project");
-    await click(
-      await wait(
-        ".wb-project-list .wb-selection button",
-        (e) => e.title === options.projects[index],
-      ),
-    );
+    await click(await wait(".tw-project-row", (e) => e.title === options.projects[index]));
     await wait(".tw-where", (e) => e.title === options.projects[index]);
   };
   await input(editor, "continue from the original conversation");
@@ -3444,6 +3440,28 @@ async function threadCodex(options) {
 }
 
 async function threads(options) {
+  const directory = options.projects[0];
+  const old = {
+    id: crypto.randomUUID(),
+    title: "",
+    agent: "codex",
+    settings: { model: "", effort: "" },
+    readOnly: false,
+    branch: "",
+    at: Date.now(),
+    directory,
+    turns: [],
+    draft: "",
+    attachments: [],
+    queue: [],
+    unread: false,
+    done: false,
+  };
+  await invoke("workbench_threads_save", {
+    directory,
+    revision: "",
+    data: JSON.stringify({ version: 1, active: old.id, threads: [old] }),
+  });
   await guide("api");
   await input(".api-target input", options.url);
   const toggle = ".wb-switch button:nth-child(2)";
@@ -3454,7 +3472,7 @@ async function threads(options) {
   const side = async () => {
     if (small && !visible(".tw aside").length) await click(".tw-mini .tw-fold");
   };
-  const menu = ".tw main>header button[aria-pressed]+button";
+  const menu = ".tw main>header button[aria-pressed]+button:not([aria-pressed])";
   const message = async (text) => {
     await input(editor, text);
     const field = await wait(editor);
@@ -3470,7 +3488,7 @@ async function threads(options) {
   check(!visible(".wb-nav,.wb-foot,.wb-top,.wb-compose").length, "Unexpected task controls");
   check(visible(".tw-bar .wb-agent")[0].textContent.includes("Codex"), "Missing default agent");
   check(visible(".tw main>header")[0].clientHeight <= 44, "Header is too tall");
-  check(visible(".tw-bar .tw-where").length === 1, "Working directory not in composer");
+  check(visible(".tw-compose .tw-where").length === 1, "Working directory not in composer");
   await click(".tw-where");
   await wait(".tw-compose-pop button", (el) => el.textContent.includes(options.projects[0]));
   await click(".tw-where");
@@ -3597,10 +3615,26 @@ async function threads(options) {
   await message(en ? "How do I start it on port 8080?" : "怎么临时用 8080 端口启动？");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("8080"));
   await shot("03-chat");
-  await click(".tw main>header button[aria-pressed]");
-  await wait(".tw-output");
+  await click(menu);
+  await press("执行日志", ".tw-pop");
+  const log = await wait(".tw-output pre");
+  check(
+    log.textContent.includes("v22.18.0") && !log.textContent.includes(tx("本轮没有命令记录")),
+    "Wrong log empty state",
+  );
   check(!document.body.textContent.includes("QA_PRIVATE_COMMAND"), "Leaked tool payload");
+  if (log.scrollHeight > log.clientHeight + 48) {
+    const atBottom = () => log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+    await wait(atBottom);
+    log.scrollTop = 0;
+    await wait(".tw-output button");
+    await pause();
+    check(log.scrollTop === 0, "Execution log stole the scroll position");
+    await click(".tw-output button");
+    await wait(atBottom);
+  }
   await shot("04-output");
+  await click(".wb-sheet[open] .wb-modal-heading button");
   const transcript = await wait(".tw-stream");
   if (transcript.scrollHeight > transcript.clientHeight + 48) {
     transcript.scrollTop = 0;
@@ -3611,7 +3645,6 @@ async function threads(options) {
         transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 2,
     );
   }
-  check(key(await wait(editor), "Escape"), "Could not close terminal with Escape");
   await wait(() => !visible(".tw-output").length);
   await click(".tw-model");
   await input(".tw-model-search input", "Claude");
@@ -3776,6 +3809,18 @@ async function threadLayout(options) {
   await shot("03-empty");
 }
 
+async function checkContextTip(percent) {
+  const tip = await wait('.tw-usage [role="tooltip"]', (el) => el.textContent.includes(percent));
+  const bounds = tip.getBoundingClientRect();
+  check(bounds.left >= 0 && bounds.right <= innerWidth, "Usage tooltip outside the window");
+  for (const button of visible(".tw-request > div button")) {
+    check(
+      button.getBoundingClientRect().bottom <= bounds.top,
+      "Usage tooltip covers approval buttons",
+    );
+  }
+}
+
 async function threadControls() {
   await click(".wb-switch button:nth-child(2)");
   const editor = ".tw-box textarea";
@@ -3784,8 +3829,12 @@ async function threadControls() {
     await click(".tw-send:not(.tw-stop)");
   };
   await send("review");
+  await wait(".tw-usage", (e) => e.getAttribute("aria-label").includes("42%"));
   await wait(".tw-request pre", (e) => e.textContent.includes("git diff"));
+  await click(".tw-usage");
+  await checkContextTip("42%");
   await shot("01-permission");
+  await click(".tw-usage");
   await click(".tw-request .tw-decision");
   await click(await wait(".tw-request fieldset button", (e) => e.textContent === "Chinese"));
   await shot("02-questions");
@@ -3825,4 +3874,150 @@ async function threadControls() {
   await click(".tw-doc-edit");
   await wait(".file-editor .cm-content", (e) => e.textContent.includes("const port"));
   await shot("07-editor");
+}
+
+async function threadSpaces(options) {
+  await click(".wb-switch button:nth-child(2)");
+  const editor = ".tw-box textarea";
+  const side = async () => {
+    if (!visible(".tw aside").length) await click(".tw-mini .tw-fold");
+  };
+  const action = async (name) =>
+    click(await wait(".tw main>header button", (e) => e.title === tx(name)));
+  const workspace = async (name) => {
+    await side();
+    await click(".tw aside .tw-project");
+    await click(await wait(".tw-groups button", (b) => b.title === name));
+  };
+  const access = async (name) => {
+    await click(".tw-access");
+    await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx(name))));
+  };
+  const initial = options.projects[0];
+  await wait(".tw-where", (e) => e.textContent.includes("release"));
+  await input(editor, "test draft 77");
+  await wait(".tw-access", (b) => b.textContent.includes(tx("请我批准")));
+  await click(".tw-access");
+  await shot("01-access");
+  await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("完全访问"))));
+  await press("取消");
+  await access("替我批准");
+  await wait(".tw-access", (b) => b.textContent.includes(tx("替我批准")));
+  await access("完全访问");
+  await press("启用完全访问");
+  await wait(".tw-access[data-full]");
+  await access("请我批准");
+  await side();
+  await click(".tw aside .tw-project");
+  await shot("02-workspaces");
+  await click(
+    await wait(
+      ".tw-groups button",
+      (b) => b.title === (options.language === "en" ? "Web clients" : "前端应用"),
+    ),
+  );
+  await wait(".tw-where", (e) => e.title === options.projects[1]);
+  check(!(await wait(editor)).value, "Draft crossed workspaces");
+  await workspace("Empty");
+  await wait(".tw-empty .tw-project");
+  check(
+    !visible(".tw-box,.tw-pty,.tw-git").length,
+    "Previous project panes leaked into empty workspace",
+  );
+  await click(".tw-empty .tw-project");
+  await click(
+    await wait(
+      ".tw-groups button",
+      (b) => b.title === (options.language === "en" ? "Web clients" : "前端应用"),
+    ),
+  );
+  await wait(".tw-where", (e) => e.title === options.projects[1]);
+  await workspace(options.language === "en" ? "Backend" : "后端服务");
+  await wait(editor, (e) => e.value === "test draft 77");
+  await side();
+  await click(await wait(".tw-project-row", (e) => e.title === initial + "/src"));
+  await wait(".tw-where", (e) => e.title === initial + "/src");
+  await side();
+  await click(".tw-toolbar button");
+  await input(".tw-search input", "test draft");
+  await click(".tw-hit");
+  await wait(editor, (e) => e.value === "test draft 77");
+  await side();
+  await click(".tw-nav button:last-child");
+  await click(await wait(".tw-git-file", (e) => e.title === "server.js"));
+  await wait(".tw-git-diff", (e) => e.textContent.includes("3000"));
+  await shot("03-diff");
+  await click(".wb-sheet[open] .wb-modal-heading button");
+  if (visible(".tw-mask").length) await click(".tw-mask");
+  await action("文件");
+  await click(await wait(".tw-node button", (e) => e.title === "server.js"));
+  await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
+  await click(".tw-doc-title button:last-child");
+  await input(".tw-explorer input", "server");
+  await wait(".tw-node button", (e) => e.title === "server.js");
+  await click(".tw-node .tw-ref");
+  await wait(".tw-attachments");
+  await shot("04-files");
+  await action("文件");
+  await action("终端");
+  const first = await wait(".tw-pty .session-panel");
+  const id = first.dataset.sessionId;
+  await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  const send = (text) => invoke("control_session", { id, action: "send", text: text + "\n" });
+  check(
+    (await wait(".tw-compose")).getBoundingClientRect().bottom <= first.getBoundingClientRect().top,
+    "Composer overlaps terminal",
+  );
+  await send("export UBENCH_DOCK_TEST=AI_DOCK_OK");
+  await pause(300);
+  await shot("05-shell");
+  await click(".tw-tabs > button:first-of-type");
+  await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId !== id);
+  await click(".tw-end");
+  await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
+  await click(".tw-tabs>button:last-child");
+  await wait(() => !visible(".tw-pty").length);
+  await action("终端");
+  await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
+  await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  await send('printf "%s" "$UBENCH_DOCK_TEST" > qa-shell.txt');
+  await wait(async () => {
+    const data = await invoke("file_read", { directory: initial, path: "qa-shell.txt" }).catch(
+      () => null,
+    );
+    return data?.text === "AI_DOCK_OK";
+  });
+  await send("git switch -c qa-shell-branch");
+  await wait(
+    async () => (await invoke("git_branch", { directory: initial })) === "qa-shell-branch",
+  );
+  await click(".tw-end");
+  await wait(() => !visible(".tw-pty").length);
+  await side();
+  await click(".tw-nav button:first-child");
+  await click(".tw-new");
+  await wait(".tw-where", (e) => e.textContent.includes("qa-shell-branch"));
+  await wait(editor, (e) => !e.value);
+  await side();
+  await click(".tw-back");
+  await wait(".wb-top");
+}
+
+async function threadReview() {
+  await click(".wb-switch button:nth-child(2)");
+  await click(".tw-access");
+  await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("替我批准"))));
+  await input(".tw-box textarea", "inspect");
+  await click(".tw-send");
+  await wait(".tw-request pre", (e) => e.textContent.includes("git status"));
+  await wait(".tw-request p", (e) => e.textContent.includes("Check scope"));
+  await click(".tw-usage[data-critical]");
+  await checkContextTip("90%");
+  await shot("01-review");
+  await click(".tw-request .tw-decision");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("APPROVED_ONCE"));
+  await wait(".tw-usage:not([data-critical])", (e) => e.textContent.includes("6%"));
+  check(!visible(".tw-request").length, "Completed grant remained actionable");
+  await click(".tw-denial summary");
+  await shot("02-approved");
 }

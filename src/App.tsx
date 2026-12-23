@@ -3237,6 +3237,7 @@ export function App() {
       knownBranch?.directory === benchDirectory ? knownBranch.current : (benchTree?.branch ?? ""),
     projects: workspace?.projects ?? [],
     workspaceGroups: workspace?.groups ?? [],
+    selectWorkspace: switchToWorkspace,
     workspaceId,
     projectId: benchProject?.id,
     worktreeId: benchTree?.id,

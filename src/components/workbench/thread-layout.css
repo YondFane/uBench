@@ -1,0 +1,482 @@
+/* Keep all panel sizes local to the AI workspace.
+   面板尺寸仅在 AI 工作台生效。 */
+.tw > aside {
+  position: relative;
+  width: min(var(--tw-size, 252px), 40vw);
+}
+.tw main {
+  container-type: inline-size;
+}
+.tw .tw-grip {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+  user-select: none;
+  inset: 0 -3px 0 auto;
+  width: 6px;
+  cursor: col-resize;
+}
+.tw .tw-grip-right {
+  left: -3px;
+  right: auto;
+}
+.tw .tw-grip-bottom {
+  inset: -3px 0 auto;
+  height: 6px;
+  width: auto;
+  cursor: row-resize;
+}
+.tw-grip:is(:active, :hover, :focus-visible) {
+  background: color-mix(in srgb, var(--tw-accent) 48%, transparent);
+}
+.tw-workspace {
+  position: relative;
+  min-width: 0;
+}
+.tw-workspace .tw-project {
+  max-width: 100%;
+}
+.tw .tw-groups {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 3px);
+  width: min(252px, 76vw);
+  grid-template-rows: auto minmax(0, auto) auto;
+  box-shadow: 0 12px 32px #0004;
+  max-height: min(400px, 58vh);
+}
+.tw-empty .tw-groups {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tw-empty .tw-project {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.tw-groups .tw-search {
+  margin: 4px;
+}
+.tw-groups > div {
+  overflow: auto;
+}
+.tw .tw-groups button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tw-groups button small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.tw-groups button[aria-current="true"] {
+  color: var(--tw-accent);
+  background: var(--tw-hover);
+}
+.tw-groups > button:last-child {
+  border-top: 1px solid var(--tw-edge);
+  border-radius: 0;
+}
+.tw-nav {
+  container-type: inline-size;
+  display: flex;
+  gap: 3px;
+  margin: 0 10px 9px;
+  padding: 3px;
+  background: var(--tw-hover);
+  border-radius: 9px;
+  font-size: 12px;
+}
+.tw .tw-nav button {
+  justify-content: center;
+  flex: 1;
+  color: var(--wb-muted);
+  white-space: nowrap;
+  padding: 3px;
+}
+@container (max-width: 215px) {
+  .tw-nav svg {
+    display: none;
+  }
+}
+.tw .tw-nav button[aria-selected="true"] {
+  background: var(--wb-card);
+  color: var(--ui-text);
+  box-shadow: 0 1px 3px #0002;
+}
+.tw .tw-project-row,
+.tw .tw-hit {
+  width: 100%;
+  font-size: 13px;
+  color: var(--tw-sub);
+  gap: 6px;
+  min-height: 33px;
+}
+.tw-project-row[aria-current="true"] {
+  font-weight: 550;
+}
+.tw .tw-hit {
+  padding-left: 26px;
+}
+.tw-project-row small {
+  flex: none;
+}
+.tw-group .tw-row {
+  margin-left: 15px;
+}
+.tw-group .tw-row .tw-thread {
+  padding-left: 9px;
+}
+.tw .tw-project-row span,
+.tw-groups button span,
+.tw-hit span,
+.tw-node button span,
+.tw-git-file > span:first-of-type,
+.tw-tree-bar strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-tree-bar,
+.tw-pages,
+.tw-tabs,
+.tw-tabs > div,
+.tw-node {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.tw-tree-bar strong {
+  font-size: 13px;
+  flex: 1;
+  font-weight: 550;
+}
+.tw-tree-bar {
+  padding: 5px 4px 5px 10px;
+}
+.tw-tree-bar small,
+.tw-git summary {
+  color: var(--wb-muted);
+}
+.tw-git summary {
+  cursor: pointer;
+  padding: 6px;
+  font-size: 12px;
+  user-select: none;
+}
+.tw .tw-git-file {
+  width: 100%;
+  gap: 5px;
+  font-size: 12px;
+}
+.tw-git-file > span:first-of-type {
+  flex: 1;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+.tw [data-change] {
+  font: 12px var(--wb-mono);
+  color: var(--tw-accent);
+}
+.tw :is([data-change="added"], [data-change="untracked"]) {
+  color: var(--wb-green);
+}
+.tw :is([data-change="deleted"], [data-change="conflict"]) {
+  color: var(--wb-red);
+}
+.tw-pages {
+  justify-content: center;
+  font-size: 12px;
+  gap: 12px;
+  position: sticky;
+  bottom: 0;
+  background: var(--wb-nav);
+}
+.tw-git-diff,
+.tw-git-diff .git-diff {
+  width: 100%;
+  height: min(64vh, 740px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.tw-git-diff .wb-review-mode {
+  flex-wrap: wrap;
+}
+.tw-explorer:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.tw-explorer {
+  background: var(--wb-nav);
+  border-left: 1px solid var(--tw-edge);
+  position: relative;
+  flex: none;
+  min-height: 0;
+  width: min(42%, var(--tw-size, 286px));
+  font-size: 13px;
+}
+.tw .tw-tree-bar button {
+  padding: 4px;
+}
+.tw-tree {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 0 7px 12px;
+}
+.tw-tree p,
+.tw-explorer > p {
+  font-size: 12px;
+  color: var(--wb-muted);
+  overflow-wrap: anywhere;
+  padding: 2px 8px;
+}
+.tw .tw-node button:first-child {
+  flex: 1;
+  font-size: 12px;
+  min-width: 0;
+}
+.tw-node button:not([aria-expanded]) > svg:first-child {
+  margin-left: 13px;
+}
+.tw-node b {
+  margin-left: auto;
+}
+.tw-node .tw-ref {
+  opacity: 0;
+  padding-inline: 5px;
+}
+.tw-node:is(:hover, :focus-within) .tw-ref {
+  opacity: 1;
+}
+.tw-attach-file {
+  margin-left: 24px;
+  box-shadow: var(--tw-shadow);
+  border: 1px solid var(--tw-edge) !important;
+}
+.tw .tw-where {
+  display: flex;
+  max-width: 100%;
+  gap: 7px;
+  padding: 3px 9px;
+  min-height: 25px;
+  white-space: nowrap;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+.tw .tw-where span {
+  max-width: 34%;
+}
+.tw .tw-compose {
+  --tw-inset: clamp(6px, 1.2vh, 16px);
+}
+.tw .tw-compose-pop {
+  bottom: calc(var(--tw-inset) + 71px);
+}
+.tw .tw-compose-pop[data-menu="access"] {
+  width: min(302px, 94%);
+}
+.tw .tw-compose-pop[data-menu="access"] button {
+  padding: 8px 10px;
+  gap: 10px;
+}
+.tw-compose-pop[data-menu="access"] button > span {
+  white-space: normal;
+}
+.tw [data-full="true"] {
+  color: #eab34b;
+}
+:root[data-appearance="light"] .tw [data-full="true"] {
+  color: #955d00;
+}
+.tw .tw-bar .tw-usage {
+  position: relative;
+  flex: none;
+  padding: 4px;
+  color: var(--wb-muted);
+}
+.tw .tw-bar .tw-usage[data-critical] {
+  color: var(--wb-red);
+}
+.tw .tw-usage span[role="tooltip"] {
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: -16px;
+  display: none;
+  gap: 8px;
+  z-index: 4;
+  padding: 13px 15px;
+  min-width: 185px;
+  max-width: unset;
+  border: 1px solid var(--tw-edge);
+  border-radius: 11px;
+  background: var(--wb-card);
+  box-shadow: 0 6px 24px #0003;
+  font-size: 12px;
+  color: var(--tw-sub);
+}
+.tw .tw-usage:is(:hover, :focus-visible, [aria-expanded="true"]) span[role="tooltip"] {
+  display: grid;
+}
+.tw-compose:has(.tw-request) .tw-usage span[role="tooltip"] {
+  bottom: calc(100% + 3px);
+  grid-template-columns: max-content max-content;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.tw-compose:has(.tw-request) .tw-usage progress {
+  display: none;
+}
+.tw-usage progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--tw-accent);
+}
+.tw-usage[data-critical] progress {
+  accent-color: var(--wb-red);
+}
+.tw-denial {
+  font-size: 13px;
+  color: var(--wb-red);
+}
+.tw-denial summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  list-style: none;
+}
+.tw-denial[open] summary svg {
+  transform: rotate(90deg);
+}
+.tw-denial pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--tw-sub);
+}
+.tw-dock {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: min(var(--tw-size, 240px), 45%, max(124px, 100% - 310px));
+  border-top: 1px solid var(--tw-edge);
+  background: var(--wb-nav);
+}
+.tw-tabs {
+  flex: none;
+  padding: 4px 37px 4px 9px;
+  gap: 4px;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+.tw-tabs > div {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tw-tabs button {
+  flex: none;
+}
+.tw-tabs button[aria-pressed="true"] {
+  color: var(--ui-text);
+  background: var(--tw-active);
+}
+.tw-tabs > button:last-child {
+  margin-left: auto;
+}
+.tw-shells {
+  flex: 1;
+  min-height: 0;
+}
+.tw-pty {
+  height: 100%;
+  position: relative;
+}
+.tw .tw-end {
+  position: absolute;
+  top: -33px;
+  right: 5px;
+  color: var(--wb-muted);
+}
+.tw .tw-pty .session-panel {
+  border: 0;
+  padding: 0 10px 6px;
+  flex-direction: column;
+}
+.tw .tw-pty .session-controls {
+  flex-wrap: nowrap;
+  padding-bottom: 2px;
+  font-size: 11px;
+  min-width: 0;
+}
+.tw-pty .session-controls button {
+  min-height: 22px;
+}
+.tw .tw-pty .session-directory {
+  cursor: default;
+}
+.tw .tw-conversation:has(.tw-dock) .tw-compose[data-new] {
+  transform: none;
+}
+.tw .tw-conversation:has(.tw-dock) textarea {
+  max-height: min(115px, 14vh);
+}
+.tw .tw-conversation:has(.tw-dock) .tw-request {
+  max-height: 20vh;
+}
+@container (max-width: 820px) {
+  .tw-explorer,
+  .tw-doc {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(95%, var(--tw-size, 370px));
+    z-index: 2;
+    box-shadow: -6px 4px 20px #0002;
+  }
+  .tw-doc {
+    width: min(100%, 540px);
+  }
+}
+@container (max-width: 650px) {
+  .tw-wrap {
+    width: calc(100% - 28px);
+  }
+  .tw-access span,
+  .tw-bar .tw-model small,
+  .tw-bar .tw-steer span {
+    display: none;
+  }
+  .tw .tw-bar button:not(.tw-send) {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+}
+@media (max-width: 880px) {
+  .tw > aside {
+    width: min(85vw, var(--tw-size, 252px));
+    position: absolute;
+  }
+  .tw-grip-left {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  .tw .tw-conversation:has(.tw-dock) .tw-welcome {
+    display: none;
+  }
+  .tw .tw-conversation:has(.tw-dock):has(.tw-request) .tw-dock {
+    display: none;
+  }
+}

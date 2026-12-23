@@ -96,11 +96,14 @@ beside **Databases** to add a connection.
 
 ### Work with AI
 
-Open the **AI workbench** from the sparkle in the top bar. Choose a conversation on the left
-or start one with Ctrl+N or Command+N. Check the working directory, attach a file with `@` and
-press Enter. Continue in the same conversation, queue follow-ups or inspect a file diff below
-the reply. The agent works in the selected directory. No separate acceptance or merge step is
-required.
+Open the **AI workbench** from the top bar. Choose a workspace and project on the left.
+Select a conversation or start one with Ctrl+N or Command+N. Check the directory and permissions,
+attach a file with `@` and press Enter. Continue in the same conversation or queue follow-ups.
+The agent works in the selected directory without a separate acceptance or merge step.
+
+Open **Changed files** on the left to review the current Git changes. A diff below a reply covers
+that turn. Use **Files** at the top right to preview project files or **Terminal** to open a shell
+below the composer. Commands you enter there run with your local user permissions.
 
 Development keeps its Agent chats and separate task tools under **All features**. Use those tools
 for isolated task Worktrees, checks, project memory, MCP tools and release preparation. Review

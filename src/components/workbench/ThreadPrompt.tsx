@@ -13,15 +13,8 @@ export function ThreadPrompt({
   run: string;
 }) {
   const [values, set] = useState(() => r.questions.map(() => ""));
-  const [pending, busy] = useState(false);
-  const reply = async (allow: boolean) => {
-    busy(true);
-    try {
-      await store.reply(run, r.token, allow, values);
-    } finally {
-      busy(false);
-    }
-  };
+  const pending = !!r.submitting;
+  const reply = (allow: boolean) => store.reply(run, r.token, allow, values);
   const input = r.action === "question";
   return (
     <section className="tw-request" aria-live="polite">
@@ -29,11 +22,13 @@ export function ThreadPrompt({
         <Icon name={input ? "sparkle" : "shield"} size={15} />
         {input
           ? tx("需要补充信息")
-          : r.action === "command"
-            ? tx("允许执行这条命令？")
-            : r.action === "files"
-              ? tx("允许修改这些文件？")
-              : tx("允许本轮使用以下权限？")}
+          : r.action === "review"
+            ? tx("自动审核未通过，是否仅批准这一次？")
+            : r.action === "command"
+              ? tx("允许执行这条命令？")
+              : r.action === "files"
+                ? tx("允许修改这些文件？")
+                : tx("允许本轮使用以下权限？")}
       </strong>
       {r.reason && <p>{r.reason}</p>}
       {r.detail && <pre tabIndex={0}>{r.detail}</pre>}

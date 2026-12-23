@@ -7,11 +7,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { tx, getUiLanguage } from "../../lib/i18n";
 import {
   ThreadStore,
   busy,
   encodeThreads,
+  matchingThreads,
   type Thread,
   type Location,
 } from "../../lib/workbench/threads";
@@ -23,7 +25,12 @@ import { Icon } from "./Icons";
 import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
 import { ThreadFiles } from "./ThreadFiles";
+import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
+import { PanelHandle } from "./ThreadPanelHandle";
+import { useShellDock } from "./ThreadDock";
+import { ThreadChanges } from "./ThreadChanges";
 import "./threads.css";
+import "./thread-layout.css";
 
 const library = new Map<string, ThreadStore>();
 function libraryFor(root: string) {
@@ -64,13 +71,45 @@ function relative(at: number, now: number) {
 function name(t: Thread) {
   return t.title || t.draft.slice(0, 42) || tx("新建会话");
 }
+function useLayoutFlag(name: string) {
+  const key = "ubench.ai.layout." + name;
+  const [value, set] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch {}
+  }, [key, value]);
+  return [value, set] as const;
+}
+const selectedThreads = new Map<string, string>();
 export default function ThreadWorkbench() {
   const { host, edit, back } = useDesk();
-  const project = host.projects.find((p) => p.id === host.projectId);
+  const projects = useMemo(
+    () => host.projects.filter((p) => (p.workspaceId ?? "local") === host.workspaceId),
+    [host.projects, host.workspaceId],
+  );
+  const project = projects.find((p) => p.id === host.projectId);
   const root = project?.directory || host.directory;
   if (!root || !host.directory)
     return (
-      <div className="tw-empty wb-empty" data-tauri-drag-region>
+      <div className="tw tw-empty wb-empty" data-tauri-drag-region>
+        <WorkspacePicker />
+        {projects.map((p) => (
+          <Btn
+            key={p.id}
+            icon="files"
+            disabled={p.directoryMissing}
+            onClick={() => host.selectProject(p.id)}
+          >
+            {p.name}
+          </Btn>
+        ))}
         <Icon name="sparkle" size={32} />
         <strong>{tx("选择本地项目开始工作")}</strong>
         <Btn tone="primary" icon="files" onClick={() => edit({ kind: "projects" })}>
@@ -83,7 +122,7 @@ export default function ThreadWorkbench() {
       </div>
     );
   const locations: Location[] = [
-    { directory: root, branch: "" },
+    ...(project?.directoryMissing ? [] : [{ directory: root, branch: "" }]),
     ...(project?.worktrees ?? [])
       .filter((t) => !t.missing)
       .map((t) => ({ directory: t.path, branch: t.branch })),
@@ -92,23 +131,92 @@ export default function ThreadWorkbench() {
   if (current) current.branch = host.branch || current.branch;
   const loc = current ?? { directory: host.directory, branch: host.branch };
   if (!current) locations.push(loc);
-  return <ProjectThreads key={root} store={libraryFor(root)} locations={locations} loc={loc} />;
+  return (
+    <ProjectThreads
+      key={JSON.stringify([host.workspaceId, host.projectId, root])}
+      store={libraryFor(root)}
+      locations={locations}
+      loc={loc}
+    />
+  );
 }
 function ProjectThreads({
   store,
-  locations,
+  locations: configured,
   loc,
 }: {
   store: ThreadStore;
   locations: Location[];
   loc: Location;
 }) {
-  const { host, edit, back, agent } = useDesk();
+  const { host, back, agent } = useDesk();
+  const projects = useMemo(
+    () => host.projects.filter((p) => (p.workspaceId ?? "local") === host.workspaceId),
+    [host.projects, host.workspaceId],
+  );
   const actions = useActions();
   const state = useSyncExternalStore(store.subscribe, store.get);
   const active = store.active;
-  const [fold, setFold] = useState(false);
+  const [fold, setFold] = useLayoutFlag("fold");
+  const [explorer, showExplorer] = useLayoutFlag("files");
+  const [changes, showChanges] = useLayoutFlag("changes");
+  const available = !!active && configured.some((l) => l.directory === active.directory);
+  const revision = active?.turns.at(busy(active) ? -2 : -1)?.id;
+  const directory = available ? active.directory : "";
+  const shell = useShellDock(host.workspaceId, directory, store.error);
+  const [head, setHead] = useState<Location>();
+  const locations =
+    head && head.directory === directory
+      ? configured.map((l) => (l.directory === directory ? head : l))
+      : configured;
+  useEffect(() => {
+    if (!directory || !isTauri()) return;
+    let sequence = 0;
+    // The shell and other Git clients can change HEAD without going through the branch picker.
+    // 终端和其他 Git 客户端能直接切换分支，不会触发分支选择器。
+    const read = () => {
+      const request = ++sequence;
+      void invoke<string | null>("git_branch", { directory })
+        .then((branch) => {
+          if (request === sequence) setHead({ directory, branch: branch ?? "" });
+        })
+        .catch((err) => {
+          if (request === sequence) store.error(err);
+        });
+    };
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      sequence++;
+      window.removeEventListener("focus", read);
+    };
+  }, [store, directory, state.active, host.gitRevision, host.branch, shell.opened, revision]);
+  const selectionKey = JSON.stringify([host.workspaceId, host.projectId]);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!state.ready) return;
+    if (!restored.current) {
+      restored.current = true;
+      const id = selectedThreads.get(selectionKey);
+      if (id && id !== state.active && state.threads.some((t) => t.id === id)) {
+        store.select(id);
+        return;
+      }
+    }
+    selectedThreads.set(selectionKey, state.active);
+  }, [state.active, state.ready, selectionKey, store]);
   const [mobile, setMobile] = useState(false);
+  const [narrow, setNarrow] = useState(() => window.innerWidth <= 880);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 880px)");
+    const resize = () => {
+      setNarrow(media.matches);
+      if (!media.matches) setMobile(false);
+    };
+    resize();
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState(preferences);
@@ -152,7 +260,6 @@ function ProjectThreads({
     void store.load(loc, defaultAgent);
   }, [store, loc.directory, loc.branch, defaultAgent]);
   useEffect(() => {
-    showOutput(false);
     setMenu(null);
     setDialog(null);
     if (active?.done) expand(true);
@@ -182,16 +289,18 @@ function ProjectThreads({
   }
   function create() {
     clear();
-    store.create(loc, defaultAgent);
+    showChanges(false);
+    store.create(locations.find((l) => l.directory === directory) ?? loc, defaultAgent);
     requestAnimationFrame(() => editor.current?.focus());
   }
   function toggle() {
-    if (window.innerWidth <= 880) setMobile((v) => !v);
+    if (narrow) setMobile((v) => !v);
     else setFold((v) => !v);
   }
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (
+        (e.target instanceof Element && e.target.closest(".tw-dock")) ||
         e.isComposing ||
         e.defaultPrevented ||
         host.busy ||
@@ -209,8 +318,9 @@ function ProjectThreads({
       } else if ((host.mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && active) {
         if (e.code === "KeyN") create();
         else if (e.code === "KeyK") {
+          showChanges(false);
           setFold(false);
-          setMobile(window.innerWidth <= 880);
+          setMobile(narrow);
           setSearch(true);
         } else return;
       } else return;
@@ -239,24 +349,10 @@ function ProjectThreads({
       clearTimeout(timer);
     };
   }, [store, query, state.active]);
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return state.threads
-      .filter(
-        (t) =>
-          (t.turns.length || t.draft.trim() || t.attachments.length) &&
-          (!needle ||
-            t.turns.some((m) => historyHits.has(m.id)) ||
-            [
-              t.title,
-              t.agent,
-              t.branch,
-              t.draft,
-              ...t.turns.flatMap((m) => [m.prompt, m.answer, ...(m.additions ?? [])]),
-            ].some((s) => s.toLowerCase().includes(needle))),
-      )
-      .sort((a, b) => b.at - a.at);
-  }, [state.threads, query, historyHits]);
+  const visible = useMemo(
+    () => matchingThreads(state.threads, query.trim().toLowerCase(), historyHits),
+    [state.threads, query, historyHits],
+  );
   function row(t: Thread) {
     const label = name(t);
     const last = t.turns.at(-1);
@@ -301,6 +397,7 @@ function ProjectThreads({
           aria-current={active === t || undefined}
           onClick={() => {
             clear();
+            showOutput(false);
             store.select(t.id);
           }}
         >
@@ -338,17 +435,7 @@ function ProjectThreads({
     );
   }
   const archived = visible.filter((t) => t.done);
-  const picker = (
-    <button
-      className="tw-project"
-      title={tx("选择项目")}
-      onClick={() => edit({ kind: "projects" })}
-    >
-      <Icon name="files" size={17} />
-      <strong>{host.project || host.directory}</strong>
-      <Icon name="down" size={13} />
-    </button>
-  );
+  const picker = <WorkspacePicker />;
   const switcher = (
     <button className="tw-fold" title={tx("会话列表")} onClick={toggle}>
       <Icon name="panelLeft" size={18} />
@@ -368,11 +455,13 @@ function ProjectThreads({
   return (
     <div className="tw" data-fold={fold || undefined} data-mobile={mobile || undefined}>
       <aside aria-label={tx("会话列表")}>
+        <PanelHandle edge="left" />
         <div className="tw-toolbar" data-tauri-drag-region>
           <button
-            title={tx("搜索当前项目会话")}
+            title={tx("搜索工作区会话")}
             aria-expanded={search}
             onClick={() => {
+              showChanges(false);
               setSearch(!search);
               setQuery("");
             }}
@@ -386,8 +475,8 @@ function ProjectThreads({
             <Icon name="search" />
             <input
               autoFocus
-              aria-label={tx("搜索当前项目会话")}
-              placeholder={tx("搜索当前项目会话")}
+              aria-label={tx("搜索工作区会话")}
+              placeholder={tx("搜索工作区会话")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -422,23 +511,87 @@ function ProjectThreads({
             <Icon name="config" size={15} />
           </button>
         </div>
-        <div className="tw-history">
-          {visible.filter((t) => !t.done).map(row)}
-          {archived.length > 0 && (
-            <>
-              <button
-                className="tw-archive"
-                aria-expanded={expanded || !!query}
-                onClick={() => expand(!expanded)}
-              >
-                <Icon name={expanded || query ? "down" : "next"} size={14} />
-                {tx("已完成")} <span>{archived.length}</span>
-              </button>
-              {(expanded || query) && archived.map(row)}
-            </>
-          )}
-          {query && !visible.length && <p>{tx("没有匹配的会话")}</p>}
+        <div
+          className="tw-nav"
+          role="tablist"
+          aria-label={tx("AI 工作台")}
+          onKeyDown={(event) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : changes ? 0 : 1;
+            const tab = event.currentTarget.querySelectorAll("button")[next];
+            tab.focus();
+            tab.click();
+          }}
+        >
+          <button
+            role="tab"
+            aria-controls="tw-side-content"
+            tabIndex={changes ? -1 : 0}
+            aria-selected={!changes}
+            onClick={() => showChanges(false)}
+          >
+            <Icon name="sessions" size={14} />
+            {tx("会话列表")}
+          </button>
+          <button
+            role="tab"
+            aria-controls="tw-side-content"
+            tabIndex={changes ? 0 : -1}
+            aria-selected={changes}
+            onClick={() => {
+              setSearch(false);
+              setQuery("");
+              showChanges(true);
+            }}
+          >
+            <Icon name="git" size={14} />
+            {tx("变更文件")}
+          </button>
         </div>
+        {changes ? (
+          <ThreadChanges
+            key={directory}
+            directory={directory}
+            revision={revision}
+            visible={narrow ? mobile : !fold}
+          />
+        ) : (
+          <div
+            className="tw-history"
+            id="tw-side-content"
+            role="tabpanel"
+            aria-label={tx("会话列表")}
+          >
+            <ProjectGroups
+              projects={projects}
+              current={host.projectId}
+              library={library}
+              empty={!visible.length}
+              query={query}
+              select={(p, id) => {
+                if (id) selectedThreads.set(JSON.stringify([host.workspaceId, p.id]), id);
+                clear();
+                host.selectProject(p.id);
+              }}
+            >
+              {visible.filter((t) => !t.done).map(row)}
+              {archived.length > 0 && (
+                <>
+                  <button
+                    className="tw-archive"
+                    aria-expanded={expanded || !!query}
+                    onClick={() => expand(!expanded)}
+                  >
+                    <Icon name={expanded || query ? "down" : "next"} size={14} />
+                    {tx("已完成")} <span>{archived.length}</span>
+                  </button>
+                  {(expanded || query) && archived.map(row)}
+                </>
+              )}
+            </ProjectGroups>
+          </div>
+        )}
         <button className="tw-back" onClick={back}>
           <Icon name="terminal" size={18} />
           {tx("返回开发工作台")}
@@ -460,15 +613,28 @@ function ProjectThreads({
           <strong data-tauri-drag-region title={active?.title}>
             {active?.title}
           </strong>
-          {active && active.turns.length > 0 && (
+          {active && (
             <>
               <button
-                title={tx("终端输出")}
-                aria-pressed={terminal}
-                onClick={() => showOutput(!terminal)}
+                title={tx("终端")}
+                disabled={!available}
+                aria-pressed={shell.opened}
+                onClick={shell.toggle}
               >
                 <Icon name="terminal" size={18} />
               </button>
+              <button
+                title={tx("文件")}
+                disabled={!available}
+                aria-pressed={explorer && available}
+                onClick={() => showExplorer(!explorer)}
+              >
+                <Icon name="files" size={17} />
+              </button>
+            </>
+          )}
+          {active && active.turns.length > 0 && (
+            <>
               <button
                 title={tx("会话操作")}
                 onClick={(e) =>
@@ -516,8 +682,11 @@ function ProjectThreads({
           <ThreadFiles
             key={JSON.stringify([active.id, active.directory])}
             directory={active.directory}
-            available={locations.some((l) => l.directory === active.directory)}
-            revision={active.turns.at(busy(active) ? -2 : -1)?.id}
+            available={available}
+            revision={revision}
+            explorer={explorer}
+            closeExplorer={() => showExplorer(false)}
+            store={store}
             error={(reason) => store.error(reason)}
           >
             {active.turns.length > 0 && (
@@ -536,8 +705,9 @@ function ProjectThreads({
               input={editor}
               locations={locations}
               loc={loc}
-              blocked={!!state.saveError}
+              blocked={!!state.saveError || !available}
             />
+            {shell.panel}
           </ThreadFiles>
         ) : (
           !state.error && <div className="tw-empty">{tx("正在加载…")}</div>
@@ -547,6 +717,16 @@ function ProjectThreads({
         <div className="tw-pop" ref={popup}>
           {menuThread ? (
             <>
+              {menuThread.turns.length > 0 &&
+                menuButton(
+                  tx("执行日志"),
+                  () => {
+                    store.select(menuThread.id);
+                    setMobile(false);
+                    showOutput(true);
+                  },
+                  <Icon name="logs" />,
+                )}
               {menuButton(
                 tx("重命名"),
                 () => setDialog({ kind: "rename", id: menuThread.id }),

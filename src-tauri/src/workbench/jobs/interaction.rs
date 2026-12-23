@@ -116,11 +116,111 @@ impl Prompt {
 pub(super) struct Controls {
     seq: u64,
     pending: HashMap<u64, Prompt>,
+    reviews: HashMap<u64, Value>,
+    seen_reviews: std::collections::HashSet<String>,
+    approving: Option<(u64, Sender<Result<()>>, Instant)>,
     steering: Option<(u64, Sender<Result<()>>, Instant)>,
 }
 impl Controls {
     pub fn clear(&self) -> bool {
-        self.pending.is_empty() && self.steering.is_none()
+        self.pending.is_empty() && self.steering.is_none() && self.approving.is_none()
+    }
+    pub fn review(&mut self, p: &Value, ms: u64, report: &mut impl FnMut(Frame)) {
+        let review = &p["review"];
+        if review["status"] != "denied" || self.seen_reviews.len() >= 128 {
+            return;
+        }
+        let id = p["reviewId"].as_str().unwrap_or_default();
+        if id.is_empty() || !self.seen_reviews.insert(id.into()) {
+            return;
+        }
+        let reason = review["rationale"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(2048)
+            .collect::<String>();
+        let a = &p["action"];
+        let detail = a.to_string();
+        signal(
+            json!({"kind":"denial","reason":reason,"detail":detail.chars().take(2048).collect::<String>()}),
+            ms,
+            report,
+        );
+        // Keep the exact denial in this turn. The renderer can only return its one-use token.
+        // 拒绝记录仅保存在本轮，界面只能回传单次令牌。
+        if self.reviews.len() >= 8
+            || p.to_string().len() > 16384
+            || !p["startedAtMs"].is_u64()
+            || !p["completedAtMs"].is_u64()
+            || detail.len() > 4096
+        {
+            return;
+        }
+        let mut action = a.clone();
+        let field = |k: &str| a[k].as_str().is_some_and(|s| !s.trim().is_empty());
+        match a["type"].as_str() {
+            Some("command" | "execve") if field("cwd") => {
+                if a["type"] == "command" {
+                    if !field("command") {
+                        return;
+                    }
+                } else if !field("program")
+                    || !a["argv"]
+                        .as_array()
+                        .is_some_and(|args| !args.is_empty() && args.iter().all(Value::is_string))
+                {
+                    return;
+                }
+                match a["source"].as_str() {
+                    Some("unifiedExec") => action["source"] = json!("unified_exec"),
+                    Some("shell") => {}
+                    _ => return,
+                }
+            }
+            Some("applyPatch")
+                if field("cwd")
+                    && a["files"].as_array().is_some_and(|files| {
+                        !files.is_empty()
+                            && files
+                                .iter()
+                                .all(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+                    }) =>
+            {
+                action["type"] = json!("apply_patch")
+            }
+            Some("networkAccess")
+                if field("host") && field("target") && field("protocol") && a["port"].is_u64() =>
+            {
+                action["type"] = json!("network_access");
+                match a["protocol"].as_str() {
+                    Some("socks5Tcp") => action["protocol"] = json!("socks5_tcp"),
+                    Some("socks5Udp") => action["protocol"] = json!("socks5_udp"),
+                    Some("http" | "https") => {}
+                    _ => return,
+                }
+            }
+            _ => return,
+        }
+        let mut event = json!({"id":id,"status":"denied","action":action,"turn_id":p["turnId"],
+            "started_at_ms":p["startedAtMs"],"completed_at_ms":p["completedAtMs"]});
+        for (key, value) in [
+            ("target_item_id", &p["targetItemId"]),
+            ("risk_level", &review["riskLevel"]),
+            ("user_authorization", &review["userAuthorization"]),
+            ("rationale", &review["rationale"]),
+        ] {
+            if value.is_string() {
+                event[key] = value.clone();
+            }
+        }
+        self.seq += 1;
+        self.reviews.insert(self.seq, event);
+        signal(
+            json!({"kind":"prompt","token":self.seq,"action":"review","detail":detail,"reason":reason,"questions":[]}),
+            ms,
+            report,
+        );
     }
     pub fn request(
         &mut self,
@@ -251,6 +351,30 @@ impl Controls {
                 allow,
                 answers,
             } => {
+                if let Some(event) = self.reviews.get(&token) {
+                    if !allow {
+                        self.reviews.remove(&token);
+                        let _ = cmd.ack.send(Ok(()));
+                        return;
+                    }
+                    if self.approving.is_some() || event["turn_id"] != turn.id {
+                        let _ = cmd.ack.send(Err(ENDED.into()));
+                        return;
+                    }
+                    self.seq += 1;
+                    let key = 100 + self.seq;
+                    let message = json!({"id":key,"method":"thread/approveGuardianDeniedAction","params":{"threadId":turn.thread,"event":event}});
+                    match send(message) {
+                        Ok(()) => {
+                            self.reviews.remove(&token);
+                            self.approving = Some((key, cmd.ack, Instant::now()));
+                        }
+                        Err(e) => {
+                            let _ = cmd.ack.send(Err(e));
+                        }
+                    }
+                    return;
+                }
                 let r = self
                     .pending
                     .get(&token)
@@ -267,6 +391,19 @@ impl Controls {
     }
     pub fn ack(&mut self, row: &Value, turn: &server::Turn) {
         if self
+            .approving
+            .as_ref()
+            .is_some_and(|(id, _, _)| row["id"] == *id)
+        {
+            if let Some((_, ack, _)) = self.approving.take() {
+                let _ = ack.send(if row["result"].is_object() && row["error"].is_null() {
+                    Ok(())
+                } else {
+                    Err(ENDED.into())
+                });
+            }
+        }
+        if self
             .steering
             .as_ref()
             .is_some_and(|(id, _, _)| row["id"] == *id)
@@ -281,6 +418,13 @@ impl Controls {
         }
     }
     pub fn expire(&mut self) {
+        if self
+            .approving
+            .as_ref()
+            .is_some_and(|(_, _, at)| at.elapsed() > Duration::from_secs(14))
+        {
+            self.approving.take();
+        }
         if self
             .steering
             .as_ref()

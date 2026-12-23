@@ -169,6 +169,7 @@ test("a stale writer, bad record or removed worktree cannot launch a request or 
   stale.edit({ draft: "Other window" });
   await stale.send();
   assert.ok(stale.get().saveError);
+  assert.equal(stale.active.draft, "Other window");
   assert.equal(client.calls.length, 0);
   await stale.load(loc, "codex", true);
   assert.equal(stale.active.draft, "Keep this");
@@ -647,4 +648,311 @@ test("directory locks keep the last resume key, and a lost resume connection kee
   assert.equal(store.active.turns.at(-1).status, "failed");
   assert.equal(store.active.resume, second.job.id);
   assert.equal(client.calls.length, 2);
+});
+
+test("approval modes apply on the next turn, keep the native session and never replay drafts under wider access", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "review");
+  const start = client.calls[0];
+  assert.equal(start.job.access, "ask");
+  assert.equal(start.job.readOnly, false);
+  store.edit({ draft: "queued" });
+  await store.send();
+  store.setAccess("auto");
+  assert.equal(store.active.draft, "queued");
+  assert.equal(store.active.queue.length, 0);
+  assert.equal(start.job.access, "ask");
+  start.resolve(answer("done"));
+  await first.run;
+  assert.equal(client.calls.length, 1);
+  const next = await ask(store, "continue");
+  assert.equal(client.calls[1].job.resume, start.job.id);
+  assert.equal(client.calls[1].job.access, "auto");
+  client.calls[1].resolve(answer("ok"));
+  await next.run;
+  store.setAccess("full");
+  await store.flush();
+  assert.equal((await open(client)).active.access, "ask");
+  store.fork(0);
+  assert.equal(store.active.access, "ask");
+  store.setAccess("full");
+  store.create(tree, "codex");
+  assert.equal(store.active.access, "ask");
+  store.choose("claude", tree);
+  assert.equal(store.active.access, undefined);
+});
+test("context is per turn and model, survives reload, decreases on compaction and clears on missing window", async () => {
+  const { contextUsage } = await import("../src/lib/workbench/threads.ts");
+  const client = io(),
+    store = await open(client);
+  store.edit({ settings: { model: "qa-1", effort: "" } });
+  const first = await ask(store, "go");
+  const current = client.calls[0];
+  const usage = (used, window) =>
+    current.report({
+      signal: { kind: "usage", used, window },
+      text: "",
+      elapsedMs: 18,
+      stream: "stdout",
+    });
+  usage(198000, 200000);
+  assert.equal(contextUsage(store.active).percent, 99);
+  usage(84000, 200000);
+  assert.equal(contextUsage(store.active).percent, 42);
+  usage(3500, null);
+  assert.equal(contextUsage(store.active), undefined);
+  usage(35, 70);
+  current.resolve(answer("done"));
+  await first.run;
+  const restored = await open(client);
+  assert.equal(contextUsage(restored.active).percent, 50);
+  restored.fork(0);
+  assert.equal(contextUsage(restored.active), undefined);
+  store.edit({ settings: { model: "qa-2", effort: "" } });
+  assert.equal(contextUsage(store.active), undefined);
+  store.create(tree, "codex");
+  assert.equal(contextUsage(store.active), undefined);
+});
+test("workspace search reads matching summaries and archived pages without changing selection", async () => {
+  const { searchProject } = await import("../src/lib/workbench/threads.ts");
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "order review");
+  client.calls[0].resolve(answer("ok"));
+  await first.run;
+  const id = store.active.id;
+  store.create(tree, "codex");
+  const copy = structuredClone(store.get().threads);
+  copy[1].turns[0].archived = true;
+  client.search = async (root, keys, needle) => {
+    assert.equal(root, loc.directory);
+    assert.equal(needle, "archived");
+    return keys;
+  };
+  assert.deepEqual(
+    (await searchProject(client, loc.directory, "archived", copy)).map((t) => t.id),
+    [id],
+  );
+  assert.notEqual(store.active.id, id);
+  assert.equal((await searchProject(client, "/empty", "order")).length, 0);
+});
+test("step-only output includes the exit code once and omits assistant summaries", async () => {
+  const { executionLog } = await import("../src/lib/workbench/timeline.ts");
+  const rows = [
+    { kind: "message", title: "summary" },
+    { kind: "command", title: "run", output: "PASS", exitCode: 0 },
+  ];
+  const body = executionLog(rows);
+  assert.match(body, /PASS\n[^\n]*0/);
+  assert.doesNotMatch(body, /summary/);
+  assert.equal(executionLog([rows[0]]), "");
+  assert.equal(executionLog([], "diagnosis", "diagnosis"), "diagnosis");
+});
+
+test("a lost one-time grant reply cannot approve the same action again", async () => {
+  const client = io(),
+    grants = [];
+  client.control = async (id, action) => {
+    grants.push({ id, action });
+    throw Error("Connection lost");
+  };
+  const store = await open(client);
+  store.setAccess("auto");
+  const { run } = await ask(store, "inspect");
+  const { job, report, resolve } = client.calls[0];
+  report({
+    signal: {
+      kind: "prompt",
+      token: 2,
+      action: "review",
+      detail: JSON.stringify({ type: "command", command: "git status", cwd: loc.directory }),
+      reason: "check scope",
+      questions: [],
+    },
+  });
+  store.setAccess("ask");
+  assert.equal(store.active.turns[0].prompts[0].detail, "git status\n" + loc.directory);
+  assert.equal(store.active.turns[0].runningAccess, "auto");
+  assert.equal(store.active.access, "ask");
+  await store.reply(job.id, 2, true, []);
+  await store.reply(job.id, 2, true, []);
+  assert.equal(grants.length, 1);
+  assert.match(store.get().error, /Connection lost/);
+  assert.equal(store.active.turns[0].prompts.length, 0);
+  resolve(answer("done"));
+  await run;
+  assert.equal(store.active.turns[0].runningAccess, undefined);
+});
+
+test("loading a conversation cannot submit later edits, attachments or permissions", async () => {
+  const client = io();
+  const seed = await open(client);
+  client.page = async () => [];
+  const first = await ask(seed, "first");
+  client.calls[0].resolve(answer("body"));
+  await first.run;
+  const body = seed.active.turns[0];
+  const snapshot = client.books.get(loc.directory);
+  const jobs = [];
+  client.run = async (job) => {
+    jobs.push(job);
+    return answer("ok");
+  };
+  for (const change of [
+    (s) => s.edit({ draft: "still typing" }),
+    (s) => s.attach({ title: "private.md", text: "new data", page: "files" }),
+    (s) => s.setAccess("full"),
+    (s) => s.edit({ settings: { model: "other", effort: "" } }),
+    (s) => s.show(false),
+    null,
+  ]) {
+    client.books.set(loc.directory, snapshot);
+    const page = Promise.withResolvers();
+    client.page = () => page.promise;
+    const store = new ThreadStore(loc.directory, client);
+    store.configure([loc, tree], agents);
+    store.show(true);
+    const loading = store.load(loc, "codex");
+    await Promise.resolve();
+    assert.equal(store.active.turns[0].archived, true);
+    store.edit({ draft: "original" });
+    const sending = store.send();
+    if (change) change(store);
+    const draft = store.active.draft;
+    page.resolve([body]);
+    await Promise.all([loading, sending, store.flush()]);
+    assert.equal(jobs.length, change ? 0 : 1);
+    assert.equal(store.active.draft, change ? draft : "");
+  }
+});
+
+test("revoking access cancels a waiting writer and restores messages and attachments in order", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "hold directory");
+  store.create(loc, "codex");
+  store.setAccess("full");
+  store.attach({ title: "file.md", text: "original data", page: "files" });
+  const second = await ask(store, "waiting");
+  assert.equal(store.active.turns[0].status, "waiting");
+  store.edit({ draft: "queued" });
+  await store.send();
+  store.edit({ draft: "typing" });
+  store.setAccess("ask");
+  assert.equal(store.active.draft, "waiting\nqueued\ntyping");
+  assert.equal(store.active.attachments[0].text, "original data");
+  await second.run;
+  assert.equal(store.active.turns[0].status, "stopped");
+  client.calls[0].resolve(answer("ok"));
+  await first.run;
+  assert.equal(client.calls.length, 1);
+});
+
+test("a change in access during initial persistence cannot dispatch the old policy", async () => {
+  const client = io(),
+    store = await open(client);
+  store.setAccess("full");
+  const jobs = [];
+  client.run = async (job) => {
+    jobs.push(job);
+    return answer("ok");
+  };
+  store.edit({ draft: "write change" });
+  const sending = store.send();
+  store.setAccess("ask");
+  await sending;
+  assert.deepEqual(jobs, []);
+  assert.equal(store.active.draft, "write change");
+});
+
+test("a stale branch keeps the draft and new conversations use the checked-out branch", async () => {
+  const client = io(),
+    store = await open(client);
+  const jobs = [];
+  client.run = async (job) => {
+    jobs.push(job);
+    return answer("ok");
+  };
+  const old = store.active.id;
+  store.edit({ draft: "original" });
+  store.configure([{ ...loc, branch: "new-branch" }, tree], agents);
+  await store.send();
+  assert.equal(jobs.length, 0);
+  assert.equal(store.active.draft, "original");
+  assert.ok(store.get().error);
+  store.create(loc, "codex");
+  assert.notEqual(store.active.id, old);
+  assert.equal(store.active.branch, "new-branch");
+  store.edit({ draft: "next" });
+  await store.send();
+  assert.equal(jobs[0].branch, "new-branch");
+});
+
+test("a branch change during a directory wait restores the unsent message and its attachments", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "hold");
+  store.create(loc, "codex");
+  store.attach({ title: "input.txt", text: "body", page: "files" });
+  const second = await ask(store, "waiting");
+  store.edit({ draft: "later" });
+  store.configure([{ ...loc, branch: "other" }], agents);
+  client.calls[0].resolve(answer("done"));
+  await Promise.all([first.run, second.run]);
+  assert.equal(client.calls.length, 1);
+  assert.equal(store.active.draft, "waiting\nlater");
+  assert.equal(store.active.attachments[0].text, "body");
+  assert.equal(store.active.turns[0].status, "failed");
+});
+
+test("an archived failure cannot retry its abbreviated prompt before the full body loads", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "question".repeat(50));
+  client.calls[0].resolve({ ...answer(""), success: false, stderr: "failure" });
+  await run;
+  const turn = store.active.turns[0];
+  assert.equal(store.canRetry(turn), true);
+  const header = { ...turn, prompt: turn.prompt.slice(0, 70), archived: true };
+  assert.equal(store.canRetry(header), false);
+});
+
+test("switching conversations cannot submit a second decision during an approval", async () => {
+  const client = io();
+  const decision = Promise.withResolvers();
+  const requests = [];
+  client.control = async (id, action) => {
+    requests.push([id, action]);
+    return decision.promise;
+  };
+  const store = await open(client);
+  store.setAccess("auto");
+  const original = store.active.id;
+  const { run } = await ask(store, "read project");
+  const { job, report, resolve } = client.calls[0];
+  const prompt = {
+    kind: "prompt",
+    token: 7,
+    action: "review",
+    detail: "git status",
+    reason: "scope",
+    questions: [],
+  };
+  report({ signal: prompt });
+  const approving = store.reply(job.id, 7, true, []);
+  store.create(tree, "codex");
+  store.select(original);
+  const repeated = store.reply(job.id, 7, false, []);
+  assert.equal(requests.length, 1);
+  assert.equal(store.active.turns[0].prompts[0].submitting, true);
+  report({ signal: { ...prompt, token: 8 } });
+  decision.resolve();
+  await Promise.all([approving, repeated]);
+  assert.deepEqual(
+    store.active.turns[0].prompts.map((p) => p.token),
+    [8],
+  );
+  resolve(answer("granted"));
+  await run;
 });

@@ -806,6 +806,14 @@ fn run(
     result
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Access {
+    Ask,
+    Auto,
+    Full,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ThreadRequest {
@@ -817,6 +825,7 @@ pub(crate) struct ThreadRequest {
     agent: String,
     prompt: String,
     read_only: bool,
+    access: Option<Access>,
     codex: Option<codex::Options>,
     model: Option<String>,
 }
@@ -860,6 +869,11 @@ fn thread_run(
     mut report: impl FnMut(Frame),
 ) -> Result<ThreadResult> {
     let cwd = project(&job.directory)?;
+    // Ask may approve edits and must share the directory lock and Git baseline.
+    // 请我批准模式可以授权编辑，同样需要目录写锁和 Git 基线。
+    if job.access.is_some() && (job.read_only || job.agent != "codex") {
+        return Err(server::POLICY.into());
+    }
     let _lock = (!job.read_only)
         .then(|| writer_lock(folder, &cwd))
         .transpose()?;
@@ -929,6 +943,9 @@ fn thread_run(
             )? {
                 return Ok(outcome);
             }
+            if job.access.is_some() {
+                return Err(server::POLICY.into());
+            }
         }
         execute_tracked(
             ticket,
@@ -956,6 +973,7 @@ fn thread_run(
     let resume_error = match result.as_ref().err().map(String::as_str) {
         Some(server::WRITER_BUSY) => Some("busy"),
         Some(server::RESUME_INTERRUPTED) => Some("interrupted"),
+        Some(server::POLICY) => Some("policy"),
         _ => None,
     };
     if !stopped && thread.is_some() && resume_error.is_some() {
@@ -1122,6 +1140,7 @@ mod tests {
                 agent: "writer".into(),
                 prompt: prompt.into(),
                 read_only: false,
+                access: None,
                 codex: None,
                 model: None,
             };
@@ -1215,6 +1234,7 @@ mod tests {
             agent: "codex".into(),
             prompt: "skip".into(),
             read_only: true,
+            access: None,
             codex: None,
             model: None,
         };

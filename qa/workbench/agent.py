@@ -17,6 +17,8 @@ def controls_server():
     thread = "10210110-1111-4921-b812-123456789012"
     turn = ""
     model = "qa-live"
+    auto = "threads_review-" in __file__
+    reviewer = "auto_review" if auto else "user"
     def emit(**event):
         print(json.dumps(event), flush=True)
 
@@ -40,6 +42,8 @@ def controls_server():
             emit(id=key, result={"config": {"model": model}})
         elif method in ("thread/start", "thread/resume"):
             assert params["approvalPolicy"] == "on-request"
+            assert params["sandbox"] == ("workspace-write" if auto else "read-only")
+            assert params["approvalsReviewer"] == reviewer
             assert params["serviceTier"] == "default"
             if method == "thread/resume":
                 assert params["threadId"] == thread
@@ -50,7 +54,8 @@ def controls_server():
                     emit(id=key, error={"code": -32600, "message": f"thread {thread} already has an active writer"})
                     continue
             emit(id=key, result={"thread": {"id": thread}, "cwd": str(Path.cwd()),
-                                "sandbox": {"type": "workspaceWrite"}, "model": model,
+                                "sandbox": {"type": "workspaceWrite" if auto else "readOnly"},
+                                "approvalsReviewer": reviewer, "model": model,
                                 "serviceTier": "default", "approvalPolicy": "on-request"})
         elif method == "turn/start":
             turn = params["input"][0]["text"].strip().splitlines()[-1]
@@ -59,10 +64,21 @@ def controls_server():
                 f.write(turn + " " + str(os.getpid()) + "\n")
             message("Checking the workspace", "commentary")
             emit(id=key, result={"turn": {"id": turn}})
-            if turn == "review":
+            notification("thread/tokenUsage/updated", tokenUsage={"last": {"totalTokens": 84000},
+                         "total": {"totalTokens": 480000}, "modelContextWindow": 200000})
+            if auto:
+                assert params["approvalsReviewer"] == reviewer and params["approvalPolicy"] == "on-request"
+                notification("thread/tokenUsage/updated", tokenUsage={"last": {"totalTokens": 180000},
+                             "modelContextWindow": 200000})
+                notification("item/autoApprovalReview/completed", reviewId="checked", startedAtMs=1,
+                             completedAtMs=2, review={"status":"denied","rationale":"Check scope"},
+                             action={"type":"command","source":"unifiedExec","command":"git status","cwd":str(Path.cwd())})
+            elif turn == "review":
                 emit(id=701, method="item/commandExecution/requestApproval",
                      params={"turnId": turn, "threadId": thread, "reason": "Inspect changes",
                              "command": "git diff --stat", "cwd": str(Path.cwd())})
+            elif "Inspect the configuration" in turn or "检查配置文件" in turn:
+                notification("item/started", item={"id": "read", "type": "commandExecution", "command": "cat server.js"})
             elif turn == "recover":
                 return
             elif turn == "continue":
@@ -71,6 +87,16 @@ def controls_server():
             elif turn == "writer":
                 message("[WRITER_READY](./server.js#L1)")
                 end()
+        elif method == "thread/approveGuardianDeniedAction":
+            event = params["event"]
+            assert auto and params["threadId"] == thread
+            assert event["turn_id"] == turn and event["id"] == "checked"
+            assert event["action"] == {"type":"command","source":"unified_exec","command":"git status","cwd":str(Path.cwd())}
+            emit(id=key, result={})
+            notification("thread/tokenUsage/updated", tokenUsage={"last":{"totalTokens":12000},
+                         "modelContextWindow":200000})
+            message("APPROVED_ONCE")
+            end()
         elif key == 701:
             assert row["result"] == {"decision": "accept"}
             emit(id=702, method="item/tool/requestUserInput", params={
@@ -98,7 +124,8 @@ def controls_server():
                     {"id": "answer", "type": "agentMessage", "phase": "final_answer", "text": "RESTORED"}]}]}})
 
 
-if "app-server" in sys.argv and "threads_controls-" in __file__:
+if "app-server" in sys.argv and ("threads_controls-" in __file__ or "threads_review-" in __file__ or
+        ("threads-" in __file__ and (Path(__file__).resolve().parent / "structured").exists())):
     controls_server()
     sys.exit()
 
@@ -174,6 +201,9 @@ if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Pa
         answer = "已修改 `server.js`，启动时读取 **PORT**，未设置时仍使用 `3000`。\n\n[查看《服务端口配置.md》](./PORT.md)" if chinese else "The server now reads **PORT** and falls back to `3000`. [View PORT.md](./PORT.md)"
     else:
         assert "resume" in sys.argv and thread in sys.argv
+        # The legacy conversation uses exec. A new Ask conversation requires App Server.
+        # 旧会话使用 exec，新建的请我批准会话需要 App Server。
+        (Path(__file__).resolve().parent / "structured").touch()
         answer = "在项目根目录运行 `PORT=8080 node server.js`，仅对这次启动生效。" if chinese else "Use `PORT=8080 node server.js` to override the port."
     emit("item.completed", item={**read, "exit_code": 0, "aggregated_output": "const port = 3000;"})
     emit("item.completed", item={"type":"agent_message","text":answer})

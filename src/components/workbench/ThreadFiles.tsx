@@ -22,16 +22,30 @@ import {
 import { useDesk } from "./Bridge";
 import { useActions } from "./Common";
 import { Icon } from "./Icons";
+import { ThreadExplorer } from "./ThreadExplorer";
+import type { ThreadStore } from "../../lib/workbench/threads";
 
 type Props = {
   directory: string;
   available: boolean;
   revision?: string;
+  explorer: boolean;
+  closeExplorer: () => void;
+  store: ThreadStore;
   children: ReactNode;
   error: (reason: unknown) => void;
 };
 
-export function ThreadFiles({ directory, available, revision, children, error }: Props) {
+export function ThreadFiles({
+  directory,
+  available,
+  revision,
+  children,
+  error,
+  explorer,
+  closeExplorer,
+  store,
+}: Props) {
   const [stack, setStack] = useState<FileTarget[]>([]);
   const target = stack.at(-1);
   const origin = useRef<HTMLElement | null>(null);
@@ -82,22 +96,34 @@ export function ThreadFiles({ directory, available, revision, children, error }:
     <div
       className="tw-body"
       data-preview={!!target || undefined}
+      data-tree={(explorer && !target) || undefined}
       onClick={activate}
       onKeyDown={(e) => {
         if (
           e.key === "Escape" &&
-          target &&
+          (target || explorer) &&
+          !(e.target instanceof Element && e.target.closest(".tw-dock,dialog")) &&
           !e.defaultPrevented &&
           !e.nativeEvent.isComposing &&
           !e.currentTarget.querySelector(".tw-compose-pop")
         ) {
           e.preventDefault();
           e.stopPropagation();
-          close();
+          if (target) close();
+          else closeExplorer();
         } else activate(e);
       }}
     >
       <div className="tw-conversation">{children}</div>
+      {explorer && available && (
+        <ThreadExplorer
+          directory={directory}
+          store={store}
+          revision={revision}
+          hidden={!!target}
+          close={closeExplorer}
+        />
+      )}
       {target && (
         <DocumentPane
           key={JSON.stringify([target, available])}
@@ -120,7 +146,7 @@ function DocumentPane({
   revision,
   close,
   back,
-}: Omit<Props, "children" | "error"> & {
+}: Pick<Props, "directory" | "available" | "revision"> & {
   target: FileTarget;
   close: () => void;
   back?: () => void;
