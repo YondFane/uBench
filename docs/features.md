@@ -6173,9 +6173,9 @@ narrow windows. Hover for full names. Keyboard focus follows the interface palet
 
 #### Tool rail checks
 
-- Component tests verify the names and order of the six project tools. They also cover upgrades,
-  reloading the saved style, restoring defaults, used memory, free disk space and unavailable
-  readings.
+- Component tests verify the names and order of the six project tools and check that toggling Files
+  preserves the active run panel. They also cover upgrades, reloading the saved style, restoring
+  defaults, used memory, free disk space and unavailable readings.
 - Isolated Linux desktop checks cover Chinese and English, light and dark themes, short windows,
   resource readings and toggling Git history. Native Windows and macOS checks remain pending.
 

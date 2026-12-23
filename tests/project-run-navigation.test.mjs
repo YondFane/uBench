@@ -274,19 +274,7 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     const rail = document.querySelector(".app-shell > .inspector-switcher");
     assert.deepEqual(
       [...rail.querySelectorAll("button")].map((node) => node.title),
-      [
-        "Files",
-        "Project search",
-        "Git",
-        "GitHub",
-        "Working directory",
-        "API client",
-        "Assign task",
-        "AI diagnosis",
-        "AI review",
-        "Acceptance checks",
-        "Releases",
-      ],
+      ["Files", "Project search", "Git", "GitHub", "Working directory", "API client"],
     );
     assert.equal(document.querySelectorAll(".sidebar-top-actions button").length, 1);
     assert.equal(document.querySelector(".inspector-toggle"), null);
