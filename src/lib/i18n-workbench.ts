@@ -482,9 +482,7 @@ export const workbenchMessages = {
   "Git 分支": "Git branches",
   派任务: "Assign task",
   "AI 排障": "AI diagnosis",
-  排障: "Diagnose",
   "AI 审查": "AI review",
-  审查: "Review",
   "运行中 {n}": "{n} running",
   "{n} 个待处理": "{n} pending",
   "返回 {name}": "Back to {name}",
@@ -1327,8 +1325,6 @@ export const workbenchMessages = {
   磁盘可用: "Disk free",
   "AI 运行中 {n}": "AI running {n}",
   "待处理 {n}": "Pending {n}",
-  验收: "Check",
-  发布: "Ship",
   工作区资源: "Workspace resources",
   磁盘: "Disk",
   "CPU 和内存为整机占用，磁盘按当前目录所在卷计算。":

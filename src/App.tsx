@@ -10,7 +10,6 @@ import {
 } from "./components/DeferredPanels";
 import type { SessionControls } from "./components/TerminalView";
 import { WorkspaceOverview } from "./components/workbench/WorkspaceOverview";
-import { RailHandoff } from "./components/workbench/Shortcuts";
 import { DualWorkbench } from "./components/workbench/DualWorkbench";
 import type { DevPage, Attachment } from "./lib/workbench/types";
 import type { Host } from "./components/workbench/Bridge";
@@ -2945,7 +2944,6 @@ export function App() {
           </button>
         </>
       )}
-      <RailHandoff />
     </div>
   );
   const showTerminalBackground =

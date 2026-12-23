@@ -286,7 +286,10 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       ["Terminal", "Run project", "Services", "Logs", "Git branches"],
     );
     assert.ok(document.querySelector('.sidebar-rail [data-caption="Agent"]'));
-    assert.equal(document.querySelectorAll(".wb-rail-ai button").length, 5);
+    assert.deepEqual(
+      [...document.querySelectorAll(".inspector-switcher button")].map((button) => button.title),
+      ["Files", "Project search", "Git", "GitHub", "Working directory", "API client"],
+    );
     assert.equal(document.querySelectorAll(".wb-readings > span").length, 3);
     assert.equal(document.querySelector(".wb-readings progress"), null);
     assert.equal(hasTerminalBackground(), true);

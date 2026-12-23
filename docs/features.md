@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # uBench feature guide
@@ -60,9 +60,9 @@ In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
 branches** again to close the history panel.
 
-Use the lower part of the right rail to assign a task, diagnose an issue, review changes, run checks
-or open the release center. The bottom bar displays nonzero running and pending AI task counts.
-Click them to open the task center or notifications. Task tools keep their own records.
+Open **All features** to find the task center, diagnostics, change review, acceptance checks and
+releases. The bottom bar displays nonzero running and pending AI task counts. Click them to open the
+task center or notifications. Task tools keep their own records.
 
 | Action                                     | Windows        | macOS          |
 | ------------------------------------------ | -------------- | -------------- |
@@ -6066,10 +6066,11 @@ changes. File switching and Quit retain the existing draft, conflict and exit sa
 
 ### Inspector tools and panel toggles
 
-The right rail stacks Files, Git, GitHub and Working directory vertically. The Git Changes button
-uses a horizontal line with a circle in the middle. Working directory uses a circled exclamation
-mark. Select a tool to open its panel to the left of the rail. Select the highlighted tool again to
-hide it. The inspector shortcut reopens the last available tool. Add is at the top left.
+In a local project, the right rail shows Files, Project search, Git, GitHub, Working directory and
+API client. The Git Changes button uses a horizontal line with a circle in the middle. Working
+directory uses a circled exclamation mark. Select a tool to open its panel to the left of the rail.
+Select the highlighted tool again to hide it. The inspector shortcut reopens the last available
+tool. Add is at the top left.
 
 The tool panel and rail start below the top bar. Open Agent management from the left rail. Select
 the gear beside the avatar to open Settings.
@@ -6094,16 +6095,17 @@ narrow windows. Hover for full names. Keyboard focus follows the interface palet
 
 #### Tool rail checks
 
-- Component tests cover upgrades, reloading the saved style, restoring defaults, used memory, free
-  disk space and unavailable readings.
+- Component tests verify the names and order of the six project tools. They also cover upgrades,
+  reloading the saved style, restoring defaults, used memory, free disk space and unavailable
+  readings.
 - Isolated Linux desktop checks cover Chinese and English, light and dark themes, short windows,
   resource readings and toggling Git history. Native Windows and macOS checks remain pending.
 
-The isolated Linux desktop verifies all four tools open and close from the right rail in a temporary
-project. With the inspector closed, the rail stays visible and the keyboard shortcut reopens the
-last tool. Component checks verify the reopen hint after dragging the inspector closed on either
-side. Linux desktop inspection also verifies the Changes and Working directory icons and panel
-toggles in dark and light themes. The current rail layout awaits native macOS and Windows checks.
+In a temporary project, isolated Linux desktop tests open and close Files, Git, GitHub and Working
+directory from the right rail. With the inspector closed, the rail stays visible and the keyboard
+shortcut reopens the last tool. Component checks verify the reopen hint after dragging the
+inspector closed on either side. Linux desktop inspection also verifies the Changes and Working
+directory icons and panel toggles in dark and light themes.
 
 #### Highlight-color checks on Windows
 

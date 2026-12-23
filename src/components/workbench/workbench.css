@@ -629,19 +629,6 @@
   border-radius: 7px;
   border-width: 0;
 }
-.wb-rail-ai {
-  flex: none;
-  margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px solid var(--wb-line);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: center;
-}
-.wb-develop .app-shell > .inspector-switcher .wb-rail-ai > button {
-  color: var(--wb-purple);
-}
 :root[data-interface-theme="workbench"] .app-shell > main:not([data-terminal-background]) {
   background: var(--ui-canvas);
 }
@@ -714,8 +701,7 @@
   white-space: nowrap;
 }
 @media (max-height: 580px) {
-  .wb-develop .app-shell > .inspector-switcher,
-  .wb-rail-ai {
+  .wb-develop .app-shell > .inspector-switcher {
     gap: 1px;
     padding-block: 2px;
   }

@@ -3217,7 +3217,8 @@ async function toolbar() {
     const rails = visible(
       ".sidebar-rail button[data-caption],.inspector-switcher button[data-caption]",
     );
-    check(rails.length >= 19 && visible(".wb-rail-ai button").length === 5, "Missing rail buttons");
+    check(visible(".sidebar-rail button[data-caption]").length >= 8, "Missing sidebar buttons");
+    check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
     for (const button of rails) {
       const content = getComputedStyle(button, "::after").content;
       check(
@@ -3305,7 +3306,7 @@ async function titlebar(options) {
       const launch = foot.querySelector(".wb-launch");
       check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
       check(visible(".wb-launch button").length === 5, "Missing project tools");
-      check(visible(".wb-rail-ai button").length === 5, "Missing AI tools");
+      check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
     }
     for (const button of visible(".wb-top button, .wb-foot button")) {
       if (button.closest(".branch-menu")) continue;
