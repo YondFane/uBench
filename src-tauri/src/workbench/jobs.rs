@@ -2,7 +2,6 @@ pub(crate) mod interaction;
 pub(super) mod server;
 use super::timeline::{Step, Timeline};
 use super::{background, codex, events::Events, id, project, runtime::Run, storage, Result};
-use crate::git::automation::job_directory;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -34,27 +33,13 @@ struct Pool {
 }
 #[derive(Default)]
 struct Worker {
-    checkout: Option<String>,
+    thread: Option<String>,
     controls: Mutex<Option<SyncSender<interaction::Command>>>,
     requested: AtomicBool,
     cancelled: AtomicBool,
     child: Mutex<Option<BackgroundChild>>,
 }
 impl Worker {
-    fn interrupt(&self) -> Result<()> {
-        self.requested.store(true, Ordering::Release);
-        #[cfg(unix)]
-        {
-            let mut slot = self.child.lock().map_err(|e| e.to_string())?;
-            if let Some(child) = slot.as_mut() {
-                return child.interrupt().map_err(|e| e.to_string());
-            }
-        }
-        // Detached Windows jobs have no console for Ctrl+C. Close the owned job object.
-        // Windows 无窗口进程没有控制台可接收 Ctrl+C，关闭所属作业对象。
-        self.stop();
-        Ok(())
-    }
     fn stop(&self) {
         self.cancelled.store(true, Ordering::Release);
         if let Ok(mut slot) = self.child.lock() {
@@ -79,23 +64,23 @@ impl Drop for Ticket {
 }
 
 impl Jobs {
-    pub(crate) fn reserve(&self, key: &str, checkout: Option<&str>) -> Result<Ticket> {
+    pub(crate) fn reserve(&self, key: &str, thread: Option<&str>) -> Result<Ticket> {
         id(key)?;
         let mut state = self.0.lock().map_err(|e| e.to_string())?;
         if state.stopping || state.running.len() >= LIMIT {
             return Err("任务队列已满或应用正在退出。".into());
         }
         if state.running.contains_key(key)
-            || checkout.is_some()
+            || thread.is_some()
                 && state
                     .running
                     .values()
-                    .any(|v| v.checkout.as_deref() == checkout)
+                    .any(|v| v.thread.as_deref() == thread)
         {
             return Err(BUSY.into());
         }
         let worker = Arc::new(Worker {
-            checkout: checkout.map(str::to_owned),
+            thread: thread.map(str::to_owned),
             ..Worker::default()
         });
         state.running.insert(key.into(), worker.clone());
@@ -120,43 +105,13 @@ impl Jobs {
             state.idle.remove(key);
         }
     }
-    fn task_active(&self, task: &str, run: Option<&str>) -> Result<bool> {
-        id(task)?;
-        if let Some(key) = run {
-            id(key)?;
-        }
-        // Keep cancelled tickets busy until the worker has finished tearing down.
-        // 取消后仍须等到任务清理完毕才能视为已停止。
+    pub(super) fn running_thread(&self, key: &str) -> Result<bool> {
+        id(key)?;
         let pool = self.0.lock().map_err(|e| e.to_string())?;
-        Ok(pool.running.iter().any(|(key, worker)| {
-            worker.checkout.as_deref() == Some(task) || Some(key.as_str()) == run
-        }))
-    }
-    pub(super) fn lookup(
-        &self,
-        task: &str,
-        run: Option<&str>,
-    ) -> Result<Option<(String, &'static str)>> {
-        id(task)?;
-        if let Some(key) = run {
-            id(key)?;
-        }
-        let pool = self.0.lock().map_err(|e| e.to_string())?;
-        Ok(pool.running.iter().find_map(|(key, worker)| {
-            if worker.checkout.as_deref() != Some(task) && Some(key.as_str()) != run {
-                return None;
-            }
-            let state = if worker.requested.load(Ordering::Acquire)
-                || worker.cancelled.load(Ordering::Acquire)
-            {
-                "stopping"
-            } else if worker.child.try_lock().is_ok_and(|slot| slot.is_some()) {
-                "running"
-            } else {
-                "starting"
-            };
-            Some((key.clone(), state))
-        }))
+        Ok(pool
+            .running
+            .values()
+            .any(|worker| worker.thread.as_deref() == Some(key)))
     }
     fn stop(&self, key: &str) -> Result<()> {
         let worker = self
@@ -227,11 +182,6 @@ impl Ticket {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Request {
     id: String,
-    directory: String,
-    task: Option<String>,
-    owner: Option<String>,
-    #[serde(default)]
-    resume: Option<String>,
     timeout_seconds: u64,
     command: Job,
 }
@@ -239,19 +189,10 @@ pub(crate) struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Job {
-    Agent {
-        agent: String,
-        prompt: String,
-        codex: Option<codex::Options>,
-    },
     Consult {
         agent: String,
         prompt: String,
         codex: Option<codex::Options>,
-    },
-    Check {
-        program: String,
-        arguments: Vec<String>,
     },
 }
 
@@ -399,43 +340,6 @@ fn agent_command(
     safe_command(&exe, &args)
 }
 
-fn verification(program: &str, args: &[String]) -> Result<Command> {
-    let first = args.first().map(String::as_str);
-    let allowed = match program {
-        "npm" | "pnpm" | "yarn" | "bun" => {
-            matches!(first, Some("run" | "test" | "check" | "build" | "lint"))
-        }
-        "cargo" => matches!(first, Some("test" | "check" | "clippy" | "fmt" | "build")),
-        "node" => {
-            args.iter()
-                .all(|s| s == "--test" || s == "--experimental-strip-types" || !s.starts_with('-'))
-                && args.iter().any(|s| s == "--test")
-        }
-        "python" | "python3" => {
-            first == Some("-m")
-                && args
-                    .get(1)
-                    .is_some_and(|arg| matches!(arg.as_str(), "pytest" | "unittest" | "compileall"))
-        }
-        "pytest" => true,
-        "mvn" | "gradle" => matches!(
-            first,
-            Some("test" | "verify" | "check" | "package" | "build")
-        ),
-        "go" => matches!(first, Some("test" | "vet" | "build")),
-        "dotnet" => matches!(first, Some("test" | "build")),
-        "git" => args == ["diff", "--check"] || args == ["fsck", "--no-progress"],
-        _ => false,
-    };
-    if !allowed || args.iter().any(|a| a.contains(['\n', '\r'])) {
-        return Err("请选择受支持的检查程序和子命令。".into());
-    }
-    let path = utermd_local::resolve_program(program).map_err(|e| e.to_string())?;
-    let mut command = safe_command(&path, args)?;
-    command.env("CI", "1");
-    Ok(command)
-}
-
 struct Output {
     stream: &'static str,
     bytes: Vec<u8>,
@@ -530,8 +434,6 @@ pub(crate) fn execute(
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Plain,
-    Codex,
-    Development,
     Conversation,
 }
 
@@ -582,10 +484,8 @@ fn execute_tracked(
         if let Some((record, mode)) = &mut tracked {
             if *mode != Mode::Plain && frame.stream == "stdout" {
                 events.push(&frame.text, frame.elapsed_ms, &mut report);
-                if matches!(mode, Mode::Development | Mode::Conversation) {
-                    if let Err(e) = events.persist_thread(record) {
-                        save_error = Some(e);
-                    }
+                if let Err(e) = events.persist_thread(record) {
+                    save_error = Some(e);
                 }
                 return;
             }
@@ -653,7 +553,7 @@ fn execute_tracked(
         return Err(e);
     }
     events.push("\n", elapsed_ms, &mut report);
-    if let Some((record, Mode::Development | Mode::Conversation)) = tracked {
+    if let Some((record, Mode::Conversation)) = tracked {
         events.persist_thread(record)?;
     }
     let [out, err] = streams;
@@ -711,98 +611,31 @@ fn execute_tracked(
     })
 }
 
-fn run(
-    config: &Path,
-    folder: &Path,
-    job: Request,
-    ticket: &Ticket,
-    report: impl FnMut(Frame),
-) -> Result<Outcome> {
-    let task = job.task.as_deref().or(job.owner.as_deref());
-    let mut record = task
-        .map(|key| Run::begin(folder, key, &job.id))
-        .transpose()?;
-    let scratch = if matches!(job.command, Job::Consult { .. }) {
-        if job.task.is_some() {
-            return Err("分析任务不接受工作目录。".into());
-        }
-        Some(tempfile::tempdir().map_err(|err| err.to_string())?)
-    } else {
-        None
-    };
-    let cwd: PathBuf = match (&job.task, &scratch) {
-        (_, Some(folder)) => folder.path().into(),
-        (Some(key), _) => job_directory(folder, &job.directory, key)?,
-        _ => project(&job.directory)?,
-    };
-    let mut mode = Mode::Plain;
-    let (mut command, data) = match &job.command {
-        Job::Check { program, arguments } => (verification(program, arguments)?, vec![]),
-        Job::Agent {
-            agent,
-            prompt,
-            codex,
-        } => {
-            if job.task.is_none() {
-                return Err("开发任务需要独立工作目录。".into());
-            }
-            if agent == "codex" {
-                mode = Mode::Development;
-            }
-            if job.resume.is_some() && mode != Mode::Development {
-                return Err("请检查任务和 Agent 状态。".into());
-            }
-            let thread = record
-                .as_mut()
-                .ok_or(BUSY)?
-                .developer(&cwd, job.resume.as_deref())?;
-            (
-                agent_command(
-                    config,
-                    agent,
-                    prompt,
-                    agent_args(agent, false),
-                    codex.as_ref(),
-                    mode != Mode::Plain,
-                    thread.as_deref(),
-                )?,
-                prompt.as_bytes().to_vec(),
-            )
-        }
-        Job::Consult {
-            agent,
-            prompt,
-            codex,
-        } => {
-            if agent == "codex" && task.is_some() {
-                mode = Mode::Codex;
-            }
-            (
-                agent_command(
-                    config,
-                    agent,
-                    prompt,
-                    agent_args(agent, true),
-                    codex.as_ref(),
-                    mode != Mode::Plain,
-                    None,
-                )?,
-                prompt.as_bytes().to_vec(),
-            )
-        }
-    };
+fn run(config: &Path, job: Request, ticket: &Ticket, report: impl FnMut(Frame)) -> Result<Outcome> {
+    let scratch = tempfile::tempdir().map_err(|err| err.to_string())?;
+    let Job::Consult {
+        agent,
+        prompt,
+        codex,
+    } = job.command;
+    let mut command = agent_command(
+        config,
+        &agent,
+        &prompt,
+        agent_args(&agent, true),
+        codex.as_ref(),
+        false,
+        None,
+    )?;
     let result = execute_tracked(
         ticket,
-        command.current_dir(cwd),
-        data,
+        command.current_dir(scratch.path()),
+        prompt.into_bytes(),
         Duration::from_secs(job.timeout_seconds.clamp(1, 7200)),
-        record.as_mut().map(|record| (record, mode)),
+        None,
         report,
     );
     ticket.worker.stop();
-    if let Some(record) = record.as_mut() {
-        record.finished()?;
-    }
     result
 }
 
@@ -1068,54 +901,12 @@ pub(crate) async fn workbench_run(
     job: Request,
     output: Channel<Frame>,
 ) -> Result<Outcome> {
-    // Associate planning and review with their task without granting access to its checkout.
-    // 将计划和审查关联到所属任务，仍在临时目录运行。
-    let ticket = state.reserve(&job.id, job.task.as_deref().or(job.owner.as_deref()))?;
+    let ticket = state.reserve(&job.id, None)?;
     let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
     background(move || {
-        run(&config, &storage(&app)?, job, &ticket, |frame| {
+        run(&config, job, &ticket, |frame| {
             let _ = output.send(frame);
         })
-    })
-    .await
-}
-
-#[tauri::command]
-pub(crate) async fn workbench_interrupt(
-    state: tauri::State<'_, Jobs>,
-    task: String,
-    run: String,
-) -> Result<()> {
-    id(&task)?;
-    id(&run)?;
-    let worker = state
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .running
-        .get(&run)
-        .filter(|worker| worker.checkout.as_deref() == Some(&task))
-        .cloned();
-    if let Some(worker) = worker {
-        background(move || worker.interrupt()).await?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub(crate) async fn workbench_task_active(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Jobs>,
-    task: String,
-    run: Option<String>,
-) -> Result<bool> {
-    let jobs = state.inner().clone();
-    background(move || {
-        if jobs.task_active(&task, run.as_deref())? {
-            return Ok(true);
-        }
-        super::runtime::ensure_idle(&storage(&app)?, &task)?;
-        Ok(false)
     })
     .await
 }
@@ -1197,24 +988,6 @@ mod tests {
             .is_empty());
     }
     #[test]
-    fn task_activity_tracks_checkout_and_temporary_runs_until_release() {
-        let jobs = Jobs::default();
-        let task = unique();
-        let key = unique();
-        let other = unique();
-        let ticket = jobs.reserve(&key, Some(&task)).unwrap();
-        jobs.stop(&key).unwrap();
-        assert!(jobs.task_active(&task, None).unwrap());
-        assert!(!jobs.task_active(&other, None).unwrap());
-        drop(ticket);
-        assert!(!jobs.task_active(&task, Some(&key)).unwrap());
-        let _consult = jobs.reserve(&key, None).unwrap();
-        assert!(jobs.task_active(&task, Some(&key)).unwrap());
-        assert!(!jobs.task_active(&task, None).unwrap());
-        assert!(jobs.task_active("invalid", None).is_err());
-        assert!(jobs.task_active(&task, Some("invalid")).is_err());
-    }
-    #[test]
     fn cancellation_before_spawn_returns_a_stopped_outcome() {
         let jobs = Jobs::default();
         let key = unique();
@@ -1290,24 +1063,6 @@ mod tests {
         assert!(other.cancelled() && pool.reserve(&unique(), None).is_err());
     }
     #[test]
-    fn verify_only_accepts_known_check_commands() {
-        for (tool, arguments) in [
-            ("bash", vec!["-c", "true"]),
-            ("git", vec!["push"]),
-            ("node", vec!["--test", "--eval"]),
-            ("python", vec!["-c"]),
-            ("npm", vec!["install"]),
-            ("pnpm", vec!["run", "test\nx"]),
-        ] {
-            assert!(verification(
-                tool,
-                &arguments.into_iter().map(String::from).collect::<Vec<_>>()
-            )
-            .is_err());
-        }
-        assert!(verification("git", &["diff".into(), "--check".into()]).is_ok());
-    }
-    #[test]
     fn streams_reassemble_unicode_frames_and_keep_a_bounded_tail() {
         let mut output = Output::new("stdout");
         let mut result = String::new();
@@ -1325,7 +1080,7 @@ mod tests {
         assert_eq!(output.text(), "visible");
     }
     #[test]
-    fn child_uses_the_task_checkout_even_with_stale_parent_pwd() {
+    fn child_uses_the_selected_checkout_even_with_stale_parent_pwd() {
         const FLAG: &str = "UBENCH_TEST_CWD_CHILD";
         if let Some(expected) = std::env::var_os(FLAG) {
             let actual = std::env::current_dir().unwrap().canonicalize().unwrap();
@@ -1340,7 +1095,7 @@ mod tests {
         std::fs::create_dir(&checkout).unwrap();
         let ticket = Jobs::default().reserve(&unique(), None).unwrap();
         let result=execute(&ticket,Command::new(std::env::current_exe().unwrap())
-            .args(["--exact","workbench::jobs::tests::child_uses_the_task_checkout_even_with_stale_parent_pwd"])
+            .args(["--exact","workbench::jobs::tests::child_uses_the_selected_checkout_even_with_stale_parent_pwd"])
             .current_dir(&checkout).env(FLAG,&checkout)
             .env("PWD",temp.path()).env("INIT_CWD",temp.path()).env("OLDPWD",temp.path()),
             vec![],Duration::from_secs(20),|_|{}).unwrap();
@@ -1446,10 +1201,6 @@ mod tests {
         let input = "review non-ASCII: 订单\n$(git status)\n";
         let job = Request {
             id: unique(),
-            directory: root.display().to_string(),
-            task: None,
-            owner: None,
-            resume: None,
             timeout_seconds: 5,
             command: Job::Consult {
                 agent: "reader".into(),
@@ -1458,7 +1209,7 @@ mod tests {
             },
         };
         let ticket = Jobs::default().reserve(&job.id, None).unwrap();
-        let result = run(root, root, job, &ticket, |_| {}).unwrap();
+        let result = run(root, job, &ticket, |_| {}).unwrap();
         assert!(result.success);
         assert_eq!(result.stdout, input);
     }

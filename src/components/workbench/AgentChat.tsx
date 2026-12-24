@@ -20,7 +20,7 @@ export default function AgentChat({ close }: { close: () => void }) {
   return <Thread key={JSON.stringify([store.directory, agent])} close={close} />;
 }
 function Thread({ close }: { close: () => void }) {
-  const { host, agent, chooseAgent, store, go, read, assign, remember } = useDesk();
+  const { host, agent, chooseAgent, store, read } = useDesk();
   const chat = conversation(store, agent);
   const state = useSyncExternalStore(chat.subscribe, chat.get);
   const { draft, turns, attachment, current, error, history } = state;
@@ -163,17 +163,6 @@ function Thread({ close }: { close: () => void }) {
             </div>
             <Answer value={turn.answer} />
             {turn.trimmed && <small>{tx("回复过长，仅保留前 32000 个字符。")}</small>}
-            <div className="wb-row wb-wrap wb-chat-actions">
-              <Btn tone="soft" icon="sparkle" onClick={() => assign(source(turn), turn.question)}>
-                {tx("派任务")}
-              </Btn>
-              <Btn icon="parallel" onClick={() => go("parallel")}>
-                {tx("并行开发")}
-              </Btn>
-              <Btn icon="memory" onClick={() => remember(source(turn))}>
-                {tx("添加到项目记忆")}
-              </Btn>
-            </div>
           </article>
         ))}
         {current && (
@@ -284,7 +273,7 @@ function Thread({ close }: { close: () => void }) {
             </>
           }
         >
-          <p>{tx("将清空当前项目中这个 Agent 的对话和输入草稿。已保存的任务和记忆会保留。")}</p>
+          <p>{tx("将清空当前项目中这个 Agent 的对话和输入草稿。")}</p>
         </Sheet>
       )}
       {panel === "preview" && (

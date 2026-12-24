@@ -1443,6 +1443,8 @@ export const messages: Record<string, string> = {
   隐藏历史提交图: "Hide commit graph",
   显示历史提交图: "Show commit graph",
   "仅显示前 2,000 个文件。": "Only the first 2,000 files are shown.",
+  "显示 .gitignore 隐藏的 {p0} 项变更": "Show {p0} changes hidden by .gitignore",
+  "隐藏 .gitignore 匹配的变更": "Hide changes matching .gitignore",
   仅选择本页文件: "Select files on this page only",
   全选本页: "Select page",
   翻页会清除勾选: "Paging clears selection",

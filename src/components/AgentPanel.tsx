@@ -73,7 +73,7 @@ export function AgentSettings({
   const { settings, save: saveSettings } = useSettings();
   const [definitions, setDefinitions] = useState(runtime.agent_definitions);
   const [selected, setSelected] = useState(() => runtime.agents[0] ?? "claude");
-  const [trigger, setTrigger] = useState<ReminderType>("review");
+  const [trigger, setTrigger] = useState<ReminderType>("waiting");
   const [reminders, setReminders] = useState(settings.agentReminders);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -511,7 +511,6 @@ export function AgentSettings({
               const next = {
                 done: reminders.done.trim(),
                 waiting: reminders.waiting.trim(),
-                review: reminders.review.trim(),
               };
               saveSettings({ ...settings, agentReminders: next }, runtime.platform === "macos");
               setReminders(next);
@@ -524,7 +523,6 @@ export function AgentSettings({
             value={trigger}
             onChange={(e) => setTrigger(e.target.value as ReminderType)}
           >
-            <option value="review">{tx("任务准备审查")}</option>
             <option value="waiting">{tx("会话等待输入")}</option>
             <option value="done">{tx("会话任务结束")}</option>
           </select>

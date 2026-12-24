@@ -41,7 +41,7 @@ test("database workbench confirms writes, retains failed SQL and keeps hidden co
   );
   const asked = [];
   const resources = new Map();
-  const databaseDetail = () => resources.get("database").detail();
+  const databaseDetail = () => JSON.parse(resources.get("database").attachment().text);
   const { DatabaseWorkspace } = await server.ssrLoadModule("/src/components/DatabaseWorkspace.tsx");
   const { SettingsProvider } = await server.ssrLoadModule("/src/lib/SettingsContext.tsx");
   const { defaults, settingsKey } = await server.ssrLoadModule("/src/lib/settings.ts");

@@ -1075,7 +1075,7 @@ function SqlDatabaseWorkspace({
     title: databaseNames[config.kind],
     text: JSON.stringify(schema(), null, 2) + suffix,
   });
-  useResource("database", active && !!handle, { detail: schema, attachment: () => attachment() });
+  useResource("database", active && !!handle, { attachment: () => attachment() });
   const desk = useOptionalDesk();
   const generationId = useRef(0);
   useEffect(() => {

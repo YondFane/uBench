@@ -1,17 +1,9 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type ButtonHTMLAttributes,
-} from "react";
+import { useEffect, useId, useRef, type ReactNode, type ButtonHTMLAttributes } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getUiLanguage, tx } from "../../lib/i18n";
-import { isBusy, isFinished } from "../../lib/workbench/context";
-import type { Task, Phase, Page } from "../../lib/workbench/types";
 import { SessionIcon, agentNames } from "../SidebarIcon";
-import { useBook, useDesk } from "./Bridge";
+import { useDesk } from "./Bridge";
+import type { Page } from "../../lib/workbench/types";
 import { Icon, pageName, type SymbolName } from "./Icons";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -77,27 +69,6 @@ export function Empty({
       </span>
       <strong>{title}</strong>
       {children}
-    </div>
-  );
-}
-export function Picker<T extends string>({
-  values,
-  value,
-  choose,
-  label,
-}: {
-  values: readonly (readonly [T, ReactNode])[];
-  value: T;
-  choose: (v: T) => void;
-  label: string;
-}) {
-  return (
-    <div className="wb-picker" role="group" aria-label={label}>
-      {values.map(([v, name]) => (
-        <button type="button" key={v} aria-pressed={value === v} onClick={() => choose(v)}>
-          {name}
-        </button>
-      ))}
     </div>
   );
 }
@@ -220,82 +191,6 @@ export function AgentPicker({
     </label>
   );
 }
-export function TaskSelect({
-  withRoot = true,
-  taskOnly = false,
-}: {
-  withRoot?: boolean;
-  taskOnly?: boolean;
-}) {
-  const { selected, select, host } = useDesk();
-  const { tasks } = useBook();
-  const all = tasks.filter((t) => !taskOnly || !!t.path);
-  return (
-    <select
-      className="wb-task-select"
-      aria-label={tx("选择任务")}
-      value={selected ?? ""}
-      onChange={(e) => select(e.target.value || null)}
-    >
-      {withRoot && (
-        <option value="">
-          {tx("当前项目")} · {host.project}
-        </option>
-      )}
-      {all.map((t) => (
-        <option key={t.id} value={t.id}>
-          {t.id.slice(0, 6)} · {t.goal.split("\n")[0].slice(0, 56)}
-        </option>
-      ))}
-    </select>
-  );
-}
-export function phaseName(phase: Phase) {
-  return {
-    draft: tx("计划中"),
-    creating: tx("准备中"),
-    running: tx("开发中"),
-    stopping: tx("正在停止"),
-    paused: tx("已暂停"),
-    failed: tx("执行失败"),
-    review: tx("待审查"),
-    checking: tx("验收中"),
-    passed: tx("验收通过"),
-    approved: tx("已审查"),
-    integrated: tx("已合入"),
-    rolledBack: tx("已回滚"),
-    done: tx("已完成"),
-  }[phase];
-}
-export function Status({ task }: { task: Task }) {
-  return (
-    <span
-      className="wb-status"
-      data-status={
-        task.result?.status === "regression"
-          ? "bad"
-          : isBusy(task)
-            ? "live"
-            : isFinished(task) || task.phase === "passed" || task.phase === "approved"
-              ? "ok"
-              : task.phase === "failed"
-                ? "bad"
-                : task.phase === "draft"
-                  ? "draft"
-                  : "warn"
-      }
-    >
-      <i />
-      {task.result?.status === "regression"
-        ? tx("回归未通过")
-        : task.phase === "review" && task.result
-          ? task.result.status === "blocked"
-            ? tx("待处理")
-            : tx("待确认")
-          : phaseName(task.phase)}
-    </span>
-  );
-}
 export function time(at: number, date = false) {
   return new Date(at).toLocaleString(getUiLanguage(), {
     ...(date ? { month: "short", day: "numeric" } : {}),
@@ -304,21 +199,6 @@ export function time(at: number, date = false) {
     second: "2-digit",
     hour12: false,
   });
-}
-export function duration(ms: number) {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return seconds > 3599
-    ? `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
-    : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-}
-export function Elapsed({ start, end }: { start: number; end?: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (end !== undefined) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [end]);
-  return <span className="wb-mono">{duration((end ?? now) - start)}</span>;
 }
 export function useActions() {
   const { store } = useDesk();
@@ -331,30 +211,16 @@ export function useActions() {
         store.showError(err);
       }
     },
-    exportFile: async (
-      format:
-        | "http"
-        | "response"
-        | "handoff"
-        | "memory"
-        | "check"
-        | "drag"
-        | "csv"
-        | "draft"
-        | "task"
-        | "release",
-      data: string,
-    ) => {
+    exportFile: async (format: "http" | "response" | "draft", data: string) => {
       try {
         if (isTauri()) {
           const saved = await invoke<boolean>("workbench_export", { format, data });
           if (saved) store.tell(tx("已导出"));
           return saved;
         } else {
-          if (format === "task") throw Error(tx("请在桌面应用中导出并归档任务。"));
           const link = document.createElement("a");
           link.href = URL.createObjectURL(new Blob([data], { type: "text/plain;charset=utf-8" }));
-          link.download = `ubench-${format}.${format === "csv" ? "csv" : format === "http" ? "http" : format === "response" ? "txt" : ["check", "drag", "draft"].includes(format) ? "json" : "md"}`;
+          link.download = `ubench-${format}.${format === "http" ? "http" : format === "response" ? "txt" : "json"}`;
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 1000);
           return true;

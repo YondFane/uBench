@@ -251,7 +251,7 @@ export function DocumentWorkspace({
     page: "database" as const,
     text: JSON.stringify(detail()),
   });
-  useResource("database", active && !!handle, { attachment, detail });
+  useResource("database", active && !!handle, { attachment });
   return (
     <section
       className="database-workspace document-workspace"

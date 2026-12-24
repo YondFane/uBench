@@ -3,7 +3,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import React, { act, createElement as h } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
-import { createTestServer } from "./vite-server.mjs";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 
 test("preview actions stay scoped to the conversation, ignore late reads and surface failures", async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
@@ -119,7 +119,15 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     url: "http://localhost/",
     pretendToBeVisual: true,
   });
-  for (const key of ["window", "document", "navigator", "Element", "HTMLElement", "Node"]) {
+  for (const key of [
+    "window",
+    "document",
+    "navigator",
+    "Element",
+    "HTMLElement",
+    "Node",
+    "localStorage",
+  ]) {
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,9 +160,14 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     calls.push([cmd, args]);
     if (cmd === "git_snapshot") {
       if (args.directory !== directory) return new Promise((resolve) => (complete = resolve));
+      if (!args.filterIgnored)
+        return {
+          ...snapshot,
+          changes: [...snapshot.changes, change("sub/target/out.class", " ", "D")],
+        };
       if (args.page === 1)
         return { ...snapshot, changes: [], page: { index: 1, count: 2, total: 4 } };
-      return { ...snapshot, page: { index: 0, count: 2, total: 4 } };
+      return { ...snapshot, hidden_ignored: 1, page: { index: 0, count: 2, total: 4 } };
     }
     if (cmd === "git_diff") return { text: "", full_file: false, truncated: false };
     throw Error(cmd);
@@ -170,33 +183,62 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     await act(async () => window.dispatchEvent(new window.Event("focus")));
     assert.equal(calls.length, 0);
     await render("/old");
+    await waitForPanel(act, () => complete);
     await render(directory);
     await act(async () => complete({ ...snapshot, branch: "old", changes: [] }));
-    assert.equal(document.querySelector(".tw-tree-bar strong").textContent, "test");
-    assert.ok(calls.every(([, args]) => args.selectedOnly));
-    const groups = [...document.querySelectorAll(".tw-git details")];
+    const header = document.querySelector(".tw-git .inspector-header");
+    assert.equal(header.querySelector("strong"), null);
+    assert.equal(header.querySelectorAll("button[aria-label][title] svg").length, 5);
+    assert.equal(
+      document.querySelector(".tw-git .wb-git-actions,.tw-git .git-commit-branch"),
+      null,
+    );
+    assert.ok(calls.every(([, args]) => args.selectedOnly && args.filterIgnored));
+    const groups = [...document.querySelectorAll(".tw-git .git-change-section")];
     assert.deepEqual(
-      groups.map((g) => g.querySelectorAll(".tw-git-file").length),
+      groups.map((g) => g.querySelectorAll(".git-file").length),
       [2, 2, 1],
     );
-    assert.equal(document.querySelectorAll(".tw-git-file:disabled").length, 2);
+    assert.equal(document.querySelectorAll(".tw-git .git-file:disabled").length, 2);
+    assert.equal(document.querySelectorAll(".tw-git .git-commit-checkbox:disabled").length, 2);
+    assert.ok(document.querySelector(".tw-git .git-extension-view[aria-pressed=true]"));
+    await click(document.querySelector(".git-changes-select-all"));
+    assert.equal(document.querySelectorAll(".git-commit-checkbox:checked").length, 2);
+    await click(document.querySelector(".git-changes-rollback"));
+    assert.deepEqual(
+      [...document.querySelectorAll(".git-rollback-paths li")].map((el) => el.textContent),
+      ["sub/app.ts", "sub/readme.md"],
+    );
+    await click(document.querySelector(".git-rollback-actions button"));
+    await click(document.querySelector(".git-changes-select-all"));
     for (const [index, group] of groups.entries()) {
-      await click(group.querySelector(".tw-git-file"));
+      await click(group.querySelector(".git-file:enabled"));
       assert.deepEqual(calls.at(-1), [
         "git_diff",
         {
           directory,
           path: index === 2 ? "sub/readme.md" : "sub/app.ts",
-          original: null,
+          reference: null,
           mode: index === 0 ? "staged" : "working",
-          fullFile: false,
+          fullFile: true,
         },
       ]);
-      await click(document.querySelector("dialog .wb-modal-heading button"));
+      await click(document.querySelector(".git-diff-actions > button:last-child"));
+      assert.equal(document.querySelector(".git-diff"), null);
     }
-    await click(document.querySelector(".tw-pages button:last-child"));
+    await click(document.querySelector(".git-ignored-toggle"));
+    assert.equal(calls.at(-1)[1].filterIgnored, false);
+    const ignored = '.git-file[data-path="sub/target/out.class"]';
+    assert.ok(document.querySelector(ignored));
+    await click(document.querySelector(".git-changes-select-all"));
+    assert.equal(document.querySelectorAll(".git-commit-checkbox:checked").length, 3);
+    await click(document.querySelector(".git-ignored-toggle"));
+    assert.equal(calls.at(-1)[1].filterIgnored, true);
+    assert.equal(document.querySelector(ignored), null);
+    assert.equal(document.querySelectorAll(".git-commit-checkbox:checked").length, 0);
+    await click(document.querySelector(".git-change-pages button:last-child"));
     assert.equal(calls.at(-1)[1].page, 1);
-    assert.equal(document.querySelector(".tw-git-file"), null);
+    assert.equal(document.querySelector(".tw-git .git-file"), null);
     const count = calls.length;
     await render(directory, false);
     await act(async () => document.dispatchEvent(new window.Event("visibilitychange")));
@@ -375,7 +417,7 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
         branch: "main",
         references: [],
         changes: [],
-        page: { index: args.page, count: 2, total: 10 },
+        page: { index: args.page ?? 0, count: 2, total: 10 },
         truncated: false,
       };
     throw Error(cmd);
@@ -407,7 +449,8 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
   await press("ArrowRight");
   selected(1);
   assert.equal(document.activeElement, query("[role=tab]:last-child"));
-  await click(".tw-pages button:last-child");
+  await waitForPanel(act, () => query(".tw-git .git-change-pages"));
+  await click(".tw-git .git-change-pages button:last-child");
   await tick(6100);
   assert.ok(calls.every(([cmd]) => cmd === "git_snapshot"));
   assert.equal(calls.at(-1)[1].page, 1);
@@ -422,15 +465,19 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
   selected(1);
   assert.equal(calls.at(-1)[1].page, 1);
   calls.length = 0;
-  await click(".tw-explorer-bar > button:first-of-type");
-  assert.deepEqual(calls, [["git_snapshot", { directory: "/repo", selectedOnly: true, page: 1 }]]);
+  await click(".tw-git .git-changes-refresh");
+  assert.deepEqual(calls, [
+    ["git_snapshot", { directory: "/repo", selectedOnly: true, filterIgnored: true, page: 1 }],
+  ]);
   await render(true);
   calls.length = 0;
   await tick(12000);
   assert.equal(calls.length, 0);
   await render(false, "/other");
   selected(1);
-  assert.deepEqual(calls, [["git_snapshot", { directory: "/other", selectedOnly: true, page: 0 }]]);
+  assert.deepEqual(calls, [
+    ["git_snapshot", { directory: "/other", selectedOnly: true, filterIgnored: true }],
+  ]);
   await press("ArrowLeft");
   selected(0);
   await tick(1);

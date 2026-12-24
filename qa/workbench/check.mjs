@@ -2,12 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
 import { createWorkspaceGroup, emptyWorkspace, workspaceKey } from "../../src/lib/workspace";
 import { defaults, settingsKey } from "../../src/lib/settings";
-import { aiPages, devPages } from "../../src/lib/workbench/types";
+import { devPages } from "../../src/lib/workbench/types";
 import { tx, setUiLanguage } from "../../src/lib/i18n";
-import { emptyBook } from "../../src/lib/workbench/book";
-import { transport } from "../../src/lib/workbench/transport";
-import { taskSeed } from "../../src/lib/workbench/context";
-import { dragSummary, exportDrag } from "../../src/lib/workbench/reports";
 
 const record = (value, screen) => invoke("qa_event", { message: JSON.stringify(value), screen });
 const pause = (ms = 110) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,7 +62,7 @@ async function shot(name) {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   await pause(710);
   const overflow = visible(
-    ".wb-top, .wb-head,.wb-page,.wb-launch,.wb-foot,.wb-nav,.wb-card,.wb-row,.wb-sheet,.wb-modal-body,.wb-diff-title,.wb-task-row, .developer-tools",
+    ".wb-top,.wb-head,.wb-launch,.wb-foot,.wb-card,.wb-row,.wb-sheet,.wb-modal-body,.developer-tools",
   )
     .filter((el) => el.clientWidth + 3 < el.scrollWidth)
     .map((el) => el.className + " " + el.clientWidth + "/" + el.scrollWidth);
@@ -77,38 +73,38 @@ async function shot(name) {
     );
   await record({ name, overflow }, name);
 }
-async function ai(id) {
-  if (!visible(".wb-ai").length) await guide(id);
-  else await click('.wb-nav button[data-page="' + id + '"]');
-  await wait(".wb-page-" + id + " .wb-head");
-  await pause(200);
-}
 async function guide(id) {
   await click(".wb-brand");
   await click('[data-jump="' + id + '"]');
 }
-async function navigation(options) {
+async function clean() {
   await shot("00-development");
   await click(".wb-brand");
-  await wait(".wb-sheet");
-  check(visible("[data-jump]").length === 28, "Missing pages");
+  await wait(".wb-sheet[open]");
+  const links = visible("[data-jump]").map((node) => node.dataset.jump);
+  check(
+    links.length === devPages.length + 1 &&
+      [...devPages, "threads"].every((id) => links.includes(id)),
+    "Unexpected pages " + links,
+  );
   await shot("01-features");
-  await click('[data-jump="tasks"]');
-  await wait(".wb-compose textarea");
-  await input(".wb-compose textarea", "Test the order endpoint for missing addresses");
-  for (const id of aiPages) {
-    await ai(id);
-    await shot("02-" + id);
-  }
-  await ai("tasks");
-  check((await wait(".wb-compose textarea")).value.includes("missing addresses"), "Lost goal");
-  await click(".wb-return");
+  await click('[data-jump="threads"]');
+  await wait(".tw-box textarea");
+  check(!visible(".wb-nav,.wb-page,.wb-compose").length, "Unexpected task UI");
+  await shot("02-conversations");
+  await click(".tw-back, .tw-miniback");
+  await wait(".wb-top");
+  await click(".wb-history");
+  await wait(".wb-sheet[open]");
+  check(!visible(".wb-nav, .wb-notifications, .wb-task-row").length, "Unexpected notifications");
+  await click(".wb-sheet[open] .wb-modal-heading button");
+}
+async function navigation(options) {
+  await clean();
   await guide("api");
   await wait(".api-target input");
   await input(".api-target input", options.url);
   await shot("03-api");
-  await ai("diagnosis");
-  await click(".wb-return");
   check((await wait(".api-target input")).value === options.url, "Lost API request");
   await press("发送", ".api-target");
   await wait(".api-response", (el) => el.innerText.includes("missing"));
@@ -121,6 +117,8 @@ async function navigation(options) {
   await shot("06-services");
   await guide("git");
   await wait(".git-panel");
+  await wait(".git-changes-refresh");
+  checkChangeTools(document.querySelector(".git-panel"));
   await shot("07-git");
 }
 async function main(options) {
@@ -140,26 +138,14 @@ async function main(options) {
       threads_layout: threadLayout,
       threads_spaces: threadSpaces,
       threads,
-      replay,
       fresh,
+      clean,
       navigation,
       routes,
       chat,
       imports,
       titlebar,
       toolbar,
-      tasks,
-      integration: tasks,
-      smart,
-      manual,
-      checkout,
-      diagnostics,
-      deletion,
-      codex: installedCli,
-      opencode: installedCli,
-      parallel,
-      relaunch,
-      recover,
       assistance,
       dragging,
       hosting,
@@ -170,17 +156,10 @@ async function main(options) {
       large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
-      mcp_http: httpTool,
       editor,
       conflicts,
-      delivery,
-      signatures,
-      publish,
-      tag: publish,
-      dispatch: publish,
       database,
       cherry,
-      automatic,
       projects,
       picker,
       redis,
@@ -215,36 +194,6 @@ export async function launch() {
   const options = JSON.parse(await invoke("qa_settings"));
   window.qaTitle = options.titlebar;
   setUiLanguage(options.language);
-  if (options.suite === "recover") {
-    setTimeout(() => main(options), 950);
-    return;
-  }
-  if (options.suite === "deletion") {
-    const data = emptyBook();
-    data.tasks = [
-      ["failed", "Missing checkout"],
-      ["paused", "Batch A"],
-      ["done", "Batch B"],
-      ["draft", "Keep"],
-    ].map(([phase, goal]) => ({
-      ...taskSeed("codex", "tasks", goal),
-      id: crypto.randomUUID(),
-      phase,
-      created: Date.now(),
-      updated: Date.now(),
-      path: phase === "draft" ? "" : options.projects[0] + "/missing-" + phase,
-      base: "",
-      target: "release",
-      approved: "",
-      summary: "",
-      steps: [],
-    }));
-    await invoke("workbench_save", {
-      directory: options.projects[0],
-      revision: "",
-      data: JSON.stringify(data),
-    });
-  }
   const workspace = emptyWorkspace();
   workspace.projects = options.projects.map((directory, i) => ({
     id: "qa-" + i,
@@ -344,907 +293,28 @@ export async function launch() {
 
 const book = async (options) =>
   JSON.parse((await invoke("workbench_read", { directory: options.projects[0] })).data);
-async function savedTask(options, phase) {
-  const task = await wait(
-    async () => {
-      const task = (await book(options))?.tasks?.[0];
-      if (task?.phase === "failed")
-        throw Error(JSON.stringify(task.steps.at(-1)) + "\n" + task.summary?.slice(-275));
-      return task?.phase === phase ? task : undefined;
-    },
-    undefined,
-    options.suite === "opencode" || options.suite === "codex" ? 40000 : 10000,
-  );
-  await record({ phase, branch: task.branch, hasWorktree: !!task.path });
-  return task;
-}
-async function deletion(options) {
-  await ai("tasks");
-  const row = ".wb-task-item .wb-task-row";
-  const count = async (n) =>
-    wait(
-      async () => (await book(options)).tasks.length === n && visible(row).length === n,
-      undefined,
-      30000,
-    );
-  const openDelete = () => press("删除任务", ".wb-task-heading");
-  const toggleCleanup = () => click(".wb-sheet[open] .wb-check input");
-  const selected = async () =>
-    click(
-      await wait(
-        ".wb-table-footer button",
-        (el) => el.textContent.trim() === tx("删除 ({n})", { n: 2 }),
-      ),
-    );
-  await count(4);
-  check(visible(".wb-row-delete").length === 4, "Expected a delete action on every row");
-  await shot("50-task-actions");
-  await openDelete();
-  check(!(await wait(".wb-sheet[open] .wb-check input")).checked, "Cleanup must be opt-in");
-  await press("取消", ".wb-modal-actions");
-  await count(4);
-  const first = await wait(row);
-  first.dispatchEvent(
-    new MouseEvent("contextmenu", {
-      bubbles: true,
-      cancelable: true,
-      clientX: innerWidth - 10,
-      clientY: innerHeight - 6,
-    }),
-  );
-  await wait(".wb-delete-menu");
-  await shot("51-menu");
-  await press("删除任务", ".wb-delete-menu");
-  await shot("52-confirm");
-  await press("删除记录", ".wb-modal-actions");
-  await count(3);
-  await press("查找任务", ".wb-table-heading");
-  await input(".wb-table > input", "Batch");
-  await wait(() => visible(row).length === 2);
-  await press("批量删除", ".wb-table-footer");
-  check(!visible(".wb-row-delete").length, "Row actions should be hidden during batch selection");
-  await click(".wb-table-footer input");
-  await shot("53-batch");
-  await selected();
-  await shot("54-batch-confirm");
-  await press("删除记录", ".wb-modal-actions");
-  await wait(async () => (await book(options)).tasks.length === 1);
-  check((await book(options)).tasks[0].goal === "Keep", "Filter lost a hidden task");
-  await press("查找任务", ".wb-table-heading");
-  await count(1);
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("QA_CANCEL");
-  // Hold back the real agent result to reproduce a lost reply without faking process exit.
-  // 暂缓传回真实的 Agent 结果，复现回调丢失，同时保留真实进程的退出行为。
-  const run = transport.run;
-  let release, stopped;
-  const delayed = new Promise((resolve) => {
-    release = resolve;
-  });
-  transport.run = async (job, output) => {
-    const result = await run(job, output);
-    if (job.command.kind === "agent") {
-      stopped = result.cancelled;
-      await delayed;
-    }
-    return result;
-  };
-  await startJobs();
-  const live = await savedTask(options, "running");
-  await wait(() => transport.taskActive(live.id));
-  await wait(".wb-task-info", (el) => el.innerText.includes("QA_CANCEL"));
-  const remove = await wait(".wb-row-delete", (el) => el.title === tx("停止并删除"));
-  check(remove.getAttribute("aria-label").includes("QA_CANCEL"), "Wrong task for stop and delete");
-  await shot("55-running");
-  await click(remove);
-  check(
-    !(await wait(".wb-sheet[open] .wb-check input")).checked,
-    "Keep running task files by default",
-  );
-  await shot("55-confirm");
-  await toggleCleanup();
-  await shot("55-stop");
-  await press("停止并删除", ".wb-modal-actions");
-  await count(1);
-  transport.run = run;
-  release();
-  await pause();
-  check(stopped && !(await transport.taskActive(live.id)), "Task removed before native exit");
-  check((await book(options)).tasks[0].goal === "Keep", "Late reply changed the remaining task");
-  await record({ removed: live.path, branch: live.branch });
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("QA_KEEP_FILE");
-  await startJobs();
-  const dirty = await savedTask(options, "review");
-  await openDelete();
-  await toggleCleanup();
-  await press("删除并清理", ".wb-modal-actions");
-  await wait(".wb-sheet[open] [role=alert]", (el) => !!el.innerText, 20000);
-  await shot("56-guard");
-  await count(2);
-  await toggleCleanup();
-  await press("删除记录", ".wb-modal-actions");
-  await count(1);
-  await record({ retained: dirty.path, branch: dirty.branch });
-  await shot("57-done");
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("QA_FORCE");
-  await startJobs();
-  const stubborn = await savedTask(options, "running");
-  await wait(".wb-monitor", (el) => el.innerText.includes(tx("正在执行命令")));
-  check(!document.body.innerText.includes("QA_PRIVATE_COMMAND"), "Raw command exposed");
-  await press("隐藏任务", ".wb-task-info");
-  await wait(() => visible(row).length === 1);
-  await click(
-    await wait(
-      ".wb-table-footer button",
-      (el) => el.textContent.trim() === tx("已隐藏 ({n})", { n: 1 }),
-    ),
-  );
-  await press("恢复显示", ".wb-task-info");
-  await wait(() => visible(row).length === 2);
-  await press("检查状态", ".wb-monitor");
-  await wait(".wb-monitor", (el) => el.innerText.includes(tx("进程运行中")));
-  await shot("58-activity");
-  await press("暂停", ".wb-task-info");
-  await wait(".wb-monitor button", (el) => el.innerText === tx("强制停止"), 12000);
-  await press("强制停止", ".wb-monitor");
-  await shot("59-force");
-  await press("强制停止", ".wb-modal-actions");
-  await savedTask(options, "paused");
-  check(!(await transport.taskActive(stubborn.id)), "Forced worker still active");
-}
-
-async function diagnostics(options) {
-  await wait(".sidebar-project-scope");
-  check(!document.querySelector(".wb-sidebar-links"), "Duplicate project shortcuts");
-  await shot("40-projects");
-  await ai("tasks");
-  const compose = ".wb-page-tasks .wb-compose";
-  await input(compose + " select", "codex");
-  await press("高级设置", compose);
-  await press("检查模型");
-  await wait(() => document.querySelector(".wb-codex-row option[value='qa-model']"));
-  await input(".wb-codex-row input", "qa-model");
-  await input(".wb-codex-row select", "high");
-  await shot("41-codex-options");
-  await press("完成");
-  await input(compose + " textarea", "QA_CODEX_RETRY");
-  await press("开始开发", compose);
-  await press("授权并开始开发");
-  await wait(".wb-error-text", (el) => el.innerText.includes("QA_FINAL"), 20000);
-  const before = await wait(async () => {
-    const task = (await book(options))?.tasks[0];
-    return task?.phase === "failed" && task;
-  });
-  check(
-    before.failureLog?.code === 7 &&
-      before.failureLog.text.length > 800 &&
-      !before.failureLog.text.includes("QA_PRIVATE_VALUE") &&
-      !before.failureLog.text.includes("QA_CODEX_RETRY"),
-    "Unsafe or incomplete failure log",
-  );
-  await shot("42-failed");
-  await click(".wb-failure-log summary");
-  await wait(".wb-failure-log[open] pre", (el) => el.innerText.includes("QA_FINAL"));
-  await shot("42-log");
-  await press("终端输出", ".wb-task-info");
-  await wait(".wb-console", (el) => el.textContent.includes("QA_FINAL"));
-  await shot("43-terminal");
-  await press("重试原任务", ".wb-task-info");
-  await press("授权并开始开发");
-  await wait(".wb-result-text", (el) => el.textContent.includes("QA_RETRY_OK"), 20000);
-  const task = await wait(async () => {
-    const row = (await book(options))?.tasks[0];
-    return row?.result?.status === "unchanged" && row;
-  });
-  check(
-    task.id === before.id &&
-      task.branch === before.branch &&
-      task.path === before.path &&
-      task.plan === "QA_RETRY_PLAN" &&
-      task.failureLog.text === before.failureLog.text,
-    "Retry lost work or diagnostics",
-  );
-  await shot("44-retried");
-}
-async function checkout(options) {
-  await ai("tasks");
-  const compose = ".wb-page-tasks .wb-compose";
-  await input(compose + " select", "codex");
-  await input(compose + " textarea", "QA_ANALYSIS_ONLY Inspect project and produce a report");
-  await press("开始开发", compose);
-  await press("授权并开始开发");
-  const stage = await wait('.wb-checkout[data-stage="checkout"]');
-  const elapsed = stage.querySelector(".wb-mono").textContent;
-  await wait(() => stage.querySelector(".wb-mono").textContent !== elapsed);
-  await shot("30-checkout-progress");
-  await wait(".wb-error-text", (el) => el.innerText.includes("QA_CHECKOUT_INTERRUPTED"), 35000);
-  const failed = (await book(options)).tasks[0];
-  check(failed.phase === "failed" && !failed.path, "Expected an interrupted checkout");
-  await shot("31-checkout-failed");
-  await press("修复并重试", ".wb-task-info");
-  await wait(".wb-result-file", (el) => el.innerText.includes("recover.md"));
-  const resumed = await savedTask(options, "review");
-  check(
-    resumed.id === failed.id &&
-      resumed.branch === failed.branch &&
-      resumed.path &&
-      !resumed.plan &&
-      !resumed.summary,
-    "Unexpected retry or automatic agent launch",
-  );
-  await shot("32-checkout-recovered");
-}
-async function manual(options) {
-  await ai("tasks");
-  const compose = ".wb-page-tasks .wb-compose";
-  const panel = ".wb-task-info";
-  await input(compose + " select", "codex");
-  await wait(compose + " button", (el) => el.innerText.trim() === tx("高级设置"));
-  await press("高级设置", compose);
-  const mode = await wait(".wb-sheet select:has(option[value=confirm])");
-  check(mode.value === "confirm", "AI review must be opt-in");
-  await shot("161-manual-settings");
-  await press("完成");
-  const start = async (goal, grant = false) => {
-    await input(compose + " textarea", goal);
-    await press("开始开发", compose);
-    if (grant) await press("授权并开始开发");
-    await wait(
-      async () => {
-        const item = (await book(options)).tasks[0];
-        if (item?.phase === "failed") throw Error(item.steps.at(-1).note);
-        return item?.goal === goal && item.phase === "passed" && !item.result;
-      },
-      undefined,
-      30000,
-    );
-    await wait(".wb-result-file");
-  };
-  const verified = () =>
-    wait(
-      async () => {
-        const item = (await book(options)).tasks[0];
-        return item?.phase === "integrated" && item.result?.status === "verified";
-      },
-      undefined,
-      30000,
-    );
-  await start("QA_MANUAL Review document", true);
-  await shot("162-manual-ready");
-  await press("人工确认合入", panel);
-  await wait(".wb-delivery-patch", (el) => el.innerText.includes("changes.md"));
-  await shot("163-manual-preview");
-  await press("取消");
-  check((await book(options)).tasks[0].phase === "passed", "Dismissal approved a task");
-  await press("人工确认合入", panel);
-  await input(".wb-sheet[open] input", "docs: record changes");
-  // Hold the result of the real merge while the workbench still protects the checkout.
-  // 暂缓返回真实合入结果，检查工作台仍保护工作目录时的菜单。
-  const git = transport.git;
-  let merged = false;
-  let resume;
-  const held = new Promise((resolve) => (resume = resolve));
-  transport.git = async (...args) => {
-    const result = await git(...args);
-    if (args[1].action === "accept") {
-      merged = true;
-      await held;
-    }
-    return result;
-  };
-  try {
-    await press("确认并合入");
-    await wait(() => merged, undefined, 30000);
-    await click(".wb-switch button:first-child");
-    await click(".git-history-launcher");
-    await checkHistoryMenus("during-merge", true);
-  } finally {
-    transport.git = git;
-    resume();
-  }
-  await verified();
-  await checkHistoryMenus("after-merge");
-  await click(".git-history-launcher");
-  await ai("tasks");
-  await shot("164-manual-merged");
-  await start("QA_MANUAL BLOCKED");
-  await press("AI 审查", panel);
-  await press("验收并审查");
-  await wait(".wb-result", (el) => el.innerText.includes("QA_RISK_CHECK"), 30000);
-  await press("人工确认合入", panel);
-  await wait(".wb-sheet[open] .wb-caution", (el) => el.innerText.includes("QA_RISK_CHECK"));
-  await shot("165-manual-warning");
-  await press("取消");
-  await press("审查变更", panel);
-  await wait(".wb-review-actions button", (el) => el.innerText.trim() === tx("人工确认合入"));
-  await shot("167-manual-review");
-  await press("人工确认合入", ".wb-review-actions");
-  await wait(".wb-delivery-patch", (el) => el.innerText.includes("analysis.md"));
-  await press("确认并合入");
-  await verified();
-  await ai("tasks");
-  await input(compose + " textarea", "QA_MANUAL KEEP_ONLY");
-  await press("开始开发", compose);
-  await wait(
-    () =>
-      visible(".wb-sheet[open]").length > 0 ||
-      visible(".wb-monitor").length > 0 ||
-      visible(".wb-checkout").length > 0,
-  );
-  if (visible(".wb-sheet[open]").length) await press("授权并开始开发");
-  await savedTask(options, "passed");
-  await press("仅确认完成", panel);
-  await shot("166-manual-finish");
-  await press("仅确认完成");
-  await savedTask(options, "done");
-}
-async function smart(options) {
-  await ai("tasks");
-  const compose = ".wb-page-tasks .wb-compose";
-  await input(compose + " select", "codex");
-  await press("高级设置", compose);
-  await input(".wb-sheet select:has(option[value=smart])", "smart");
-  await press("完成");
-  await input(compose + " textarea", "QA_SMART Validate orders");
-  await press("开始开发", compose);
-  await press("授权并开始开发");
-  const waitResult = async (status) =>
-    wait(
-      async () => {
-        const item = (await book(options))?.tasks[0];
-        if (item?.phase === "failed") throw Error(item.steps.at(-1).note);
-        return item?.result?.status === status ? item : undefined;
-      },
-      undefined,
-      35000,
-    );
-  const ready = await waitResult("clear");
-  check(
-    ready.target === "release" && ready.plan && !ready.approved,
-    "Missing plan or premature approval",
-  );
-  await wait(".wb-result-file");
-  await shot("20-smart-ready");
-  await click(".wb-result-file");
-  await wait(".wb-task-diff .git-diff", (el) => el.innerText.includes("agent"));
-  await shot("21-smart-diff");
-  await press("关闭");
-  await input(".wb-feedback", "QA_REVISION Add a regression example");
-  await press("继续修改", ".wb-task-info");
-  await wait(".wb-result-file", (el) => el.innerText.includes("revision.txt"), 35000);
-  const revision = await waitResult("clear");
-  check(
-    revision.path === ready.path && revision.id === ready.id && revision.plan === ready.plan,
-    "Feedback must reuse the task and plan",
-  );
-  await press("查看最终合入差异", ".wb-task-info");
-  await wait(
-    ".wb-patch",
-    (el) => el.innerText.includes("revision.txt") && el.innerText.includes("codex.ts"),
-  );
-  await shot("21-final-diff");
-  await press("关闭");
-  await press("AI 确认并合入", ".wb-task-info");
-  const merged = await waitResult("verified");
-  check(merged.phase === "integrated" && merged.approved, "No verified merge");
-  await wait(".wb-post-check", (el) => el.innerText.includes("git diff --check"));
-  check(
-    !visible(".wb-task-info button").some((b) => b.textContent.trim() === tx("审查变更")),
-    "A merged task should not ask for another review",
-  );
-  await shot("22-smart-merged");
-  await input(compose + " textarea", "QA_ANALYSIS_ONLY Inspect order endpoint");
-  await press("开始开发", compose);
-  await waitResult("unchanged");
-  await shot("23-no-changes");
-  await press("确认完成", ".wb-task-info");
-  await savedTask(options, "done");
-  await input(compose + " textarea", "QA_ANALYSIS_ONLY Plan first");
-  await press("仅生成计划", compose);
-  const draft = await savedTask(options, "draft");
-  check(
-    !draft.path && draft.goal.includes("Read-only analysis complete."),
-    "Unexpected early launch",
-  );
-  await press("开始开发", ".wb-task-info");
-  const completed = await waitResult("unchanged");
-  check(completed.id === draft.id && !completed.plan, "Saved plan unexpectedly regenerated");
-  await press("确认完成", ".wb-task-info");
-  await savedTask(options, "done");
-  check(!visible(".wb-page-review").length, "Unexpected change review");
-}
-async function taskForm(goal, agent = "codex") {
-  await input(".wb-sheet[open] textarea[data-autofocus]", goal);
-  await input(".wb-sheet[open] .wb-agent-select select", agent);
-}
-async function startJobs() {
-  await press("预览计划");
-  await click(".wb-sheet[open] .wb-check input");
-  await shot("11-plan");
-  await press("创建并开始");
-}
-async function installedCli(options) {
-  await guide("sessions");
-  const agent = options.suite;
-  await input(".wb-chat select", agent);
-  await input(".wb-chat-compose textarea", "QA_LOOPBACK · give me a short project plan.");
-  await press("发送", ".wb-chat-compose");
-  await wait(".wb-chat-answer", (e) => e.textContent.includes("QA_PLAN"), 30000);
-  await input(".wb-chat-compose textarea", "Now explain the first step.");
-  await press("发送", ".wb-chat-compose");
-  await wait(".wb-chat-answer", (e) => e.textContent.includes("QA_RESULT"), 30000);
-  await shot("127-cli-chat");
-  await ai("tasks");
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm(
-    agent === "opencode"
-      ? "QA_LOOPBACK · QA_WORKTREE_WRITE · Add ubench-qa-local.txt in the task checkout."
-      : "QA_LOOPBACK · verify the local test response.",
-    agent,
-  );
-  await press("发送目标和上下文生成计划");
-  await wait(
-    ".wb-sheet textarea[data-autofocus]",
-    (el) => el.value.includes("QA_PLAN · 步骤一"),
-    30000,
-  );
-  await shot("125-cli-plan");
-  await startJobs();
-  const task = await savedTask(options, "review");
-  check(task.summary === "QA_RESULT · one local response", "Expected only the actual CLI response");
-  check(
-    task.path !== options.projects[0] && task.branch.startsWith("ai/"),
-    "Expected separate worktree",
-  );
-  await shot("126-cli-result");
-  check(task.agent === agent, "Changed the selected Agent");
-  if (agent === "codex") {
-    await press("会话选项", ".wb-task-info");
-    await press("预览计划");
-    await click(".wb-session-choice input");
-    await click(".wb-sheet[open] .wb-check:not(.wb-session-choice) input");
-    await press("继续执行");
-    await wait(
-      async () => {
-        const next = (await book(options)).tasks[0];
-        if (next.phase === "failed") throw Error(next.steps.at(-1).note);
-        return next.execution?.id && next.execution.id !== task.execution.id;
-      },
-      undefined,
-      30000,
-    );
-    const resumed = await savedTask(options, "review");
-    check(
-      resumed.summary === "QA_SESSION_RESTORED" &&
-        resumed.id === task.id &&
-        resumed.path === task.path,
-      "Expected Codex to restore the original assistant turn and worktree",
-    );
-    await shot("126-cli-resumed");
-  }
-  if (agent === "opencode") {
-    const file = await invoke("file_read", { directory: task.path, path: "ubench-qa-local.txt" });
-    check(file.text === "QA generated example.", "Expected a real write in the worktree");
-    await press("审查变更", ".wb-page-tasks");
-    await wait(".wb-page-review", (e) => e.innerText.includes("ubench-qa-local.txt"));
-    await shot("154-cli-change");
-  }
-}
-
-async function tasks(options) {
-  await guide("agents");
-  await wait(".agent-dialog");
-  check(visible(".agent-select").length >= 13, "Missing CLI definitions");
-  await click(await wait(".agent-select", (e) => e.innerText.toLowerCase().includes("codex")));
-  await input(".agent-launch select", "terminal");
-  await click(".agent-reminders summary");
-  await input(".agent-reminders input", "QA review now");
-  await input(".agent-reminders select", "waiting");
-  await input(".agent-reminders input", "QA input required");
-  await press("保存提醒", ".agent-reminders");
-  const prefs = () => JSON.parse(localStorage.getItem(settingsKey));
-  check(
-    prefs().terminalAgents.includes("codex") && prefs().agentReminders.review === "QA review now",
-    "Agent setup not persisted",
-  );
-  await shot("09-agents");
-  await click(".agent-dialog .dialog-close");
-  await guide("agents");
-  await click(await wait(".agent-select", (e) => e.innerText.toLowerCase().includes("codex")));
-  check((await wait(".agent-launch select")).value === "terminal", "Agent mode not restored");
-  await click(".agent-dialog .dialog-close");
-  await ai("tasks");
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("Add a check for the order endpoint in a separate checkout.");
-  await shot("10-compose");
-  await startJobs();
-  const task = await savedTask(options, "review");
-  check(
-    task.path !== options.projects[0] && task.branch.startsWith("ai/"),
-    "Unexpected task checkout",
-  );
-  check(task.summary.includes("codex.ts"), "Expected generated file");
-  await wait(".wb-notice", (e) => e.innerText.includes("QA review now"));
-  await press("通知中心", ".wb-top");
-  await wait(".wb-sheet", (e) => e.innerText.includes("QA review now"));
-  await press("关闭");
-  await shot("12-task-result");
-  await press("审查变更", ".wb-task-info");
-  await wait(".wb-diff-body", (e) => e.innerText.includes("agent"));
-  await shot("13-review");
-  const currentFile = await wait('.wb-review-files button[aria-pressed="true"]');
-  currentFile.click();
-  await pause(150);
-  await wait(".wb-diff-body", (e) => e.innerText.includes("agent"));
-  await shot("13a-review-repeat");
-  await press("创建检查点", ".wb-review-actions");
-  await input(".wb-sheet textarea", "Order QA checkpoint");
-  await press("创建检查点");
-  await wait(".wb-review-actions button", (e) => e.textContent === tx("通过审查"));
-  await press("回滚任务", ".wb-page-review .wb-head");
-  await shot("14-rollback");
-  await press("回滚任务");
-  await savedTask(options, "rolledBack");
-  await press("恢复任务分支", ".wb-page-review .wb-head");
-  await press("恢复任务分支");
-  await savedTask(options, "review");
-  await press("查看验收", ".wb-page-review .wb-head");
-  await input(".wb-check-bar input[list]", "node --test");
-  await press("运行检查", ".wb-check-bar");
-  await press("确认执行");
-  await savedTask(options, "passed");
-  check(
-    (await book(options)).reports[0].outcome.stdout.includes("read order"),
-    "Missing real Node test output",
-  );
-  await shot("15-checks");
-  const localReport = (await book(options)).reports[0];
-  const external = {
-    ...localReport,
-    label: "pnpm run external",
-    platform: "qa-fixture",
-    source: "local",
-    spoof: true,
-  };
-  const target = await wait(".wb-check-bar input[type=file]");
-  const transfer = new DataTransfer();
-  transfer.items.add(
-    new File([JSON.stringify({ format: "ubench-run-v1", report: external })], "external.json", {
-      type: "application/json",
-    }),
-  );
-  target.files = transfer.files;
-  target.dispatchEvent(new Event("change", { bubbles: true }));
-  await wait(".wb-import-note");
-  await wait(async () => (await book(options)).reports.length === 2);
-  const imported = (await book(options)).reports[0];
-  check(
-    imported.source === "import" &&
-      !imported.token &&
-      !imported.spoof &&
-      !imported.command &&
-      imported.id !== localReport.id,
-    "Untrusted report became executable",
-  );
-  await input(".wb-check-platform", "qa-fixture");
-  await click(".wb-check-history .wb-scroll button");
-  check(
-    (await wait(".wb-check-bar input[list]")).value === "node --test",
-    "Imported command in input",
-  );
-  check(
-    visible(".wb-check-history .wb-scroll button").length === 1,
-    "Report platform filter did not apply",
-  );
-  await shot("15-external");
-  await input(".wb-check-platform", localReport.platform);
-  await wait(() => !visible(".wb-import-note").length);
-  await press("进入变更审查", ".wb-check-history");
-  await press("通过审查", ".wb-review-actions");
-  await press("通过审查");
-  await savedTask(options, "approved");
-  if (options.suite === "integration") {
-    const directory = options.projects[0];
-    check(directory.includes("/.qa-workbench.local/integration-"), "Expected isolated QA project");
-    await invoke("file_save_copy", {
-      directory,
-      path: "server.js",
-      name: "codex.ts",
-      text: "export const user = true;\n",
-      expected: "",
-    });
-    const { branch, head, changes } = await invoke("git_snapshot", { directory });
-    check(changes.length === 1 && changes[0].path === "codex.ts", "Fixture has unexpected changes");
-    await invoke("git_commit_selected", {
-      directory,
-      branch,
-      head,
-      choices: [{ change: changes[0], version: "working" }],
-      message: "Local commit",
-    });
-  }
-  await press("合入本地分支", ".wb-review-actions");
-  await input(".wb-sheet input", "release");
-  await shot("16-integrate");
-  await press("合入本地分支");
-  if (options.suite === "integration") {
-    const dialog = ".git-conflict-dialog[open]";
-    await wait(".merge-workspace");
-    const pending = await savedTask(options, "review");
-    check(pending.merging === "release", "Merge conflict must remain pending");
-    await shot("19-integration-pending");
-    await press("采用传入", ".merge-panes");
-    await wait(
-      ".merge-result .cm-content",
-      (e) => e.innerText.includes("agent") && !e.innerText.includes("<<<"),
-    );
-    await press("保存并标记已解决", dialog + " footer");
-    await wait(".merge-overview");
-    await press("继续合并", dialog + " footer");
-    await press("确认", ".merge-confirm");
-    await wait(() => !visible(dialog).length);
-    await ai("review");
-  }
-  await savedTask(options, "integrated");
-  const source = await invoke("file_read", { directory: options.projects[0], path: "codex.ts" });
-  check(source.text.includes("agent"), "Missing integrated change");
-  await shot("17-integrated");
-  await ai("tasks");
-  await press("导出并归档", ".wb-task-info");
-  await wait(".wb-sheet", (e) => e.innerText.includes("JSON"));
-  await shot("17a-archive");
-  await press("取消", ".wb-modal-actions");
-  await savedTask(options, "integrated");
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("QA_CANCEL");
-  await startJobs();
-  await savedTask(options, "running");
-  await press("暂停", ".wb-task-info");
-  await savedTask(options, "paused");
-  await shot("18-paused");
-}
-async function relaunch(options) {
-  await ai("tasks");
-  await press("新建任务", ".wb-page-tasks");
-  await taskForm("QA_RESTART · resume after quitting");
-  await startJobs();
-  await savedTask(options, "running");
-  await press("终端输出", ".wb-task-info");
-  await wait(".wb-task-info .wb-console", (e) => e.textContent.includes("READY_RESTART"));
-  await shot("130-before-exit");
-}
-async function recover(options) {
-  await ai("tasks");
-  const task = await savedTask(options, "paused");
-  check(
-    task.path && task.approved === "" && task.steps.at(-1).phase === "paused",
-    "Interrupted task still running or approved",
-  );
-  const before = await invoke("file_read", { directory: task.path, path: "resume.txt" });
-  check(before.text === "changed before quit\n", "Missing uncommitted change on restart");
-  await shot("131-recovered");
-  check(
-    !document
-      .querySelector(".wb-task-info")
-      .innerText.includes(tx("Agent 没有输出，请检查命令行配置。")),
-    "Pause incorrectly reported a CLI configuration error",
-  );
-  await press("继续", ".wb-task-info");
-  await press("预览计划");
-  const resume = await wait(".wb-session-choice input");
-  check(!resume.checked, "Restoring a conversation must be explicit");
-  await click(resume);
-  await shot("131-session");
-  await wait(".wb-sheet[open] .wb-check input");
-  check(
-    [...document.querySelectorAll(".wb-sheet[open] button")].some(
-      (b) => b.textContent.trim() === tx("继续执行") && b.disabled,
-    ),
-    "Resume consent missing",
-  );
-  await click(".wb-sheet[open] .wb-check:not(.wb-session-choice) input");
-  await press("继续执行");
-  const result = await savedTask(options, "review");
-  check(
-    result.summary === "QA_RESUME_OK" && !JSON.stringify(result).includes("41f44a47-d570"),
-    "Codex session recovery failed",
-  );
-  check(
-    result.path === task.path && result.id === task.id && result.branch === task.branch,
-    "Resumed a different task",
-  );
-  await shot("132-resumed");
-}
-async function parallel(options) {
-  await ai("parallel");
-  await press("分配任务", ".wb-head");
-  await taskForm("QA_BATCH · Review order service", "codex");
-  await press("增加任务");
-  await taskForm("QA_BATCH · Add unit tests", "claude");
-  await press("增加任务");
-  await taskForm("QA_BATCH · Check performance", "opencode");
-  await startJobs();
-  await wait(() => {
-    const logs = [...document.querySelectorAll(".wb-workers .wb-console")];
-    return logs.length === 3 && logs.every((el) => el.textContent.includes("BATCH_READY"));
-  });
-  await shot("19-parallel-running");
-  checkModeSwitch(true, 3);
-  await press("暂停全部", ".wb-head");
-  await press("暂停全部");
-  const paused = await wait(async () => {
-    const saved = await book(options);
-    if (saved.tasks.length === 3 && saved.tasks.every((t) => t.phase === "paused"))
-      return saved.tasks;
-  });
-  checkModeSwitch(true, 0);
-  await press("继续全部", ".wb-head");
-  await wait(".wb-sheet[open] .wb-check input");
-  const prompts = [...document.querySelectorAll(".wb-sheet[open] .wb-plan pre")];
-  check(
-    prompts.length === 3 && prompts.every((p) => p.textContent.includes("BATCH_READY")),
-    "Incomplete resume preview",
-  );
-  check(
-    [...document.querySelectorAll(".wb-sheet[open] button")].some(
-      (b) => b.textContent.trim() === tx("继续执行") && b.disabled,
-    ),
-    "Batch consent missing",
-  );
-  await click(".wb-sheet[open] .wb-check input");
-  await shot("19-parallel-resume");
-  await press("继续执行");
-  const jobs = await wait(async () => {
-    const saved = await book(options);
-    if (saved?.tasks.some((t) => t.phase === "failed"))
-      throw Error(JSON.stringify(saved.tasks.map((t) => t.steps.at(-1))));
-    return saved?.tasks.length === 3 && saved.tasks.every((t) => t.phase === "review")
-      ? saved.tasks
-      : undefined;
-  });
-  check(new Set(jobs.map((t) => t.path)).size === 3, "Expected three independent worktrees");
-  check(
-    jobs.every((job) => paused.find((t) => t.id === job.id)?.path === job.path),
-    "Checkout changed during batch resume",
-  );
-  await shot("20-parallel");
-  await press("检查重叠文件", ".wb-parallel");
-  await wait(".wb-parallel .wb-success");
-  await shot("21-overlap");
-  await ai("tasks");
-  await shot("22-task-list");
-}
-
-async function replay(options) {
-  await guide("api");
-  await input(".api-target input", options.url);
-  await press("发送", ".api-target");
-  await wait(".api-response", (el) => el.textContent.includes("missing"));
-  // Click as soon as the new incident is visible, even while other panels are still mounting.
-  // 新问题显示后立即重试，即使其他面板仍在加载也应保留首次确认。
-  const firstClick = new MutationObserver(() => {
-    const retry = visible(".wb-page-diagnosis button").find((b) => b.innerText === tx("重试请求"));
-    if (!retry || retry.disabled) return;
-    firstClick.disconnect();
-    retry.click();
-  });
-  firstClick.observe(document.body, { childList: true, subtree: true, attributes: true });
-  await press("AI 排障", ".api-response");
-  check(
-    (await wait(".wb-sheet[open] strong")).textContent.includes(options.url),
-    "Replay target changed",
-  );
-  await press("取消");
-  await press("重试请求", ".wb-page-diagnosis");
-  await shot("35-replay-preview");
-  await press("确认重放");
-  await wait(".wb-page-diagnosis [role=status]", (item) => item.innerText.includes("500 → 200"));
-  const emptyLog = await wait(".wb-log-rows .wb-empty > strong");
-  const heading = emptyLog.getBoundingClientRect();
-  const area = emptyLog.parentElement.getBoundingClientRect();
-  check(
-    Math.abs(heading.left + heading.right - area.left - area.right) <= 4,
-    "Empty log heading fell into a log column",
-  );
-  await shot("36-replay-result");
-  await press("使用最新响应", ".wb-page-diagnosis");
-  await wait(".wb-page-diagnosis .wb-status", (el) => el.textContent.trim() === "200");
-  await click(".wb-return");
-  await wait(".api-response", (el) => el.innerText.includes("recovered-order"));
-  await input(".api-target input", options.url + "?order=2");
-  await press("发送", ".api-target");
-  await wait(".api-response", (el) => el.innerText.includes("recovered-order"));
-  await press("AI 排障", ".api-response");
-  await press("重试请求", ".wb-page-diagnosis");
-  check(
-    !visible(".wb-sheet[open]")[0].innerText.includes(tx("确认重放")),
-    "Offered to replay query parameters",
-  );
-  await press("取消");
-}
 async function assistance(options) {
   await guide("api");
   await input(".api-target input", options.url);
   await press("发送", ".api-target");
   await wait(".api-response", (el) => el.textContent.includes("missing"));
   await press("AI 排障", ".api-response");
-  const evidence = await wait(".wb-analysis pre");
-  check(!evidence.innerText.includes("private-value"), "API body not masked");
-  await wait(".wb-timings", (el) => el.textContent.includes("order-17"));
-  await shot("30-diagnosis");
-  await press("AI 关联排障", ".wb-analysis");
-  const prompt = document.querySelector(".wb-sheet pre").textContent;
-  check(!prompt.includes("private-value"), "Prompt not masked");
-  await press("确认发送");
-  await press("采用诊断");
-  await wait(".wb-analysis pre", (el) => el.innerText.includes("node --test"));
-  await press("确认方案并修复", ".wb-analysis");
+  const evidence = await wait(".wb-sheet textarea.wb-mono");
   check(
-    (await wait(".wb-sheet .wb-field textarea.wb-mono")).value.includes("node --test"),
-    "No repair context",
+    evidence.value.includes("missing") && !evidence.value.includes("private-value"),
+    "API context is incomplete or unmasked",
   );
-  await press("取消");
-  await press("重试请求", ".wb-page-diagnosis");
-  await press("API 调试");
+  await shot("30-diagnosis");
+  await press("确认发送");
+  await wait(".wb-sheet textarea[rows='12']", (e) => e.value.includes("node --test"));
+  await press("关闭");
   check((await wait(".api-target input")).value === options.url, "Wrong request reopened");
   check(visible(".api-response")[0]?.textContent.includes("missing"), "Request was auto-replayed");
   await press("发送", ".api-target");
   await wait(".api-response", (el) => el.textContent.includes("recovered-order"));
   await shot("34-retest");
-  await ai("memory");
-  await press("新增记忆", ".wb-page-memory .wb-head");
-  await input(".wb-sheet input[data-autofocus]", "Order policy");
-  await input(".wb-sheet textarea", "Do not change the public interface. token=do-not-store");
-  await press("确认并共享");
-  await wait(".wb-memory-detail");
-  await press("预览下次会话", ".wb-budget");
-  const preview = await wait(".wb-sheet pre");
-  check(
-    preview.textContent.includes("public interface") &&
-      !preview.textContent.includes("do-not-store"),
-    "Invalid memory scope",
-  );
-  await press("关闭", ".wb-sheet .wb-modal-actions");
-  await shot("31-memory");
-  await click(".wb-share input");
-  await wait(".wb-memory-detail .wb-status", (e) => e.dataset.status === "warn");
-  await ai("tools");
-  await press("允许本次读取", ".wb-query");
-  await press("确认执行");
-  await wait(".wb-query > pre", (e) => e.textContent.includes("release"));
-  await press("接入工具", ".wb-page-tools");
-  await input(".wb-sheet input[data-autofocus]", "Order reader");
-  await input(".wb-sheet input.wb-mono", "/usr/bin/python3");
-  await input(".wb-sheet textarea", JSON.stringify([options.mcp]));
-  await press("保存配置");
-  await press("连接并发现", ".wb-tool-body");
-  await press("确认执行");
-  await wait(".wb-query select", (el) => el.value === "lookup");
-  const perm = await wait(".wb-permissions .wb-row", (el) => el.innerText.includes("Codex"));
-  await click(perm.querySelector(".wb-picker button:first-child"));
-  await input(".wb-query select", "update");
-  await wait(".wb-query .wb-btn", (e) => e.disabled);
-  await input(".wb-query select", "lookup");
-  await input(".wb-query textarea", JSON.stringify({ order: 101 }));
-  await press("允许本次读取", ".wb-query");
-  await shot("32-mcp-permission");
-  await press("确认执行");
-  await wait(".wb-query > pre", (e) => e.textContent.includes("order-101"));
-  check(
-    !visible(".wb-query > pre")[0].innerText.includes("fixture-private"),
-    "Unmasked MCP response",
-  );
-  await shot("33-mcp");
-  const saved = JSON.stringify(await book(options));
-  check(!/private-value|fixture-private|do-not-store/.test(saved), "Sensitive data persisted");
-  await click(".wb-project");
-  await click(await wait(".wb-sheet .wb-selection button", (e) => e.innerText.includes("/web")));
-  await ai("memory");
-  await wait(".wb-memory-list .wb-empty");
-  check(!visible(".wb-page-memory")[0].innerText.includes("Order policy"), "Cross-project memory");
 }
+
 async function openComparison(options) {
   await guide("git");
   await click(".git-history-launcher");
@@ -1269,104 +339,6 @@ async function openComparison(options) {
   if (count < options.lines * 2)
     await wait(".inspector-message", (el) => el.innerText.includes("10,000"));
   return { initialMs: performance.now() - opened, rendered };
-}
-
-async function automatic(options) {
-  await openComparison(options);
-  const list = visible('.app-shell [role="separator"]');
-  const points = list.map((el) => el.getBoundingClientRect());
-  const start = async (rounds) => {
-    await press("自动拖拽", ".wb-page-checks");
-    await input(".wb-sheet[open] select", String(rounds));
-    await press("开始测试");
-    await wait(".wb-record-stop");
-  };
-  await ai("checks");
-  await press("拖拽性能", ".wb-page-checks");
-  await start(2);
-  await wait(
-    () => !visible(".wb-record-stop").length,
-    () => true,
-    60000,
-  );
-  await wait(".wb-chart");
-  const report = await wait(async () => (await book(options))?.drags?.[0]);
-  await record({
-    automatic: report.automatic,
-    steps: report.steps.map((s) => [s.panel, s.frames.length, s.settle]),
-    expected: list.length * 4,
-  });
-  check(
-    report.automatic &&
-      report.steps.length === list.length * 4 &&
-      report.steps.every((s) => s.frames.length > 0 && s.points.length > 2 && s.settle > 0),
-    "Incomplete automatic run",
-  );
-  await shot("42-automatic");
-  await press("放大回放", ".wb-page-checks");
-  await input(".wb-sheet .wb-playback input[type=range]", "0");
-  await press("播放");
-  await wait(".wb-sheet .wb-playback input", (e) => Number(e.value) > 120);
-  await press("暂停");
-  await shot("44-enlarged");
-  await press("关闭");
-  const pos = Number((await wait(".wb-drags .wb-playback input")).value);
-  check(pos > 120, "Expanded replay lost playhead");
-  await wait(".wb-page-checks button", (e) => e.innerText === "CSV" && !e.disabled);
-  await click(".wb-switch button:first-child");
-  for (const [index, el] of list.entries()) {
-    const next = el.getBoundingClientRect();
-    check(
-      Math.abs(next.left - points[index].left) <= 3 && Math.abs(next.top - points[index].top) <= 3,
-      "Panel shifted " + el.className,
-    );
-  }
-  await ai("checks");
-  await start(1);
-  await pause(1450);
-  check(key(window, "Escape"), "Esc should stop automatic test");
-  await wait(".wb-chart");
-  await pause(500);
-  check((await book(options)).drags.length === 1, "Saved a cancelled report");
-  await shot("43-interrupted");
-
-  const summary = dragSummary(report);
-  const payload = JSON.parse(exportDrag({ ...report, title: "QA · replay", at: report.at + 1 }));
-  payload.summary = { ...summary, p95: 9876, passed: !summary.passed };
-  const inputFile = await wait(() => document.querySelector(".wb-page-checks input[type=file]"));
-  const transfer = new DataTransfer();
-  transfer.items.add(
-    new File([JSON.stringify(payload)], "drag.json", { type: "application/json" }),
-  );
-  inputFile.files = transfer.files;
-  inputFile.dispatchEvent(new Event("change", { bubbles: true }));
-  await wait(".wb-drags .wb-muted", (el) => el.innerText.includes(tx("导入")));
-  const reports = await wait(async () => {
-    const rows = (await book(options)).drags;
-    return rows.length === 2 && rows;
-  });
-  check(
-    reports[0].source === "import" &&
-      reports[0].id !== report.id &&
-      reports[1].id === report.id &&
-      reports[0].steps.length === report.steps.length &&
-      report.steps.every((step, i) =>
-        Object.entries(step).every(
-          ([key, value]) =>
-            JSON.stringify(reports[0].steps[i][key]) === JSON.stringify(value) &&
-            JSON.stringify(reports[1].steps[i][key]) === JSON.stringify(value),
-        ),
-      ),
-    "Imported recording changed the original trace",
-  );
-  await wait(".wb-measure select", (el) => el.value === report.id);
-  const metric = await wait(".wb-measure-hero");
-  check(
-    metric.querySelector("b").innerText === summary.p95.toFixed(1) + " ms" &&
-      metric.getAttribute("data-ok") === String(summary.p95 <= 20),
-    "Imported summary was not recalculated",
-  );
-  await shot("157-import-replay");
 }
 
 async function wrappedReflow(view, panes, profile) {
@@ -1522,11 +494,6 @@ async function dragging(options) {
       ? [getComputedStyle(token).color, getComputedStyle(token.parentElement).color]
       : [],
   });
-  await ai("checks");
-  await press("拖拽性能", ".wb-page-checks");
-  await press("录制拖拽", ".wb-page-checks");
-  await press("开始录制");
-  await wait(".wb-record-stop");
   check(view.isConnected, "Git diff was unmounted");
   for (const [selector, dx, dy] of [
     [".sidebar-resizer", 45, 0],
@@ -1708,22 +675,7 @@ async function dragging(options) {
     await record({ bottom, lines: options.lines, count, layout: options.layout });
     check(count === source.length - 5, "Selection omitted rows " + count + " " + source.length);
   }
-  await click(".wb-record-stop");
-  await wait(".wb-chart");
-  const report = (await book(options)).drags[0];
-  check(report.steps.length === (options.layout === "unified" ? 4 : 5), "Missing drag steps");
-  check(
-    report.steps.every((s) => s.points?.length > 2),
-    "Missing pointer samples",
-  );
-  check(
-    report.steps.every((step) => step.frames.length > 0 && step.settle > 0),
-    "Missing frame samples",
-  );
-  await record({ samples: report.steps.map((s) => [s.panel, s.frames.length, s.settle]) });
-  await shot("41-drag-replay");
 }
-
 async function hosting(options) {
   await guide("hosting");
   await wait(".github-items button", (el) => el.textContent.includes("Test order service"));
@@ -1767,6 +719,30 @@ async function hosting(options) {
   await wait(".hosting-head select", (el) => el.value === "gitlab");
 }
 
+function checkChangeTools(root) {
+  const bar = root.querySelector(".inspector-header[data-changes]");
+  const buttons = [...bar.querySelectorAll("button")];
+  const box = buttons[0].getBoundingClientRect();
+  check(
+    buttons.length === 5 &&
+      buttons.every((button) => {
+        const rect = button.getBoundingClientRect();
+        return (
+          button.title &&
+          button.getAttribute("aria-label") &&
+          button.querySelector("svg") &&
+          Math.abs(rect.y - box.y) < 1 &&
+          rect.width === box.width &&
+          rect.height === box.height
+        );
+      }),
+    "Changes controls missing or misaligned",
+  );
+  check(
+    !root.querySelector(".wb-git-actions,.git-commit-branch, .inspector-header strong[title]"),
+    "Unexpected AI actions or branch",
+  );
+}
 async function largeChanges() {
   await guide("git");
   const pages = ".git-change-pages";
@@ -1789,6 +765,7 @@ async function largeChanges() {
     check(document.querySelector(pages).clientHeight <= 60, "Excessive pager wrapping");
   };
   const first = await page(1);
+  checkChangeTools(document.querySelector(".git-panel"));
   check(first.innerText.includes("2,004"), "Incomplete status");
   checkWidths();
   check(first.querySelector("button").disabled, "Unexpected previous page");
@@ -1842,6 +819,12 @@ async function extensions() {
   await wait(control, (e) => e.getAttribute("aria-pressed") === "true");
   const find = (path) => '.git-panel .git-file[data-path="' + path + '"]';
   await wait(find("src/OrderCard.tsx"));
+  const ignored = find("target/classes/App.class");
+  check(!visible(ignored).length, "Tracked output visible in development");
+  await click(".git-panel .git-ignored-toggle");
+  await wait(ignored);
+  await click(".git-panel .git-ignored-toggle");
+  await wait(() => !visible(ignored).length);
   const group = (path) => document.querySelector(find(path)).closest("details");
   const suffix = group("src/order.ts");
   check(suffix === group("src/lookup.ts"), "Typescript group split");
@@ -1910,43 +893,6 @@ async function terminalLinks(options) {
   await wait(".api-target input", (e) => e.value === url);
   await shot("150-terminal-url");
   check(savedWorkspace().selectedSession === id, "Switched session");
-}
-
-async function httpTool(options) {
-  await ai("tools");
-  await press("接入工具", ".wb-page-tools");
-  await input(".wb-sheet input[data-autofocus]", "Local orders");
-  await click(".wb-sheet .wb-picker button:nth-child(2)");
-  const address = ".wb-sheet input.wb-mono";
-  await input(address, "http://localhost@invalid.test");
-  await press("保存配置");
-  await wait(".wb-sheet .wb-error-text");
-  await input(address, "http://localhost:" + options.target + "/mcp");
-  await press("保存配置");
-  await press("连接并发现", ".wb-tool-body");
-  await shot("146-mcp-http");
-  await press("确认执行");
-  await wait(".wb-query select", (el) => el.value === "lookup");
-  for (const args of [{ order: 102 }, { wait: true }]) {
-    await input(".wb-query textarea", JSON.stringify(args));
-    await press("允许本次读取", ".wb-query");
-    await press("确认执行");
-    if (args.wait) {
-      await pause(550);
-      await press("停止", ".wb-query");
-      await wait(".wb-tool-body [role=alert]", (e) => e.innerText.includes(tx("已取消任务。")));
-    } else {
-      const result = await wait(".wb-query > pre", (e) => e.innerText.includes("order-102"));
-      check(!result.innerText.includes("fixture-http-secret"), "MCP HTTP result exposed token");
-      await shot("147-mcp-http-result");
-    }
-  }
-  check(
-    !JSON.stringify(await book(options)).includes("fixture-http-secret"),
-    "MCP HTTP token persisted",
-  );
-  await press("断开连接", ".wb-tool-body");
-  await wait(".wb-tool-body button", (e) => e.innerText.includes(tx("连接并发现")));
 }
 
 async function skills(options) {
@@ -2310,19 +1256,6 @@ async function chat(options) {
   check(key(await wait(field), "Enter"), "Enter did not send");
   await wait(".wb-chat-answer", (e) => e.innerText.includes("QA_ANSWER_2"));
   check(!(await book(options))?.advice?.length, "Chat persisted without confirmation");
-  await press("派任务", ".wb-chat-actions");
-  check(
-    (await wait(".wb-sheet textarea[data-autofocus]")).value.includes("QA_CHAT_1"),
-    "Missing chat goal",
-  );
-  check(
-    (await wait(".wb-sheet textarea.wb-mono")).value.includes("QA_ANSWER_1"),
-    "Missing agent output",
-  );
-  await press("取消");
-  await press("添加到项目记忆", ".wb-chat-actions");
-  check((await wait(".wb-sheet textarea")).value.includes("QA_ANSWER_1"), "Missing memory");
-  await press("取消");
   await input(field, "QA_CANCEL");
   await click(".wb-chat-compose input[type=checkbox]");
   await press("发送", compose);
@@ -2400,12 +1333,6 @@ async function editor() {
   await wait(".tw-box textarea");
   check(key(document.body, "KeyA", { altKey: true }), "Could not return to editor");
   await wait(".file-editor .cm-content");
-  await ai("tasks");
-  check(key(document.body, "ArrowRight"), "Cannot navigate with arrows");
-  await wait(".wb-page-parallel");
-  check(key(document.body, "ArrowLeft"), "Cannot go back");
-  await wait(".wb-page-tasks");
-  await click(".wb-return");
   await wait(".file-editor .cm-content");
   check(area.isConnected && view.state.doc.toString().includes(insert), "Lost file edits");
   check(
@@ -2429,15 +1356,6 @@ async function editor() {
   await press("确认发送");
   await wait(".wb-sheet textarea[rows='12']", (el) => el.value.includes("order.ts"));
   await press("关闭");
-  await press("派任务", ".editor-header");
-  const ctx = await wait(".wb-sheet textarea.wb-mono");
-  check(ctx.value.includes(insert) && !ctx.value.includes("const port"), "Unexpected task context");
-  await input(".wb-sheet textarea[data-autofocus]", "Verify selected lines.");
-  await shot("71-plan");
-  await press("保存计划");
-  await wait(".wb-page-tasks");
-  await click(".wb-return");
-  check(view.state.doc.toString().includes(insert), "Lost file edits after task");
   await press("文件操作", ".editor-header");
   await click(await wait(".wb-sheet button", (e) => e.innerText === "VS Code"));
   await wait(() => !visible(".wb-sheet").length);
@@ -2528,85 +1446,6 @@ async function conflicts() {
   await press("确认", ".merge-confirm");
   await wait(() => !visible(dialog).length);
 }
-async function publish(options) {
-  const header = ".wb-page-delivery .wb-head";
-  const tag = options.suite === "publish" ? "v0.1.0" : "uBench-v0.1.0";
-  const target = "fixture/order@" + tag;
-  check(
-    options.projects[0].includes("/.qa-workbench.local/" + options.suite + "-"),
-    "Expected temp repo",
-  );
-  await ai("delivery");
-  await wait(".wb-release-title h3", (e) => e.innerText === tag);
-  await press("读取 GitHub", header);
-  await wait(header + " button", (e) => e.innerText.includes(tx("读取 GitHub")) && !e.disabled);
-  await press("确认发布", header);
-  await input(".wb-sheet input", target + "-different");
-  const confirm = () =>
-    visible(".wb-sheet .wb-modal-actions button").find((e) =>
-      e.textContent.includes(tx("确认发布")),
-    );
-  check(confirm().disabled, "Mismatched typed release target was accepted");
-  await input(".wb-sheet input", target);
-  check(!confirm().disabled, "Target not accepted");
-  await press("读取 GitHub");
-  await wait(".wb-sheet input", (e) => !e.value);
-  check(confirm().disabled, "Reused confirmation after refreshing");
-  await input(".wb-sheet input", target);
-  await shot("93-verified");
-  await press("确认发布");
-  if (options.suite === "dispatch") {
-    await wait(header + " button", (e) => e.innerText.includes(tx("确认发布")) && !e.disabled);
-    await press("确认发布", header);
-    await wait(".wb-sheet input", (e) => !e.value);
-    check(confirm().disabled, "Failed dispatch carried a prior confirmation");
-    await input(".wb-sheet input", target);
-    check(!confirm().disabled, "New failure did not enable a confirmed retry");
-    await shot("93a-retry");
-    await press("确认发布");
-  }
-  await wait(header + " button", (e) => e.innerText.includes(tx("发布摘要")) && !e.disabled);
-  await wait(".wb-assets", (e) => e.innerText.includes("local-only.zip"));
-  await press("发布摘要", header);
-  check(!visible(".wb-sheet input").length && !confirm(), "Duplicate release was allowed");
-  await shot("94-submitted");
-}
-
-async function delivery() {
-  await ai("delivery");
-  await wait(".wb-release-title h3", (e) => e.innerText === "v0.1.0");
-  const header = ".wb-page-delivery .wb-head";
-  await press("读取 GitHub", header);
-  await wait(header + " button", (e) => e.innerText.includes(tx("读取 GitHub")) && !e.disabled);
-  await press("历史版本", header);
-  await wait(".wb-sheet .wb-selection", (e) => e.innerText.includes("v0.0.9"));
-  await press("关闭", ".wb-modal-actions");
-  await press("构建记录", ".wb-delivery");
-  await wait(".wb-sheet .wb-selection", (e) => e.innerText.includes("QA checks"));
-  await press("关闭", ".wb-modal-actions");
-  await shot("90-delivery");
-  await press("确认发布", header);
-  await wait(
-    ".wb-sheet .wb-modal-actions button",
-    (e) => e.innerText.includes(tx("确认发布")) && e.disabled,
-  );
-  check(!visible(".wb-sheet input").length, "No confirmation allowed without committed notes");
-  await shot("91-gates");
-  await press("关闭", ".wb-modal-actions");
-  await press("编辑说明", ".wb-release-notes");
-  await input(".wb-sheet textarea", "# QA release");
-  await press("保留草稿");
-  await ai("tasks");
-  await ai("delivery");
-  await wait(".wb-release-notes pre", (e) => e.textContent.includes("QA release"));
-  await press("编辑说明", ".wb-release-notes");
-  await press("写入本地文件");
-  await wait(".file-editor .markdown-preview h1", (e) => e.textContent === "QA release");
-  await press("编辑", ".file-editor");
-  await wait(".file-editor .cm-content", (e) => e.innerText.includes("QA release"));
-  await shot("92-notes-file");
-}
-
 async function database(options) {
   await guide("database");
   const connection = '.sidebar-row button[title*="orders_prod"]';
@@ -2651,19 +1490,6 @@ async function database(options) {
   await input(prompt + " input", "orders_prod");
   await press("显示 60 秒", prompt);
   await wait(".database-results", (e) => e.textContent.includes("user-local"));
-  await ai("tools");
-  await click('.wb-catalog [data-native="database"]');
-  await press("允许本次读取", ".wb-query");
-  await press("确认执行");
-  const structure = await wait(".wb-query > pre", (el) => el.innerText.includes("postgresql"));
-  check(
-    structure.innerText.includes("email") &&
-      !structure.innerText.includes("user-local") &&
-      !structure.innerText.includes("old"),
-    "Schema tool leaked a field value",
-  );
-  await shot("107-mcp");
-  await click(".wb-return");
   await wait(
     ".database-results",
     (e) => !e.textContent.includes("user-local") && e.textContent.includes("•••"),
@@ -2901,7 +1727,6 @@ async function picker(options) {
   await wait(
     () => savedWorkspace().selectedWorkspace === "client" && !!savedWorkspace().selectedWorktree,
   );
-  await ai("tasks");
   await click(".wb-project");
   await wait(".wb-project-list [data-tree][aria-pressed=true]");
   check(
@@ -2963,9 +1788,9 @@ async function projects(options) {
   await wait(".local-session.active .terminal-status.running");
   await pause(550);
   await press("AI 排障", ".local-session.active");
-  await wait(".wb-page-diagnosis pre", (el) => el.innerText.includes("141820"));
+  await wait(".wb-sheet textarea.wb-mono", (el) => el.value.includes("141820"));
   await shot("77-resumed");
-  await click(".wb-return");
+  await press("关闭");
   check(savedWorkspace().selectedSession === id, "Changed terminal identity");
   await guide("workspace");
   await wait(".wb-overview-sessions [data-session-state=running]");
@@ -2988,8 +1813,8 @@ async function projects(options) {
   await click('.wb-overview-sessions button[title="' + tx("打开会话") + '"]');
   await wait(".local-session.active .terminal-status.running");
   await press("AI 排障", ".local-session.active");
-  await wait(".wb-page-diagnosis pre", (el) => el.innerText.includes("173439"));
-  await click(".wb-return");
+  await wait(".wb-sheet textarea.wb-mono", (el) => el.value.includes("173439"));
+  await press("关闭");
   check(savedWorkspace().selectedSession === id, "Workspace resume opened another process");
   await tab();
   await wait(".local-session.active .terminal-status.suspended");
@@ -3018,14 +1843,6 @@ async function redis(options) {
     value.includes("ttlMs") && !value.includes("qa-sensitive") && !value.includes("qa-cache-value");
   check(safe(source.value), "Unsafe Redis context");
   await press("关闭");
-  await ai("tools");
-  await click('.wb-catalog [data-native="redis"]');
-  await press("允许本次读取", ".wb-query");
-  await press("确认执行");
-  const info = await wait(".wb-query > pre", (el) => el.innerText.includes("ttlMs"));
-  check(safe(info.innerText), "Unsafe Redis metadata");
-  await shot("111-read");
-  await click(".wb-return");
   await click('.redis-toolbar input[type="checkbox"]');
   await click(await ttl());
   await input('dialog[open] input[aria-label="' + tx("TTL（秒）") + '"]', "300");
@@ -3049,24 +1866,6 @@ async function notes(options) {
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft } });
   await pause(400);
   await shot("115-note");
-  await press("提取为项目记忆", ".notes-editor-header");
-  const source = await wait(".wb-sheet textarea");
-  check(
-    source.value.includes("/v1/orders") && !source.value.includes("local-only"),
-    "Unsafe memory draft",
-  );
-  await press("仅保存在本地");
-  await wait(".wb-page-memory .wb-memory-detail");
-  const item = await wait(async () => (await book(options))?.memories?.[0]);
-  check(
-    !item.shared &&
-      item.source === "notes" &&
-      item.body.includes("/v1/orders") &&
-      !item.body.includes("local-only"),
-    "Shared without consent",
-  );
-  await shot("116-memory");
-  await click(".wb-return");
   check(view.state.doc.toString() === draft, "Unexpected note change");
 }
 
@@ -3096,9 +1895,9 @@ async function empty() {
   await guide("terminal");
   await wait(".local-session .terminal-status.running");
   await press("AI 排障", ".local-session");
-  await wait(".wb-page-diagnosis");
+  await wait(".wb-sheet textarea.wb-mono");
   await shot("122-standalone");
-  await click(".wb-return");
+  await press("关闭");
   document.querySelector(".session-close").click();
   await wait(() => !visible(".local-session").length);
 }
@@ -3184,31 +1983,25 @@ async function routes() {
     await shot("route-" + page);
     if (target.matches("dialog")) await click(target.querySelector(".dialog-close"));
   }
-  for (const id of aiPages) {
-    await guide(id);
-    await wait(".wb-page-" + id + " .wb-head");
-  }
-  await click(".wb-return");
+  await guide("threads");
+  await click(".tw-back, .tw-miniback");
   await wait(".wb-overview");
   await shot("route-return");
 }
-function checkModeSwitch(ai, running) {
+function checkModeSwitch() {
   const group = document.querySelector(".wb-switch");
   const [dev, assistant] = group.querySelectorAll("button");
-  const count = running ? " · " + tx("{n} 项运行中", { n: running }) : "";
   const shortcut = group.closest(".dual-workbench").dataset.os === "macos" ? "⌥ A" : "Alt+A";
   check(group.offsetWidth === 70 && group.offsetHeight === 32, "Workbenches changed size");
   check(!group.textContent.trim(), "Unexpected workbench switch text");
   for (const [button, label, active] of [
-    [dev, tx("开发工作台"), !ai],
-    [assistant, tx("AI 工作台") + count, ai],
+    [dev, tx("开发工作台"), true],
+    [assistant, tx("AI 工作台"), false],
   ]) {
     check(button.getAttribute("aria-pressed") === String(active), "Wrong workbench selected");
     check(button.getAttribute("aria-label") === label, "Missing workbench label");
     check(button.title === `${label} (${shortcut})`, "Wrong workbench tooltip");
   }
-  const dot = getComputedStyle(assistant, "::after");
-  check((dot.width === "5px" && dot.content !== "none") === !!running, "Wrong AI activity dot");
 }
 
 async function toolbar() {
@@ -3279,104 +2072,61 @@ async function titlebar(options) {
   const top = document.querySelector(".wb-top");
   const foot = document.querySelector(".wb-foot");
   const windows = options.titlebar === "windows";
-  for (const mode of ["development", "tasks"]) {
-    if (mode === "tasks") await ai("tasks");
-    const root = top.closest(".dual-workbench");
-    check(root.dataset.os === options.titlebar, "Missing title bar layout");
-    checkModeSwitch(mode === "tasks", 0);
-    const controls = [...document.querySelectorAll(".windows-window-controls button")];
-    check(controls.length === (windows ? 3 : 0), "Window controls duplicated");
-    if (!windows)
-      check(
-        top.querySelector(".wb-brand").getBoundingClientRect().left >= 74,
-        "No space for macOS window controls",
-      );
-    await shot("title-" + options.titlebar + "-" + mode);
-    const bounds = (element) => element.getBoundingClientRect();
-    const viewport = bounds(root.querySelector(".wb-viewport"));
-    await record({
-      mode,
-      header: bounds(top).height,
-      footer: bounds(foot).height,
-      viewport: viewport.height,
-    });
-    check(viewport.top === 42 && innerHeight - viewport.bottom === 34, "Extra workbench rows");
-    check(top.scrollWidth <= top.clientWidth + 1, "Title bar clipped");
-    check(foot.scrollWidth <= foot.clientWidth + 1, "Status bar clipped");
-    if (mode === "development") {
-      check(bounds(root.querySelector(".app-shell > main")).top === viewport.top, "Extra toolbar");
-      check(bounds(top.querySelector(".wb-drag")).width >= 20, "Window drag area lost");
-      const branch = top.querySelector(".branch-trigger");
-      if (branch) check(bounds(branch).width >= 28, "Branch trigger squeezed");
-      const launch = foot.querySelector(".wb-launch");
-      check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
-      check(visible(".wb-launch button").length === 5, "Missing project tools");
-      check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
-    }
-    for (const button of visible(".wb-top button, .wb-foot button")) {
-      if (button.closest(".branch-menu")) continue;
-      const r = button.getBoundingClientRect(),
-        x = r.x + r.width / 2,
-        y = r.y + r.height / 2;
-      check(
-        document.elementFromPoint(x, y)?.closest("button") === button,
-        "Workbench bar hit test " + button.outerHTML.slice(0, 155),
-      );
-    }
-    if (windows)
-      check(
-        Math.abs(controls.at(-1).getBoundingClientRect().right - innerWidth) <= 1,
-        "Close button is not at the window edge",
-      );
-    if (mode === "development") {
-      await press("Git 分支", ".wb-launch");
-      await wait(".git-history-dock");
-      const dock = await wait(".run-dock");
-      await shot("title-" + options.titlebar + "-branches");
-      check(Math.abs(bounds(dock).bottom - bounds(foot).top) <= 1, "Gap or overlap below Git dock");
-    }
-  }
-}
-
-async function signatures(options) {
-  await ai("delivery");
-  await wait(".wb-release-title h3", (el) => el.innerText === "v0.1.0");
-  const open = () => press("验证更新包", ".wb-assets");
-  const verify = async (name, key = options.key) => {
-    await input(".wb-sheet input", name + ".zip");
-    await input(".wb-sheet textarea", key);
-    await press("验证");
-  };
-  await open();
-  for (const name of ["changed", "mismatched"]) {
-    await verify(name);
-    await wait(".wb-sheet .wb-error-text", (el) =>
-      el.innerText.includes(tx("更新包、签名、公钥或版本不匹配。")),
+  const root = top.closest(".dual-workbench");
+  check(root.dataset.os === options.titlebar, "Missing title bar layout");
+  checkModeSwitch();
+  const mode = "development";
+  const controls = [...document.querySelectorAll(".windows-window-controls button")];
+  check(controls.length === (windows ? 3 : 0), "Window controls duplicated");
+  if (!windows)
+    check(
+      top.querySelector(".wb-brand").getBoundingClientRect().left >= 74,
+      "No space for macOS window controls",
     );
-    check(!visible(".wb-assets .wb-scroll button").length, "Unverified file accepted");
+  await shot("title-" + options.titlebar + "-" + mode);
+  const bounds = (element) => element.getBoundingClientRect();
+  const viewport = bounds(root.querySelector(".wb-viewport"));
+  await record({
+    mode,
+    header: bounds(top).height,
+    footer: bounds(foot).height,
+    viewport: viewport.height,
+  });
+  check(viewport.top === 42 && innerHeight - viewport.bottom === 34, "Extra workbench rows");
+  check(top.scrollWidth <= top.clientWidth + 1, "Title bar clipped");
+  check(foot.scrollWidth <= foot.clientWidth + 1, "Status bar clipped");
+  {
+    check(bounds(root.querySelector(".app-shell > main")).top === viewport.top, "Extra toolbar");
+    check(bounds(top.querySelector(".wb-drag")).width >= 20, "Window drag area lost");
+    const branch = top.querySelector(".branch-trigger");
+    if (branch) check(bounds(branch).width >= 28, "Branch trigger squeezed");
+    const launch = foot.querySelector(".wb-launch");
+    check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
+    check(visible(".wb-launch button").length === 5, "Missing project tools");
+    check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
   }
-  await shot("96-invalid-signature");
-  await verify("verified");
-  await click(
-    await wait(".wb-assets .wb-scroll button", (el) => el.innerText.includes("verified.zip")),
-  );
-  await wait(".wb-sheet code", (el) => el.innerText === options.digest);
-  await shot("97-verified");
-  await press("关闭", ".wb-modal-actions");
-  await open();
-  await verify("verified", "invalid-key");
-  await wait(".wb-sheet .wb-error-text");
-  await press("取消");
-  check(
-    !visible(".wb-assets .wb-scroll button").length,
-    "Stale verification left in the artifact list",
-  );
-  await open();
-  await verify("verified");
-  await wait(".wb-assets .wb-scroll button");
-  await press("本地检查", ".wb-page-delivery .wb-head");
-  await wait(() => !visible(".wb-assets .wb-scroll button").length);
-  await shot("98-verification-reset");
+  for (const button of visible(".wb-top button, .wb-foot button")) {
+    if (button.closest(".branch-menu")) continue;
+    const r = button.getBoundingClientRect(),
+      x = r.x + r.width / 2,
+      y = r.y + r.height / 2;
+    check(
+      document.elementFromPoint(x, y)?.closest("button") === button,
+      "Workbench bar hit test " + button.outerHTML.slice(0, 155),
+    );
+  }
+  if (windows)
+    check(
+      Math.abs(controls.at(-1).getBoundingClientRect().right - innerWidth) <= 1,
+      "Close button is not at the window edge",
+    );
+  {
+    await press("Git 分支", ".wb-launch");
+    await wait(".git-history-dock");
+    const dock = await wait(".run-dock");
+    await shot("title-" + options.titlebar + "-branches");
+    check(Math.abs(bounds(dock).bottom - bounds(foot).top) <= 1, "Gap or overlap below Git dock");
+  }
 }
 
 async function threadCodex(options) {
@@ -3399,7 +2149,7 @@ async function threadCodex(options) {
   }
   await shot("00-catalog");
   key(await wait(".tw-model-search input"), "Escape");
-  await input(editor, "QA_LOOPBACK QA_PLAN QA_PUBLIC_STEPS");
+  await input(editor, "QA_LOOPBACK QA_PUBLIC_STEPS");
   await click(".tw-send");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("QA_RESULT"), 30000);
   check(
@@ -4054,31 +2804,74 @@ async function threadSpaces(options) {
   await wait(".tw-node");
   await shot("03-tree");
   await click(tabs[1]);
-  const changed = await wait(".tw-git-file", (e) => e.title === "server.js");
-  check(!visible(".tw-explorer input").length, "File search covers changes");
+  const row = '.tw-git .git-file[data-path="server.js"]';
+  const ignored = '.tw-git .git-file[data-path="target/classes/App.class"]';
+  await wait(row);
+  for (let n = 0; n < 5; n++) {
+    key(grip, "ArrowRight");
+    await pause(35);
+  }
+  await wait(() => grip.getAttribute("aria-valuenow") === "220");
+  checkChangeTools(document.querySelector(".tw-git"));
+  await shot("04-compact");
+  for (const selector of [".inspector-header", ".git-batch-actions", ".git-ignored-toggle"]) {
+    const el = await wait(".tw-git " + selector);
+    check(el.scrollWidth <= el.clientWidth + 1, "Git toolbar overflow at 220px: " + selector);
+  }
+  grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(() => grip.getAttribute("aria-valuenow") === "286");
+  check(!visible(".tw-file-panel input").length, "File search covers changes");
+  check(!visible(ignored).length, "Tracked build output was not filtered");
+  await click(".tw-git .git-ignored-toggle");
+  await wait(ignored);
+  await click(".tw-git .git-changes-select-all");
+  check(visible(".tw-git .git-commit-checkbox:checked").length === 5, "Missing tracked changes");
+  await click(".tw-git .git-ignored-toggle");
+  await wait(() => !visible(ignored).length);
+  check(
+    !visible(".tw-git .git-commit-checkbox:checked").length,
+    "Stale selection after hiding files",
+  );
+  await click(".tw-git .git-changes-select-all");
+  await click(".tw-git .git-changes-rollback");
+  await wait(
+    ".git-rollback-paths",
+    (e) => e.textContent.includes("server.js") && !e.textContent.includes("App.class"),
+  );
+  await press("取消", ".git-rollback-dialog");
+  await click(".tw-git .git-changes-select-all");
+  await click(".tw-git .git-changes-view");
+  await wait(".tw-git .git-changes-tree");
+  await click(".tw-git .git-extension-view");
+  await wait(".tw-git details .git-file");
   await shot("03-changes");
-  await click(changed);
-  await wait(".tw-git-diff", (e) => e.textContent.includes("3000"));
+  await rightClickRow(await wait(row));
+  await press("回滚文件", ".git-file-menu");
+  await press("取消", ".git-rollback-dialog");
+  await click(row);
+  await wait(".tw-git-preview .git-diff", (e) => e.textContent.includes("3000"));
   await shot("03-diff");
-  await click(".wb-sheet[open] .wb-modal-heading button");
+  await press("切换统一 Diff", ".tw-git-preview .git-diff-actions");
+  await press("关闭差异", ".tw-git-preview .git-diff-actions");
+  await wait(".tw-conversation");
   key(tabs[1], "ArrowLeft");
-  await wait(() => document.activeElement === tabs[0] && visible(".tw-explorer input").length);
+  await wait(() => document.activeElement === tabs[0] && visible(".tw-file-panel input").length);
   await click(await wait(".tw-node button", (e) => e.title === "server.js"));
   await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
   await click(".tw-doc-title button:last-child");
-  await input(".tw-explorer input", "server");
+  await input(".tw-file-panel input", "server");
   await wait(".tw-node button", (e) => e.title === "server.js");
   await click(".tw-node .tw-ref");
   await wait(".tw-attachments");
   await shot("04-files");
   await click(tabs[1]);
-  await wait(".tw-git-file");
+  await wait(".tw-git .git-file");
   await action("文件和变更文件");
   await wait(() => !visible(".tw-explorer").length);
   await action("文件和变更文件");
-  await wait(".tw-git-file");
+  await wait(".tw-git .git-file");
   await click(".tw-explorer [role=tab]:first-child");
-  await wait(".tw-explorer input", (e) => e.value === "server");
+  await wait(".tw-file-panel input", (e) => e.value === "server");
   await action("文件和变更文件");
   await action("终端");
   const first = await wait(".tw-pty .session-panel");

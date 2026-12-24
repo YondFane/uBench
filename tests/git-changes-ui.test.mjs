@@ -219,6 +219,9 @@ test("Git list/tree preserve grouped status, selected diffs, file actions, keybo
     localStorage.setItem(gitChangesViewKey, "list");
     await render("inspector", "/repo", true);
     assert.equal(document.querySelector(".git-branch-tree"), null);
+    const header = document.querySelector(".git-panel .inspector-header[data-changes]");
+    assert.equal(header.querySelectorAll("button[aria-label][title] svg").length, 5);
+    assert.equal(document.querySelector(".wb-git-actions,.git-commit-branch"), null);
     assert.equal(document.querySelector(".git-navigation"), null);
     const untracked = row("working", ".hidden/中文.txt");
     const group = untracked.closest(".git-change-section");

@@ -53,22 +53,13 @@ fn load(path: &Path) -> Result<Book> {
 }
 
 fn store(path: &Path, data: &str, revision: &str) -> Result<String> {
-    store_with(path, data, revision, |_, _| Ok(()))
-}
-
-fn store_with(
-    path: &Path,
-    data: &str,
-    revision: &str,
-    before_replace: impl FnOnce(Option<&str>, &str) -> Result<()>,
-) -> Result<String> {
     if data.len() > LIMIT
         || !serde_json::from_str::<serde_json::Value>(data)
-            .is_ok_and(|v| v["version"] == 1 && v["tasks"].is_array() && v["memories"].is_array())
+            .is_ok_and(|v| v["version"] == 1 && v["advice"].is_array())
     {
         return Err("工作台数据无效或超过 12 MiB，未写入。".into());
     }
-    replace_with(path, data, revision, before_replace)
+    replace_with(path, data, revision, |_, _| Ok(()))
 }
 
 fn replace_with(
@@ -88,8 +79,6 @@ fn replace_with(
     file.write_all(data.as_bytes())
         .and_then(|_| file.as_file().sync_all())
         .map_err(|e| e.to_string())?;
-    // Defer destructive Git work until the revision matches and the replacement is durable.
-    // 确认版本一致并写好替换文件后，再执行 Git 清理。
     before_replace(current.data.as_deref(), data)?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(fingerprint(data.as_bytes()))
@@ -141,9 +130,25 @@ pub(crate) async fn workbench_threads_save(
     .await
 }
 
+fn read_advice(folder: &Path, directory: &str) -> Result<Book> {
+    let mut book = load(&path_for(&folder.join("advice"), directory)?)?;
+    // Copy only previous suggestions on first use. Leave older project archives untouched.
+    // 首次仅提取以前的建议，保留原项目存档不变。
+    if book.data.is_none() {
+        if let Some(data) = load(&path_for(folder, directory)?)?.data {
+            let old: serde_json::Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+            if old["advice"].is_array() {
+                book.data =
+                    Some(serde_json::json!({"version":1,"advice":old["advice"]}).to_string());
+            }
+        }
+    }
+    Ok(book)
+}
+
 #[tauri::command]
 pub async fn workbench_read(app: tauri::AppHandle, directory: String) -> Result<Book> {
-    background(move || load(&path_for(&storage(&app)?, &directory)?)).await
+    background(move || read_advice(&storage(&app)?, &directory)).await
 }
 
 #[tauri::command]
@@ -153,43 +158,12 @@ pub async fn workbench_save(
     revision: String,
     data: String,
 ) -> Result<String> {
-    background(move || store(&path_for(&storage(&app)?, &directory)?, &data, &revision)).await
-}
-
-#[tauri::command]
-pub(crate) async fn workbench_remove_with_cleanup(
-    app: tauri::AppHandle,
-    jobs: tauri::State<'_, super::jobs::Jobs>,
-    directory: String,
-    revision: String,
-    data: String,
-    cleanup: Vec<String>,
-) -> Result<String> {
-    let jobs = jobs.inner().clone();
     background(move || {
-        let folder = storage(&app)?;
-        let path = path_for(&folder, &directory)?;
-        let mut removed = Vec::new();
-        let revision = store_with(&path, &data, &revision, |previous, next| {
-            if let Some(previous) = previous {
-                removed = super::runtime::lock_removed(&folder, &jobs, previous, next)?;
-            }
-            if cleanup.is_empty() {
-                return Ok(());
-            }
-            crate::git::automation::cleanup::remove(
-                &folder,
-                &directory,
-                &jobs,
-                previous.unwrap_or_default(),
-                next,
-                &cleanup,
-            )
-        })?;
-        for record in removed {
-            record.forget();
-        }
-        Ok(revision)
+        store(
+            &path_for(&storage(&app)?.join("advice"), &directory)?,
+            &data,
+            &revision,
+        )
     })
     .await
 }
@@ -206,14 +180,7 @@ pub(crate) async fn workbench_export(
     let (name, extension) = match format.as_str() {
         "http" => ("ubench-requests.http", "http"),
         "response" => ("ubench-response.txt", "txt"),
-        "memory" => ("ubench-memory.md", "md"),
-        "handoff" => ("ubench-handoff.md", "md"),
         "draft" => ("ubench-drafts.json", "json"),
-        "task" => ("ubench-task.json", "json"),
-        "csv" => ("ubench-drag.csv", "csv"),
-        "drag" => ("ubench-drag.json", "json"),
-        "check" => ("ubench-report.json", "json"),
-        "release" => ("ubench-release.md", "md"),
         _ => return Err("导出格式无效。".into()),
     };
     crate::files::export_text(
@@ -230,20 +197,34 @@ pub(crate) async fn workbench_export(
 mod tests {
     use super::*;
     #[test]
-    fn task_cleanup_runs_only_after_revision_check_and_can_veto_replacement() {
+    fn suggestions_migrate_without_overwriting_legacy_records() {
         let area = tempfile::tempdir().unwrap();
-        let path = area.path().join("book.json");
-        let book = r#"{"version":1,"tasks":[],"memories":[]}"#;
-        let rev = store(&path, book, "").unwrap();
-        assert!(store_with(&path, book, "", |_, _| panic!("stale revision")).is_err());
-        assert!(store_with(&path, book, &rev, |_, _| Err("blocked".into())).is_err());
-        assert_eq!(load(&path).unwrap().revision, rev);
+        let root = area.path();
+        let directory = root.to_str().unwrap();
+        let old = path_for(root, directory).unwrap();
+        let bytes = r#"{"version":1,"tasks":[{"goal":"private"}],"advice":[{"title":"previous"}]}"#;
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, bytes).unwrap();
+        let initial = read_advice(root, directory).unwrap();
+        assert_eq!(initial.revision, "");
+        let data = initial.data.unwrap();
+        assert!(data.contains("previous"));
+        assert!(!data.contains("private"));
+        let current = path_for(&root.join("advice"), directory).unwrap();
+        store(&current, r#"{"version":1,"advice":[{"title":"new"}]}"#, "").unwrap();
+        assert!(read_advice(root, directory)
+            .unwrap()
+            .data
+            .unwrap()
+            .contains("new"));
+        assert_eq!(std::fs::read_to_string(old).unwrap(), bytes);
     }
+
     #[test]
     fn project_budget_counts_utf8_bytes_and_rejects_overflow_without_replacing_the_book() {
         let area = tempfile::tempdir().unwrap();
         let path = area.path().join("project.json");
-        let mut book = String::from(r#"{"version":1,"tasks":[{"goal":"中文"}],"memories":[]}"#);
+        let mut book = String::from(r#"{"version":1,"advice":[{"title":"中文"}]}"#);
         book.push_str(&" ".repeat(LIMIT - book.len() - 1));
         let rev = store(&path, &book, "").unwrap();
         book.push(' ');
@@ -263,7 +244,7 @@ mod tests {
         let a = path_for(area.path(), area.path().to_str().unwrap()).unwrap();
         let b = path_for(area.path(), second.to_str().unwrap()).unwrap();
         assert_ne!(a, b);
-        let book = r#"{"version":1,"tasks":[],"memories":[]}"#;
+        let book = r#"{"version":1,"advice":[]}"#;
         let rev = store(&a, book, "").unwrap();
         assert_eq!(load(&b).unwrap().data, None);
         assert!(store(&a, book, "").is_err());

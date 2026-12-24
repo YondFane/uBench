@@ -22,6 +22,7 @@ import {
 import { useDesk } from "./Bridge";
 import { useActions } from "./Common";
 import { Icon } from "./Icons";
+import type { GitPanelHandle } from "../GitPanel";
 import { ThreadExplorer } from "./ThreadExplorer";
 import type { ThreadStore } from "../../lib/workbench/threads";
 
@@ -48,6 +49,8 @@ export function ThreadFiles({
 }: Props) {
   const [stack, setStack] = useState<FileTarget[]>([]);
   const target = stack.at(-1);
+  const [diffTarget, setDiffTarget] = useState<HTMLDivElement | null>(null);
+  const git = useRef<GitPanelHandle>(null);
   const origin = useRef<HTMLElement | null>(null);
   function close() {
     setStack([]);
@@ -110,13 +113,22 @@ export function ThreadFiles({
           e.preventDefault();
           e.stopPropagation();
           if (target) close();
+          else if (
+            e.currentTarget.querySelector(
+              ".tw-git-preview .git-diff, .tw-git:not([hidden]) .git-diff",
+            )
+          )
+            git.current?.closeDiff();
           else closeExplorer();
         } else activate(e);
       }}
     >
       <div className="tw-conversation">{children}</div>
+      <div className="tw-git-preview" ref={setDiffTarget} />
       {explorer && available && (
         <ThreadExplorer
+          diffTarget={diffTarget}
+          gitRef={git}
           directory={directory}
           store={store}
           revision={revision}

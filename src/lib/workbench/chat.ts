@@ -111,8 +111,8 @@ export class Conversation {
   }
 }
 
-// Keep conversations local to a project and Agent, across tab switches but out of the saved task book.
-// 按项目及 Agent 隔离对话。切换标签时保留内容，不写入任务文件。
+// Keep conversations in memory per project and agent across tab switches.
+// 切换标签时，按项目及 Agent 在内存中保留对话。
 const conversations = new WeakMap<ProjectStore, Map<string, Conversation>>();
 export function conversation(store: ProjectStore, agent: string) {
   let threads = conversations.get(store);

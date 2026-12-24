@@ -8,7 +8,7 @@ import {
   type Hosting,
 } from "../lib/hosting";
 import { HostingRuns } from "./HostingRuns";
-import { useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
+import { useOptionalDesk, useResource } from "./workbench/Bridge";
 import { githubStatus } from "../lib/github-i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
@@ -394,7 +394,6 @@ function RepositoryPanel({
   });
   useResource("hosting", !!repository, {
     attachment,
-    detail: () => ({ provider: gitlab ? "GitLab" : "GitHub", repository, number: detail?.number }),
   });
   return (
     <aside
@@ -548,20 +547,8 @@ function RepositoryPanel({
                 <button onClick={() => createSession(detail)}>{tx("新建关联会话")}</button>
                 {desk && (
                   <>
-                    <button onClick={() => desk.assign(attachment())}>{tx("派任务")}</button>
                     <button onClick={() => desk.go("git")}>{tx("打开本地变更")}</button>
                     <button onClick={() => desk.go("branches")}>{tx("查看分支")}</button>
-                    <button onClick={() => desk.go("delivery")}>{tx("进入发布中心")}</button>
-                    <Assist
-                      title={tx("AI 审查")}
-                      request={() => ({
-                        title: tx("AI 审查"),
-                        instruction: tx(
-                          "审查当前远程条目和已打开的差异，指出影响、风险和验证建议。",
-                        ),
-                        source: attachment(),
-                      })}
-                    />
                   </>
                 )}
               </div>

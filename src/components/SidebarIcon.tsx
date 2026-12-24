@@ -153,6 +153,8 @@ export function SessionIcon({ agent }: { agent?: SessionConfig["agent"] }) {
 }
 
 const toolbarPaths = {
+  groupFiles: "M3 5h5v5H3zM12 6h9m-9 3h6M3 14h5v5H3zM12 15h9m-9 3h6",
+  selectAll: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 9 3 3 7-7",
   plus: "M4 12h16M12 4v16",
   api: "M10 6H6a3 3 0 0 0-3 3v10h11a3 3 0 0 0 3-3v-4M8 14 20 2m-7 0h7v7",
   bookmark: "M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z",

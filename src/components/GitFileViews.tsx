@@ -9,10 +9,12 @@ export function GitFileViewButtons({
   view,
   onChange,
   dock,
+  compact,
 }: {
   view: GitChangesView;
   onChange: (view: GitChangesView) => void;
   dock?: boolean;
+  compact?: boolean;
 }) {
   const tree = view === "tree";
   const grouped = view === "extension";
@@ -27,7 +29,7 @@ export function GitFileViewButtons({
         aria-pressed={grouped}
         onClick={() => onChange(grouped ? "list" : "extension")}
       >
-        {tx("扩展名")}
+        {compact ? <ToolbarIcon name="groupFiles" /> : tx("扩展名")}
       </button>
       <button
         type="button"

@@ -713,13 +713,6 @@ export function FileEditor({
                 source: attachment()!,
               })}
             />
-            <button
-              type="button"
-              disabled={editor.transitioning || editor.pending}
-              onClick={() => desk.assign(attachment())}
-            >
-              {tx("派任务")}
-            </button>
           </>
         )}
         {codeNavigation && <NavigationToolbar navigation={codeNavigation} />}

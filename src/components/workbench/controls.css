@@ -71,7 +71,6 @@
   margin-top: 4px;
 }
 .wb-panel :where(button:not(.windows-window-controls button)),
-.wb-upload,
 .wb-assist {
   display: inline-flex;
   flex: none;
@@ -90,8 +89,7 @@
   cursor: pointer;
   user-select: none;
 }
-.wb-panel button:hover:not(:disabled),
-.wb-upload:hover {
+.wb-panel button:hover:not(:disabled) {
   background-color: var(--wb-hover);
   color: var(--ui-text);
 }
@@ -150,8 +148,7 @@
   opacity: 1;
   color: var(--wb-muted);
 }
-.wb-panel :is(button, input, textarea, select, summary):focus-visible,
-.wb-upload:focus-within {
+.wb-panel :is(button, input, textarea, select, summary):focus-visible {
   outline: 2px solid var(--wb-purple);
   outline-offset: 1px;
 }
@@ -231,8 +228,7 @@
   flex-wrap: wrap;
 }
 .wb-truncate,
-.wb-agent > span:last-child,
-.wb-location > span {
+.wb-agent > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -245,7 +241,6 @@
   min-height: 0;
   min-width: 0;
 }
-.wb-grow,
 .wb-scroll {
   flex: 1;
   min-width: 0;
@@ -283,22 +278,6 @@
 .wb-card-title + .wb-card-title {
   border-top: 1px solid var(--wb-line);
 }
-.wb-ai-view {
-  min-width: 0;
-  min-height: 0;
-  container-type: inline-size;
-}
-.wb-page {
-  height: 100%;
-  width: 100%;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: var(--wb-inset);
-  gap: var(--wb-gap);
-  overflow: auto;
-}
 .wb-head {
   flex: none;
   flex-wrap: wrap;
@@ -320,50 +299,6 @@
 }
 .wb-detail select {
   background-color: transparent;
-}
-.wb-split,
-.wb-task-grid,
-.wb-review-grid,
-.wb-memory-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(298px, 1fr);
-  gap: var(--wb-gap);
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.wb-split > *,
-.wb-task-grid > *,
-.wb-review-grid > *,
-.wb-memory-grid > * {
-  min-width: 0;
-  min-height: 0;
-}
-.wb-picker {
-  display: inline-flex;
-  align-items: stretch;
-  gap: 2px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-line);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow: auto;
-}
-.wb-picker > button {
-  padding: 3px 10px;
-  color: var(--wb-muted);
-  border-radius: 4px;
-}
-.wb-picker > button[aria-pressed="true"] {
-  color: var(--ui-text);
-  background: var(--wb-control);
-}
-.wb-picker > button:focus-visible {
-  outline-offset: -2px;
 }
 .wb-field {
   display: flex;
@@ -416,44 +351,9 @@
   max-width: 205px;
   font-size: 12px;
 }
-.wb-status {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  border-radius: 5px;
-  padding: 3px 8px;
-  color: var(--wb-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.5;
-  white-space: nowrap;
-  background: color-mix(in srgb, currentColor 9%, transparent);
-}
-.wb-status > i {
-  background: currentColor;
-}
-.wb-status[data-status="live"],
-.wb-blue {
-  color: var(--wb-blue);
-}
-.wb-status[data-status="ok"],
 .wb-green {
   color: var(--wb-green);
 }
-.wb-status[data-status="bad"],
-.wb-red {
-  color: var(--wb-red);
-}
-.wb-status[data-status="warn"],
-.wb-amber,
-.wb-yellow {
-  color: var(--wb-amber);
-}
-.wb-purple {
-  color: var(--wb-purple);
-}
-.wb-tile,
 .wb-empty > span:first-child {
   display: inline-grid;
   place-items: center;
@@ -495,8 +395,7 @@
   flex-wrap: wrap;
   margin-top: 8px;
 }
-.wb-panel .wb-output,
-.wb-panel .wb-console {
+.wb-panel .wb-output {
   padding: 14px;
   border-radius: 7px;
   border: 1px solid var(--wb-line);
@@ -510,7 +409,6 @@
   margin-top: 10px;
 }
 .wb-caution,
-.wb-success,
 .wb-error-text {
   display: flex;
   align-items: flex-start;
@@ -528,9 +426,6 @@
 }
 .wb-error-text {
   color: var(--wb-red);
-}
-.wb-success {
-  color: var(--wb-green);
 }
 .wb-notice,
 .wb-error {
@@ -625,27 +520,11 @@ dialog.wb-sheet {
 .wb-modal-body > * {
   flex-shrink: 0;
 }
-.wb-modal-body > .wb-console {
-  min-height: 260px;
-  max-height: 60vh;
-}
 .wb-sheet .wb-modal-body > input {
   width: 100%;
 }
 .wb-sheet .wb-modal-body > input[data-autofocus] {
   min-height: 38px;
-}
-.wb-plan {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--wb-nav);
-  border: 1px solid var(--wb-line);
-  padding: 14px;
-  border-radius: 8px;
-}
-.wb-plan .wb-row .wb-icon {
-  color: var(--wb-purple);
 }
 .wb-modal-body > .wb-project-list {
   flex: 0 1 auto;
@@ -693,8 +572,7 @@ dialog.wb-sheet {
   flex-direction: column;
   gap: 2px;
 }
-.wb-selection > button,
-.wb-steps > button {
+.wb-selection > button {
   width: 100%;
   min-width: 0;
   gap: 12px;
@@ -702,16 +580,13 @@ dialog.wb-sheet {
   text-align: left;
   justify-content: flex-start;
 }
-.wb-selection > button > span:first-of-type,
-.wb-steps > button > span {
+.wb-selection > button > span:first-of-type {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wb-selection > button > span > small,
-.wb-steps > button small,
-.wb-tree button small {
+.wb-selection > button > span > small {
   display: block;
   margin-top: 4px;
   overflow: hidden;
@@ -745,26 +620,19 @@ dialog.wb-sheet {
   border: 1px solid var(--wb-line);
   background: var(--wb-nav);
 }
-.wb-feature-grid[data-mode="dev"] .wb-icon {
+.wb-feature-grid .wb-icon {
   color: var(--wb-blue);
 }
-.wb-feature-grid[data-mode="ai"] .wb-icon {
+.wb-feature-grid [data-jump="threads"] .wb-icon {
   color: var(--wb-purple);
 }
 @container (max-width:910px) {
-  .wb-page {
-    --wb-inset: 14px;
-    --wb-gap: 12px;
-  }
   .wb-head {
     gap: 6px;
   }
   .wb-detail {
     max-width: 35%;
     padding-left: 10px;
-  }
-  .wb-page .wb-btn {
-    padding-inline: 8px;
   }
 }
 @container (max-width:730px) {
@@ -775,19 +643,6 @@ dialog.wb-sheet {
     max-width: none;
     margin: 0;
     padding: 0;
-  }
-  .wb-split,
-  .wb-memory-grid,
-  .wb-review-grid,
-  .wb-task-grid {
-    display: flex;
-    flex-direction: column;
-    flex: none;
-  }
-  .wb-page :is(.wb-split, .wb-task-grid, .wb-memory-grid, .wb-review-grid) > * {
-    min-height: 290px;
-    max-height: 76vh;
-    flex: none;
   }
 }
 @media (max-width: 720px) {
@@ -808,9 +663,6 @@ dialog.wb-sheet {
   }
   .wb-head h2 {
     font-size: 19px;
-  }
-  .wb-page > .wb-grow {
-    min-height: 240px;
   }
 }
 

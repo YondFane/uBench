@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # uBench 开发指南
@@ -213,42 +213,33 @@ python3 qa/workbench/run.py navigation --build
 python3 qa/workbench/run.py threads --titlebar macos
 python3 qa/workbench/run.py routes
 python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
-python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
-python3 qa/workbench/run.py integration
+python3 qa/workbench/run.py threads_spaces --language en --theme light --size 1200x788
+python3 qa/workbench/run.py assistance
 python3 qa/workbench/run.py dragging --layout linked --lines 2000
-python3 qa/workbench/run.py automatic
+python3 qa/workbench/run.py clean
 ```
 
 每次运行创建临时 Git 仓库、独立用户配置和虚拟显示器。查看脚本输出的 `OUTPUT` 目录内的 `trace.jsonl`
 和 PNG 截图。测试完成后可删除 `.qa-workbench.local/` 中的测试程序和产物。
 
-- 用 `threads` 检查会话附件、行内差异、追问、取消和历史记录。将 `UBENCH_QA_CODEX` 指向已安装的 Codex 可执行文件，运行 `threads_codex`，通过本地模拟模型验证原生续聊、项目隔离和从回复另开会话。
-- 用 `routes` 打开导览中全部 28 个入口。`titlebar` 配合 `--titlebar windows` 或 `--titlebar macos`
+- 用 `threads` 检查会话附件、行内差异、追问、取消和历史记录。将 `UBENCH_QA_CODEX`
+  指向已安装的 Codex 可执行文件，运行
+  `threads_codex`，通过本地模拟模型验证原生续聊、项目隔离和从回复另开会话。
+- 用 `routes` 打开导览中全部 21 个入口。`titlebar` 配合 `--titlebar windows` 或 `--titlebar macos`
   在 Linux WebKit 中模拟标题栏布局并检查按钮可点击区域，未调用原生窗口操作。
 - 用 `extensions` 验证按后缀分组、文件计数、语言高亮和在不同视图之间保留选择。
 - 用 `terminal_links` 验证自动折行的地址、Trace ID 筛选、查询参数移除和未自动发送的 GET 草稿。
-- 用 `mcp_http` 验证本机 Streamable HTTP 服务、分段事件、会话请求头、取消调用和会话清理。
 - 用 `runner` 通过 pnpm 启动并重启前端服务，同时运行 Python 脚本，再分别停止进程。`skills`
   在临时主目录新建 Codex 技能，验证草稿保护、停用和重新启用。
-- 用 `fresh`、`empty`、`projects`、`editor`、`chat` 和 `notes` 测试启动、会话、文件和记忆。用
-  `parallel`、`imports`、`assistance`、`replay`、`conflicts`、`cherry`
-  检查任务、API 与 Git 操作。Agent CLI 和 MCP 服务使用本地测试程序。
-- 通过 `UBENCH_QA_CODEX` 或 `UBENCH_QA_OPENCODE` 指定已安装的可执行文件，再运行可选的 `codex` 或
-  `opencode`
-  场景。请在没有外网访问的一次性环境中运行。测试程序提供临时 CLI 配置和本机回环模型响应，覆盖两轮对话、生成计划和确认执行。Codex 使用 Responses
-  API。OpenCode 使用 Chat
-  Completions 及一次真实的写文件工具调用，核对修改落在任务目录，原项目保持干净。无需个人账号，未评估模型能力。
+- 用 `fresh`、`empty`、`projects`、`editor`、`chat` 和 `notes` 测试启动、会话、文件和笔记。用
+  `imports`、`assistance`、`conflicts` 和 `cherry` 检查 API 与 Git 操作。测试使用本地 Agent 替身。
+- `clean` 检查功能列表、会话入口和最近使用。`threads_spaces`
+  在 220 像素宽的侧栏检查变更工具栏、忽略规则和文件操作。
 - `services` 启动两个回环地址上的 Node 服务。`redis` 和 `ssh`
   场景需要本机 Redis 和 OpenSSH 服务端程序。SSH 使用临时密钥、回环监听和内置 SFTP。请以非 root 账号运行。`database`
   需要 JDK、`pg_config` 能定位到的 PostgreSQL 服务端程序，以及指向组件目录清单所列 PostgreSQL JDBC
   JAR 的 `UBENCH_QA_PG_DRIVER`。
-- `relaunch`
-  在任务执行期间退出应用，使用同一配置重新打开，检查进程退出、未提交文件、暂停记录和确认继续。`signatures`
-  使用临时密钥和示例更新包，验证签名、版本、文件内容及失败时的界面状态。
-- 用 `hosting`、`delivery`、`publish`、`tag`、`dispatch`
-  检查托管平台与发布操作。测试构建将 GitHub 请求限定在本机测试程序。后三项可核对 `offline-post.json`
-  中的请求记录。`dispatch` 还会模拟运行失败，再次确认后核对 `offline-retry.json`
-  中的重试内容与首次请求一致。测试不会发起远程发布或运行 CI。
+- 用 `hosting` 和本地 GitHub、GitLab 命令行替身验证仓库与工作流导航。
 - `dragging` 可选
   `linked`、`wrap`、`split`、`unified`，文件长度可选 40、2,000、4,000 或 8,000 行。`--varied`
   生成有中文注释的长短行。整段替换 8,000 行用于检查 10,000 行补丁上限和截断提示。功能检查和帧间隔、松手耗时需分开判断。`--profile`

@@ -37,7 +37,7 @@ import { SidebarIcon, ToolbarIcon } from "./SidebarIcon";
 type Mode = "edit" | "split" | "preview";
 type EditorTarget = { view: EditorView; state: EditorState };
 type SelectionMenu = EditorTarget & { x: number; y: number };
-import { useOptionalDesk, useResource } from "./workbench/Bridge";
+import { useResource } from "./workbench/Bridge";
 const noteFonts = [...terminalFonts, ...interfaceFonts];
 const splitWidth = 720;
 const outlineWidth = 208;
@@ -96,7 +96,6 @@ export default function NotesEditor({
   const selectionPopup = useRef<HTMLDivElement>(null);
   const source = note?.content.replace(/^\uFEFF/, "") ?? "";
   const deferredContent = useDeferredValue(source);
-  const desk = useOptionalDesk();
   const attachment = () => ({
     title: note?.title ?? tx("记事本"),
     page: "notes" as const,
@@ -620,16 +619,6 @@ export default function NotesEditor({
                   </button>
                 )}
               </h2>
-            )}
-            {desk && !notes.trashed && (
-              <button
-                type="button"
-                className="wb-assist"
-                disabled={!source.trim()}
-                onClick={() => desk.remember(attachment())}
-              >
-                {tx("提取为项目记忆")}
-              </button>
             )}
             <span
               className="notes-save-state"

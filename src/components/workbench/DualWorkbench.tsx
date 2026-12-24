@@ -1,5 +1,4 @@
 import {
-  Activity,
   Fragment,
   lazy,
   Suspense,
@@ -16,85 +15,53 @@ import { ToolbarIcon } from "../SidebarIcon";
 import { tx } from "../../lib/i18n";
 import { displayLocalPath } from "../../lib/file-target";
 import { useUiLanguage } from "../../lib/useUiLanguage";
-import { listenDrags, recording, stopRecording } from "../../lib/workbench/reports";
 import { ProjectStore } from "../../lib/workbench/store";
 import { transport } from "../../lib/workbench/transport";
-import {
-  allPages,
-  aiPages,
-  isAi,
-  type AiPage,
-  type Attachment,
-  type Incident,
-  type Page,
-} from "../../lib/workbench/types";
-import {
-  attachmentText,
-  incident,
-  isBusy,
-  isFinished,
-  safeAttachment,
-  taskSeed,
-} from "../../lib/workbench/context";
+import { devPages, type Attachment, type Page } from "../../lib/workbench/types";
+import { incidentSummary, relatedLogs, safeAttachment } from "../../lib/workbench/context";
 import {
   ResourceContext,
   DeskContext,
   useDesk,
-  useBook,
   type Bridge,
   type Editor,
   type Host,
   type ResourceKey,
   type Resource,
 } from "./Bridge";
-import { Agent, AgentPicker, Btn, Empty, Sheet, useActions } from "./Common";
+import { Btn, Sheet, useActions } from "./Common";
 import { Icon, pageName } from "./Icons";
 import logo from "../../../site/icon.svg?url";
 
-const Desk = lazy(() => import("./Desk"));
 const ThreadWorkbench = lazy(() => import("./ThreadWorkbench"));
 const Editors = lazy(() => import("./Editors"));
 
 export function DualWorkbench({ host, children }: { host: Host; children: ReactNode }) {
   const language = useUiLanguage();
-  const reviewMessage = useRef(host.reviewMessage);
-  reviewMessage.current = host.reviewMessage;
   const stores = useRef(new Map<string, ProjectStore>());
   const store = useMemo(() => {
     const current =
-      stores.current.get(host.directory) ??
-      new ProjectStore(host.directory, transport, () => reviewMessage.current);
+      stores.current.get(host.directory) ?? new ProjectStore(host.directory, transport);
     stores.current.set(host.directory, current);
     return current;
   }, [host.directory]);
   useEffect(() => {
-    void store.load().then(() => store.refreshMerges());
+    void store.load();
   }, [store]);
-  useEffect(() => {
-    if (store.get().ready) void store.refreshMerges();
-  }, [host.gitRevision, host.active, store]);
   const resources = useMemo(() => new Map<ResourceKey, Resource>(), [store]);
-  const [page, setPage] = useState<AiPage>("tasks");
-  const [threads, setThreads] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [recent, setRecent] = useState<Page[]>([]);
-  const [selections, setSelections] = useState<Map<ProjectStore, string | null>>(() => new Map());
   const [agentId, chooseAgent] = useState("");
-  const [issue, setIssue] = useState<{ store: ProjectStore; item: Incident } | null>(null);
   const dev = useRef<HTMLDivElement>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
   const work = useRef<HTMLDivElement>(null);
   const agent = host.agents.find((a) => a.id === agentId)?.id ?? host.agent;
   const { active, setActive } = host;
-  const visited = useRef(false);
-  if (active && !threads) visited.current = true;
-  const selected = selections.get(store) ?? null;
-  const select = (id: string | null) => setSelections((old) => new Map(old).set(store, id));
-  const current = active ? page : host.current;
+  const current = host.current;
   useEffect(() => {
-    if (active && threads) return;
+    if (active) return;
     setRecent((prev) => [current, ...prev.filter((id) => id !== current)].slice(0, 20));
-  }, [current, active, threads]);
+  }, [current, active]);
   useEffect(() => {
     setEditor(null);
   }, [store]);
@@ -111,20 +78,12 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
   }
   function enterThreads() {
     setEditor(null);
-    setThreads(true);
     setActive(true);
   }
-  function go(next: Page, id?: string | null) {
+  function go(next: Page) {
     setEditor(null);
-    if (isAi(next)) {
-      setThreads(false);
-      if (id !== undefined) select(id);
-      setPage(next);
-      setActive(true);
-    } else {
-      setActive(false);
-      host.open(next);
-    }
+    setActive(false);
+    host.open(next);
   }
   function read(name?: ResourceKey): Attachment | null {
     const source = name
@@ -146,9 +105,6 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
   const ctx: Bridge = {
     host,
     store,
-    page,
-    selected,
-    select,
     go,
     back,
     edit: setEditor,
@@ -157,51 +113,19 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
     resources,
     ask: (request) =>
       setEditor({ kind: "ask", request: { ...request, source: safeAttachment(request.source) } }),
-    assign: (source = read(), goal = "") => {
-      const seed = taskSeed(
-        agent,
-        source?.page ?? current,
-        goal,
-        source ? attachmentText(source) : "",
-      );
-      if (!host.directory) {
-        setEditor({ kind: "projects" });
-        return;
-      }
-      setEditor({ kind: "task", seed });
-    },
-    issue: issue?.store === store ? issue.item : null,
-    diagnose: (source) => {
-      const input = source ?? resources.get(host.current as ResourceKey)?.incident?.();
-      const attachment = input ? null : read();
-      if (input || attachment)
-        setIssue({
-          store,
-          item: incident(
-            input ?? { page: attachment!.page, title: attachment!.title, body: attachment!.text },
-          ),
-        });
-      go("diagnosis");
-    },
-    remember: (source) => {
-      if (!host.directory) {
-        setEditor({ kind: "projects" });
-        return;
-      }
-      const item = safeAttachment(source, 16000);
+    enterThreads,
+    diagnose: (item) => {
+      if (!item) return;
       setEditor({
-        kind: "memory",
-        memory: {
-          id: crypto.randomUUID(),
-          title: item.title,
-          at: Date.now(),
-          version: 1,
-          body: item.text,
-          source: item.page,
-          category: "rule",
-          shared: false,
-          agents: host.agents.map((a) => a.id),
-          reference: item.path,
+        kind: "ask",
+        request: {
+          title: tx("AI 排障"),
+          instruction: tx("根据所选输出分析可能原因，列出验证步骤和修复建议。"),
+          source: safeAttachment({
+            page: item.page,
+            title: item.title,
+            text: incidentSummary(item, relatedLogs(item, resources.get("logs")?.logs?.() ?? [])),
+          }),
         },
       });
     },
@@ -228,7 +152,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
         e.preventDefault();
         if (active) back();
         else enterThreads();
-      } else if (active && threads) {
+      } else if (active) {
         return;
       } else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyK") {
         e.stopImmediatePropagation();
@@ -246,9 +170,9 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        const index = allPages.indexOf(current);
+        const index = devPages.indexOf(current);
         go(
-          allPages[(index + allPages.length + (e.key === "ArrowLeft" ? -1 : 1)) % allPages.length],
+          devPages[(index + devPages.length + (e.key === "ArrowLeft" ? -1 : 1)) % devPages.length],
         );
       }
     };
@@ -261,8 +185,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
         <div
           className="dual-workbench"
           lang={language}
-          data-ai={active || undefined}
-          data-threads={(active && threads) || undefined}
+          data-threads={active || undefined}
           data-os={host.mac ? "macos" : host.windows ? "windows" : undefined}
         >
           <TopBar enterThreads={enterThreads} />
@@ -278,15 +201,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
               {children}
             </div>
             <div className="wb-ai" hidden={!active} ref={work} tabIndex={-1}>
-              {active && !threads && <AiSidebar />}
-              <Suspense fallback={<Loading />}>
-                {visited.current && (
-                  <Activity mode={active && threads ? "hidden" : "visible"}>
-                    <AiContent key={store.directory} />
-                  </Activity>
-                )}
-                {active && threads && <ThreadWorkbench />}
-              </Suspense>
+              <Suspense fallback={<Loading />}>{active && <ThreadWorkbench />}</Suspense>
             </div>
           </div>
           <Foot />
@@ -309,52 +224,10 @@ function Loading() {
     </div>
   );
 }
-function AiContent() {
-  const { store, host, edit, page } = useDesk();
-  const state = useSyncExternalStore(store.subscribe, store.get);
-  return (
-    <div className="wb-panel wb-ai-view">
-      {!host.directory && page === "diagnosis" ? (
-        <Desk />
-      ) : !host.directory ? (
-        <Empty title={tx("选择本地项目开始工作")} icon="files">
-          <p>{tx("任务、记忆和验收记录按项目保存。")}</p>
-          <div className="wb-row">
-            <Btn icon="plus" onClick={host.addProject}>
-              {tx("添加项目")}
-            </Btn>
-            <Btn tone="primary" icon="files" onClick={() => edit({ kind: "projects" })}>
-              {tx("选择项目")}
-            </Btn>
-          </div>
-        </Empty>
-      ) : !state.ready ? (
-        state.error ? (
-          <Empty title={state.error} icon="warning">
-            <Btn onClick={() => void store.load()}>{tx("重试读取")}</Btn>
-          </Empty>
-        ) : (
-          <Loading />
-        )
-      ) : (
-        <Desk />
-      )}
-    </div>
-  );
-}
-
 function TopBar({ enterThreads }: { enterThreads: () => void }) {
   const { host, go, back, guide, edit } = useDesk();
-  const { tasks, memories, calls } = useBook();
-  const running = tasks.filter(isBusy).length;
   const shortcut = host.mac ? "⌥ A" : "Alt+A";
-  const aiLabel = running
-    ? tx("AI 工作台") + " · " + tx("{n} 项运行中", { n: running })
-    : tx("AI 工作台");
-  const waiting =
-    tasks.some((t) => ["review", "failed", "passed", "paused"].includes(t.phase)) ||
-    calls.some((c) => !c.success) ||
-    memories.some((m) => !m.shared);
+  const aiLabel = tx("AI 工作台");
   const search = () => edit({ kind: "search" });
   return (
     <header
@@ -388,7 +261,6 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
           aria-pressed={host.active}
           aria-label={aiLabel}
           title={`${aiLabel} (${shortcut})`}
-          data-running={running || undefined}
           onClick={enterThreads}
         >
           <Icon name="sparkle" />
@@ -437,12 +309,12 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
       <button
         type="button"
         className="wb-find"
-        aria-label={tx("搜索功能、任务或文件")}
-        title={tx("搜索功能、任务或文件")}
+        aria-label={tx("搜索功能或文件")}
+        title={tx("搜索功能或文件")}
         onClick={search}
       >
         <Icon name="search" size={15} />
-        <span>{tx("搜索功能、任务或文件")}</span>
+        <span>{tx("搜索功能或文件")}</span>
         <kbd>{host.mac ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
       {!host.active && host.workspaceActions}
@@ -453,14 +325,6 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
         aria-label={tx("最近使用")}
         title={tx("最近使用")}
         onClick={() => edit({ kind: "history" })}
-      />
-      <Btn
-        tone="bare"
-        icon="bell"
-        className={waiting ? "wb-attention" : ""}
-        title={tx("通知中心")}
-        aria-label={tx("通知中心")}
-        onClick={() => edit({ kind: "notifications" })}
       />
       <Btn
         tone="bare"
@@ -482,79 +346,6 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
       </button>
       {host.controls}
     </header>
-  );
-}
-
-function AiSidebar() {
-  const { go, host, back, page, guide, chooseAgent, agent, issue } = useDesk();
-  const { tasks } = useBook();
-  const counts = {
-    tasks: tasks.filter((t) => !isFinished(t)).length,
-    review: tasks.filter((t) => (t.phase === "review" && !t.result) || t.phase === "passed").length,
-  };
-  return (
-    <aside className="wb-nav wb-panel">
-      <button className="wb-return" type="button" onClick={back} title={tx("返回开发工作台")}>
-        <span>
-          <Icon name="back" size={14} />
-          {tx("返回开发工作台")}
-        </span>
-        <span>
-          <Icon name={host.current} size={14} />
-          {host.label || pageName(host.current)}
-        </span>
-      </button>
-      <div className="wb-nav-list">
-        {aiPages.map((item, i) => (
-          <div key={item}>
-            {i === 0 && <small>{tx("AI 开发")}</small>}
-            {i === 4 && <small>{tx("工具与知识")}</small>}
-            {i === 6 && <small>{tx("审查与交付")}</small>}
-            <button
-              type="button"
-              title={pageName(item)}
-              aria-current={item === page ? "page" : undefined}
-              onClick={() => go(item)}
-              data-page={item}
-            >
-              <Icon name={item} />
-              <span>{pageName(item)}</span>
-              {(item === "tasks" || item === "review") && counts[item] > 0 && <b>{counts[item]}</b>}
-              {item === "diagnosis" && issue && <i />}
-            </button>
-          </div>
-        ))}
-      </div>
-      <div className="wb-nav-select">
-        <AgentPicker value={agent} onChange={chooseAgent} />
-      </div>
-      <div className="wb-agent-list">
-        <small>
-          {tx("项目 Agent")}
-          <span>{host.agents.length}</span>
-        </small>
-        {host.agents.map((a) => (
-          <button
-            type="button"
-            key={a.id}
-            onClick={() => chooseAgent(a.id)}
-            aria-pressed={agent === a.id}
-          >
-            <Agent id={a.id} />
-            <i />
-          </button>
-        ))}
-        {!host.agents.length && (
-          <Btn icon="plus" tone="bare" onClick={() => go("agents")}>
-            {tx("启用 Agent")}
-          </Btn>
-        )}
-      </div>
-      <Btn tone="bare" icon="workspace" className="wb-guide" onClick={guide}>
-        {tx("全部功能")}
-        <Icon name="next" size={14} />
-      </Btn>
-    </aside>
   );
 }
 
@@ -588,13 +379,8 @@ function LaunchBar() {
   );
 }
 function Foot() {
-  const { host, edit, go, back, store } = useDesk();
-  const dragCount = useSyncExternalStore(listenDrags, recording);
-  const { book, saving } = useSyncExternalStore(store.subscribe, store.get);
-  const running = book.tasks.filter(isBusy).length;
-  const waiting = book.tasks.filter((t) =>
-    ["review", "failed", "passed", "paused"].includes(t.phase),
-  ).length;
+  const { host, go, back, store } = useDesk();
+  const { saving } = useSyncExternalStore(store.subscribe, store.get);
   return (
     <footer className="wb-foot wb-panel">
       <button
@@ -614,44 +400,6 @@ function Foot() {
         </button>
       )}
       {host.active ? <span className="wb-fill" /> : <LaunchBar />}
-      {running > 0 && (
-        <button
-          type="button"
-          className="wb-running"
-          onClick={() => go("tasks")}
-          title={tx("AI 运行中 {n}", { n: running })}
-          aria-label={tx("AI 运行中 {n}", { n: running })}
-        >
-          <Icon name="sparkle" size={14} />
-          <span>{tx("AI 运行中 {n}", { n: running })}</span>
-          <b aria-hidden="true">{running}</b>
-        </button>
-      )}
-      {waiting > 0 && (
-        <button
-          type="button"
-          className="wb-waiting"
-          title={tx("待处理 {n}", { n: waiting })}
-          aria-label={tx("待处理 {n}", { n: waiting })}
-          onClick={() => edit({ kind: "notifications" })}
-        >
-          <Icon name="bell" size={14} />
-          <span>{tx("待处理 {n}", { n: waiting })}</span>
-          <b aria-hidden="true">{waiting}</b>
-        </button>
-      )}
-      {dragCount >= 0 && (
-        <button
-          type="button"
-          className="wb-record-stop"
-          title={tx("结束录制（{n}）", { n: dragCount })}
-          aria-label={tx("结束录制（{n}）", { n: dragCount })}
-          onClick={stopRecording}
-        >
-          <Icon name="stop" size={14} />
-          <span>{tx("结束录制（{n}）", { n: dragCount })}</span>
-        </button>
-      )}
       {saving && (
         <span className="wb-saving" role="status" title={tx("正在保存…")}>
           {tx("正在保存…")}

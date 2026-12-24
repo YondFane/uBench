@@ -206,9 +206,8 @@ pub(crate) async fn workbench_codex_models(
     app: tauri::AppHandle,
     state: tauri::State<'_, Jobs>,
     id: String,
-    task: Option<String>,
 ) -> Result<Catalog> {
-    let ticket = state.reserve(&id, task.as_deref())?;
+    let ticket = state.reserve(&id, None)?;
     let config = app.path().app_data_dir().map_err(|e| e.to_string())?;
     background(move || probe(&config, &ticket)).await
 }

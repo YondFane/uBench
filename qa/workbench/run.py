@@ -13,12 +13,11 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from local_mcp import McpEndpoint
-from local_model import local_codex, local_opencode
+from local_model import local_codex
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / ".qa-workbench.local"
@@ -75,8 +74,8 @@ def build():
         "            runtime_info,",
         "            qa_settings, qa_event, qa_resize, qa_right_click, qa_finish, runtime_info,",
     )
-    # Publication scenarios can only invoke the offline fixture, even if a real gh is installed.
-    # 即使已安装真实 gh，发布场景也只能运行离线测试程序。
+    # Use the offline fixture for repository browsing even if gh is installed.
+    # 即使已安装 gh，浏览托管仓库时也只使用离线测试程序。
     inject(
         "src-tauri/src/github.rs",
         'Command::new("gh")',
@@ -132,6 +131,11 @@ def project(parent, name, changes, lines=2000, varied=False):
             suffix = " // " + "订单 lookup " * ((i * 13 + revision) % 10)
         return f"export const value{i} = calculate({i}, {revision});{suffix}\n"
 
+    ignored_fixture = parent.name.startswith(("threads_spaces-", "extensions-")) and changes
+    if ignored_fixture:
+        target = path / "target/classes"
+        target.mkdir(parents=True)
+        (target / "App.class").write_bytes(b"compiled")
     for revision in range(3 if changes else 2):
         (path / "src/order.ts").write_text("".join(source_line(i, revision) for i in range(lines)))
         if revision < 2:
@@ -140,6 +144,9 @@ def project(parent, name, changes, lines=2000, varied=False):
     if changes:
         (path / "server.js").write_text("const port = 3000;\n")
         (path / "README.md").write_text("# Local order API\n")
+    if ignored_fixture:
+        (target / "App.class").unlink()
+        (path / ".gitignore").write_text("target/\n")
     if parent.name.startswith("branch_menu-") and name == "order-service":
         remote = parent / "origin.git"
         git("clone", "--quiet", "--bare", ".", str(remote))
@@ -241,25 +248,7 @@ export function OrderCard({ order }: Props) {
                 ["git", "merge", "--no-edit", "incoming"], cwd=path, check=False
             )
             assert result.returncode == 1 and "<<<<<<<" in (path / "server.js").read_text()
-    if parent.name.startswith(("publish-", "tag-", "dispatch-")) and name == "order-service":
-        managed = not parent.name.startswith("publish-")
-        (path / "release-notes").mkdir()
-        if managed:
-            (path / ".github/workflows").mkdir(parents=True)
-            (path / ".github/workflows/uterm-release.yml").write_text(
-                'on:\n  push:\n    tags: ["uBench-v*"]\n  workflow_dispatch:\n'
-            )
-            (path / "src-tauri").mkdir()
-            (path / "src-tauri/Cargo.toml").write_text('[package]\nversion = "0.1.0"\n')
-            (path / "src-tauri/tauri.conf.json").write_text('{"version":"0.1.0"}')
-            (path / "release-notes/uBench-v0.1.0.md").write_text(
-                "# uBench 0.1.0\n\n## 中文\n\n离线测试\n\n## English\n\nLocal QA\n"
-            )
-        else:
-            (path / "release-notes/v0.1.0.md").write_text("# Local test release\n")
-        git("add", ".")
-        git("commit", "-m", "Fixture notes")
-    if parent.name.startswith(("hosting-", "delivery-", "publish-", "tag-", "dispatch-")):
+    if parent.name.startswith("hosting-"):
         git("remote", "add", "origin", "https://github.com/fixture/order.git")
         git("remote", "add", "lab", "git@gitlab.com:team/sub/order.git")
     if parent.name.startswith("runner-"):
@@ -286,7 +275,7 @@ export function OrderCard({ order }: Props) {
     return str(path)
 
 
-class Echo(McpEndpoint):
+class Echo(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/qa-tunnel":
             self.send_response(204)
@@ -491,35 +480,6 @@ def database(folder, settings):
         subprocess.run([*pg, "-m", "fast", "stop"], check=True)
 
 
-def signed_updates(settings):
-    # Keep the private key outside the fixture repository and remove it before starting the UI.
-    # 私钥放在示例仓库之外，启动界面前即删除。
-    root = Path(settings["projects"][0])
-    cli = ["node", ROOT / "node_modules/@tauri-apps/cli/tauri.js", "signer"]
-    with tempfile.TemporaryDirectory() as folder:
-        key = Path(folder) / "key"
-
-        def signer(*args):
-            subprocess.run(
-                [*cli, *args],
-                env={"PATH": os.environ["PATH"], "HOME": folder},
-                cwd=root,
-                stdout=subprocess.DEVNULL,
-                check=True,
-            )
-
-        signer("generate", "--ci", "-p", "", "-w", key)
-        settings["key"] = key.with_suffix(".pub").read_text().strip()
-        for name, version in [("verified", "0.1.0"), ("changed", "0.1.0"), ("mismatched", "0.0.9")]:
-            path = root / (name + ".zip")
-            path.write_bytes(b"uBench signed sample\n" * 4096)
-            signer("sign", "-f", key, "-p", "", "--app-version", version, path)
-            if name == "verified":
-                settings["digest"] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-            if name == "changed":
-                path.write_bytes(b"changed\n")
-
-
 def run(args):
     folder = Path(tempfile.mkdtemp(dir=WORK, prefix=args.suite + "-"))
     print("OUTPUT", folder, flush=True)
@@ -538,8 +498,6 @@ def run(args):
         )
         code.chmod(0o700)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
-    server.events = []
-    server.sessions = set()
     server.calls = 0
     Thread(target=server.serve_forever, daemon=True).start()
     settings = {
@@ -553,30 +511,15 @@ def run(args):
         "titlebar": args.titlebar,
         "target": server.server_port,
         "url": f"http://127.0.0.1:{server.server_port}/order/101",
-        "mcp": str(ROOT / "qa/workbench/mcp.py"),
         "projects": [
             project(
                 folder,
                 "order-service",
                 args.suite
                 not in (
-                    "tasks",
-                    "smart",
-                    "manual",
                     "branch_menu",
-                    "checkout",
-                    "diagnostics",
-                    "deletion",
-                    "integration",
-                    "relaunch",
                     "conflicts",
                     "cherry",
-                    "delivery",
-                    "publish",
-                    "tag",
-                    "dispatch",
-                    "codex",
-                    "opencode",
                 ),
                 args.lines,
                 args.varied,
@@ -584,17 +527,6 @@ def run(args):
             project(folder, "web", False),
         ],
     }
-    if args.suite == "checkout":
-        # Fail after the old deadline and leave a local document in the new checkout.
-        # 在原超时期限之后模拟失败，并在新工作目录中保留本地文档。
-        hook = Path(settings["projects"][0]) / ".git/hooks/post-checkout"
-        hook.write_text(
-            "#!/bin/sh\nsleep 22\necho retained > recover.md\n"
-            "echo QA_CHECKOUT_INTERRUPTED >&2\nexit 1\n"
-        )
-        hook.chmod(0o755)
-    if args.suite == "signatures":
-        signed_updates(settings)
     if args.suite == "services":
         settings["ports"] = [
             int((Path(p) / "probe.port").read_text()) for p in settings["projects"]
@@ -627,10 +559,8 @@ def run(args):
             redis_db(folder, settings),
             ssh_server(folder, settings),
             local_codex(
-                folder, environment, args.suite in ("codex", "threads_codex"),
-                expected=2 if args.suite == "threads_codex" else 5,
+                folder, environment, args.suite == "threads_codex",
             ),
-            local_opencode(folder, environment, args.suite == "opencode"),
         ):
 
             def launch_desktop():
@@ -689,17 +619,6 @@ def run(args):
                 assert [page["answer"] for page in pages] == [
                     "STEERED", "", "RESUMED", "RESTORED", "", "[WRITER_READY](./server.js#L1)"
                 ]
-            if args.suite == "relaunch":
-                starts = folder / "agent-starts.log"
-                pid = int(starts.read_text().strip())
-                command = Path(f"/proc/{pid}/cmdline")
-                try:
-                    assert str(folder).encode() not in command.read_bytes()
-                except FileNotFoundError:
-                    pass
-                settings["suite"] = "recover"
-                launch_desktop()
-                assert len(starts.read_text().splitlines()) == 2
     finally:
         server.shutdown()
         server.server_close()
@@ -709,27 +628,10 @@ def run(args):
     if not log.exists() or json.loads(log.read_text().splitlines()[-1]).get("result") != "passed":
         raise RuntimeError("Desktop scenario failed")
     project_root = Path(settings["projects"][0])
-    if args.suite == "deletion":
-        events = [json.loads(line) for line in log.read_text().splitlines()]
-        removed = next(event for event in events if "removed" in event)
-        kept = next(event for event in events if "retained" in event)
-        branches = subprocess.check_output(["git", "branch", "--format=%(refname:short)"], cwd=project_root, text=True).splitlines()
-        assert not Path(removed["removed"]).exists() and removed["branch"] not in branches
-        assert Path(kept["retained"], "codex.ts").is_file() and kept["branch"] in branches
-        assert "release" in branches
-    if args.suite == "opencode":
-        assert not (project_root / "ubench-qa-local.txt").exists()
-        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
     if args.suite == "services":
         sequence = (folder / "launched.txt").read_text().splitlines()
         assert sorted(sequence[:2]) == ["order-service", "web"], sequence
         assert sequence[2:] == ["order-service", "web"] * 2, sequence
-    if args.suite == "mcp_http":
-        base = ["initialize", "notifications/initialized", "tools/list"]
-        assert not server.sessions
-        assert server.events == base + ["close"] + (base + ["tools/call", "close"]) * 2, (
-            server.events
-        )
     if args.suite == "skills":
         root = folder / "home/.agents"
         assert (
@@ -748,29 +650,6 @@ def run(args):
         assert (
             folder / "remote" / "qa-document.txt"
         ).read_text() == "verified qa workspace over SFTP\n"
-    if args.suite == "checkout":
-        documents = list((folder / "data").glob("*/workbench-v2/checkouts/*/recover.md"))
-        assert len(documents) == 1 and documents[0].read_text() == "retained\n"
-        assert not (project_root / "recover.md").exists()
-        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
-    if args.suite == "smart":
-        assert (project_root / "revision.txt").read_text().strip() == "feedback incorporated"
-    if args.suite == "manual":
-        assert (folder / "manual-reviews").read_text().splitlines() == ["review"]
-        for name in ("changes.md", "analysis.md"):
-            assert (project_root / name).read_text() == "QA document\n"
-        assert not (project_root / "notes.md").exists()
-        saved = list((folder / "data").rglob("checkouts/*/notes.md"))
-        assert len(saved) == 1 and saved[0].read_text() == "QA document\n"
-        for root in (project_root, saved[0].parent):
-            assert subprocess.check_output(["git", "status", "--porcelain"], cwd=root) == b""
-    if args.suite in ("tasks", "smart", "integration"):
-        assert (project_root / "codex.ts").read_text().strip() == "export const agent = 'codex';"
-        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
-        count = len(
-            subprocess.check_output(["git", "show", "-s", "--format=%P"], cwd=project_root).split()
-        )
-        assert count == (2 if args.suite == "integration" else 1)
     if args.suite == "conflicts":
         assert (project_root / "server.js").read_text() == "const port = 9080;\n"
         assert subprocess.check_output(["git", "status", "--porcelain"], cwd=project_root) == b""
@@ -797,45 +676,12 @@ def run(args):
             subprocess.check_output(["git", "show", "-s", "--format=%s"], cwd=project_root).strip()
             == b"Alternate port"
         )
-    if args.suite == "delivery":
-        assert (project_root / "release-notes/v0.1.0.md").read_text().strip() == "# QA release"
-        assert not subprocess.check_output(["git", "tag"], cwd=project_root).strip()
-    if args.suite in ("publish", "tag", "dispatch"):
-        payload = json.loads((folder / "offline-post.json").read_text())
-        if args.suite == "dispatch":
-            assert json.loads((folder / "offline-retry.json").read_text()) == payload
-        head = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=project_root, text=True
-        ).strip()
-        assert not subprocess.check_output(["git", "tag"], cwd=project_root).strip()
-        assert (
-            payload
-            == {
-                "publish": [
-                    "releases",
-                    {
-                        "tag_name": "v0.1.0",
-                        "target_commitish": head,
-                        "name": "v0.1.0",
-                        "draft": False,
-                        "body": "# Local test release\n",
-                    },
-                ],
-                "tag": ["git/refs", {"ref": "refs/tags/uBench-v0.1.0", "sha": head}],
-                "dispatch": [
-                    "actions/workflows/uterm-release.yml/dispatches",
-                    {"ref": "release", "inputs": {"tag": "uBench-v0.1.0"}},
-                ],
-            }[args.suite]
-        )
     if args.suite == "terminal_links":
         assert server.calls == 0
     if args.suite == "imports":
         assert server.calls == 1
     if args.suite == "assistance":
         assert server.calls == 2
-    if args.suite == "replay":
-        assert server.calls == 3
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import { sensitivePath } from "../../lib/workbench/context";
 import type { ThreadStore } from "../../lib/workbench/threads";
 import { FileTypeIcon } from "../FileTypeIcon";
 import { Icon } from "./Icons";
-import { ThreadChanges } from "./ThreadChanges";
+import { ThreadChanges, type ThreadDiff } from "./ThreadChanges";
 import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
 
 type Entry = { path: string; name: string; directory: boolean; symlink?: boolean };
@@ -169,7 +169,9 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   close,
   store,
   hidden: covered,
-}: {
+  diffTarget,
+  gitRef,
+}: ThreadDiff & {
   directory: string;
   revision?: string;
   close: () => void;
@@ -281,9 +283,11 @@ export const ThreadExplorer = memo(function ThreadExplorer({
             <Icon name="up" size={15} />
           </button>
         )}
-        <button title={tx("刷新")} onClick={() => refresh((n) => n + 1)}>
-          <Icon name="refresh" size={15} />
-        </button>
+        {!changes && (
+          <button title={tx("刷新")} onClick={() => refresh((n) => n + 1)}>
+            <Icon name="refresh" size={15} />
+          </button>
+        )}
         <button title={tx("关闭")} onClick={close}>
           <Icon name="close" />
         </button>
@@ -341,6 +345,8 @@ export const ThreadExplorer = memo(function ThreadExplorer({
       </div>
       <ThreadChanges
         id={changesPanel}
+        diffTarget={diffTarget}
+        gitRef={gitRef}
         directory={directory}
         revision={version}
         visible={!covered && changes}

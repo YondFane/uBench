@@ -1,4 +1,4 @@
-use super::{background, id, jobs::Jobs, storage, Result};
+use super::{id, jobs::Jobs, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -22,8 +22,10 @@ struct Record {
     development: Option<String>,
 }
 
-fn path(folder: &Path, task: &str) -> Result<PathBuf> {
-    Ok(folder.join("runs").join(format!("{}.json", id(task)?)))
+fn path(folder: &Path, conversation: &str) -> Result<PathBuf> {
+    Ok(folder
+        .join("runs")
+        .join(format!("{}.json", id(conversation)?)))
 }
 
 fn read(file: &Path) -> Result<Record> {
@@ -37,16 +39,6 @@ fn read(file: &Path) -> Result<Record> {
     }
 }
 
-pub(crate) fn ensure_idle(folder: &Path, task: &str) -> Result<()> {
-    if read(&path(folder, task)?)?
-        .pid
-        .is_some_and(BackgroundChild::possibly_running)
-    {
-        return Err(UNKNOWN.into());
-    }
-    Ok(())
-}
-
 pub(crate) struct Run {
     file: PathBuf,
     record: Record,
@@ -58,14 +50,14 @@ fn valid_turn(value: &str) -> bool {
 }
 
 impl Run {
-    pub fn begin(folder: &Path, task: &str, key: &str) -> Result<Self> {
-        let mut run = Self::acquire(folder, task)?;
+    pub fn begin(folder: &Path, conversation: &str, key: &str) -> Result<Self> {
+        let mut run = Self::acquire(folder, conversation)?;
         run.record.run = id(key)?.to_owned();
         Ok(run)
     }
 
-    pub fn acquire(folder: &Path, task: &str) -> Result<Self> {
-        let file = path(folder, task)?;
+    pub fn acquire(folder: &Path, conversation: &str) -> Result<Self> {
+        let file = path(folder, conversation)?;
         fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
         let lock = fs::File::options()
             .create(true)
@@ -181,7 +173,7 @@ impl Run {
     pub fn forget(self) {
         if let Err(error) = fs::remove_file(self.file) {
             if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("uBench: could not remove task session metadata: {error}");
+                eprintln!("uBench: could not remove conversation metadata: {error}");
             }
         }
     }
@@ -197,13 +189,11 @@ pub(super) fn lock_removed(
 ) -> Result<Vec<Run>> {
     let keys = |data: &str| -> Result<std::collections::HashSet<String>> {
         let book: serde_json::Value = serde_json::from_str(data).map_err(|_| UNKNOWN)?;
-        Ok(book
-            .get("tasks")
-            .unwrap_or(&book["threads"])
+        Ok(book["threads"]
             .as_array()
             .ok_or(UNKNOWN)?
             .iter()
-            .filter_map(|task| task["id"].as_str())
+            .filter_map(|conversation| conversation["id"].as_str())
             .filter(|key| id(key).is_ok())
             .map(str::to_owned)
             .collect())
@@ -211,7 +201,7 @@ pub(super) fn lock_removed(
     let mut records = Vec::new();
     for key in keys(previous)?.difference(&keys(next)?) {
         jobs.forget_thread(key);
-        if jobs.lookup(key, None)?.is_some() {
+        if jobs.running_thread(key)? {
             return Err(UNKNOWN.into());
         }
         if path(folder, key)?.try_exists().map_err(|_| UNKNOWN)? {
@@ -219,44 +209,6 @@ pub(super) fn lock_removed(
         }
     }
     Ok(records)
-}
-
-#[derive(Serialize)]
-pub(crate) struct Probe {
-    state: &'static str,
-    run: Option<String>,
-    resumable: bool,
-    development: Option<String>,
-}
-
-#[tauri::command]
-pub(crate) async fn workbench_task_probe(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Jobs>,
-    task: String,
-    run: Option<String>,
-) -> Result<Probe> {
-    let jobs = state.inner().clone();
-    background(move || {
-        let record = read(&path(&storage(&app)?, &task)?)?;
-        let resumable = record.thread.as_deref().is_some_and(|key| id(key).is_ok());
-        if let Some((key, state)) = jobs.lookup(&task, run.as_deref())? {
-            return Ok(Probe {
-                state,
-                run: Some(key),
-                resumable,
-                development: record.development,
-            });
-        }
-        let unknown = record.pid.is_some_and(BackgroundChild::possibly_running);
-        Ok(Probe {
-            state: if unknown { "unknown" } else { "idle" },
-            run: (!record.run.is_empty()).then_some(record.run),
-            resumable,
-            development: record.development,
-        })
-    })
-    .await
 }
 
 #[cfg(test)]
@@ -270,42 +222,41 @@ mod tests {
     fn a_restarted_app_never_adopts_or_kills_a_live_recorded_pid() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path();
-        let task = unique();
-        let mut first = Run::begin(folder, &task, &unique()).unwrap();
-        assert!(Run::begin(folder, &task, &unique()).is_err());
+        let conversation = unique();
+        let mut first = Run::begin(folder, &conversation, &unique()).unwrap();
+        assert!(Run::begin(folder, &conversation, &unique()).is_err());
         first.started(std::process::id()).unwrap();
         assert!(first.finished().is_err());
         drop(first);
-        assert!(ensure_idle(folder, &task).is_err());
-        assert!(Run::begin(folder, &task, &unique()).is_err());
+        assert!(Run::begin(folder, &conversation, &unique()).is_err());
     }
 
     #[test]
     fn removing_a_record_forgets_only_its_session_after_the_write_succeeds() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path();
-        let task = unique();
+        let conversation = unique();
         let other = unique();
         let jobs = Jobs::default();
-        let old = serde_json::json!({"tasks":[{"id":task},{"id":other}]}).to_string();
-        let next = serde_json::json!({"tasks":[{"id":other}]}).to_string();
-        for key in [&task, &other] {
+        let old = serde_json::json!({"threads":[{"id":conversation},{"id":other}]}).to_string();
+        let next = serde_json::json!({"threads":[{"id":other}]}).to_string();
+        for key in [&conversation, &other] {
             Run::begin(folder, key, &unique())
                 .unwrap()
                 .finished()
                 .unwrap();
         }
-        let job = jobs.reserve(&unique(), Some(&task)).unwrap();
+        let job = jobs.reserve(&unique(), Some(&conversation)).unwrap();
         assert!(lock_removed(folder, &jobs, &old, &next).is_err());
         drop(job);
         let pending = lock_removed(folder, &jobs, &old, &next).unwrap();
-        assert!(Run::begin(folder, &task, &unique()).is_err());
+        assert!(Run::begin(folder, &conversation, &unique()).is_err());
         drop(pending);
-        assert!(path(folder, &task).unwrap().exists());
+        assert!(path(folder, &conversation).unwrap().exists());
         for record in lock_removed(folder, &jobs, &old, &next).unwrap() {
             record.forget();
         }
-        assert!(!path(folder, &task).unwrap().exists());
+        assert!(!path(folder, &conversation).unwrap().exists());
         assert!(path(folder, &other).unwrap().exists());
     }
 
@@ -313,21 +264,21 @@ mod tests {
     fn recovery_binds_only_an_acknowledged_turn_to_its_run_and_checkout() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
-        let (task, key, thread) = (unique(), unique(), unique());
-        let mut record = Run::begin(&root, &task, &key).unwrap();
+        let (conversation, key, thread) = (unique(), unique(), unique());
+        let mut record = Run::begin(&root, &conversation, &key).unwrap();
         record.developer(&root, None).unwrap();
         record.remember(&thread).unwrap();
         assert!(record.original(&key, &root).is_none());
         assert!(record.confirm(&unique(), "t").is_err());
         record.confirm(&thread, "t").unwrap();
         drop(record);
-        let record = Run::acquire(&root, &task).unwrap();
+        let record = Run::acquire(&root, &conversation).unwrap();
         assert_eq!(record.original(&key, &root), Some((thread.as_str(), "t")));
         assert!(record.original(&unique(), &root).is_none());
         assert!(record.original(&key, &root.join("runs")).is_none());
         drop(record);
         let next = unique();
-        let mut record = Run::begin(&root, &task, &next).unwrap();
+        let mut record = Run::begin(&root, &conversation, &next).unwrap();
         record.developer(&root, Some(&key)).unwrap();
         assert!(record.original(&next, &root).is_none());
     }
@@ -336,10 +287,10 @@ mod tests {
     fn resume_requires_a_recorded_thread_and_the_same_canonical_checkout() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path();
-        let task = unique();
+        let conversation = unique();
         let thread = unique();
         let first_id = unique();
-        let mut first = Run::begin(folder, &task, &first_id).unwrap();
+        let mut first = Run::begin(folder, &conversation, &first_id).unwrap();
         assert!(first.developer(folder, Some(&first_id)).is_err());
         first.developer(folder, None).unwrap();
         first.remember("--last").unwrap();
@@ -347,7 +298,7 @@ mod tests {
         first.remember(&thread).unwrap();
         first.finished().unwrap();
         drop(first);
-        let mut next = Run::begin(folder, &task, &unique()).unwrap();
+        let mut next = Run::begin(folder, &conversation, &unique()).unwrap();
         assert!(next
             .developer(&folder.join("runs"), Some(&first_id))
             .is_err());

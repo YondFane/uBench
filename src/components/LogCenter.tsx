@@ -322,22 +322,6 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
         .filter((line) => inScope(line.source.root))
         .slice(-400)
         .map(toSample),
-    incident: report,
-    fetchLogs: async () => {
-      const own = sources.filter((s) => inScope(s.root)).slice(0, 16);
-      const buffer = new LogBuffer(),
-        cursors = buffer.cursors(own);
-      if (!cursors.length) return [];
-      const batch = await invoke<LogBatch[]>("service_logs", { cursors });
-      await buffer.receive(own, batch);
-      const error = batch.find((b) => b.error)?.error;
-      if (error) throw Error(logError(error));
-      return buffer.snapshot().slice(-500).map(toSample);
-    },
-    detail: () => ({
-      lines: lines.filter((line) => inScope(line.source.root)).length,
-      sources: sources.filter((s) => inScope(s.root)).map((s) => s.title),
-    }),
     trace: (trace) => {
       change({ ...blankFilter, trace });
       setStars(false);

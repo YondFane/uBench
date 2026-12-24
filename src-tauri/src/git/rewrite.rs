@@ -570,28 +570,6 @@ pub struct PickResult {
     pending: bool,
 }
 
-pub(super) fn guard_task_paths(directory: &str, from: &str, to: &str) -> Result<(), String> {
-    ensure_idle(directory)?;
-    let paths = paths(run(
-        directory,
-        &[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            from,
-            to,
-            "--",
-        ],
-    )?)?;
-    if unchecked_paths(directory, &paths)? || collides_with_local(directory, &paths)? {
-        return Err("任务变更与未跟踪、忽略或跳过检查的路径重叠，请先核对本地文件。".into());
-    }
-    Ok(())
-}
-
 fn pick_preview(directory: &str, target: ResetTarget) -> Result<PickPreview, String> {
     let checkout = root(directory)?;
     if Path::new(directory)

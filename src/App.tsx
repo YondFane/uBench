@@ -494,6 +494,7 @@ export function App() {
   const [repositoryRevisions, setRepositoryRevisions] = useState(new Map<string, number>());
   const [gitBusy, setGitBusy] = useState(false);
   const gitCommitDrafts = useRef(new Map<string, GitCommitDraft>());
+  const threadCommitDrafts = useRef(new Map<string, GitCommitDraft>());
   const lastInspector = useRef<"files" | "git" | "github" | "directory">("files");
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
@@ -2618,8 +2619,8 @@ export function App() {
     setGitDockOpen(false);
   }
   function openGitComparison(request: GitComparison) {
-    // A commit diff reads an immutable object even while a task updates the checkout.
-    // 任务更新工作目录时，提交差异仍只读取不可变的 Git 对象。
+    // A commit diff reads an immutable object even during a working tree update.
+    // 更新工作目录时，提交差异仍只读取不可变的 Git 对象。
     if (request.mode !== "commit" && (editor.transitioning || editor.pending || gitBusy)) return;
     setGitPreview(false);
     if (request.mode === "compare") setRunDockExpanded(false);
@@ -2639,8 +2640,11 @@ export function App() {
     setGitDiffSource(null);
   }
   function refreshGitRepository() {
+    refreshRepository(fileDirectory);
+  }
+  function refreshRepository(directory: string) {
     setRepositoryRevisions((previous) =>
-      new Map(previous).set(fileDirectory, (previous.get(fileDirectory) ?? 0) + 1),
+      new Map(previous).set(directory, (previous.get(directory) ?? 0) + 1),
     );
   }
   function reportGitBranchError(reason: string) {
@@ -3017,8 +3021,8 @@ export function App() {
     if (activeDatabase || sidebarView === "database") return "database";
     if (activeRedis || sidebarView === "redis") return "redis";
     if (activeSsh || sidebarView === "ssh") return "ssh";
-    // A side panel and a terminal can stay visible together. Use the active pane for paging and handoff.
-    // 侧栏和终端可同时显示。翻页与派任务应跟随当前操作的区域。
+    // A side panel and a terminal can stay visible together. Navigate from the active pane.
+    // 侧栏和终端可同时显示。翻页应跟随当前操作的区域。
     if (panePage === "branches" && gitDockVisible) return "branches";
     if (panePage === "run" && activeRunTab) return "run";
     if (panePage === "git" && (gitOpen || gitDiffActive)) return "git";
@@ -3193,6 +3197,16 @@ export function App() {
     }
     return null;
   }
+  function selectBenchDirectory(directory: string) {
+    if (directory === benchDirectory) return true;
+    const project = currentWorkspace.current?.projects.find((p) => p.id === benchProject?.id);
+    const tree = project?.worktrees?.find((w) => !w.missing && w.path === directory);
+    if (!project || (directory !== project.directory && !tree))
+      throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
+    if (!update((previous) => selectProject(previous, project.id, tree?.id))) return false;
+    clearConnectionSelection();
+    return true;
+  }
   const host: Host = {
     openRelated: (target) => {
       const scope = workspace?.selectedWorkspace ?? "local";
@@ -3205,8 +3219,15 @@ export function App() {
       }
     },
     sessionNotices,
-    reviewMessage: settings.agentReminders.review,
     gitRevision: repositoryRevision,
+    threadGit: {
+      light: isLightInterfaceTheme(settings.interfaceTheme, light),
+      dirtyFiles: editor.documents.filter((file) => !file.external && isDirty(file)),
+      commitDrafts: threadCommitDrafts.current,
+      onBusyChange: setGitBusy,
+      beforeMutation: beforeGitBranchMutation,
+      changed: refreshRepository,
+    },
     focusSession: (id) => {
       setSessionNotices((old) => old.filter((n) => n.session !== id));
       if (
@@ -3285,64 +3306,13 @@ export function App() {
       void leaveDocuments()
         .then((ok) => {
           if (!ok) return;
-          if (directory !== benchDirectory) {
-            const project = currentWorkspace.current?.projects.find(
-              (p) => p.id === benchProject?.id,
-            );
-            const tree = project?.worktrees?.find((w) => !w.missing && w.path === directory);
-            if (!project || (directory !== project.directory && !tree))
-              throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
-            if (!update((previous) => selectProject(previous, project.id, tree?.id))) return;
-            clearConnectionSelection();
-          }
+          if (!selectBenchDirectory(directory)) return;
           selectSidebarView("projects");
           setPanePage("files");
           setGitDiffSource(null);
           return editor.open(directory, path, line);
         })
         .catch((reason) => setError(localizeMessage(reason)));
-    },
-    changed: () => {
-      refreshGitRepository();
-      if (benchDirectory)
-        void onGitWorktreeCreated(benchDirectory).catch((reason) =>
-          setError(localizeMessage(reason)),
-        );
-    },
-    goToTree: async (path) => {
-      if (!benchProject) return;
-      await onGitWorktreeCreated(benchProject.directory);
-      const tree = currentWorkspace.current?.projects
-        .find((p) => p.id === benchProject.id)
-        ?.worktrees?.find((w) => w.path === path);
-      if (!tree) throw Error(tx("任务工作目录已失效，无法执行此操作。"));
-      setAiActive(false);
-      leaveTools();
-      if (!(await leaveDocuments())) return;
-      selectSidebarProject(benchProject.id, tree.id);
-      setGitOpen(true);
-      setDirectoryOpen(false);
-      setFilesOpen(false);
-      setGithubOpen(false);
-    },
-    protect: (action) => {
-      const run = async () => {
-        const after = await action();
-        await editor.invalidateCleanFiles(
-          (file) => !file.external && file.directory === benchDirectory,
-        );
-        refreshGitRepository();
-        if (after) requestAnimationFrame(() => after());
-      };
-      if (
-        editor
-          .flushEdits()
-          .documents.some(
-            (file) => !file.external && file.directory === benchDirectory && isDirty(file),
-          )
-      )
-        setAiActive(false);
-      void editor.guardMutation(run);
     },
     customKey: (event) => !!shortcutCommand(settings, event, macos),
     attachment: benchAttachment,

@@ -6,7 +6,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 const LIMIT: usize = 2 * 1024 * 1024;
 
-pub(crate) mod automation;
 pub(crate) mod blame;
 pub(crate) mod commit;
 pub(crate) mod conflict;
@@ -175,6 +174,7 @@ pub struct Snapshot {
     head: Option<String>,
     references: Vec<String>,
     stats: Option<review::WorkingStats>,
+    hidden_ignored: usize,
     changes: Vec<Change>,
     truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,13 +217,26 @@ fn snapshot_in(directory: &str, selected_only: bool) -> Result<Snapshot, String>
     snapshot_page(directory, selected_only, 0)
 }
 fn snapshot_page(directory: &str, selected_only: bool, page: usize) -> Result<Snapshot, String> {
+    read_snapshot(directory, selected_only, page, false)
+}
+fn read_snapshot(
+    directory: &str,
+    selected_only: bool,
+    page: usize,
+    filter_ignored: bool,
+) -> Result<Snapshot, String> {
     let root = root(directory)?;
     let branch = text(run(&root, &["branch", "--show-current"])?);
-    let result = working_changes(
-        if selected_only { directory } else { &root },
-        selected_only,
-        StatusScope::Page(page),
-    )?;
+    let head = revision(&root, "HEAD").ok();
+    let result = if selected_only && filter_ignored {
+        status::changes_page(directory, page, head.as_deref())?
+    } else {
+        working_changes(
+            if selected_only { directory } else { &root },
+            selected_only,
+            StatusScope::Page(page),
+        )?
+    };
     let references = text(run(
         &root,
         &[
@@ -243,7 +256,8 @@ fn snapshot_page(directory: &str, selected_only: bool, page: usize) -> Result<Sn
         } else {
             merge_in_progress(&root)?
         },
-        head: revision(&root, "HEAD").ok(),
+        head,
+        hidden_ignored: result.hidden,
         root,
         branch: if branch.is_empty() {
             "Detached HEAD".into()
@@ -1087,12 +1101,14 @@ pub async fn git_snapshot(
     directory: String,
     selected_only: Option<bool>,
     page: Option<usize>,
+    filter_ignored: Option<bool>,
 ) -> Result<Snapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut snapshot = snapshot_page(
+        let mut snapshot = read_snapshot(
             &directory,
             selected_only.unwrap_or_default(),
             page.unwrap_or_default(),
+            filter_ignored.unwrap_or_default(),
         )?;
         if selected_only == Some(true) && !snapshot.truncated && !snapshot.changes.is_empty() {
             snapshot.stats = Some(review::working_stats(&directory, &snapshot.changes));
@@ -2748,6 +2764,74 @@ mod tests {
         fixture_commit(directory);
         run(directory, &["branch", "feature/中文"]).unwrap();
         temp
+    }
+
+    #[test]
+    fn changes_respect_project_ignores_before_paging_and_keep_raw_status() {
+        let temp = branch_fixture();
+        let root = temp.path();
+        let repo = root.to_str().unwrap();
+        let sub = root.join("sub");
+        let target = sub.join("target/classes");
+        std::fs::create_dir_all(&target).unwrap();
+        for i in 0..=status::PAGE_SIZE {
+            std::fs::write(target.join(format!("{i}.class")), "data").unwrap();
+        }
+        for name in [
+            "changed.log",
+            "keep.log",
+            "已删除 文件.log",
+            "global.txt",
+            "visible.txt",
+        ] {
+            std::fs::write(sub.join(name), name).unwrap();
+        }
+        run(repo, &["add", "sub"]).unwrap();
+        fixture_commit(repo);
+        std::fs::remove_dir_all(sub.join("target")).unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(root.join(".git/info/exclude"), "global.txt\n").unwrap();
+        std::fs::write(sub.join(".gitignore"), "*.log\n!keep.log\n").unwrap();
+        for name in ["changed.log", "keep.log", "global.txt", "ignored.log"] {
+            std::fs::write(sub.join(name), "new").unwrap();
+        }
+        run(repo, &["rm", "sub/已删除 文件.log"]).unwrap();
+        run(repo, &["mv", "sub/visible.txt", "sub/renamed.log"]).unwrap();
+        let dir = sub.to_str().unwrap();
+        let view = read_snapshot(dir, true, 1, true).unwrap();
+        assert_eq!(view.hidden_ignored, status::PAGE_SIZE + 3);
+        assert!(view.page.is_none());
+        assert_eq!(view.changes.len(), 4, "{:?}", view.changes);
+        for name in [".gitignore", "keep.log", "global.txt", "renamed.log"] {
+            assert!(view.changes.iter().any(|c| c.path == format!("sub/{name}")));
+        }
+        let full = snapshot_page(dir, true, 0).unwrap();
+        assert_eq!(full.page.unwrap().total, view.hidden_ignored + 4);
+        assert!(snapshot(repo).unwrap().truncated);
+        assert_eq!(
+            text(
+                run(
+                    repo,
+                    &["diff", "--cached", "--name-only", "--", "sub/target"]
+                )
+                .unwrap()
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn changes_respect_ignores_without_head() {
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().to_str().unwrap();
+        run(repo, &["init"]).unwrap();
+        std::fs::write(temp.path().join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(temp.path().join("a.log"), "tracked").unwrap();
+        run(repo, &["add", "-f", "a.log"]).unwrap();
+        let view = read_snapshot(repo, true, 0, true).unwrap();
+        assert_eq!(view.hidden_ignored, 1);
+        assert_eq!(view.changes.len(), 1);
+        assert_eq!(view.changes[0].path, ".gitignore");
     }
 
     #[test]

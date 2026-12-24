@@ -23,8 +23,8 @@ impl Events {
             ..Self::default()
         }
     }
-    // Only conversations request public details. Keep task events status-only.
-    // 仅项目会话请求公开详情，任务事件仍只提供状态。
+    // Only conversations request public details. Other requests only report status.
+    // 仅项目会话请求公开详情，其他请求只提供状态。
     pub fn push(&mut self, text: &str, elapsed: u64, report: &mut impl FnMut(Frame)) {
         for part in text.split_inclusive('\n') {
             if self.line.len() + part.len() > LINE_LIMIT {

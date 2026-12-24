@@ -43,7 +43,7 @@ export type CommandId = (typeof commands)[number][0];
 export type FontSizeSetting = "fontSize" | "fileFontSize" | "gitDiffFontSize" | "noteFontSize";
 export type ProjectSearchScope = "quick" | "standard" | "deep";
 export const defaultMonospaceFont = '"Cascadia Code", "SFMono-Regular", Consolas, monospace';
-export type ReminderType = "done" | "waiting" | "review";
+export type ReminderType = "done" | "waiting";
 export type ReminderMessages = Record<ReminderType, string>;
 export interface Settings {
   automaticUpdates: boolean;
@@ -137,7 +137,7 @@ export const defaults: Settings = {
   defaultAgent: "codex",
   enabledAgents: [],
   terminalAgents: [],
-  agentReminders: { done: "", waiting: "", review: "" },
+  agentReminders: { done: "", waiting: "" },
   projectOrder: "manual",
   projectSearchScope: "standard",
   showSessionTabs: true,
@@ -274,6 +274,8 @@ export function markdownShortcutCommand(
 export function readSettings(raw: string | null): Settings {
   if (raw === null) return { ...defaults, shortcuts: {}, markdownShortcuts: {} };
   const parsed = JSON.parse(raw);
+  if (parsed?.agentReminders && typeof parsed.agentReminders === "object")
+    delete parsed.agentReminders.review;
   const v = parsed?.version === 1 && {
     ...parsed,
     markdownShortcuts: parsed.markdownShortcuts === undefined ? {} : parsed.markdownShortcuts,
@@ -379,8 +381,8 @@ export function readSettings(raw: string | null): Settings {
     ) ||
     new Set(v.terminalAgents).size !== v.terminalAgents.length ||
     !v.agentReminders ||
-    Object.keys(v.agentReminders).length !== 3 ||
-    !["done", "waiting", "review"].every((kind) => {
+    Object.keys(v.agentReminders).length !== 2 ||
+    !["done", "waiting"].every((kind) => {
       const text = v.agentReminders[kind];
       return typeof text === "string" && text.length <= 120 && !/[\u0000-\u001f\u007f]/.test(text);
     }) ||

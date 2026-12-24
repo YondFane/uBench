@@ -17,7 +17,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitFileViewButtons, GitExtensionGroups, GitChangeRows } from "./GitFileViews";
-import { useResource, Assist, useOptionalDesk } from "./workbench/Bridge";
+import { useResource } from "./workbench/Bridge";
 import { sensitivePath } from "../lib/workbench/context";
 import { fileLanguage } from "../lib/file-code";
 import { GitImageDiff } from "./GitImageDiff";
@@ -118,6 +118,8 @@ function GitPanelContent({
   expanded,
   diffTarget,
   diffVisible = true,
+  active = true,
+  restrictFiles = false,
   onDiffPathChange,
   onCloseComparison,
   onOpenFile,
@@ -145,6 +147,8 @@ function GitPanelContent({
   expanded: boolean;
   diffTarget?: HTMLElement | null;
   diffVisible?: boolean;
+  active?: boolean;
+  restrictFiles?: boolean;
   onDiffPathChange?: (path: string | null) => void;
   onCloseComparison?: () => void;
   onOpenFile?: (path: string, line?: number) => void;
@@ -174,7 +178,29 @@ function GitPanelContent({
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
+  const [showIgnored, setShowIgnored] = useState(false);
   const page = snapshot?.page;
+  const reading = useRef<Promise<Snapshot> | null>(null);
+  const restricted = useCallback(
+    (root: string, file: Change) => {
+      if (!restrictFiles) return false;
+      const blocked = (path: string) => {
+        const relative = gitFilePath(directory, root, path);
+        return !relative || sensitivePath(relative);
+      };
+      return blocked(file.path) || !!(file.original && blocked(file.original));
+    },
+    [directory, restrictFiles],
+  );
+  const blockedPaths = useMemo(
+    () =>
+      new Set(
+        snapshot?.changes
+          .filter((file) => restricted(snapshot.root, file))
+          .map((file) => file.path),
+      ),
+    [snapshot, restricted],
+  );
   const pageIndex = useRef(0);
   const [paging, setPaging] = useState(false);
   const disabled = panelDisabled || paging;
@@ -310,13 +336,18 @@ function GitPanelContent({
       ["working", unstaged],
     ] as const) {
       for (const change of changes) {
-        if (!files.has(change.path) && canSelectGitChange(change, version))
+        if (
+          !blockedPaths.has(change.path) &&
+          !files.has(change.path) &&
+          canSelectGitChange(change, version)
+        )
           files.set(change.path, { change, version });
       }
     }
     return files;
-  }, [stagedChanges, unstaged]);
+  }, [stagedChanges, unstaged, blockedPaths]);
   const allFilesSelected = selectableFiles.size > 0 && draft.choices.size === selectableFiles.size;
+  const selectionLabel = allFilesSelected ? tx("取消全选") : page ? tx("全选本页") : tx("全选");
   const stagedLayout = useMemo(
     () => changeLayout(stagedChanges, changesView),
     [stagedChanges, changesView],
@@ -340,7 +371,6 @@ function GitPanelContent({
   const stagedPath = useRef<{ path: string; key: string } | null>(null);
   const [showFullFile, setShowFullFile] = useState(true);
   const patch = diff?.text ?? "";
-  const desk = useOptionalDesk();
   const changeInfo = () => ({
     page: "git" as const,
     title:
@@ -356,10 +386,6 @@ function GitPanelContent({
   useResource("comparison", !!comparison && diffVisible && !!selection, { attachment: changeInfo });
   useResource("git", !!changesOnly, {
     attachment: changeInfo,
-    detail: () => ({
-      branch: snapshot?.branch,
-      files: snapshot?.changes.map((change) => change.path),
-    }),
   });
   const diffLines = useMemo(() => parseGitDiff(patch), [patch]);
   const sourceLines = useMemo(() => diffSourceLines(diffLines), [diffLines]);
@@ -585,7 +611,7 @@ function GitPanelContent({
   useEffect(() => {
     closeMenu();
     setConfirmation(null);
-  }, [tab, directory, base, commitReference, workingComparisonReference]);
+  }, [tab, directory, base, commitReference, workingComparisonReference, active]);
   useEffect(() => {
     if (!confirmation) return;
     const current = dialog.current;
@@ -685,7 +711,7 @@ function GitPanelContent({
     selectedChange.current = tab === "changes" && selection !== null;
   }, [tab, selection]);
   useEffect(() => {
-    if (comparison) return;
+    if (comparison || !active) return;
     let disposed = false,
       busy = false;
     let switching = paging;
@@ -694,11 +720,16 @@ function GitPanelContent({
       if (disposed || busy || changing.current || branchBusy || document.hidden) return;
       busy = true;
       try {
-        const next = await invoke<Snapshot>("git_snapshot", {
+        // A tab switch or refresh may supersede a read while Git is still running.
+        // 切换页签或刷新时，上一次 Git 读取可能尚未结束。
+        if (reading.current) await reading.current.catch(() => null);
+        if (disposed || changing.current || document.hidden) return;
+        reading.current = invoke<Snapshot>("git_snapshot", {
           directory,
-          ...(changesOnly ? { selectedOnly: true } : {}),
+          ...(changesOnly ? { selectedOnly: true, filterIgnored: !showIgnored } : {}),
           ...(pageIndex.current ? { page: pageIndex.current } : {}),
         });
+        const next = await reading.current;
         if (!disposed) {
           pageIndex.current = next.page?.index ?? 0;
           if (switching) {
@@ -708,13 +739,25 @@ function GitPanelContent({
           }
           setSnapshot((previous) => (sameGitSnapshot(previous ?? null, next) ? previous : next));
           if (changesOnly && !changing.current) {
+            const allowed = restrictFiles
+              ? next.changes.filter((file) => !restricted(next.root, file))
+              : next.changes;
+            setMenu((current) =>
+              current && allowed.some((file) => file.path === current.change.path) ? current : null,
+            );
+            setConfirmation((current) => {
+              if (!current) return null;
+              const paths = new Set(allowed.map((file) => file.path));
+              const files = current.batch ? current.changes : [current.change];
+              return files.every((file) => paths.has(file.path)) ? current : null;
+            });
             const key = JSON.stringify([directory, next.branch]);
             const saved = drafts.get(key);
             if (saved) {
               const choices =
                 switching && saved.choices.size
                   ? new Map<string, GitCommitChoice>()
-                  : reconcileGitChoices(saved.choices, next.changes);
+                  : reconcileGitChoices(saved.choices, allowed);
               if (choices !== saved.choices)
                 setDraft(key, {
                   ...saved,
@@ -728,7 +771,7 @@ function GitPanelContent({
               const staged = next.changes.find(
                 (c) => c.path === queued.path && c.index !== " " && c.index !== "?",
               );
-              if (staged && key === queued.key) {
+              if (staged && key === queued.key && !restricted(next.root, staged)) {
                 const current = drafts.get(key) ?? emptyGitCommitDraft;
                 const choices = new Map(current.choices);
                 choices.set(staged.path, { change: staged, version: "staged" });
@@ -765,6 +808,7 @@ function GitPanelContent({
           }
         }
       } finally {
+        if (!disposed) reading.current = null;
         busy = false;
         if (switching && !disposed) {
           switching = false;
@@ -789,7 +833,19 @@ function GitPanelContent({
       window.removeEventListener("focus", visible);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [directory, revision, tab, refreshRevision, branchBusy, comparison, changesOnly]);
+  }, [
+    directory,
+    revision,
+    tab,
+    refreshRevision,
+    branchBusy,
+    comparison,
+    changesOnly,
+    active,
+    showIgnored,
+    restricted,
+    restrictFiles,
+  ]);
   useEffect(() => {
     setSelection(requestedFile ? { path: requestedFile.path, mode: "commit" } : null);
     setDiff(null);
@@ -896,10 +952,11 @@ function GitPanelContent({
     const current = ++request.current;
     setSourceError("");
     if (!selection) setDiff(null);
-    if (!selection) return;
+    if (!selection || !active) return;
     if (
       tab === "changes" &&
-      !hasCurrentWorkingDiff(scopedChanges, selection.path, selection.mode)
+      (blockedPaths.has(selection.path) ||
+        !hasCurrentWorkingDiff(scopedChanges, selection.path, selection.mode))
     ) {
       setSelection(null);
       setDiff(null);
@@ -962,6 +1019,8 @@ function GitPanelContent({
     workingComparisonReference,
     selectionFiles,
     showFullFile,
+    active,
+    blockedPaths,
   ]);
   const navigableFiles =
     tab === "changes"
@@ -974,7 +1033,7 @@ function GitPanelContent({
             path: change.path,
             mode: "working",
           })),
-        ]
+        ].filter((file) => !blockedPaths.has(file.path))
       : [...orderedCommitFiles, ...extraLayout.ordered].map((change) => ({
           path: change.path,
           mode:
@@ -1159,13 +1218,14 @@ function GitPanelContent({
     }
   }
   function fileRow(change: Change, mode: string, depth?: number) {
+    const blocked = blockedPaths.has(change.path);
     const contextMenu =
-      tab === "changes" || comparison
+      !blocked && (tab === "changes" || comparison)
         ? gitFileMenuTrigger((anchor) => openMenu(change, anchor))
         : undefined;
     const status = changeStatus(change, mode);
     const version = changesOnly && tab === "changes" ? gitCommitVersion(mode) : null;
-    const selectable = version !== null && canSelectGitChange(change, version);
+    const selectable = !blocked && version !== null && canSelectGitChange(change, version);
     const label =
       version === "staged"
         ? tx("勾选暂存版本 · {p0}", { p0: change.path })
@@ -1188,9 +1248,15 @@ function GitPanelContent({
         data-git-status={tab === "changes" ? status.state : undefined}
         style={depth && !version ? { paddingLeft: 8 + (depth - 1) * 16 } : undefined}
         className={`git-file${selection?.path === change.path && selection.mode === mode ? " selected" : ""}`}
-        title={change.original ? `${change.original} → ${change.path}` : change.path}
+        title={
+          blocked
+            ? tx("文件不在可预览范围内。")
+            : change.original
+              ? `${change.original} → ${change.path}`
+              : change.path
+        }
         aria-haspopup={contextMenu?.["aria-haspopup"]}
-        disabled={mutating || branchBusy || committing}
+        disabled={blocked || mutating || branchBusy || committing}
         onMouseDown={(event) => {
           if ((tab === "changes" || tab === "history") && event.button === 1)
             event.preventDefault();
@@ -1198,7 +1264,8 @@ function GitPanelContent({
         onAuxClick={(event) => {
           if ((tab !== "changes" && tab !== "history") || event.button !== 1) return;
           event.preventDefault();
-          if (disabled || changing.current || branchBusy || confirmation || !menuRoot) return;
+          if (blocked || disabled || changing.current || branchBusy || confirmation || !menuRoot)
+            return;
           const path = gitFilePath(directory, menuRoot, change.path);
           if (path === null || !onOpenFile) return;
           closeMenu();
@@ -1491,21 +1558,6 @@ function GitPanelContent({
           </div>
         )}
         <div className="git-diff-actions">
-          {comparison && desk && (
-            <Assist
-              title={tx("审查当前文件")}
-              disabled={
-                !patch ||
-                sensitivePath(selection.path) ||
-                (!!originalPath && sensitivePath(originalPath))
-              }
-              request={() => ({
-                title: tx("AI 审查"),
-                instruction: tx("解释当前文件的代码变化，定位潜在问题并提出验收建议。"),
-                source: changeInfo(),
-              })}
-            />
-          )}
           {stageAvailable && (
             <button
               aria-pressed={!!picks}
@@ -1825,7 +1877,7 @@ function GitPanelContent({
       onKeyDownCapture={diffShortcut}
     >
       {resizeHandle}
-      <header className="inspector-header">
+      <header className="inspector-header" data-changes={changesOnly || undefined}>
         {headerActions}
         {changesOnly && (
           <button
@@ -1840,14 +1892,20 @@ function GitPanelContent({
           </button>
         )}
         {(changesOnly || comparison) && showFileView && (
-          <GitFileViewButtons view={changesView} onChange={switchChangesView} />
+          <GitFileViewButtons
+            compact={changesOnly}
+            view={changesView}
+            onChange={switchChangesView}
+          />
         )}
         {changesOnly && (
           <div className="git-batch-actions">
             <button
               type="button"
               className="git-changes-select-all"
-              title={page ? tx("仅选择本页文件") : undefined}
+              aria-label={selectionLabel}
+              aria-pressed={allFilesSelected}
+              title={page && !allFilesSelected ? tx("仅选择本页文件") : selectionLabel}
               disabled={
                 !selectableFiles.size ||
                 disabled ||
@@ -1870,11 +1928,13 @@ function GitPanelContent({
                 editDraft({ choices, error: undefined, result: undefined });
               }}
             >
-              {allFilesSelected ? tx("取消全选") : page ? tx("全选本页") : tx("全选")}
+              <ToolbarIcon name="selectAll" />
             </button>
             <button
               type="button"
               className="git-changes-rollback"
+              title={tx("批量回滚")}
+              aria-label={tx("批量回滚")}
               disabled={batchRollbackDisabled}
               onClick={(event) => {
                 if (!snapshot || changing.current || confirmation) return;
@@ -1887,7 +1947,7 @@ function GitPanelContent({
                 });
               }}
             >
-              {tx("批量回滚")}
+              <ToolbarIcon name="undo" />
             </button>
           </div>
         )}
@@ -1956,27 +2016,6 @@ function GitPanelContent({
               )}
             </div>
           )}
-          {changesOnly && desk && !!snapshot?.changes.length && (
-            <div className="wb-git-actions">
-              <Assist
-                title={tx("解释差异")}
-                disabled={
-                  !patch ||
-                  !selection ||
-                  sensitivePath(selection.path) ||
-                  (!!originalPath && sensitivePath(originalPath))
-                }
-                request={() => ({
-                  title: tx("解释差异"),
-                  instruction: tx("解释当前文件的代码变化，定位潜在问题并提出验收建议。"),
-                  source: changeInfo(),
-                })}
-              />
-              <button type="button" className="wb-assist" onClick={() => desk.go("review", null)}>
-                {tx("AI 审查")}
-              </button>
-            </div>
-          )}
           {!comparison && (
             <GitConflictLauncher
               visible={!!snapshot?.merge_in_progress || conflicts > 0}
@@ -2008,6 +2047,23 @@ function GitPanelContent({
             <h3 className="git-history-target" title={preview.name}>
               {preview.name}
             </h3>
+          )}
+          {changesOnly && snapshot && (showIgnored || !!snapshot.hidden_ignored) && (
+            <button
+              type="button"
+              className="git-ignored-toggle"
+              disabled={disabled || committing || mutating || branchBusy}
+              onClick={() => {
+                closeMenu();
+                setPaging(true);
+                pageIndex.current = 0;
+                setShowIgnored(!showIgnored);
+              }}
+            >
+              {showIgnored
+                ? tx("隐藏 .gitignore 匹配的变更")
+                : tx("显示 .gitignore 隐藏的 {p0} 项变更", { p0: snapshot.hidden_ignored ?? 0 })}
+            </button>
           )}
           <div className="git-content">
             {tab === "changes" && page && (
@@ -2229,7 +2285,7 @@ function GitPanelContent({
                 )}
               </p>
             )}
-            {expanded && diffTarget ? createPortal(diffView, diffTarget) : diffView}
+            {active && (expanded && diffTarget ? createPortal(diffView, diffTarget) : diffView)}
           </div>
           {changesOnly && snapshot && (
             <GitCommitForm

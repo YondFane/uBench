@@ -23,9 +23,6 @@
   right: 0;
   pointer-events: auto;
 }
-.dual-workbench[data-threads] .wb-ai {
-  display: flex;
-}
 .tw {
   --wb-canvas: #1b1b1c;
   --wb-nav: #141415;
@@ -75,7 +72,7 @@
   flex-direction: column;
   gap: 14px;
 }
-.tw :where(aside, main, .tw-pop) :where(button:not(.wb-btn)) {
+.tw :where(aside, main, .tw-pop) :where(button:not(.wb-btn, .git-panel *, .git-diff *)) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -90,7 +87,7 @@
   cursor: pointer;
   text-align: start;
 }
-.tw :where(aside, main, .tw-pop) button:not(:disabled):hover,
+.tw :where(aside, main, .tw-pop) button:where(:not(.git-panel *, .git-diff *)):not(:disabled):hover,
 .tw main > header button[aria-pressed="true"] {
   background: var(--tw-hover);
   color: var(--ui-text);
@@ -107,14 +104,14 @@
 .tw :is(svg, img) {
   flex: none;
 }
-.tw aside,
+.tw > aside,
 .tw main {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
 }
-.tw aside {
+.tw > aside {
   flex: none;
   width: clamp(236px, 19vw, 264px);
   background: var(--wb-nav);
@@ -173,7 +170,7 @@
   color: var(--ui-text);
   font-weight: 500;
 }
-.tw aside .tw-new:not(:disabled):hover {
+.tw > aside .tw-new:not(:disabled):hover {
   background: var(--tw-active);
 }
 .tw-search {
@@ -885,7 +882,7 @@
   left: min(138px, max(0px, 100% - 340px));
 }
 @media (min-width: 881px) {
-  .tw[data-fold] aside {
+  .tw[data-fold] > aside {
     display: none;
   }
   .tw[data-fold] :is(.tw-mini, .tw-miniback) {
@@ -901,13 +898,13 @@
   }
 }
 @media (max-width: 880px) {
-  .tw aside {
+  .tw > aside {
     display: none;
     position: absolute;
     inset: 0 auto 0 0;
     z-index: 4;
   }
-  .tw[data-mobile] aside {
+  .tw[data-mobile] > aside {
     display: flex;
   }
   .tw .tw-mask {

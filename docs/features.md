@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # uBench feature guide
@@ -48,28 +48,25 @@ The interface supports Simplified Chinese and English.
 The first workspace opens a local terminal in the home directory. Closing the last session reveals
 the welcome page with project, chat and connection actions. A saved empty workspace stays empty.
 
-Select the **uBench** logo to open **All features** and choose from 20 development pages and eight
-AI pages. In Development, the project list shows projects, worktrees and sessions. Open SSH hosts,
+Select the **uBench** logo to open **All features** and choose from 20 development pages or the AI
+workbench. In Development, the project list shows projects, worktrees and sessions. Open SSH hosts,
 databases, Redis, notes, global settings and Agent management from the left rail or **All
 features**. Use the right rail for files, search and source control.
 
-Click the sparkle in the top bar to open project conversations. A purple dot on the sparkle
-indicates running tasks from the task center. Hover over the icon to see the count.
+Click the sparkle in the top bar to open project conversations.
 
 In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
 branches** again to close the history panel.
 
-Open **All features** to find the task center, diagnostics, change review, acceptance checks and
-releases. The bottom bar displays nonzero running and pending AI task counts. Click them to open the
-task center or notifications. Task tools keep their own records.
+Use **Recent activity** to reopen tools, return to sessions with reminders or read suggestions saved
+for this project.
 
-| Action                                     | Windows        | macOS          |
-| ------------------------------------------ | -------------- | -------------- |
-| Switch workbench                           | Alt+A          | Option+A       |
-| Search features, tasks and project files   | Ctrl+K         | Command+K      |
-| Change pages with the footer pager focused | Left and Right | Left and Right |
-| Close a dismissible dialog                 | Esc            | Esc            |
+| Action                            | Windows | macOS     |
+| --------------------------------- | ------- | --------- |
+| Switch workbench                  | Alt+A   | Option+A  |
+| Search features and project files | Ctrl+K  | Command+K |
+| Close a dismissible dialog        | Esc     | Esc       |
 
 Both workbenches share the selected project. Switching keeps development pages, editor drafts,
 terminals and API requests open. Select **Back to development** to return. Arrow keys still work
@@ -112,10 +109,13 @@ the last tab. Only the visible tab refreshes automatically.
 - **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
   to conversation** in the context menu to attach text. Previewing a file leaves attachments
   unchanged. Switching tabs preserves the search and expanded folders.
-- **Changed files** shows the current Git state in the conversation directory, including edits from
-  other tools. Click a file to inspect staged, unstaged or untracked content. A file can have both
-  staged and unstaged changes. Switching tabs keeps the current page of a large list. Chat and file
-  browsing also work outside Git repositories.
+- **Changed files** uses the same Git panel as **Development → Changes**. It follows the
+  conversation directory, including changes made by other tools. Choose a list, extension groups or
+  a directory tree. Click a file to compare versions side by side. Close the diff to return to the
+  conversation. Right-click for file actions, or check the versions to commit or roll back.
+  Switching tabs keeps the current page. Sensitive files and renames outside the conversation
+  directory are unavailable in this panel. You can still chat and browse files outside a Git
+  repository.
 - Open **Terminal** at the top right for an interactive shell below the input in the conversation
   directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
   **End terminal process** closes the selected shell. Commands you type in the shell run with your
@@ -275,7 +275,7 @@ settings icon opens workspace management.
   memory. Disk shows available and total space on the volume containing the selected project or,
   without a project, the home directory. A dash indicates an unavailable sample. In narrow windows
   hover to see the full readings.
-- **Connection categories** opens SSH, databases, Redis, Agent management or parallel development.
+- **Connection categories** opens SSH, databases, Redis or Agent management.
 
 ### Chat with an Agent in a project
 
@@ -286,8 +286,7 @@ settings icon opens workspace management.
    text. The attachment is sent directly with this question only. **Preview** the complete message
    first, especially any logs and credentials.
 3. Press Enter to send or Shift+Enter for a line break. **Stop** keeps your input and attachment for
-   a retry. Choose **Assign task** or **Add to project memory** below a reply to inspect and edit
-   the content before saving.
+   a retry.
 
 The local CLI runs in a temporary directory for each question. Drafts and the last 30 exchanges stay
 in memory per project directory and Agent until you quit. Switching modes or projects retains
@@ -298,376 +297,26 @@ Questions allow 8,000 characters, attachments use the first 16,000 characters an
 to 32,000 characters. You can exclude recent exchanges. If enabled, up to six complete exchanges fit
 within a budget of 12,000 UTF-16 code units. Previous replies may quote past attachments.
 
-### Assign a task from a tool
-
-1. Open the root of a local Git repository. In **Agent management**, enable an installed CLI that
-   supports non-interactive input and complete its login.
-
-2. Select **Assign task** from a file, terminal, Git view or log, or enter the goal and acceptance
-   criteria under **All features → Tasks**. Review the selection, file paths, log excerpts and other
-   context. Add or remove text as needed.
-
-3. Choose **Get started**. Check the target, Agent, command and timeout before granting access. With
-   a clean project, the same settings, Agent and branch can reuse this grant during the project
-   session. The Agent prepares a plan, works in a separate checkout and reports progress. **Plan
-   only** immediately sends the goal and context to the CLI and saves a draft. Start the saved plan
-   from its details when ready.
-
-4. Open **Results** in the task details to see the summary and local check. Select a file to inspect
-   changes. Enter feedback and select **Revise** to keep working in the same checkout.
-
-5. For a task with changes, select **Review and merge** at the bottom of the task details. Review
-   both branches, the commit message and the final diff. Select **Confirm merge** to commit pending
-   files to the task branch, merge locally and repeat the check in the background. Push separately.
-
-Expand the pre-merge and post-merge reports separately in **Results**. If the second check fails,
-the merge stays in place. Inspect the output before deciding what to do next.
-
-- To keep a document or analysis on the task branch, choose **Finish without merging**. Review the
-  files and confirm. Pending files become a checkpoint. The checkout and branch stay in place and
-  the target stays unchanged. For an analysis with no file changes or commits, choose **Confirm
-  completion**.
-
-- For a second opinion, choose **AI review**. Review what will be sent and select **Check and
-  review**. If the AI flags issues or fails to respond, you can still inspect the diff and merge
-  manually. After a positive review, you can also open **View final merge diff** and select
-  **Confirm AI merge**.
-
-#### Task settings and safeguards
-
-- Select **Advanced settings** next to **Add context** below the task input. Settings apply to this
-  project session. The default **Review and merge** runs only local checks after development.
-  **AI-assisted merge** requests AI review automatically and waits for confirmation.
-
-- The default `git diff --check` checks whitespace. Choose a project command such as `pnpm test` to
-  run tests. Commands can execute project scripts. Manual merging reuses the latest local check only
-  if it passed on the same revision with the same command. Otherwise, confirmation runs the check
-  first. Failure stops the merge.
-
-- Manual merge previews up to 2 MiB of text locally. Clean the target checkout first. If files or
-  the target commit change after preview, review again. Use the separate steps in **Change review**
-  for binaries, larger diffs or unresolved conflicts.
-
-- **Automatic AI merge** needs a separate grant for each run. It can skip confirmation only on an
-  unchanged target outside protected branch families such as `release` and `main`. The task must
-  pass the check and receive a low-risk AI approval. Only small edits or additions to Markdown files
-  directly under `docs/` or root README Markdown files qualify, up to five files and 12,000 diff
-  characters, with no prior task commits, deletions, moves or conflicts.
-
-- For AI review, the CLI receives the task, proposed diff and relevant conflict excerpts. Review can
-  require several calls and incur charges. AI can suggest replacements for simple text conflicts.
-  Check the final diff. Diverged branches require Git support for `merge-tree --write-tree --stdin`.
-  Address failed checks, uncertain resolutions, sensitive content or diffs over 80 KiB before
-  retrying, or open **Change review**. A changed revision or reopened project requires a fresh check
-  and review before AI merge.
-
-- Select **Step-by-step review and merge** for the full prompt preview, checkpoints and manual
-  approval. Pause stops the process and keeps its checkout. After an interruption, inspect pending
-  changes and review the prompt before resuming. The goal and saved plan share a limit of 12,000
-  UTF-16 code units. Reference material has its own limit of 24,000.
-
-The complete prompt for each run must fit in 128 KiB of UTF-8, including shared memory and any
-previous summary. If it is too long, shorten the inputs and preview it again. This check also
-applies to parallel tasks. If the starting branch or commit changes after preview, review the new
-starting point before creating a worktree.
-
-Each development task creates its own `ai/` branch and Git worktree at the current committed `HEAD`.
-Changes and editor drafts in the original directory stay there. Attached text goes into the prompt
-only. The repository needs an initial commit and a checked-out local branch. Interactive terminals
-and Agent sessions remain available independently.
-
-Task details show the current stage and elapsed time for each worktree setup attempt. When Git
-reports a checkout percentage, it also appears here. Git checkout has its own five-minute limit,
-independent of the Agent and check timeouts in Advanced settings.
-
-If setup times out or stops, choose **Recover and retry** on the original task. The app checks the
-project, task branch, starting commit and Git worktree registration. It reuses a complete, clean
-checkout. If it finds changes or commits, inspect the files under **Results** before continuing.
-Recovery keeps existing files and branches intact and never merges automatically.
-
-If the worktree is incomplete, locked or inconsistent with the task, run `git worktree list` in the
-original project and inspect the corresponding directory for changes. Keep the directory and branch
-while you verify the starting point. To start from another branch or commit, create a new task.
-
-**Parallel development** assigns independent goals to Agents in batches of up to four working
-directories. Inspect task relationships, output and overlapping files. Choose the integration order
-in **Change review**. The overlap check compares paths. Git can still report merge conflicts.
-
-Use **Pause all** to stop the current group's processes. Once the working directories are available,
-choose **Resume all**, review each branch, directory and prompt, then confirm to start. Resume up to
-four development tasks at once. Batch resumes omit shared memory. Run any paused checks separately
-in **Acceptance checks**.
-
-CLIs use the local account and their own network, tool and approval settings. Worktrees share Git
-objects and references. Use only trusted programs. Analysis requests run in temporary directories.
-Custom programs should read prompts from standard input and return text on standard output. Use
-regular sessions for interactive-only CLIs.
-
-#### Check a task that seems stuck
-
-In **Tasks**, look at **Last activity** and open **Activity** in the details pane. **Developing**
-starts when the Agent process starts. A plan in **Terminal output** alone cannot confirm a file
-change. Codex reports events such as commands, file edits and tool calls. The task keeps up to 40
-events from the latest development run. Other CLIs provide process status and output.
-
-- After 30 seconds of silence, the task shows **Awaiting response**. After 60 seconds, uBench checks
-  the process. After 120 seconds, it flags **No recent activity**. Silence alone never stops a task.
-  The configured execution timeout still applies.
-- Choose **Check status** to check sooner. If the process exited without returning a result, inspect
-  the worktree before retrying. After a restart, uBench marks an interrupted task as paused only
-  when it can confirm the process is gone. If status is unknown, check the original window and
-  background processes. A saved process ID cannot authorize a stop.
-- Choose **Pause** to stop the run and keep the worktree. On macOS and Linux, the app requests an
-  interrupt first. On Windows, it terminates the background job directly. If the local Agent or
-  check is still stopping after four seconds, choose **Force stop** and confirm. Files being written
-  may be incomplete.
-
-#### Continue a Codex session
-
-Choose **Resume** on a paused task or open **Session options** when available. Choose **Preview
-plan** and select **Resume the last Codex session** to include its messages and tool results. Review
-the prompt and confirm. Leaving it unchecked starts a new session in the same worktree.
-
-This option requires a matching Codex development session and the original verified worktree. It is
-unavailable for batch resumes or if the previous run included shared memory. If Codex no longer has
-the session, retry with the option cleared.
-
-#### Check Codex settings and retry a task
-
-In **Tasks**, select Codex and open **Advanced settings**. Choose **Check models** to load the CLI
-catalog. Enter a model and choose a reasoning effort, or leave both at their CLI defaults. The task
-keeps these choices for planning, development and AI review. The CLI configuration stays unchanged.
-
-Before planning or starting development, uBench gives the CLI up to 12 seconds to list models
-without sending the task. The list can be cached. A missing entry or a refresh error produces a
-warning and the run uses the original selection. Only a model request can confirm access.
-
-A successful result remains available if an optional MCP service requires sign-in. If a required
-service fails, check `codex mcp list` and complete its authorization. For model access errors, check
-`codex login status`, the selected model and account access.
-
-Open **Results** for the error summary. Expand **Last failure log** or open **Terminal output** to
-inspect the latest failure. Each stream retains up to 256 KiB. A notice indicates incomplete output
-or less space in the project history. Review the text before sharing. Masking common credentials
-cannot catch every secret.
-
-Choose **Retry task** to check the settings and reuse the verified branch and worktree. If planning
-failed, the task generates a new plan first. If only AI review failed, use **Check and review** to
-rerun checks and review without repeating development.
-
-#### Delete tasks
-
-To move a task out of the list while keeping its files, history and background process, choose
-**Hide task**. Open **Hidden** at the foot of the list and choose **Unhide** to bring it back.
-
-In **Tasks**, click the trash icon at the right end of a row and check the task name and branch. You
-can also click **Delete** in the details pane, or right-click a row (Shift+F10 on the keyboard) and
-choose **Delete task**.
-
-For several tasks, filter the list first. Choose **Bulk delete** at the bottom, select rows and
-check the count before confirming. **Select All** applies to the current results. Changing the
-search or filter clears the selection.
-
-By default, uBench keeps project memory, local branches and worktrees. Deleting a task permanently
-removes its record, execution logs and linked check and drag reports. To save a copy of a completed
-task, choose **Export and archive**.
-
-- **Delete records** works for tasks marked Planned, Paused, Failed, In review, Passed, Approved,
-  Merged, Rolled back or Done, even if the worktree is missing.
-- **Stop and delete** works for tasks marked Preparing, Developing, Checking or Stopping. If the
-  process has exited but the display has not updated, uBench checks the background job. If it cannot
-  confirm a stop within 15 seconds, it keeps all selected records. Click **Stop and delete** to
-  retry. You can also close the dialog and check whether **Force stop** is available in the details
-  pane.
-- **Merging** tasks require you to finish or cancel the merge first. If a task is still running in
-  another window, pause it there before retrying.
-
-Only select Git cleanup if you also want to remove the listed worktrees and local task branches.
-Switch to the original target branch first. uBench checks every binding and refuses cleanup for
-missing or locked worktrees, unmerged commits, changes, untracked or ignored files and hidden index
-entries. You can clear the option and delete only the records.
-
-Git cleanup cannot be undone. If a later Git operation fails, inspect the remaining branches and
-worktrees before retrying. Earlier removals may already have taken effect.
-
-### Project data and sharing
-
-Tasks, memory, check reports, tool settings and call history are keyed by local project directory
-under `workbench-v2` in the app data folder. Each project record can hold 12 MiB. When another
-window updates the record, the app keeps the draft. Export it before reloading and comparing
-changes. Background tasks can continue when you switch projects.
-
-The app reserves space for running tasks and checks. If space is low, shorten the input or choose a
-completed or merged task in **Tasks** and click **Export and archive**. Save the JSON file securely.
-It can contain project text and logs.
-
-After saving, uBench removes that task and its check and drag reports from the project record. Git
-branches, worktrees and project memory stay in place. Cancelling or failing to save keeps the task.
-The archive is for reference and cannot be imported as a task.
-
-- **Project memory** lets you create, search, categorize, edit, delete and export entries. Extract
-  text from Notepad or a task result, or generate a handoff summary from recent tasks and checks.
-- New entries await approval. Select the Agents, approve sharing and opt in to shared memory when
-  creating the task. The preview shows what will be used. A whole entry is skipped if it exceeds the
-  remaining budget of 12,000 UTF-16 code units. Revoking sharing affects future prompts.
-- Continuing a task includes its last summary only for the same Agent and only if all memory entries
-  used for that summary are still included at the same versions. Truncated results and summaries
-  with unknown sources stay local. The same rule applies to recent task summaries in a handoff. A
-  handoff includes the task status and leaves detailed launch errors in the task history. Choose the
-  intended Agent before generating the handoff. If sharing changes, generate a new one before asking
-  that Agent to edit it.
-- Review the text before sending. The app filters common credential fields and sensitive file paths.
-  Other sensitive values may remain. Local project records are plain text. Keep secrets out of them.
-  Revocation cannot withdraw content already sent to a CLI.
-
-### Inspect data with MCP tools
-
-In **All features → MCP tools**, choose an Agent or a manual call, then the service and tool.
-Built-in Git tools read the current branch, status and paths. Open the corresponding development
-tool first to inspect database schema and connection state, Redis type and TTL, API response
-metrics, log sources and counts, service status or SSH status. Built-in tools do not run SQL, write
-to Redis or return database result rows.
-
-When analyzing SQL, the prompt and tool output use the columns of the selected result set only while
-its query still matches the editor. After editing the SQL, a failed run or a disconnect, run the
-query again to refresh the columns. Browsing a table keeps its schema separate.
-
-1. Choose **Add tool** and select a local program or Streamable HTTP. For stdio, enter the absolute
-   path to a trusted program and up to 32 arguments. For HTTP, enter the URL of a running local
-   server, such as `http://127.0.0.1:3100/mcp`. Save, then confirm connection and discovery
-   separately.
-2. Set **Always ask**, **Read-only** or **Deny** for each project, service and Agent. The default is
-   to ask. Read-only access requires a tool declared read-only with no destructive hint.
-3. Select the tool, inspect its arguments and scope, and confirm one call. Copy the result or attach
-   it to a task. Call history shows the time, tool, duration and status.
-
-Local programs start in a temporary directory. Each HTTP operation opens a separate session. JSON
-and event stream responses are supported on `localhost`, `127.0.0.1` and `[::1]` only. Use a simple
-path on a service that requires no authentication. Omit credentials, secrets, queries and fragments.
-Requests bypass proxies and do not follow redirects. After stopping, check whether the service
-already performed the operation.
-
-Both transports check the tool definition again before calling. An exchange has a 45-second limit
-and accepts up to 2 MiB of responses. Discovery accepts up to 128 tools. Read-only hints come from
-the service. They cannot constrain its system access. These policies apply to calls made in the
-workbench and leave each CLI's own MCP configuration unchanged. Production database write grants are
-independent of MCP reads.
-
-### Correlate logs and retest an API
-
-Send a request in the **API client** and open **AI diagnostics**. You can also start from a
-terminal, logs or check output, or paste an error. Diagnostics matches the project's log entries by
-exact trace ID and shows evidence, timings and available source locations. Review the redacted text
-before asking a CLI for a diagnosis.
-
-Select **Related logs and API** in a terminal or run log toolbar. Use the selection or the most
-recent 70 lines. Check the trace ID and choose **View related logs**, or enter a URL and choose
-**Open in API client**. The draft keeps the HTTP or HTTPS origin and path. Queries and fragments are
-omitted. Review the GET request and send it manually.
-
-Confirming a fix pre-fills a development task. Run and verify it in a separate checkout. Review the
-changes and ensure that the target service has loaded the code before retesting. Creating a task
-leaves running services unchanged.
-
-- **Retry request** can reopen the original API tab. Choose the request manually if the tab was
-  closed or the project changed.
-- **Confirm replay** sends an unchanged, previously sent loopback GET or HEAD request. Only
-  `127.0.0.1`, `[::1]` and `localhost` pinned to loopback are eligible. The request must have no
-  query, custom headers or body. Replay bypasses system proxies and leaves redirects unfollowed.
-  Compare the results before using the latest response.
-- For other requests, check the environment, authentication and body before sending manually.
-  Cancelling stops the wait. Check whether the server already processed the request.
-
-### Run acceptance checks and inspect playback
-
-Use **Acceptance checks → Project checks** to run one command in the project or selected task
-checkout. Examples include `node --test`, `pnpm test`, `cargo test` and `python -m pytest`. Check
-the program, arguments, directory and timeout. Allowed subcommands can execute project scripts. Run
-only trusted projects. Review the exit status, output playback and retained logs, or send a failure
-to Diagnostics.
-
-For a local Git project or task checkout, **Change review** shows a result for the current revision
-only if the snapshots before and after the check match that revision. A command can succeed without
-verifying a revision. If files changed or a snapshot was unavailable, the result stays in history.
-Run the check again. Checks outside Git have no revision binding.
-
-Review output for sensitive details before exporting a check as JSON. Use **Import report** to read
-a project check from another device, filter by platform and play it back. Each project keeps up to
-24 local and 8 imported checks. Imported reports cannot populate the command input or count toward
-local task acceptance.
-
-Open the development page to measure, then select **Acceptance checks → Drag performance**.
-
-- Record actual drags manually or run one to five automatic round trips on visible splitters in the
-  current window. Keep the window visible. Press Esc or click to interrupt. Automatic checks use
-  in-app pointer events. Test physical input and the window system separately.
-- Inspect the path, frame interval graph and raw samples. Each drag needs frame data and the total
-  must reach ten frames. A pass requires a P95 frame interval of at most 20 ms, a maximum wait of 50
-  ms for two frames after release and no frame interval over 50 ms.
-- Export JSON or CSV and import drag JSON reports from other devices. Choose a baseline from the
-  same platform and input mode. Imported events are for comparison only and never drive local input.
-
-### Review, roll back and merge
-
-Open **Change review** and select a task with changes. Choose **Review and merge** at the lower
-right. You can skip the separate checkpoint and AI review steps. To save a checkpoint separately,
-roll back or manage parallel tasks, follow these steps.
-
-1. In **Change review**, select a task or the local comparison. Choose files by extension and
-   inspect inline, side-by-side or linked diffs. Request an AI review of a file, send feedback or
-   open its acceptance results. Selecting the same file again keeps its diff open. If loading fails,
-   select it again to retry. A rename appears as a deletion at the old path and an addition at the
-   new path, even when only the letter case changes.
-
-2. Creating a checkpoint commits the confirmed changes to the task branch. Resolve mixed staged and
-   unstaged changes to the same file in Git first. Each review covers up to 2,000 files and 96 MiB
-   of pending files. If the files or index change, refresh the review before retrying. An autosave
-   after confirmation cannot add its new text to the approved snapshot. Inspect links, submodules
-   and nested repositories separately.
-
-3. With a clean task checkout, **Roll back task** detaches that checkout at the starting commit and
-   preserves its branch and checkpoints. **Restore task branch** returns it to the latest commit on
-   the branch. Both actions leave the original project directory intact.
-
-4. After human approval, select **Merge locally**. Check the target branch and commit and type the
-   branch name. Both working directories must be clean. Changes during checks require another
-   review. A potential overwrite of local files blocks the merge.
-
-5. Resolve conflicts in Development and continue the merge, or abort and retry. A task counts as
-   merged only when its original target branch contains the reviewed commit. You can also finish a
-   task and keep its branch. Push separately.
-
-### Check and publish a version
-
-**Releases** reads version files, Git changes and `release-notes/<tag>.md` from the current commit.
-Edit Chinese and English notes, keep a draft, export or write a local file. Review, commit and push
-the file yourself.
-
-- Select an update package in the project and enter the trusted public key to verify its adjacent
-  `.sig` and the signed version. A successful check shows the time, size and SHA-256 of the verified
-  file. Verify again if the file changes. Refreshing version details or failing a subsequent check
-  clears the previous success indicator. A remote signature attachment alone does not establish
-  local verification.
-- Sign in to GitHub CLI to read the github.com repository referenced by `origin`, releases, build
-  records and assets. Check the committed stable version and notes, working directory, remote
-  branch, tag, push checks for the same commit and published versions. Versions come from the root
-  `package.json`, `Cargo.toml` or Tauri configuration.
-- Checks cover up to 300 workflow runs on the commit. Release lookup stops at the matching tag or
-  last page and reads up to 400 records. Check GitHub directly if records are incomplete. Refreshing
-  clears your typed confirmation.
-- Type `owner/repository@tag` only when ready to publish. The app rechecks the conditions before
-  submitting. For uBench, use `release` to create `uBench-vX.Y.Z` or dispatch the release workflow
-  for an existing tag on that commit. For other eligible repositories this creates a published
-  `vX.Y.Z` GitHub Release. It can become public immediately.
-- Refresh remote records and inspect builds, signatures and publication status after submission. To
-  retry a workflow dispatch, refresh until the new run for this commit shows a completed failure.
-  Check the tag and type the confirmation again. Old failures and pending runs do not unlock a
-  second submission. If a network error leaves delivery uncertain, check the run on GitHub before
-  retrying. Missing permissions, an unverified source, failed checks or a conflicting tag block
-  publication.
+### Get suggestions from development tools
+
+Select **AI diagnosis** in a terminal, the log viewer or an API response. Review the instructions
+and context. Remove anything you do not want to send. If a request ID is available, the preview
+includes matching logs from the current project. Confirm to send and read the suggestion. To retest
+an API call, check the request in the API client and send it manually.
+
+The local CLI runs in a temporary directory. Use a trusted CLI and check for sensitive content
+before sending. **Recent activity** keeps the last 18 suggestions for the selected project
+directory. Without a project, suggestions are temporary. If saving conflicts with changes in another
+window, export the draft before reloading.
 
 ### Workbench validation
 
+- On an isolated Linux x64 desktop, checks opened all 20 development pages, opened project
+  conversations from **All features** and returned to Development. A temporary project covered
+  drafts, history, file changes and terminal switching. A local API fixture verified that the
+  diagnostics preview masked credentials and that the request required a manual resend.
+- Automated checks cover reading saved suggestions, preserving the original archive, conflicting
+  saves and cancellation. These UI paths still need native Windows and macOS verification.
 - On an isolated Linux x64 desktop, Ctrl+V pasted a PNG from the system clipboard. Chinese and
   English windows verified image preview and removal. A simulated Codex App Server received
   image-only and mixed messages, then a text message with no image attached. The saved index and
@@ -743,98 +392,10 @@ the file yourself.
   Tests used isolated profiles and simulated title bars. Native Windows and macOS interaction and
   live model accounts remain unverified.
 
-- Isolated Linux x64 desktop tests used a test Agent to verify activity, hiding and unhiding,
-  interrupt and force stop, and recovery after a restart with uncommitted changes. Codex CLI
-  0.172.0-alpha.2 connected to a local model simulator. After selecting **Resume the last Codex
-  session** on the desktop, the next request included the previous assistant turn. Automated tests
-  covered the 30, 60 and 120 second thresholds, stale process records, exited Git helpers, delayed
-  replies and mismatched sessions. Live model accounts and native Windows and macOS behavior still
-  need verification for these workflows.
-
-- Linux x64 desktop tests at 1440 × 900 in Chinese and 960 × 660 in English covered the row trash
-  icon, menu, details button, cancellation and filtered bulk deletion. With the agent result
-  deliberately delayed, **Stop and delete** verified process exit and removed the selected record.
-  Temporary Git repositories verified cleanup of a clean worktree and branch, protection of
-  uncommitted files and file retention after record-only deletion. Automated tests covered stop
-  timeouts and retries, stale states, missing directories, merge protection and concurrent writes.
-  Task deletion still needs native Windows and macOS testing.
-
-- Linux x64 desktop tests in Chinese and English checked the project list, model selection, failure
-  logs and retries in the same worktree. Codex CLI 0.163.0 ran against local test services. Tests
-  checked model and effort arguments and distinguished optional and required MCP authorization
-  failures. Live account access, Notion and native Windows and macOS behavior remain unverified for
-  this flow.
-
 - In Linux x64 desktop windows at 1360 × 860 in Chinese and 960 × 660 in English, the project picker
   grouped projects, restored collapsed groups after search and switched between a project and a Git
   Worktree in another workspace across both modes. Unit tests covered duplicate names and paths.
   This picker still needs native Windows and macOS validation.
-- Linux x64 desktop tests in Chinese and English used a Git hook that waited 22 seconds before
-  failing. Retrying kept the original task, branch and untracked Markdown file and opened the result
-  for review without running the Agent. A separate Git test used a two-second deadline to trigger a
-  timeout. Tests covered staged and unstaged changes, locks and mismatched bindings. Native Windows
-  and macOS recovery remain unverified.
-- Linux x64 desktop tests in English and Chinese used a simulated CLI and temporary Git
-  repositories. They covered Advanced settings, cancelling a preview, manual merge and post-merge
-  checks. Only the explicitly requested review called the simulated reviewer. A negative review
-  still allowed manual merging from Change review. Finishing without merging kept the document on
-  the task branch and left the target unchanged.
-- The same environment covered starting saved plans, revising in the same checkout, inspecting
-  diffs, AI-assisted merging and completing analysis without file changes. A simulated text conflict
-  retained both changes and both parents of the merge commit. Git tests covered changed revisions
-  and local document diffs over 80 KiB. Linux tests with Git line ending conversion enabled and
-  disabled confirmed that merging preserved the contents of a 3,500-line document. Live model
-  decisions and desktop interaction on Windows and macOS remain unverified.
-- An isolated Linux x64 Tauri window opened all 20 development and 8 AI pages. Checks covered the
-  guide, shortcuts, mode changes, drafts and selections. Additional checks covered both languages,
-  light and dark themes and title bar layout down to 640 × 420.
-- Temporary Git repositories covered task checkouts, three concurrent jobs, batch pause and resume,
-  recovery after restart, check replay, manual review, rollback, restore, cherry-pick, integration
-  and conflict resolution. Parallel runs used local test programs.
-- Installed Codex and OpenCode CLIs used loopback Responses and Chat Completions fixtures
-  respectively. Both completed two chat turns, a plan and a confirmed run. An OpenCode file write
-  was checked in the task checkout and its review list. The source repository stayed clean. Fixed
-  responses do not validate live model quality, personal accounts or every CLI version.
-- Real local PostgreSQL, Redis, OpenSSH, SFTP and two Node.js services covered production
-  protection, key expiry, both forwarding directions, parallel and dependency-ordered startup,
-  restart, health checks and log filters. An HTTP fixture served 500 and then 200 to verify
-  diagnostics and replay. MCP checks covered stdio, loopback HTTP with JSON and event streams,
-  permissions, cancellation and session cleanup.
-- Isolated GitHub and GitLab CLI substitutes covered hosting and publication. Update checks used
-  temporary signing keys and sample files. No live release tags, publishing requests or installer
-  uploads were made.
-- Linux tests simulated Windows and macOS title bars. Native windows, OS integration and actual drag
-  performance still need acceptance on Windows and macOS.
-- Four saves during Git index locking left the branch and index untouched and preserved the latest
-  file. Checks also covered staged edits, renames, branch changes, repeated review clicks, and
-  changes to the working tree during acceptance. A separate test checks that a staged deletion and
-  an untracked replacement at the same path capture the replacement once and detect subsequent
-  edits.
-- Tests covered revoked memory, CLI prompt echoes, the 128 KiB prompt and 12 MiB project limits,
-  archive cancellation and write conflicts. Components verified the retry gate after a failed
-  workflow and the SQL columns sent to the Agent. A separate multipart parser confirmed the exported
-  and imported sample had the same field value.
-- Cancelling the Linux save dialog kept the integrated task. Saving exported the task with two
-  reports to JSON and removed it from the workbench. Its Git branch and checkout stayed intact.
-- In the wrapped linked diff, checks changed the font to 18, 12, 24 and 14 px, then set it to 20 px
-  and scrolled to rows that had not been displayed. The 8,000-line sample kept the same top line.
-  The 2,000-line sample with Chinese and English text stayed within one line. Newly visible text on
-  both sides used the selected size.
-- The drag import test changed the summary in a JSON file. The view recalculated the P95 and verdict
-  from recorded frames, kept the local report and distinguished its source.
-- On Linux x64, WebKit used software rendering on a 1,440 × 900 virtual display. The 13 runs covered
-  split, linked and unified diffs with 40, 2,000 or 8,000 input lines. All passed the layout and
-  content checks. In 63 drags, 23 of 3,225 frame intervals exceeded 50 ms. The combined P95 was 19
-  ms. The longest wait from release to the second frame was 225 ms. Each run is scored separately.
-  None met all drag performance criteria. Load and rendering mode affect the measurements.
-- All 44 Linux desktop scenarios passed, including English and Chinese task review, archiving,
-  diagnostics and loopback request replay.
-- The standard frontend suite passed 583 tests and skipped 11 due to environment requirements.
-  Separate database runs covered 10 of those. On Windows, the installer test verified download
-  retries, resuming, cache reuse and rejection of altered files. Interactive installation still
-  needs a manual check. The session host passed 81 tests and the desktop backend passed 305,
-  including optional tests. Types, localization, formatting, the Clippy baseline and the Linux
-  desktop debug build passed.
 
 ## Project website
 
@@ -1619,8 +1180,8 @@ Settings. Existing settings without this option keep it off. Use the plus button
 session. Opening Terminal or Chat from All features prefers a matching existing session.
 
 In Agent management, select whether new sessions of each CLI retain terminal output after a
-successful exit. Set in-app reminders for completion, waiting for input or review readiness. Clear a
-reminder to disable it. The notification list can take you back to a session that still exists.
+successful exit. Set in-app reminders for completion or waiting for input. Clear a reminder to
+disable it. **Recent activity** can take you back to a session that still exists.
 
 ### Session grouping
 
@@ -2626,9 +2187,9 @@ Right-click a tree row or focus it and press Shift+F10. The menu lists only avai
 omits the branch name heading. Hover over the row to see the full name or choose **Copy name** from
 the menu.
 
-While a task merges or the editor saves changes before a Git operation, you can still copy a branch
-name and preview the history of a fetched branch. Reopen the menu after the operation finishes to
-switch branches or make other changes.
+While the editor saves changes before a Git operation, you can still copy a branch name and preview
+the history of a fetched branch. Reopen the menu after the operation finishes to switch branches or
+make other changes.
 
 The current branch menu hides switching to itself, comparing or merging it with itself, and
 deletion. If a local branch has the same name as a remote branch but does not track it, the remote
@@ -2949,9 +2510,14 @@ force or automatic tag pushing.
 
 Open **Git** on the right rail to see **Changes** for the selected project or Worktree. For a
 project opened inside a repository, only files under the selected folder appear. If no preference is
-saved, files are grouped by extension. Choose **Ext** to switch between groups and a flat list, or
-use the tree icon to browse directories. The app restores your last view on restart. Switching views
-keeps the selected file and its diff.
+saved, files are grouped by extension. Use the **Group by extension** icon to switch between groups
+and a flat list, or use the tree icon to browse directories. The app restores your last view on
+restart. Switching views keeps the selected file and its diff.
+
+Both workbenches use one row of icons in the changes panel. From left to right, they refresh
+changes, group files by extension, switch between tree and list views, select all and roll back
+selected files. Hover for the action names. Check the branch in the Development top bar or below the
+conversation input. Review the selected files before confirming a rollback.
 
 Each extension group shows a file count. Click its heading to collapse or expand it. Groups use the
 last suffix of the current file name, ignoring case. For example, `types.d.ts` and `main.TS` appear
@@ -2982,6 +2548,15 @@ before files at each level and show their changed-file count with a neutral name
 start collapsed; the selected file's ancestors expand when entering tree view or navigating to it.
 Group and folder counts apply to the current page.
 
+Both workbenches apply the project's `.gitignore` rules before counting or paging changes. This
+includes tracked files that you edited or deleted. If changes are hidden, click the hidden count to
+show them temporarily. Switching the filter clears checked files and returns to the first page.
+Hidden files stay out of **Select all**, commits and batch rollbacks. Conflicts and renames from
+visible paths remain visible.
+
+This filter does not change Git's index, the working directory or the output of `git status`. Git
+still excludes ignored untracked files. Personal exclude rules cannot hide tracked changes here.
+
 When the selected folder has more than 2,000 changes, use **Previous page** and **Next page** above
 the list. Each page holds up to 2,000 changes, even when the full Git status output exceeds 2 MiB. A
 rename counts as one change. In large lists and extension groups, rows load as you scroll. **Select
@@ -2998,6 +2573,12 @@ and End move focus. Previous and next file follow the current view's order and e
 destination folder or extension group. The panel reports any error saving your view preference.
 
 #### Changes-view validation
+
+Linux desktop checks cover all five toolbar buttons in both workbenches, alignment at a conversation
+sidebar width of 220 px in Chinese and English, file menus, switching diff layouts and the batch
+rollback confirmation. Git fixtures cover 2,001 deleted build files, nested ignore rules,
+exceptions, staged deletions and repositories without an initial commit. Native Windows and macOS
+checks for these interactions are pending.
 
 An isolated Linux x64 desktop with 2,004 changes verified paging, refresh and the diff of a SQL file
 with a Chinese name on the last page. In both languages, selecting the first page checked all 2,000
@@ -3114,9 +2695,9 @@ The combined view merges repeated edits and consecutive renames. A file disappea
 changes restore its original state. The view includes only files touched by the selected commits.
 
 To open the commit comparison, right-click the commit or press Shift+F10 and choose **View commit
-diff**. This works even while a task is merging. Cherry-pick and reset stay hidden until the
-operation finishes. For a branch, use **Compare with current branch** or **Compare with working
-directory** in the branch menu.
+diff**. You can view commit diffs during another Git operation. Cherry-pick and reset stay hidden
+until the operation finishes. For a branch, use **Compare with current branch** or **Compare with
+working directory** in the branch menu.
 
 Right-click a changed file in **Commit details** or press Shift+F10 for **Open file**, **Copy file
 name**, and **Copy file path**. **Open file** opens the working copy in the editor. The path command
@@ -4005,8 +3586,8 @@ for gitlab.com. Select a remote repository or enter the project path under **Lin
 association applies only to this project's panel. Git remotes stay unchanged.
 
 Inspect issues, pull or merge requests and diffs. Open **Workflows** to choose a build, inspect job
-results and open the provider page. Each build lists up to 100 jobs. Releases uses the GitHub
-`origin` remote. The Working directory panel can still open self-hosted GitLab in a browser.
+results and open the provider page. Each build lists up to 100 jobs. The Working directory panel can
+still open self-hosted GitLab in a browser.
 
 ### View on GitLab
 
@@ -6305,8 +5886,8 @@ accent color as the theme or color mode changes. Older saved settings also use t
 
 In **Settings → Appearance → Toolbar style**, choose **Icons and text** (default) or **Icons only**.
 Both side rails and the Development bottom bar update immediately. The setting saves automatically.
-Icons only keeps resource readings and task counts visible. The bottom bar hides some labels in
-narrow windows. Hover for full names. Keyboard focus follows the interface palette.
+Icons only keeps resource readings visible. The bottom bar hides some labels in narrow windows.
+Hover for full names. Keyboard focus follows the interface palette.
 
 #### Tool rail checks
 
@@ -6629,9 +6210,9 @@ the window.
 - Select the project name to choose a project. For a local project or Worktree, hover over its name
   to see the full path or right-click to copy it.
 
-- The magnifying glass searches features, tasks and files. The document with a magnifying glass
-  opens project search. In narrow windows, labels collapse to icons. Select the branch icon to open
-  the branch menu.
+- The magnifying glass searches features and files. The document with a magnifying glass opens
+  project search. In narrow windows, labels collapse to icons. Select the branch icon to open the
+  branch menu.
 
 - In Notepad and Global configuration, open Agent management from the left rail and Settings from
   the top bar. Formatting controls appear inside the note editor.
@@ -6668,12 +6249,8 @@ the window.
 
 #### Validation and limits
 
-- The isolated Linux desktop app measures a 42 px top bar and a 34 px bottom bar in both modes.
-  Checks cover the ten development and AI shortcuts, window drag area and button hit targets. With
-  three simulated Agents running, the AI icon showed a dot and its tooltip reported three tasks.
-  Pausing all three cleared the dot and count without resizing the switch. Simulated macOS and
-  Windows layouts check space for the window controls. Native verification on both systems remains
-  pending.
+- Development has a 42 px top bar and a 34 px bottom bar. The AI workbench uses a conversation
+  sidebar and chat area. Native window controls still need verification on macOS and Windows.
 
 - Selecting Git branches in the bottom bar opens the Git dock directly above it. The Linux desktop
   check verifies that the two edges meet. The frontend suite passed 586 tests with 11 skipped. The

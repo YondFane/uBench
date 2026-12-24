@@ -1,5 +1,5 @@
 import { tx } from "../i18n.ts";
-import type { ActivityKind, Probe, Task, Transport } from "./types.ts";
+import type { ActivityKind } from "./types.ts";
 
 export const activityLabel = (kind: ActivityKind) =>
   ({
@@ -21,39 +21,3 @@ export const activityLabel = (kind: ActivityKind) =>
     warning: tx("收到诊断信息"),
     complete: tx("本轮请求结束"),
   })[kind];
-
-export function quietState(seconds: number) {
-  if (seconds >= 120) return "quiet";
-  if (seconds >= 60) return "check";
-  if (seconds >= 30) return "waiting";
-  return "recent";
-}
-
-export async function probeTask(api: Transport, task: string, run?: string): Promise<Probe> {
-  const unknown: Probe = { state: "unknown", run: null, resumable: false };
-  if (!api.probe) return unknown;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      api.probe(task, run),
-      new Promise<Probe>((resolve) => {
-        timer = setTimeout(() => resolve(unknown), 4000);
-      }),
-    ]);
-  } catch {
-    return unknown;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export function canResume(task: Task, probe: Probe) {
-  return (
-    !!task.path &&
-    task.agent === "codex" &&
-    !!task.execution?.allowResume &&
-    probe.state === "idle" &&
-    probe.resumable &&
-    probe.development === task.execution.id
-  );
-}

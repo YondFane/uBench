@@ -131,7 +131,6 @@ export function WorkspaceOverview({
     ["database", tx("关系型与文档数据库")],
     ["redis", tx("键值与集合")],
     ["agents", tx("本地 CLI 和 Hooks")],
-    ["parallel", tx("独立工作目录与任务")],
   ] as const;
   return (
     <section

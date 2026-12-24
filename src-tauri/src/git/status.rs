@@ -23,6 +23,7 @@ pub(super) struct WorkingChanges {
     pub changes: Vec<Change>,
     pub page: Option<Page>,
     pub conflicts: usize,
+    pub hidden: usize,
 }
 
 fn field<'a>(input: &mut impl BufRead, buffer: &'a mut Vec<u8>) -> Result<Option<&'a str>, String> {
@@ -42,7 +43,15 @@ fn field<'a>(input: &mut impl BufRead, buffer: &'a mut Vec<u8>) -> Result<Option
         .map_err(|_| "Git 路径包含无法显示的字符。".into())
 }
 
-fn parse(mut input: impl BufRead, scope: StatusScope) -> Result<WorkingChanges, String> {
+fn parse(input: impl BufRead, scope: StatusScope) -> Result<WorkingChanges, String> {
+    parse_filtered(input, scope, &HashSet::new())
+}
+
+fn parse_filtered(
+    mut input: impl BufRead,
+    scope: StatusScope,
+    ignored: &HashSet<String>,
+) -> Result<WorkingChanges, String> {
     let mut result = WorkingChanges::default();
     let mut record = Vec::new();
     let mut source = Vec::new();
@@ -62,6 +71,14 @@ fn parse(mut input: impl BufRead, scope: StatusScope) -> Result<WorkingChanges, 
         // 过滤提交路径前，始终检查整个仓库的冲突。
         if index == "U" || working == "U" || matches!(&entry[..2], "AA" | "DD") {
             result.conflicts += 1;
+        } else if ignored.contains(path)
+            && ((index != "R" && working != "R")
+                || original.is_some_and(|old| ignored.contains(old)))
+        {
+            // A rename into an ignored directory also removes a visible source file.
+            // 重命名到忽略目录也会删除原本可见的源文件。
+            result.hidden += 1;
+            continue;
         }
         let keep = match &scope {
             StatusScope::Page(requested) => {
@@ -112,12 +129,53 @@ pub(super) fn working_changes(
     selected_only: bool,
     scope: StatusScope,
 ) -> Result<WorkingChanges, String> {
+    read_status(directory, selected_only, scope, HashSet::new())
+}
+
+pub(super) fn changes_page(
+    directory: &str,
+    page: usize,
+    head: Option<&str>,
+) -> Result<WorkingChanges, String> {
+    // Include staged deletions from HEAD. Only project .gitignore files may hide tracked changes.
+    // 从 HEAD 纳入已暂存删除的路径。只有项目内的 .gitignore 可隐藏已跟踪的变更。
+    let mut args = vec![
+        "ls-files",
+        "-ci",
+        "-z",
+        "--full-name",
+        "--exclude-per-directory=.gitignore",
+    ];
+    let tree;
+    if let Some(head) = head {
+        tree = format!("--with-tree={head}");
+        args.push(&tree);
+    }
+    args.extend(["--", "."]);
+    let ignored = run_reading(git_command(directory, &args), None, |stdout| {
+        let mut reader = BufReader::new(stdout);
+        let mut buffer = Vec::new();
+        let mut paths = HashSet::new();
+        while let Some(path) = field(&mut reader, &mut buffer)? {
+            paths.insert(path.to_owned());
+        }
+        Ok(paths)
+    })?;
+    read_status(directory, true, StatusScope::Page(page), ignored)
+}
+
+fn read_status(
+    directory: &str,
+    selected_only: bool,
+    scope: StatusScope,
+    ignored: HashSet<String>,
+) -> Result<WorkingChanges, String> {
     let mut args = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
     if selected_only {
         args.extend(["--", "."]);
     }
     run_reading(git_command(directory, &args), None, move |stdout| {
-        parse(BufReader::new(stdout), scope)
+        parse_filtered(BufReader::new(stdout), scope, &ignored)
     })
 }
 
@@ -150,6 +208,20 @@ mod tests {
         assert_eq!(last.changes.len(), 2);
         assert_eq!(last.changes[0].original.as_deref(), Some("中文\n新路径"));
         assert_eq!(last.changes[1].path, "gone");
+    }
+
+    #[test]
+    fn ignored_conflicts_stay_visible() {
+        let ignored = ["a", "b", "c", "d"].map(str::to_owned).into();
+        let result = parse_filtered(
+            &b"AA a\0DD b\0UU c\0 M d\0"[..],
+            StatusScope::Page(0),
+            &ignored,
+        )
+        .unwrap();
+        assert_eq!(result.conflicts, 3);
+        assert_eq!(result.changes.len(), 3);
+        assert_eq!(result.hidden, 1);
     }
 
     #[test]

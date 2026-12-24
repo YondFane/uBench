@@ -6,19 +6,16 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import type { GitCommitDraft } from "../../lib/git-commit";
+import type { GitMutationGuard } from "../../lib/git-references";
 import type { ProjectStore } from "../../lib/workbench/store";
 import type {
   AgentInfo,
-  AiPage,
   Attachment,
   DevPage,
   Incident,
   LogSample,
-  Memory,
   Page,
-  Seed,
-  SummarySource,
-  Task,
 } from "../../lib/workbench/types";
 import type { Project, WorkspaceGroup } from "../../lib/workspace";
 import { Icon } from "./Icons";
@@ -42,9 +39,6 @@ export interface Host {
   open: (page: DevPage) => void;
   openRelated: (target: { trace: string } | { url: string }) => void;
   openFile: (path: string, line?: number, directory?: string) => void;
-  goToTree: (path: string) => Promise<void>;
-  changed: () => void;
-  protect: (operation: () => Promise<void | (() => void)>) => void;
   platform: string;
   mac: boolean;
   windows: boolean;
@@ -67,8 +61,15 @@ export interface Host {
   runButton?: ReactNode;
   closeHistory?: () => void;
   sessionNotices: { session: string; agent: string; text: string; at: number }[];
-  reviewMessage: string;
   gitRevision: number;
+  threadGit: {
+    light: boolean;
+    dirtyFiles: readonly { directory: string; path: string }[];
+    commitDrafts: Map<string, GitCommitDraft>;
+    onBusyChange: (busy: boolean) => void;
+    beforeMutation: GitMutationGuard;
+    changed: (directory: string) => void;
+  };
   focusSession: (id: string) => void;
 }
 export type ResourceKey =
@@ -87,21 +88,10 @@ export type ResourceKey =
   | "files"
   | "search"
   | "hosting";
-export type ReplayTarget = {
-  title: string;
-  timeout: number;
-  execute: () => Promise<Incident | undefined>;
-  cancel: () => Promise<void>;
-};
 export type Resource = {
-  localReplay?: (original: Incident) => ReplayTarget | undefined;
   attachment: () => Attachment | null;
-  detail?: () => Record<string, unknown>;
   logs?: () => LogSample[];
-  fetchLogs?: () => Promise<LogSample[]>;
-  reopen?: (request: number) => boolean;
   trace?: (trace: string) => void;
-  incident?: () => Incident | null;
 };
 export interface AskRequest {
   title: string;
@@ -110,36 +100,27 @@ export interface AskRequest {
   apply?: (result: string) => void;
   action?: string;
   plain?: boolean;
-  scope?: SummarySource;
 }
 export type Editor =
   | { kind: "ask"; request: AskRequest }
-  | { kind: "task"; seed: Seed; edit?: Task; parallel?: boolean }
-  | { kind: "memory"; memory: Memory }
   | { kind: "terminalLinks"; item: Incident }
   | { kind: "profile" }
   | { kind: "history" }
-  | { kind: "notifications" }
   | { kind: "features" }
   | { kind: "projects" }
   | { kind: "search" };
 export type Bridge = {
   host: Host;
   store: ProjectStore;
-  page: AiPage;
-  selected: string | null;
-  select: (id: string | null) => void;
-  go: (page: Page, id?: string | null) => void;
+  enterThreads: () => void;
+  go: (page: Page) => void;
   back: () => void;
   edit: (editor: Editor | null) => void;
   agent: string;
   chooseAgent: (id: string) => void;
   resources: Map<ResourceKey, Resource>;
   ask: (request: AskRequest) => void;
-  assign: (attachment?: Attachment | null, goal?: string) => void;
-  diagnose: (incident?: Incident | null) => void;
-  issue: Incident | null;
-  remember: (attachment: Attachment) => void;
+  diagnose: (incident: Incident | null) => void;
   read: (page?: ResourceKey) => Attachment | null;
   guide: () => void;
   recent: Page[];
@@ -168,13 +149,8 @@ export function useResource(name: ResourceKey, enabled: boolean, resource: Resou
     if (!map || !enabled) return;
     const entry: Resource = {
       attachment: () => latest.current.attachment(),
-      detail: () => latest.current.detail?.() ?? {},
       logs: () => latest.current.logs?.() ?? [],
-      fetchLogs: () => latest.current.fetchLogs?.() ?? Promise.resolve([]),
-      localReplay: (original) => latest.current.localReplay?.(original),
-      reopen: (n) => latest.current.reopen?.(n) ?? false,
       trace: (id) => latest.current.trace?.(id),
-      incident: () => latest.current.incident?.() ?? null,
     };
     map.set(name, entry);
     return () => {

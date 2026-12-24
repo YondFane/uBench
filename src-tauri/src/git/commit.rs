@@ -108,7 +108,8 @@ fn checked_head(repository: &str) -> Result<(String, Option<String>), String> {
     Ok((reference, revision(repository, "HEAD").ok()))
 }
 
-pub(super) fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
+#[cfg(test)]
+fn status_for_commit(repository: &str) -> Result<Vec<Change>, String> {
     checked_status(repository, StatusScope::Page(0))
 }
 
@@ -130,7 +131,7 @@ fn checked_status(repository: &str, scope: StatusScope) -> Result<Vec<Change>, S
         return Err("请先解决 Git 冲突再提交。".into());
     }
     if result.page.is_some() {
-        return Err(super::automation::TOO_LARGE.into());
+        return Err(super::conflict::LIMIT_MESSAGE.into());
     }
     Ok(result.changes)
 }
@@ -326,52 +327,6 @@ fn prepare_replacement(
     Ok(replacement)
 }
 
-pub(super) fn task_checkpoint(
-    directory: &str,
-    branch: &str,
-    head: &str,
-    review: &super::automation::Review,
-    message: &str,
-) -> Result<String, String> {
-    task_object(directory, branch, head, review, Some(message))
-}
-
-// With no message, build only the proposed tree using the same staging rules as a checkpoint.
-// 未提供提交信息时，仅按检查点的暂存规则构建待审查的文件树。
-pub(super) fn task_object(
-    directory: &str,
-    branch: &str,
-    head: &str,
-    review: &super::automation::Review,
-    message: Option<&str>,
-) -> Result<String, String> {
-    let choices: Vec<_> = review
-        .pending
-        .iter()
-        .cloned()
-        .map(|change| {
-            let version = if change.working == " " {
-                Version::Staged
-            } else {
-                Version::Working
-            };
-            CommitSelection { change, version }
-        })
-        .collect();
-    let result = commit_selected(
-        directory,
-        branch,
-        Some(head),
-        &choices,
-        message,
-        Some(review),
-    )?;
-    match result.index_error {
-        Some(error) => Err(format!("{} · {}", result.oid, error)),
-        None => Ok(result.oid),
-    }
-}
-
 fn commit(
     directory: &str,
     branch: &str,
@@ -379,22 +334,11 @@ fn commit(
     choices: &[CommitSelection],
     message: &str,
 ) -> Result<CommitResult, String> {
-    commit_selected(directory, branch, head, choices, Some(message), None)
-}
-
-fn commit_selected(
-    directory: &str,
-    branch: &str,
-    head: Option<&str>,
-    choices: &[CommitSelection],
-    message: Option<&str>,
-    review: Option<&super::automation::Review>,
-) -> Result<CommitResult, String> {
     if choices.is_empty()
         || choices.len() > super::status::PAGE_SIZE
-        || message.is_some_and(|message| {
-            message.trim().is_empty() || message.len() > LIMIT || message.contains('\0')
-        })
+        || message.trim().is_empty()
+        || message.len() > LIMIT
+        || message.contains('\0')
     {
         return Err("请选择文件并填写有效的提交信息。".into());
     }
@@ -425,15 +369,11 @@ fn commit_selected(
         }
     }
     let read_status = || {
-        if review.is_some() {
-            status_for_commit(&repository)
-        } else {
-            let selected = choices
-                .iter()
-                .map(|item| item.change.path.clone())
-                .collect();
-            checked_status(&repository, StatusScope::Paths(selected))
-        }
+        let selected = choices
+            .iter()
+            .map(|item| item.change.path.clone())
+            .collect();
+        checked_status(&repository, StatusScope::Paths(selected))
     };
     let current = read_status()?;
     let paths = selected_paths(choices, &current, &canonical, &selected)?;
@@ -445,11 +385,6 @@ fn commit_selected(
     let scratch = tempfile::tempdir_in(index.parent().ok_or(INDEX_CHANGED)?)
         .map_err(|error| error.to_string())?;
     let git_dir = scratch.path();
-    let approved = git_dir.join("approved");
-    if let Some(review) = review {
-        fs::create_dir(&approved).map_err(|error| error.to_string())?;
-        review.verify_pending(&repository, &current, Some(&approved))?;
-    }
     let candidate_index = git_dir.join("index");
     fs::create_dir(git_dir.join("refs")).map_err(|error| error.to_string())?;
     fs::write(
@@ -466,9 +401,6 @@ fn commit_selected(
             .env("GIT_COMMON_DIR", &common)
             .env("GIT_WORK_TREE", &repository)
             .env("GIT_INDEX_FILE", &candidate_index);
-        if review.is_some() && arguments.first() == Some(&"add") {
-            cmd.current_dir(&approved).env("GIT_WORK_TREE", &approved);
-        }
         run_command_with_input(cmd, input)
     };
 
@@ -522,12 +454,6 @@ fn commit_selected(
         return Err(STALE.into());
     }
     let tree = text(isolated(&["write-tree"], None)?);
-    let Some(message) = message else {
-        return Ok(CommitResult {
-            oid: tree,
-            index_error: None,
-        });
-    };
     let replacement = prepare_replacement(
         &repository,
         &index,
@@ -557,9 +483,6 @@ fn commit_selected(
     }
     let latest = read_status()?;
     selected_paths(choices, &latest, &canonical, &selected)?;
-    if let Some(review) = review {
-        review.verify_pending(&repository, &latest, None)?;
-    }
     let subject = text(isolated(&["show", "-s", "--format=%s", &oid], None)?);
     let zero = "0".repeat(oid_length);
     let update = run(

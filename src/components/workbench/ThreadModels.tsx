@@ -53,7 +53,7 @@ export function ThreadModels({
     const signal = new AbortController();
     let pending = true;
     void store
-      .catalog(job, null, signal)
+      .catalog(job, signal)
       .then((data) => {
         if (pending) setCatalog(data);
       })

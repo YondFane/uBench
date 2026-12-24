@@ -112,7 +112,9 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
   }
   const rollbacks = () => calls.filter((call) => call.command === "git_rollback_file");
   const button = (label, within = document) =>
-    [...within.querySelectorAll("button")].find((item) => item.textContent === label);
+    [...within.querySelectorAll("button")].find(
+      (item) => (item.textContent || item.getAttribute("aria-label")) === label,
+    );
   const fileRow = (path) =>
     [...document.querySelectorAll(".git-file")].find((item) => item.title === path);
   const auxiliaryClick = async (row, button = 1) => {

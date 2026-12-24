@@ -258,8 +258,6 @@ export function TerminalView({
       const item = capture();
       return { title: item.title, page: item.page, text: item.body };
     },
-    incident: capture,
-    detail: () => ({ status, remote: !!session.ssh, agent: session.agent }),
   });
   const [activityError, setActivityError] = useState("");
 

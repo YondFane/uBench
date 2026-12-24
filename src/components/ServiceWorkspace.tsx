@@ -137,7 +137,7 @@ export function ServiceWorkspace({
     title: group.name,
     text: JSON.stringify(detail()),
   });
-  useResource("services", !!directory && group.services.length > 0, { attachment, detail });
+  useResource("services", !!directory && group.services.length > 0, { attachment });
   const variables = Object.fromEntries(
     group.services.map((s) => [s.id, profiles[overrideKey(s)]?.[profile] ?? ""]),
   );

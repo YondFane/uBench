@@ -118,9 +118,6 @@ export function GitCommitForm({
             </p>
           )}
           <div className="git-commit-controls">
-            <span title={branch} className="git-commit-branch">
-              {branch}
-            </span>
             {indexError ? (
               <button type="button" className="primary" disabled={busy} onClick={onSync}>
                 {busy ? tx("正在同步暂存区…") : tx("重试同步暂存区")}

@@ -54,7 +54,7 @@ If the Dock icon stays red after an update,
 
 4. **Switch workbenches.** Click **AI workbench** or press Alt+A on Windows or Option+A on macOS.
    Press the shortcut again to return to your terminal or editor with drafts intact. Use the
-   **uBench** logo for all features, or Ctrl+K / Command+K to search tools, tasks and files.
+   **uBench** logo for all features, or Ctrl+K / Command+K to search tools and files.
 
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
 definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
@@ -70,8 +70,8 @@ rail. It is 42 px high, matching the width of both side rails. Open Agent manage
 rail and Settings from the top right.
 
 **Settings → Appearance → Toolbar style** switches both side rails and the bottom bar between
-**Icons and text** and **Icons only**. The bottom bar keeps CPU usage, memory in use, free disk
-space and active task counts visible in either style.
+**Icons and text** and **Icons only**. The bottom bar keeps CPU usage, memory in use and free disk
+space visible in either style.
 
 Drag the divider below the toolbar to resize the left list. The workspace controls and project title
 stay in place. In the left rail, a thin line marks the start of the tool group at **SSH
@@ -102,13 +102,14 @@ file with `@` and press Enter. Continue in the same conversation or queue follow
 works in the selected directory without a separate acceptance or merge step.
 
 Click the folder icon at the top right. In the right sidebar, choose **Files** to preview project
-files or **Changed files** to inspect current Git changes. A diff below a reply covers that turn.
-Use **Terminal** to open a shell below the composer. Commands you enter there run with your local
-user permissions.
+files or **Changed files** to group, compare, commit or roll back changes in the conversation
+directory. Both workbenches filter changes using the project's `.gitignore`. Click the hidden count
+to inspect matching tracked changes. A diff below a reply covers that turn. Use **Terminal** to open
+a shell below the composer. Commands you enter there run with your local user permissions.
 
-Development keeps its Agent chats and separate task tools under **All features**. Use those tools
-for isolated task Worktrees, checks, project memory, MCP tools and release preparation. Review
-sensitive content before sending. CLIs use your local permissions.
+Select **AI workbench** in **All features** to return to project conversations. In Development, use
+**Recent activity** to reopen tools and read saved suggestions. Before sending anything to a CLI,
+check for sensitive content. The CLI uses your local permissions.
 
 [Workbenches, safeguards and limits](docs/features.md#development-and-ai-workbenches)
 

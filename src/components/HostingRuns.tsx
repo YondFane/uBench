@@ -86,7 +86,6 @@ export function HostingRuns({
             {desk && (
               <>
                 <button onClick={() => desk.go("branches")}>{tx("查看分支")}</button>
-                <button onClick={() => desk.go("delivery")}>{tx("进入发布中心")}</button>
               </>
             )}
           </div>

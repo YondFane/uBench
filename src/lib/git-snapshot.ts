@@ -13,6 +13,7 @@ export interface GitSelectionChange extends GitChange {
 
 export interface GitSnapshot {
   merge_in_progress?: boolean;
+  hidden_ignored?: number;
   stats?: Record<"working" | "staged", Record<string, [number, number]>>;
   root: string;
   branch: string;
@@ -50,6 +51,7 @@ export function sameGitSnapshot(previous: GitSnapshot | null, next: GitSnapshot)
     previous.head !== next.head ||
     previous.merge_in_progress !== next.merge_in_progress ||
     previous.truncated !== next.truncated ||
+    previous.hidden_ignored !== next.hidden_ignored ||
     previous.page?.index !== next.page?.index ||
     previous.page?.total !== next.page?.total ||
     previous.page?.count !== next.page?.count ||

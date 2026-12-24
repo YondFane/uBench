@@ -9568,29 +9568,57 @@ dialog.project-search-dialog > footer {
   }
 }
 
-.git-panel > .inspector-header:has(.git-batch-actions) {
-  flex-wrap: wrap;
-  gap: 4px;
+.git-panel > .inspector-header[data-changes] {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding-inline: 8px;
+  min-width: 0;
 }
-.inspector-header:has(.git-batch-actions) > strong {
-  flex: 1 0 max-content;
+.inspector-header[data-changes] > strong {
+  min-width: 0;
 }
 .git-batch-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 100%;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
   margin-inline-start: auto;
 }
-.git-batch-actions > button {
-  flex-shrink: 0;
-  border: 1px solid var(--ui-border);
-  white-space: nowrap;
-  font-size: 12px;
+.inspector-header[data-changes] button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--ui-muted);
 }
-.git-batch-actions > button:hover:not(:disabled) {
+.inspector-header[data-changes] button[aria-pressed="true"],
+.inspector-header[data-changes] button:hover:not(:disabled) {
   background: var(--ui-selected);
+  color: var(--ui-accent);
+}
+.inspector-header[data-changes] .toolbar-icon {
+  width: 16px;
+  height: 16px;
+}
+.git-ignored-toggle {
+  flex: none;
+  padding: 4px 10px;
+  text-align: start;
+  font-size: 12px;
+  color: var(--ui-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.git-ignored-toggle:hover:not(:disabled) {
+  text-decoration: underline;
+  background: var(--ui-selected);
+  color: var(--ui-text);
 }
 .git-change-pages {
   display: flex;
@@ -9781,17 +9809,7 @@ button.git-extension-view:hover {
 }
 .git-commit-controls {
   display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.git-commit-branch {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ui-muted);
-  font-size: 11px;
+  justify-content: flex-end;
 }
 .git-commit-controls button {
   flex-shrink: 0;

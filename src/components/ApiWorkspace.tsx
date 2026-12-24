@@ -16,7 +16,6 @@ import {
   methods,
   missingVariables,
   prepareRequest,
-  localReplayTarget,
   readRequests,
   requestBodyEnabled,
   savedDraft,
@@ -35,7 +34,6 @@ type Pane = "params" | "headers" | "body" | "auth" | "environment";
 type Drawer = "import" | "saved" | "history" | "save" | "export";
 type Tab = {
   responded?: number;
-  replay?: { target: string; timeout: number };
   sourceDirectory?: string;
   id: number;
   draft: ApiDraft;
@@ -416,7 +414,6 @@ export function ApiWorkspace({
       draft: { ...draft, ...update },
       error: undefined,
       response: undefined,
-      replay: undefined,
     });
   }
   function environment(update: Partial<ApiEnvironment>) {
@@ -499,7 +496,7 @@ export function ApiWorkspace({
       return false;
     }
   }
-  async function execute(replayTarget?: string, trackId?: (id: string) => void) {
+  async function execute() {
     if (inFlight.current || !draft.url.trim()) return;
     if (!env) {
       environmentRef.current?.focus();
@@ -518,34 +515,23 @@ export function ApiWorkspace({
       patch({ error: apiError(error) });
       return;
     }
-    const local = localReplayTarget(request);
-    if (
-      replayTarget &&
-      (replayTarget !== local ||
-        tab.replay?.target !== local ||
-        tab.replay?.timeout !== request.timeout)
-    )
-      return;
     const id = crypto.randomUUID();
-    trackId?.(id);
     setBusy(id);
     inFlight.current = id;
-    patch({ error: undefined, response: undefined, replay: undefined });
+    patch({ error: undefined, response: undefined });
     let status: number | undefined;
     const finish = (result: Pick<Tab, "response" | "error">) => {
       const next: Partial<Tab> = {
         ...result,
-        replay: local ? { target: local, timeout: request.timeout } : undefined,
         responded: Date.now(),
         sourceDirectory: directory,
       };
       patch(next);
-      if (replayTarget) return snapshot({ ...tab, ...next });
     };
     try {
       const response = await invoke<ApiResponse>("api_send", {
         id,
-        request: replayTarget ? { ...request, localReplay: true } : request,
+        request,
       });
       status = response.status;
       return finish({ response, error: undefined });
@@ -617,58 +603,6 @@ export function ApiWorkspace({
     !!desk && !!draft.url.trim() && (!tab.responded || tab.sourceDirectory === directory),
     {
       attachment,
-      incident: () => snapshot(),
-      localReplay: (original) => {
-        if (
-          !env ||
-          busy ||
-          !tab.replay ||
-          !tab.responded ||
-          original.request !== tab.id ||
-          original.at !== tab.responded ||
-          original.page !== "api" ||
-          tab.sourceDirectory !== directory
-        )
-          return;
-        try {
-          const prepared = prepareRequest(draft, env, directory);
-          const title = localReplayTarget(prepared);
-          if (
-            !title ||
-            title !== tab.replay.target ||
-            prepared.timeout !== tab.replay.timeout ||
-            redact(title) !== title
-          )
-            return;
-          let ticket: string | undefined;
-          return {
-            title,
-            timeout: prepared.timeout,
-            execute: () =>
-              execute(title, (id) => {
-                ticket = id;
-              }),
-            cancel: async () => {
-              if (ticket && ticket === inFlight.current) await invoke("api_cancel", { id: ticket });
-            },
-          };
-        } catch {
-          return;
-        }
-      },
-      reopen: (id) => {
-        if (!tabs.some((t) => t.id === id && t.sourceDirectory === directory)) return false;
-        setCurrent(id);
-        setDrawer(undefined);
-        return true;
-      },
-      detail: () => ({
-        method: draft.method,
-        status: tab.response?.status,
-        elapsedMs: tab.response?.elapsedMs,
-        bytes: tab.response?.size,
-        trace: snapshot().trace,
-      }),
     },
   );
   return (

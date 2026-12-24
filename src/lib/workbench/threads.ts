@@ -1375,7 +1375,7 @@ export class ThreadStore {
           throw Error(tx("恢复 Codex 会话时连接中断。本轮未发送，请重新发送。"));
         else if (out.resumeError === "busy")
           throw Error(tx("Codex 会话仍被占用。本轮未发送，请在其他窗口结束操作后重试。"));
-        else if (!out.success || !out.stdout.trim()) throw new AgentFailure("develop", out);
+        else if (!out.success || !out.stdout.trim()) throw new AgentFailure(out);
         else status = "complete";
       }
     } catch (err) {

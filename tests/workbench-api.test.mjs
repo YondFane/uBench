@@ -1,13 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { requestExport } from "../src/lib/api-export.ts";
-import {
-  blankRequest,
-  field,
-  prepareRequest,
-  missingVariables,
-  localReplayTarget,
-} from "../src/lib/api-request.ts";
+import { blankRequest, field, prepareRequest, missingVariables } from "../src/lib/api-request.ts";
 import { importCurl, importHttp } from "../src/lib/api-import.ts";
 
 test("API export preserves literal arguments and never includes known request credentials", () => {
@@ -97,40 +91,6 @@ test("multi-request .http templates re-import with no environment values or scri
   assert.throws(() => requestExport([{ draft: { ...draft, method: "GET --version" } }], "curl"));
   assert.throws(() => requestExport([{ draft }, { draft }], "curl"));
   assert.throws(() => requestExport([{ draft: blankRequest("file://bad") }], "http"));
-});
-
-test("only an exact local read can be replayed from diagnosis", () => {
-  const env = { variables: [field("baseUrl", "http://127.0.0.1:7710")], token: "token" };
-  const draft = blankRequest("{{baseUrl}}/orders/10");
-  const request = prepareRequest(draft, env);
-  assert.equal(localReplayTarget(request), "GET http://127.0.0.1:7710/orders/10");
-  assert.equal(
-    localReplayTarget({ ...request, method: "HEAD", url: "https://[::1]/orders" }),
-    "HEAD https://[::1]/orders",
-  );
-  assert.equal(
-    localReplayTarget({ ...request, url: "http://localhost:80/" }),
-    "GET http://localhost/",
-  );
-  for (const edited of [
-    { headers: [field("X-Trace", "trace")] },
-    { bearer: true },
-    { method: "POST" },
-    { method: "DELETE" },
-    { params: [field("name", "1")] },
-    { url: "http://127.0.0.1/?" },
-    { url: "https://localhost.invalid" },
-    { url: "https://service.invalid" },
-    { url: "http://192.168.1.2" },
-  ]) {
-    assert.equal(localReplayTarget(prepareRequest({ ...draft, ...edited }, env)), undefined);
-  }
-  assert.equal(
-    localReplayTarget(
-      prepareRequest(draft, { ...env, variables: [field("baseUrl", "https://server.invalid")] }),
-    ),
-    undefined,
-  );
 });
 
 test("exported credentials keep only whole variable references in URLs, fields, headers and JSON", () => {

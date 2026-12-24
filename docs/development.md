@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # uBench development guide
@@ -255,10 +255,10 @@ python3 qa/workbench/run.py navigation --build
 python3 qa/workbench/run.py threads --titlebar macos
 python3 qa/workbench/run.py routes
 python3 qa/workbench/run.py titlebar --titlebar windows --language en --size 640x420
-python3 qa/workbench/run.py tasks --language en --theme light --size 1200x788
-python3 qa/workbench/run.py integration
+python3 qa/workbench/run.py threads_spaces --language en --theme light --size 1200x788
+python3 qa/workbench/run.py assistance
 python3 qa/workbench/run.py dragging --layout linked --lines 2000
-python3 qa/workbench/run.py automatic
+python3 qa/workbench/run.py clean
 ```
 
 Each run creates generated Git repositories, a separate user profile and a virtual display. Inspect
@@ -266,43 +266,30 @@ Each run creates generated Git repositories, a separate user profile and a virtu
 outputs in `.qa-workbench.local/` can be removed when the tests are complete.
 
 - Use `threads` for attachments, inline diffs, follow-ups, cancellation and history. Set
-  `UBENCH_QA_CODEX` to an installed Codex executable and run `threads_codex` to verify native
-  resume with a local model simulator, project isolation and branching from a reply.
-- Use `routes` to open each of the 28 guide entries. The `titlebar` scenario with
+  `UBENCH_QA_CODEX` to an installed Codex executable and run `threads_codex` to verify native resume
+  with a local model simulator, project isolation and branching from a reply.
+- Use `routes` to open each of the 21 guide entries. The `titlebar` scenario with
   `--titlebar windows` or `--titlebar macos` checks spacing and button hit targets using Linux
   WebKit. It only simulates window decorations.
 - Use `extensions` to check grouping and counts by extension, syntax highlighting and selection
   across views.
 - Use `terminal_links` to verify wrapped URLs, Trace ID filters, removal of query parameters and a
   GET draft without sending requests.
-- Use `mcp_http` for a local Streamable HTTP server, split events, session headers, cancellation and
-  session cleanup.
 - Use `runner` to start and restart a frontend service with pnpm, then run a Python script alongside
   it and stop each process independently. `skills` creates a Codex skill under the disposable home
   directory and verifies draft protection, disable and re-enable operations.
 - Use `fresh`, `empty`, `projects`, `editor`, `chat` and `notes` for startup, sessions, files and
-  memory. Use `parallel`, `imports`, `assistance`, `replay`, `conflicts` and `cherry` for task, API
-  and Git flows. The Agent CLI and MCP server are local test programs.
-- Point `UBENCH_QA_CODEX` or `UBENCH_QA_OPENCODE` at the installed executable before running the
-  optional `codex` or `opencode` scenario. Run these in a disposable environment without external
-  network access. The fixture supplies temporary CLI settings and loopback model responses for two
-  chat turns, a plan and a confirmed task. Codex uses the Responses API. OpenCode uses Chat
-  Completions and one real file write tool call. The test checks the file in the task checkout and a
-  clean original project. No personal account is required. These checks do not evaluate model
-  quality.
+  notes. Use `imports`, `assistance`, `conflicts` and `cherry` to check API and Git actions with a
+  local Agent fixture.
+- `clean` checks the feature list, conversation entry and recent activity. `threads_spaces` checks
+  the changes toolbar, ignore rules and file actions in a 220 px sidebar.
 - Use `services` for two loopback Node services. The `redis` and `ssh` scenarios need local Redis
   and OpenSSH server binaries. SSH uses temporary keys, a loopback listener and internal SFTP. Run
   as a non-root account. The `database` scenario requires a JDK, PostgreSQL server tools found via
   `pg_config` and `UBENCH_QA_PG_DRIVER` pointing to the PostgreSQL JDBC JAR matching the component
   catalog.
-- `relaunch` quits during a task and reopens with the same profile. It checks process exit,
-  uncommitted files, the persisted pause and confirmation to resume. `signatures` uses a temporary
-  key and sample packages to check the signature, version, file contents and visible failure states.
-- Use `hosting`, `delivery`, `publish`, `tag` and `dispatch` for hosted repository and release
-  flows. The test build routes GitHub requests exclusively to the local fixture. Check the captured
-  request in `offline-post.json` for the last three scenarios. The `dispatch` fixture then simulates
-  a failed run. After a new confirmation, the retry in `offline-retry.json` must match the original
-  request. No remote release or CI run takes place.
+- Use `hosting` to check repository and workflow navigation with local GitHub and GitLab CLI
+  fixtures.
 - For `dragging`, compare `linked`, `wrap`, `split` and `unified` with 40, 2,000, 4,000 or 8,000
   lines. Use `--varied` to mix short and long lines with Chinese comments. The 8,000-line
   replacement checks the 10,000-line patch limit and visible truncation warning. Inspect frame and

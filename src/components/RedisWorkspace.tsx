@@ -856,7 +856,7 @@ export function RedisWorkspace({
     page: "redis" as const,
     text: JSON.stringify(detail()),
   });
-  useResource("redis", active && !!handle, { detail, attachment });
+  useResource("redis", active && !!handle, { attachment });
   const collection = data && ["hash", "list", "set", "zset"].includes(data.kind);
   return (
     <section

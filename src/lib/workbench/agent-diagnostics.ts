@@ -1,5 +1,5 @@
 import { tx } from "../i18n.ts";
-import type { AgentLog, Catalog, CodexSettings, Outcome } from "./types.ts";
+import type { Catalog, CodexSettings, Outcome } from "./types.ts";
 
 export const efforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 export const defaults: CodexSettings = { model: "", effort: "" };
@@ -12,10 +12,6 @@ export function validSettings(value: CodexSettings) {
     (!value.model || /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value.model)) &&
     (value.effort === "" || efforts.includes(value.effort))
   );
-}
-
-export function modelLabel(settings: CodexSettings = defaults) {
-  return [settings.model || tx("CLI 默认模型"), settings.effort].filter(Boolean).join(" · ");
 }
 
 export function catalogStatus(catalog: Catalog, settings: CodexSettings = defaults) {
@@ -110,9 +106,8 @@ function diagnosis(o: Outcome) {
 }
 
 export class AgentFailure extends Error {
-  log: AgentLog;
-  constructor(stage: AgentLog["stage"], outcome: Outcome) {
-    const { stdout, stderr, code, elapsedMs, truncated } = outcome;
+  constructor(outcome: Outcome) {
+    const { stderr, code } = outcome;
     const lines = stderr
       .trim()
       .split(/\r?\n/)
@@ -128,22 +123,12 @@ export class AgentFailure extends Error {
         .filter(Boolean)
         .join("\n"),
     );
-    this.log = {
-      stage,
-      at: Date.now(),
-      text: [stdout && "stdout\n" + stdout, stderr && "stderr\n" + stderr]
-        .filter(Boolean)
-        .join("\n"),
-      code,
-      elapsedMs,
-      truncated,
-    };
   }
 }
 
-export function consultResult(stage: AgentLog["stage"], outcome: Outcome) {
+export function consultResult(outcome: Outcome) {
   if (outcome.cancelled) throw Error(tx("已取消任务。"));
   if (!outcome.success || (outcome.stdoutIncomplete ?? outcome.truncated) || !outcome.stdout.trim())
-    throw new AgentFailure(stage, outcome);
+    throw new AgentFailure(outcome);
   return outcome.stdout.trim();
 }

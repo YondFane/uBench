@@ -60,7 +60,6 @@ export function apiError(error: unknown) {
     API_BUSY: tx("正在处理其他请求，请稍后重试。"),
     API_TIMEOUT: tx("请求超时。请检查服务端状态后再重试。"),
     API_CANCELLED: tx("已取消等待，请核对服务端是否已处理请求。"),
-    API_REPLAY: tx("本地重放仅支持无参数、无自定义请求头的回环 GET 和 HEAD 请求。"),
     API_NETWORK: tx("传输失败。请检查网络和服务端状态。"),
     API_CONNECT: tx("连接失败，请检查服务地址、端口、网络和 TLS 证书。"),
     API_SPEC: tx("无法解析 OpenAPI 文档，请检查版本和 paths。"),
@@ -172,26 +171,6 @@ export function prepareRequest(draft: ApiDraft, env: ApiEnvironment, directory?:
     body: body(),
     directory: directory || null,
   };
-}
-
-export function localReplayTarget(request: ReturnType<typeof prepareRequest>) {
-  if (
-    !["GET", "HEAD"].includes(request.method) ||
-    request.headers.length ||
-    request.body.kind !== "empty"
-  )
-    return;
-  const url = new URL(request.url);
-  if (
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-    url.href.includes("?") ||
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.hash
-  )
-    return;
-  return `${request.method} ${url.href}`;
 }
 
 const sensitive =
