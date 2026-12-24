@@ -5305,7 +5305,7 @@ dependencies = [
 
 [[package]]
 name = "uterm"
-version = "1.0.92"
+version = "1.0.93"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
