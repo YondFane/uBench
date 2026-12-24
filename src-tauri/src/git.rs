@@ -1145,16 +1145,36 @@ pub async fn git_history(
     directory: String,
     skip: u32,
     reference: Option<String>,
+    first_parent: Option<bool>,
+    max_count: Option<u32>,
 ) -> Result<Vec<Commit>, String> {
-    tauri::async_runtime::spawn_blocking(move || history_at(&directory, skip, reference.as_deref()))
-        .await
-        .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        history_page(
+            &directory,
+            skip,
+            reference.as_deref(),
+            first_parent.unwrap_or(false),
+            max_count.unwrap_or(100).clamp(1, 100),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[cfg(test)]
 fn history(directory: &str, skip: u32) -> Result<Vec<Commit>, String> {
     history_at(directory, skip, None)
 }
+#[cfg(test)]
 fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec<Commit>, String> {
+    history_page(directory, skip, reference, false, 100)
+}
+fn history_page(
+    directory: &str,
+    skip: u32,
+    reference: Option<&str>,
+    first_parent: bool,
+    max_count: u32,
+) -> Result<Vec<Commit>, String> {
     if skip > 100_000 {
         return Err("请在终端中查看更早的提交。".into());
     }
@@ -1164,20 +1184,22 @@ fn history_at(directory: &str, skip: u32, reference: Option<&str>) -> Result<Vec
         return Ok(vec![]);
     }
     let oid = revision(directory, reference)?;
-    let output = run(
-        directory,
-        &[
-            "log",
-            "-100",
-            &format!("--skip={skip}"),
-            "--topo-order",
-            "--no-show-signature",
-            "--no-notes",
-            HISTORY_FORMAT,
-            &oid,
-            "--",
-        ],
-    )?;
+    let offset = format!("--skip={skip}");
+    let count = format!("--max-count={max_count}");
+    let mut args = vec![
+        "log",
+        &count,
+        &offset,
+        "--topo-order",
+        "--no-show-signature",
+        "--no-notes",
+        HISTORY_FORMAT,
+    ];
+    if first_parent {
+        args.push("--first-parent");
+    }
+    args.extend([oid.as_str(), "--"]);
+    let output = run(directory, &args)?;
     let mut commits = parse_history_page(&output)?
         .into_iter()
         .map(|(commit, _)| commit)

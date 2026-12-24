@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { tx } from "../lib/i18n";
 import type { GitReference } from "../lib/git-references";
+import { HistoryDisplayButton } from "./GitHistoryGraph";
 import { ToolbarIcon } from "./SidebarIcon";
 
 export interface HistoryFields {
@@ -76,7 +77,11 @@ export function GitHistoryToolbar({
     if (!opened) return;
     popover.current?.querySelector<HTMLElement>("select,input,textarea")?.focus();
     const dismiss = (event: PointerEvent) => {
-      if (!toolbar.current?.contains(event.target as Node)) setOpened(null);
+      if (
+        !toolbar.current?.contains(event.target as Node) ||
+        (event.target as Element).closest(".git-graph-settings")
+      )
+        setOpened(null);
     };
     document.addEventListener("pointerdown", dismiss);
     return () => document.removeEventListener("pointerdown", dismiss);
@@ -211,6 +216,7 @@ export function GitHistoryToolbar({
       >
         <ToolbarIcon name="restart" />
       </button>
+      <HistoryDisplayButton />
       {opened && (
         <form
           ref={popover}

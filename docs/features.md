@@ -2707,6 +2707,27 @@ selected project support both copy commands.
 Switching projects or Worktrees keeps the Git panel open and loads the destination history. An
 oversized history page displays an error and can be read in the terminal with `git log`.
 
+#### Commit graph settings
+
+Open **Commit graph settings** next to Refresh in **Git branches** or beside the graph toggle in the
+Git history tab. Both views share these choices until you quit the app.
+
+- **Topological order** keeps all commits. Connections spanning at least 30 rows use arrows at both
+  ends. Down points to a parent and up points to a child. **Show long edges** draws these
+  connections in full.
+- **Linearize merges** draws consecutive incoming commits above the first parent on one track. It
+  keeps the original commits and their actual parents for details and Git operations.
+- **First parent only** follows the first parent of each merge from each selected tip. Git applies
+  this setting before pagination and search.
+
+Hover over an arrow or focus it to preview the destination. Click to jump. When several commits
+share an arrow, choose a target from the list. A jump can load several pages. Choose **Cancel** to
+stop looking. A connection into an unloaded page can appear as an arrow until that page arrives.
+
+Each row uses the space its visible tracks need. The shared alignment margin reserves at most six
+tracks. Dense rows can use more space, especially with **Show long edges** enabled. Narrow windows
+prioritize the subject over author and date.
+
 #### History search and filters
 
 Use the toolbar above the commit list to search commit messages or hashes. Search ignores case by
@@ -2724,6 +2745,12 @@ history and branches with the applied filters. Clear the search and the author, 
 filters to return to the commit graph.
 
 #### Git dock validation
+
+A temporary Git repository with 282 commits and 140 long connections verified previews, jumps across
+pages and back, all three modes, expanded edges and context menus in isolated Linux windows using
+Chinese dark and English light themes. Component tests cover both row heights with 10,000 simulated
+commits, grouped targets and interrupted jumps. Layout tests compare paged and single-pass results,
+including the 30-row boundary and cache eviction. Native macOS and Windows checks are pending.
 
 A real Git fixture verifies searching beyond 500 candidates, combining author, date and literal
 paths, matching short hashes, and deduplicating branch tips. Component tests check stale searches,

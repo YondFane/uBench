@@ -153,6 +153,7 @@ async function main(options) {
       runner,
       extensions,
       branch_menu: branchMenu,
+      history_graph: historyGraph,
       large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
@@ -1569,7 +1570,9 @@ async function rightClickRow(row) {
   row.scrollIntoView({ block: "nearest" });
   await pause();
   const rect = row.getBoundingClientRect();
-  const x = Math.round(rect.left + Math.min(rect.width / 2, 65));
+  const x = Math.round(
+    rect.left + (row.matches(".git-commit") ? rect.width / 2 : Math.min(rect.width / 2, 65)),
+  );
   const y = Math.round(rect.top + rect.height / 2);
   check(row.contains(document.elementFromPoint(x, y)), "Git row is covered");
   await invoke("qa_right_click", { x, y: y + screen.height - innerHeight });
@@ -1601,6 +1604,55 @@ async function checkHistoryMenus(name, readOnly = false) {
   key(document.activeElement, "Escape");
   await wait(() => !visible(".context-menu").length && document.activeElement === commit);
 }
+async function historyGraph() {
+  await click(".git-history-launcher");
+  const list = await wait(".git-dock-commits");
+  const rows = () => [...list.querySelectorAll(".git-commit")];
+  const active = (label) =>
+    wait('.git-commit[aria-pressed="true"]', (r) => r.innerText.includes(label));
+  const settings = ".git-history-toolbar .git-graph-settings";
+  const arrow = (row) => row.closest(".git-graph-row").querySelector(".git-graph-arrow");
+  const option = async (name) => {
+    await click(settings);
+    await press(name, ".git-graph-options");
+  };
+  await wait(".git-graph-arrow");
+  check(rows().length < 60, "Unexpected number of rendered commits");
+  const first = rows()[0];
+  check(first.innerText.includes("Merge orders 140"), "Unexpected graph head");
+  check(first.querySelector(".commit-graph").clientWidth <= 64, "Graph is too wide");
+  check(first.querySelector(".git-dock-commit-subject").clientWidth > 80, "Missing subject");
+  arrow(first).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await wait(".git-graph-tooltip", (el) => el.innerText.includes("Order lookup 140"));
+  await shot("171-compact");
+  await click(arrow(first));
+  const parent = await active("Order lookup 140");
+  check(document.activeElement === parent, "Parent did not receive focus");
+  check(list.scrollTop > 2000, "Cross-page jump did not scroll");
+  check(
+    arrow(parent).getAttribute("aria-label").includes("Merge orders 140"),
+    "Missing child preview",
+  );
+  await shot("172-parent");
+  await click(arrow(parent));
+  await active("Merge orders 140");
+  await click(settings);
+  await shot("173-options");
+  await press("显示长连线", ".git-graph-options");
+  check(!list.querySelector(".git-graph-arrow"), "Unexpanded connection");
+  check(rows()[0].querySelector(".commit-graph").clientWidth <= 104, "Global width leaked");
+  await option("显示长连线");
+  await option("线性化合并");
+  check(!list.querySelector(".git-graph-arrow"), "Merge was not linearized");
+  check(rows()[1].innerText.includes("Merge orders 139"), "Linearized commit missing");
+  await option("仅第一父提交");
+  await wait(() => rows()[1]?.innerText.includes("Order lookup 140"));
+  await shot("174-first");
+  await option("拓扑顺序");
+  await wait(".git-graph-arrow");
+  await checkHistoryMenus("175-context");
+}
+
 async function branchMenu() {
   await click(".git-history-launcher");
   await checkHistoryMenus("170-commit");

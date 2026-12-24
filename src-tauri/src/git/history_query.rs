@@ -20,6 +20,8 @@ pub(crate) struct HistoryFilter {
     from: Option<i64>,
     until: Option<i64>,
     paths: Vec<String>,
+    #[serde(default)]
+    first_parent: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -163,6 +165,9 @@ fn query_history(
             HISTORY_FORMAT,
             "--stdin",
         ];
+        if filter.first_parent {
+            args.push("--first-parent");
+        }
         if !filter.paths.is_empty() {
             args.push("--full-history");
         }
@@ -215,6 +220,56 @@ pub(crate) async fn git_history_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_parent_walk_skips_side_history_before_paging_and_retains_merge_metadata() {
+        let fixture = tempfile::tempdir().unwrap();
+        let directory = fixture.path().to_str().unwrap();
+        run(directory, &["init", "-q", "-b", "main"]).unwrap();
+        let mut data = String::new();
+        for n in 1..=104 {
+            let branch = if n == 2 || n == 3 { "topic" } else { "main" };
+            let links = match n {
+                2 => "from :1\n",
+                4 => "merge :3\n",
+                _ => "",
+            };
+            data.push_str(&format!("commit refs/heads/{branch}\nmark :{n}\ncommitter Test <a@example.org> {} +0000\ndata 4\n{n:04}\n{links}\n",1735689600+n));
+        }
+        run_command_with_input(
+            git_command(directory, &["fast-import", "--quiet"]),
+            Some(data.into_bytes()),
+        )
+        .unwrap();
+        let filter = HistoryFilter {
+            first_parent: true,
+            ..Default::default()
+        };
+        let first = query_history(directory, Some("HEAD"), &filter, None).unwrap();
+        assert_eq!(first.items.len(), 100);
+        let last = query_history(directory, Some("HEAD"), &filter, first.next).unwrap();
+        let side = super::super::history_page(directory, 100, Some("HEAD"), true, 100).unwrap();
+        let preview =
+            super::super::history_page(directory, 0, Some(&side[0].parents[1]), false, 1).unwrap();
+        assert_eq!(preview.len(), 1);
+        assert_eq!(preview[0].subject, "0003");
+        for commits in [&last.items, &side] {
+            assert_eq!(
+                commits
+                    .iter()
+                    .map(|c| c.subject.as_str())
+                    .collect::<Vec<_>>(),
+                ["0004", "0001"]
+            );
+            assert_eq!(commits[0].parents.len(), 2);
+        }
+        assert_eq!(
+            super::super::history_page(directory, 100, Some("HEAD"), false, 100)
+                .unwrap()
+                .len(),
+            4
+        );
+    }
 
     #[test]
     fn filters_beyond_first_scan_and_combines_paths_dates_and_author() {

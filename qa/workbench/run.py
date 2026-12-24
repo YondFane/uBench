@@ -147,6 +147,26 @@ def project(parent, name, changes, lines=2000, varied=False):
     if ignored_fixture:
         (target / "App.class").unlink()
         (path / ".gitignore").write_text("target/\n")
+    if parent.name.startswith("history_graph-") and name == "order-service":
+        # Each integration commit has a different first parent 140 rows below it.
+        # 每个集成提交都有一个位于其下方 140 行的不同第一父提交。
+        commands = []
+        for n in range(1, 281):
+            mark = n if n <= 140 else n - 140
+            label = ("Order lookup" if n <= 140 else "Merge orders") + f" {mark:03}"
+            links = "from HEAD" if mark == 1 else f"from :{mark - 1}"
+            if n > 140:
+                links = f"from :{mark}" + (f"\nmerge :{n - 1}" if mark > 1 else "")
+            commands.append(
+                f"commit refs/heads/integration\nmark :{n}\n"
+                f"committer QA <qa@example.invalid> {1735689600 + n} +0000\n"
+                f"data {len(label)}\n{label}\n{links}\n\n"
+            )
+        subprocess.run(
+            ["git", "fast-import", "--quiet"], cwd=path, check=True,
+            input="".join(commands).encode(),
+        )
+        git("merge", "--ff-only", "integration")
     if parent.name.startswith("branch_menu-") and name == "order-service":
         remote = parent / "origin.git"
         git("clone", "--quiet", "--bare", ".", str(remote))

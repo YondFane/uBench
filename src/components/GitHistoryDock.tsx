@@ -13,13 +13,7 @@ import { positionRowMenu, rowMenuHandlers } from "../lib/context-menu";
 import { displayLocalPath } from "../lib/file-target";
 import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import {
-  HistoryPager,
-  commitGraph,
-  formatCommitTimestamp,
-  type GraphRow,
-  type HistoryPage,
-} from "../lib/git-history";
+import { HistoryPager, formatCommitTimestamp, type HistoryPage } from "../lib/git-history";
 import { referenceView, type GitMutationGuard, type GitReference } from "../lib/git-references";
 import {
   gitFilePath,
@@ -39,6 +33,7 @@ import type { ReactNode } from "react";
 import { GitFileViewButtons, GitExtensionGroups } from "./GitFileViews";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { GitBranchTree, type GitBranchTreeHandle } from "./GitBranchTree";
+import { GitHistoryRows, useHistoryDisplay } from "./GitHistoryGraph";
 import { GitHistoryToolbar, emptyHistoryFields } from "./GitHistoryToolbar";
 import { GitChangeLabel } from "./GitChangeLabel";
 import {
@@ -79,45 +74,7 @@ export function GitCommitBranchStatus({ included }: { included?: boolean }) {
   return <span className="git-commit-branch-status">{included ? tx("已合入") : tx("未合入")}</span>;
 }
 
-const graphColors = ["#78b85b", "#d6a04a", "#728ee5", "#b778cf", "#54b7af", "#d87878"];
 type ActiveCommitFile = { reference: string; path: string };
-
-export function GitCommitLane({
-  row,
-  width,
-  merge,
-  height = 28,
-}: {
-  row: GraphRow;
-  width: number;
-  merge: boolean;
-  height?: number;
-}) {
-  const color = (index: number) => graphColors[index % graphColors.length];
-  const x = (lane: number) => lane * 16 + 12;
-  const mid = height / 2;
-  return (
-    <svg className="commit-graph" width={width} height={height} aria-hidden="true">
-      {row.continuations.map((edge) => (
-        <path
-          key={edge.from}
-          d={`M ${x(edge.from)} 0 V ${mid} L ${x(edge.to)} ${height}`}
-          fill="none"
-          stroke={color(edge.color)}
-        />
-      ))}
-      {row.incoming && <path d={`M ${x(row.lane)} 0 V ${mid}`} stroke={color(row.color)} />}
-      {row.parents.map((edge) => (
-        <path
-          key={edge.lane}
-          d={`M ${x(row.lane)} ${mid} L ${x(edge.lane)} ${height}`}
-          stroke={color(edge.color)}
-        />
-      ))}
-      <circle cx={x(row.lane)} cy={mid} r={merge ? 4 : 3} fill={color(row.color)} />
-    </svg>
-  );
-}
 
 function CommitFileTree({
   node,
@@ -470,7 +427,9 @@ export function GitHistoryDock({
       alive.current = false;
     };
   }, []);
+  const { mode } = useHistoryDisplay();
   const filter = {
+    first_parent: mode === "first",
     text: query,
     regex: !!query && regex,
     match_case: !!query && matchCase,
@@ -496,8 +455,6 @@ export function GitHistoryDock({
     [commits, selection.ids],
   );
   const selectionKey = JSON.stringify([directory, ...selectedCommits.map(({ id }) => id)]);
-  const graph = useMemo(() => (filtered ? [] : commitGraph(commits)), [commits, filtered]);
-  const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
   const labels = useMemo(() => {
     const groups = new Map<string, GitReference[]>();
     for (const ref of branchChoices) {
@@ -891,82 +848,87 @@ export function GitHistoryDock({
               </p>
             )}
             <div ref={commitList} className="git-dock-commits">
-              {commits.map((item, index) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  className="git-commit"
-                  data-in-current-branch={item.in_current_branch}
-                  aria-pressed={selection.ids.has(item.id)}
-                  aria-haspopup="menu"
-                  title={
-                    menu?.commit.id === item.id
-                      ? undefined
-                      : `${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`
-                  }
-                  onClick={(event) => {
-                    if (!menu && event.button === 0)
-                      selectCommit(index, event.shiftKey, event.metaKey || event.ctrlKey);
-                  }}
-                  {...rowMenuHandlers((row, x, y) => showCommitMenu(item, row, x, y))}
-                  onKeyDown={(event) => {
-                    const toggle = event.metaKey || event.ctrlKey;
-                    if (
-                      (event.shiftKey || toggle) &&
-                      (event.key === "Enter" || event.key === " ")
-                    ) {
-                      event.preventDefault();
-                      selectCommit(index, event.shiftKey, toggle);
-                      return;
+              <GitHistoryRows
+                directory={directory}
+                list={commitList}
+                height={28}
+                history={history}
+                show={!filtered}
+                loadMore={() => void pager.current.loadPage(requestPage, setHistory)}
+                select={(index) => selectCommit(index, false, false)}
+                menu={showCommitMenu}
+              >
+                {(item, index, graph) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className="git-commit"
+                    data-in-current-branch={item.in_current_branch}
+                    aria-pressed={selection.ids.has(item.id)}
+                    aria-haspopup="menu"
+                    title={
+                      menu?.commit.id === item.id
+                        ? undefined
+                        : `${item.message || item.subject}\n\n${item.id} · ${item.author} · ${formatCommitTimestamp(item.timestamp, language)}`
                     }
-                    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
-                      return;
-                    event.preventDefault();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    showCommitMenu(item, event.currentTarget, rect.left, rect.bottom);
-                  }}
-                >
-                  {!filtered && (
-                    <GitCommitLane
-                      row={graph[index]}
-                      width={graphWidth}
-                      merge={item.parents.length > 1}
-                    />
-                  )}
-                  {labels.has(item.id) && (
-                    <span
-                      className="git-ref-labels"
-                      title={
-                        menu?.commit.id === item.id
-                          ? undefined
-                          : labels
-                              .get(item.id)
-                              ?.map((ref) => ref.full_name)
-                              .join("\n")
+                    onClick={(event) => {
+                      if (!menu && event.button === 0)
+                        selectCommit(index, event.shiftKey, event.metaKey || event.ctrlKey);
+                    }}
+                    {...rowMenuHandlers((row, x, y) => showCommitMenu(item, row, x, y))}
+                    onKeyDown={(event) => {
+                      const toggle = event.metaKey || event.ctrlKey;
+                      if (
+                        (event.shiftKey || toggle) &&
+                        (event.key === "Enter" || event.key === " ")
+                      ) {
+                        event.preventDefault();
+                        selectCommit(index, event.shiftKey, toggle);
+                        return;
                       }
-                    >
-                      {labels
-                        .get(item.id)
-                        ?.slice(0, 2)
-                        .map((ref) => (
-                          <span key={ref.full_name} data-kind={ref.kind}>
-                            {ref.name}
-                          </span>
-                        ))}
-                      {(labels.get(item.id)?.length ?? 0) > 2 && (
-                        <small>+{labels.get(item.id)!.length - 2}</small>
-                      )}
-                    </span>
-                  )}
-                  <span className="git-dock-commit-subject">{item.subject}</span>
-                  <GitCommitBranchStatus included={item.in_current_branch} />
-                  <code>{item.id.slice(0, 8)}</code>
-                  <span className="git-dock-commit-author">{item.author}</span>
-                  <time dateTime={item.timestamp}>
-                    {formatCommitTimestamp(item.timestamp, language)}
-                  </time>
-                </button>
-              ))}
+                      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+                        return;
+                      event.preventDefault();
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      showCommitMenu(item, event.currentTarget, rect.left, rect.bottom);
+                    }}
+                  >
+                    {graph}
+                    {labels.has(item.id) && (
+                      <span
+                        className="git-ref-labels"
+                        title={
+                          menu?.commit.id === item.id
+                            ? undefined
+                            : labels
+                                .get(item.id)
+                                ?.map((ref) => ref.full_name)
+                                .join("\n")
+                        }
+                      >
+                        {labels
+                          .get(item.id)
+                          ?.slice(0, 2)
+                          .map((ref) => (
+                            <span key={ref.full_name} data-kind={ref.kind}>
+                              {ref.name}
+                            </span>
+                          ))}
+                        {(labels.get(item.id)?.length ?? 0) > 2 && (
+                          <small>+{labels.get(item.id)!.length - 2}</small>
+                        )}
+                      </span>
+                    )}
+                    <span className="git-dock-commit-subject">{item.subject}</span>
+                    <GitCommitBranchStatus included={item.in_current_branch} />
+                    <code>{item.id.slice(0, 8)}</code>
+                    <span className="git-dock-commit-author">{item.author}</span>
+                    <time dateTime={item.timestamp}>
+                      {formatCommitTimestamp(item.timestamp, language)}
+                    </time>
+                  </button>
+                )}
+              </GitHistoryRows>
               {needsFetch && <p className="inspector-message">{tx("获取后预览")}</p>}
               {error && !searchError && (
                 <p className="inspector-message" role="alert">

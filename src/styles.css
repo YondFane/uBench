@@ -4112,6 +4112,93 @@ select:focus-visible {
   flex-shrink: 0;
   overflow: visible;
 }
+.git-graph-settings[data-active] {
+  color: var(--ui-accent);
+  background: var(--ui-selected);
+}
+.git-graph-tooltip {
+  width: max-content;
+  max-width: min(460px, 90vw);
+  padding: 6px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 100;
+}
+.git-graph-options {
+  z-index: 100;
+  width: max-content;
+  min-width: 168px;
+  max-width: min(360px, 90vw);
+  font-size: 12px;
+}
+.git-graph-options button {
+  padding-inline: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.git-graph-options button[aria-checked]::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+}
+.git-graph-options button[aria-checked="true"]::before {
+  content: "✓";
+  color: var(--ui-accent);
+}
+.git-graph-options [role="radiogroup"] {
+  border-bottom: 1px solid var(--ui-border);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+.git-graph-row {
+  position: relative;
+}
+.git-graph-links {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+}
+.git-graph-links .git-graph-arrow {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  color: #d6a04a;
+}
+.git-graph-links .git-graph-arrow[data-up="true"] {
+  color: #82aff5;
+}
+.git-graph-arrow[data-up="true"] svg {
+  transform: rotate(180deg);
+}
+:root[data-appearance="light"] .git-graph-arrow {
+  color: #955909;
+}
+:root[data-appearance="light"] .git-graph-arrow[data-up="true"] {
+  color: #1a60b5;
+}
+.git-graph-links .git-graph-arrow:hover,
+.git-graph-options button:hover {
+  background: var(--ui-hover);
+}
+.git-graph-progress {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ui-surface);
+  font-size: 12px;
+  padding: 4px;
+}
 .commit-summary {
   min-width: 0;
   flex: 1;
@@ -8666,6 +8753,7 @@ button:hover:not(:disabled) > .close-icon > circle {
   }
 }
 .git-dock-commits {
+  overflow-anchor: none;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -8684,7 +8772,7 @@ button:hover:not(:disabled) > .close-icon > circle {
 }
 .git-dock-commit-subject {
   flex: 1;
-  min-width: 0;
+  min-width: min(12ch, 34%);
 }
 .git-dock-commits :is(code, time, .git-dock-commit-author) {
   flex: 0 0 auto;
@@ -8774,17 +8862,17 @@ button:hover:not(:disabled) > .close-icon > circle {
 .git-comparison-view .git-diff {
   min-width: 0;
 }
-@container git-dock-history (max-width: 470px) {
+@container git-dock-history (max-width: 595px) {
   .git-dock-commits .git-dock-commit-author {
     display: none;
   }
 }
-@container git-dock-history (max-width: 340px) {
+@container git-dock-history (max-width: 390px) {
   .git-dock-commits time {
     display: none;
   }
 }
-@container git-dock-history (max-width: 240px) {
+@container git-dock-history (max-width: 275px) {
   .git-dock-commits code {
     display: none;
   }
@@ -10661,7 +10749,7 @@ button.git-extension-view:hover {
   margin: 0;
   flex: none;
 }
-@container git-dock-history (max-width: 420px) {
+@container git-dock-history (max-width: 485px) {
   .git-commit .git-ref-labels {
     display: none;
   }

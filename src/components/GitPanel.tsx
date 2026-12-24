@@ -2,7 +2,7 @@ import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx, getUiLanguage } from "../lib/i18n";
 import type { ReactNode, KeyboardEvent, Ref } from "react";
-import { HistoryPager, commitGraph, formatCommitTimestamp } from "../lib/git-history";
+import { HistoryPager, formatCommitTimestamp } from "../lib/git-history";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -42,7 +42,8 @@ import {
 } from "../lib/git-diff";
 import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSelectionChange, GitSnapshot } from "../lib/git-snapshot";
-import { GitCommitBranchStatus, GitCommitLane, type GitCommit as Commit } from "./GitHistoryDock";
+import { GitHistoryRows, HistoryDisplayButton, useHistoryDisplay } from "./GitHistoryGraph";
+import { GitCommitBranchStatus, type GitCommit as Commit } from "./GitHistoryDock";
 import { GitBranchTree } from "./GitBranchTree";
 import { GitCommitForm } from "./GitCommitForm";
 import {
@@ -240,8 +241,10 @@ function GitPanelContent({
   const [history, setHistory] = useState(historyPager.current.state);
   const commits = history.items;
   const [showGraph, setShowGraph] = useState(true);
-  const graph = useMemo(() => (showGraph ? commitGraph(commits) : []), [commits, showGraph]);
-  const graphWidth = Math.max(1, ...graph.map((row) => row.width)) * 16 + 8;
+  const firstParent = useHistoryDisplay().mode === "first";
+  const loadHistory = (skip: number) =>
+    invoke<Commit[]>("git_history", { directory, skip, reference: preview.full_name, firstParent });
+  const loadEarlier = () => void historyPager.current.load(loadHistory, setHistory);
   const [selectedCommit, setCommit] = useState<(Commit & { directory: string }) | null>(null);
   const commit = selectedCommit?.directory === directory ? selectedCommit : null;
   const commitComparison = comparison?.mode === "commit";
@@ -868,17 +871,14 @@ function GitPanelContent({
       setHistory({ items: [], loading: false, more: false, error: "" });
       return;
     }
-    void pager.load(
-      (skip) => invoke<Commit[]>("git_history", { directory, skip, reference: preview.full_name }),
-      setHistory,
-      true,
-    );
+    void pager.load(loadHistory, setHistory, true);
     return () => pager.invalidate();
   }, [
     directory,
     tab,
     revision,
     refreshRevision,
+    firstParent,
     preview.full_name,
     preview.oid,
     comparison,
@@ -2003,6 +2003,7 @@ function GitPanelContent({
               {showFileView && (
                 <GitFileViewButtons view={changesView} onChange={switchChangesView} />
               )}
+              {tab === "history" && !commit && <HistoryDisplayButton />}
               {tab === "history" && !commit && (
                 <button
                   className="icon-button"
@@ -2211,32 +2212,34 @@ function GitPanelContent({
                     </>
                   ) : (
                     <>
-                      {commits.map((item, index) => (
-                        <button
-                          key={item.id}
-                          className="git-commit"
-                          data-in-current-branch={item.in_current_branch}
-                          title={`${item.message || item.subject}\n\n${item.id}\n${item.author} · ${formatCommitTimestamp(item.timestamp, getUiLanguage())}`}
-                          onClick={() => setCommit({ ...item, directory })}
-                        >
-                          {showGraph && (
-                            <GitCommitLane
-                              row={graph[index]}
-                              width={graphWidth}
-                              merge={item.parents.length > 1}
-                              height={48}
-                            />
-                          )}
-                          <div className="commit-summary">
-                            <span>{item.subject}</span>
-                            <small>
-                              {item.id.slice(0, 8)} · {item.author} ·{" "}
-                              {formatCommitTimestamp(item.timestamp, getUiLanguage())}
-                            </small>
-                          </div>
-                          <GitCommitBranchStatus included={item.in_current_branch} />
-                        </button>
-                      ))}
+                      <GitHistoryRows
+                        directory={directory}
+                        list={listArea}
+                        height={48}
+                        history={history}
+                        show={showGraph}
+                        loadMore={loadEarlier}
+                      >
+                        {(item, _index, graph) => (
+                          <button
+                            key={item.id}
+                            className="git-commit"
+                            data-in-current-branch={item.in_current_branch}
+                            title={`${item.message || item.subject}\n\n${item.id}\n${item.author} · ${formatCommitTimestamp(item.timestamp, getUiLanguage())}`}
+                            onClick={() => setCommit({ ...item, directory })}
+                          >
+                            {graph}
+                            <div className="commit-summary">
+                              <span>{item.subject}</span>
+                              <small>
+                                {item.id.slice(0, 8)} · {item.author} ·{" "}
+                                {formatCommitTimestamp(item.timestamp, getUiLanguage())}
+                              </small>
+                            </div>
+                            <GitCommitBranchStatus included={item.in_current_branch} />
+                          </button>
+                        )}
+                      </GitHistoryRows>
                       {(preview.oid !== null || preview.full_name === "HEAD") &&
                         !commits.length &&
                         !error &&
@@ -2245,20 +2248,7 @@ function GitPanelContent({
                           <p className="inspector-message">{tx("还没有提交。")}</p>
                         )}
                       {history.more && commits.length > 0 && (
-                        <button
-                          disabled={history.loading}
-                          onClick={() =>
-                            void historyPager.current.load(
-                              (skip) =>
-                                invoke<Commit[]>("git_history", {
-                                  directory,
-                                  skip,
-                                  reference: preview.full_name,
-                                }),
-                              setHistory,
-                            )
-                          }
-                        >
+                        <button disabled={history.loading} onClick={loadEarlier}>
                           {tx("加载更早的提交")}
                         </button>
                       )}
