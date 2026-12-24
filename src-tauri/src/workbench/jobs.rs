@@ -227,6 +227,7 @@ pub(crate) struct Outcome {
     pub(crate) success: bool,
     code: Option<i32>,
     cancelled: bool,
+    interruption_confirmed: bool,
     pub(crate) timed_out: bool,
     truncated: bool,
     stdout_incomplete: bool,
@@ -243,6 +244,7 @@ impl Outcome {
             success: false,
             code: None,
             cancelled: true,
+            interruption_confirmed: false,
             timed_out: false,
             truncated: false,
             stdout_incomplete: false,
@@ -597,6 +599,7 @@ fn execute_tracked(
         success: complete && !cancelled && !timed_out && exit.is_some_and(|s| s.success()),
         code: exit.and_then(|s| s.code()),
         cancelled,
+        interruption_confirmed: false,
         timed_out,
         steps: events.timeline.take().map(Timeline::finish),
         truncated: history_clipped
@@ -696,6 +699,29 @@ fn writer_lock(folder: &Path, cwd: &Path) -> Result<std::fs::File> {
     Ok(lock)
 }
 
+// On Windows a hard link can retain the store file's ACL across sandbox identities.
+// Windows 硬链接可能沿用存储文件的访问控制列表，切换沙箱身份后可能无法读取。
+fn default_pnpm_copy(cwd: &Path, configured: bool) -> bool {
+    !configured
+        && cwd.join("pnpm-lock.yaml").is_file()
+        && !cwd.join("pnpm-workspace.yaml").exists()
+        && !cwd.join(".npmrc").exists()
+}
+
+fn codex_pnpm_env(cmd: &mut Command, cwd: &Path) -> bool {
+    const KEY: &str = "PNPM_CONFIG_PACKAGE_IMPORT_METHOD";
+    let copy = cfg!(windows)
+        && default_pnpm_copy(
+            cwd,
+            std::env::var_os(KEY).is_some()
+                || std::env::var_os("NPM_CONFIG_PACKAGE_IMPORT_METHOD").is_some(),
+        );
+    if copy {
+        cmd.env(KEY, "copy");
+    }
+    copy
+}
+
 fn thread_run(
     config: &Path,
     folder: &Path,
@@ -751,6 +777,9 @@ fn thread_run(
         codex,
         thread.as_deref(),
     )?;
+    if codex {
+        codex_pnpm_env(&mut command, &cwd);
+    }
     if let Some(name) = job.model.as_ref().filter(|s| !s.is_empty()) {
         if !matches!(job.agent.as_str(), "claude" | "opencode" | "gemini" | "pi")
             || !codex::valid_model(name)
@@ -922,6 +951,20 @@ mod tests {
     use super::*;
     fn unique() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+    #[test]
+    fn pnpm_copy_default_respects_project_and_environment_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(!default_pnpm_copy(root, false));
+        std::fs::write(root.join("pnpm-lock.yaml"), "").unwrap();
+        assert!(default_pnpm_copy(root, false));
+        assert!(!default_pnpm_copy(root, true));
+        for file in [".npmrc", "pnpm-workspace.yaml"] {
+            std::fs::write(root.join(file), "").unwrap();
+            assert!(!default_pnpm_copy(root, false));
+            std::fs::remove_file(root.join(file)).unwrap();
+        }
     }
     #[test]
     fn thread_writers_lock_only_their_directory_and_release_on_drop() {

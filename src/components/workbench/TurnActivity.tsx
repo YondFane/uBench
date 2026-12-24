@@ -2,12 +2,16 @@ import { memo, useState, useSyncExternalStore } from "react";
 import { tx } from "../../lib/i18n";
 import {
   activeStep,
+  commandDiagnostic,
   commandTitle,
+  pnpmCopyInstall,
+  pnpmReadError,
   retryProgress,
   summarizeSteps,
   duration,
   groupSteps,
   stepFiles,
+  stepOutcome,
   type Step,
 } from "../../lib/workbench/timeline";
 import type { Turn } from "../../lib/workbench/threads";
@@ -89,17 +93,19 @@ const StepLine = memo(function StepLine({ step: s, start }: { step: Step; start?
   const [open, toggle] = useState(false);
   const [all, expand] = useState(false);
   const { copy } = useActions();
-  const running = s.state === "running";
-  const failed = s.state === "failed";
+  const outcome = stepOutcome(s);
+  const running = outcome === "running";
+  const failed = outcome === "failed";
+  const diagnostic = commandDiagnostic(s, outcome);
   const long = s.output.length > 2600;
   const title =
     commandTitle(s) || (s.kind === "command" ? tx("执行命令") : groupName(s.kind, 1, running));
   const elapsed = useElapsed(running && start ? start + s.startedMs : undefined);
   const status = [
-    s.state === "stopped" ? tx("已停止") : "",
+    outcome === "stopped" ? tx("已停止") : "",
     s.exitCode !== null
       ? tx("退出码 {code}", { code: s.exitCode })
-      : failed
+      : failed && !diagnostic
         ? tx("执行失败")
         : running
           ? tx("执行中")
@@ -116,16 +122,17 @@ const StepLine = memo(function StepLine({ step: s, start }: { step: Step; start?
       s.title.length > 56 ||
       s.title.includes("\n"));
   return (
-    <div className="tw-step" data-state={s.state}>
+    <div className="tw-step" data-state={outcome}>
       <button
         className="tw-step-title"
         aria-expanded={open}
-        title={s.title || title}
+        title={[s.title || title, diagnostic, status].filter(Boolean).join("\n")}
         onClick={() => toggle(!open)}
       >
         {running ? <i className="tw-spin" /> : <Icon name={symbols[s.kind]} size={14} />}
         <span>{title}</span>
-        <small>{status}</small>
+        {!open && diagnostic && <small className="tw-diagnostic">{diagnostic}</small>}
+        {status && <small>{status}</small>}
         <Icon name={open ? "down" : "next"} size={13} />
       </button>
       {open && (
@@ -147,6 +154,21 @@ const StepLine = memo(function StepLine({ step: s, start }: { step: Step; start?
             </button>
           ))}
           {s.summaryOnly && <span>{tx("仅保留了此步骤的摘要。")}</span>}
+          {diagnostic && <div className="tw-reason">{diagnostic}</div>}
+          {pnpmReadError(s) && (
+            <div className="tw-pnpm-help">
+              {tx(
+                "请检查依赖文件的读取权限和占用情况。若使用临时仓库，可在新的干净副本中复制安装依赖，再重试原检查。",
+              )}
+              <div className="tw-command">
+                <code>{pnpmCopyInstall}</code>
+                <button title={tx("复制安装命令")} onClick={() => void copy(pnpmCopyInstall)}>
+                  <Icon name="copy" size={14} />
+                  {tx("复制安装命令")}
+                </button>
+              </div>
+            </div>
+          )}
           {!s.summaryOnly && detailTitle && (
             <div className="tw-command">
               <code>{s.title}</code>
@@ -157,11 +179,23 @@ const StepLine = memo(function StepLine({ step: s, start }: { step: Step; start?
           )}
           {s.kind === "tool" && s.input && <pre tabIndex={0}>{s.input}</pre>}
           {s.output ? (
-            <pre tabIndex={0}>{long && !all ? s.output.slice(0, 2600) + "…" : s.output}</pre>
+            <pre tabIndex={0}>
+              {long && !all
+                ? failed
+                  ? s.output.slice(0, 1000) + "\n…\n" + s.output.slice(-1600)
+                  : s.output.slice(0, 2600) + "…"
+                : s.output}
+            </pre>
           ) : (
             !s.summaryOnly &&
             (s.kind === "read" || s.kind === "command") && (
-              <span>{running ? tx("等待响应") : tx("没有终端输出")}</span>
+              <span>
+                {running
+                  ? tx("等待响应")
+                  : failed && !diagnostic
+                    ? tx("命令没有返回错误说明，请检查命令参数和工作目录。")
+                    : tx("没有终端输出")}
+              </span>
             )
           )}
           <div className="tw-tools">
@@ -223,8 +257,11 @@ function Group({ steps, running, start }: { steps: Step[]; running: boolean; sta
   const last = steps.at(-1)!;
   const counts = summarizeSteps(steps);
   const live = counts.running > 0;
-  const open = expanded ?? (running || counts.done !== counts.total);
-  const preview = commandTitle(activeStep(steps) ?? last);
+  const open =
+    expanded ?? (running || live || counts.failed + counts.declined + counts.stopped > 0);
+  const preview = commandTitle(
+    activeStep(steps) ?? steps.find((s) => stepOutcome(s) === "failed") ?? last,
+  );
   const command = last.kind === "command" || last.kind === "read";
   return (
     <div className="tw-group">
@@ -234,6 +271,9 @@ function Group({ steps, running, start }: { steps: Step[]; running: boolean; sta
           <span>{groupName(last.kind, counts.total, live)}</span>
           {command && live && <span>{tx("{n} 条运行中", { n: counts.running })}</span>}
           {command && counts.done > 0 && <span>{tx("{n} 条成功", { n: counts.done })}</span>}
+          {counts.noMatch > 0 && <span>{tx("{n} 条未匹配", { n: counts.noMatch })}</span>}
+          {counts.different > 0 && <span>{tx("{n} 条有差异", { n: counts.different })}</span>}
+          {counts.declined > 0 && <span>{tx("{n} 条被拒绝", { n: counts.declined })}</span>}
           {counts.failed > 0 && (
             <small>
               {command

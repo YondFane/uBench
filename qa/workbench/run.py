@@ -606,6 +606,10 @@ def run(args):
                 assert json.loads(trace.read_text().splitlines()[-1]).get("result") == "passed"
 
             launch_desktop()
+            if args.suite == "threads_queue":
+                turns = [row.rsplit(" ", 1)[0] for row in (folder / "turns.log").read_text().splitlines()]
+                assert len(turns) == 4 and turns[0] == "review" and turns[2:] == ["first", "last"]
+                assert (folder / "interrupted").read_text() == "review"
             if args.suite == "threads_images":
                 index, = folder.glob("data/**/threads/projects/*.json")
                 assert "data:image" not in index.read_text()

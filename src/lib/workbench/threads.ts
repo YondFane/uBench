@@ -86,6 +86,8 @@ export type Turn = {
   archived?: boolean;
   requestedModel?: string;
   runningAccess?: Access;
+  switchingAccess?: boolean;
+  continuation?: boolean;
   usage?: Usage | null;
   denials?: string[];
   live?: boolean;
@@ -115,7 +117,7 @@ export type Turn = {
   partial?: boolean;
   truncated?: boolean;
 };
-type Input = { text: string; attachments: ThreadAttachment[] };
+type Input = { id?: string; text: string; attachments: ThreadAttachment[] };
 export type Thread = {
   id: string;
   title: string;
@@ -149,6 +151,7 @@ export type ThreadJob = {
   resume?: string;
 };
 export type Reply = Outcome & {
+  interruptionConfirmed?: boolean;
   resumeError?: "busy" | "interrupted" | "policy";
   steps?: Step[];
   resumable: boolean;
@@ -181,10 +184,12 @@ export function draftReady(t: Thread) {
   return (t.draft.trim().length > 0 || pictures.length > 0) && pictures.every((p) => !!p.image);
 }
 
-export function steerBlocked(t: Thread) {
+export function steerBlocked(t: Thread, item?: Input) {
   const turn = t.turns.at(-1);
   if (t.agent !== "codex") return tx("此 Agent 仅支持排队。");
-  if (t.attachments.length) return tx("附有文件的消息请按 Enter 排队。");
+  if (turn?.switchingAccess) return tx("正在切换为完全访问…");
+  if (item?.attachments.length) return tx("带附件的消息只能排队发送。");
+  if (!item && t.attachments.length) return tx("附有文件的消息请按 Enter 排队。");
   if (turn?.prompts?.length) return tx("请先处理本轮请求，再追加消息。");
   if (turn?.pendingSteer) return tx("正在等待追加回执。");
   if (turn?.reconnecting !== undefined) return tx("重连期间无法追加。");
@@ -244,6 +249,7 @@ function validate(t: Thread) {
         Array.isArray(m.events) &&
         m.events.every((v) => activities.includes(v)) &&
         (m.pendingSteer === undefined || typeof m.pendingSteer === "string") &&
+        (m.continuation === undefined || typeof m.continuation === "boolean") &&
         ["waiting", "running", "stopping", "complete", "failed", "stopped", "unconfirmed"].includes(
           m.status,
         ) &&
@@ -262,6 +268,7 @@ function header(turn: Turn): Turn {
   return {
     id: turn.id,
     status: turn.status,
+    continuation: turn.continuation,
     prompt: turn.prompt.slice(0, 70),
     archived: true,
     log: "",
@@ -327,6 +334,7 @@ export function encodeThreads(
             reconnecting: undefined,
             prompts: undefined,
             runningAccess: undefined,
+            switchingAccess: undefined,
             recovering: undefined,
             live: undefined,
           };
@@ -376,6 +384,7 @@ export function decodeThreads(raw: string): Book {
       delete turn.checking;
       delete turn.reconnecting;
       delete turn.runningAccess;
+      delete turn.switchingAccess;
       delete turn.writerWait;
       if (turn.pendingSteer) {
         t.draft = [turn.pendingSteer, t.draft].filter(Boolean).join("\n");
@@ -386,7 +395,9 @@ export function decodeThreads(raw: string): Book {
     if (busy(t)) {
       const turn = t.turns.at(-1)!;
       if (turn.status === "waiting") {
-        t.draft = [turn.prompt, ...t.queue.map((q) => q.text), t.draft].filter(Boolean).join("\n");
+        t.draft = [turn.continuation ? "" : turn.prompt, ...t.queue.map((q) => q.text), t.draft]
+          .filter(Boolean)
+          .join("\n");
         t.queue = [];
         turn.status = "stopped";
       } else if (t.agent === "codex") {
@@ -778,8 +789,28 @@ export class ThreadStore {
     // A writer may still be saving or waiting for its directory, before the first IPC call.
     // 在首次调用桌面端之前，写入请求可能仍在保存或等待目录锁。
     const turn = t.turns.at(-1);
+    if (turn?.switchingAccess || turn?.status === "stopping") return;
     const pending = turn && this.pendingRuns.get(turn.id);
-    const queue = pending ? [pending, ...t.queue] : t.queue;
+    if (access === "full" && turn && busy(t)) {
+      if (
+        this.state.saveError ||
+        turn.recovering ||
+        turn.pendingSteer ||
+        turn.prompts?.some((p) => p.submitting)
+      )
+        return this.error(tx("请等待当前请求处理完毕，再启用完全访问。"));
+      if (turn.runningAccess === "full" || (pending && !t.readOnly)) {
+        this.replace(t.id, {
+          access,
+          turns: [...t.turns.slice(0, -1), { ...turn, runningAccess: access }],
+        });
+        return;
+      }
+      this.turn(t.id, turn.id, { switchingAccess: true });
+      if (turn.live) void this.interruptForAccess(t.id, turn.id);
+      return;
+    }
+    const queue = pending && !turn?.continuation ? [pending, ...t.queue] : t.queue;
     if (pending && turn) {
       this.pendingRuns.delete(turn.id);
       void this.stop(t.id);
@@ -790,6 +821,14 @@ export class ThreadStore {
       ...(queue.length ? returnQueue({ ...t, queue }) : {}),
     });
     if (queue.length) this.error(tx("权限已更改，排队消息已放回草稿。"));
+  }
+  private async interruptForAccess(id: string, run: string) {
+    try {
+      await this.io.cancel(run);
+    } catch (err) {
+      this.turn(id, run, { switchingAccess: undefined });
+      this.error(err);
+    }
   }
   edit(patch: Partial<Pick<Thread, "draft" | "attachments" | "readOnly" | "settings">>) {
     if (patch.readOnly !== undefined && this.active && busy(this.active)) return;
@@ -950,6 +989,16 @@ export class ThreadStore {
       throw Error(tx("附件内容合计不能超过 24000 个字符。"));
     this.edit({ attachments });
   }
+  moveQueued(item: Input, to: number) {
+    const t = this.active;
+    if (!t || !Number.isInteger(to) || to < 0 || to >= t.queue.length) return;
+    const from = t.queue.indexOf(item);
+    if (from < 0 || from === to) return;
+    const queue = t.queue.slice();
+    queue.splice(from, 1);
+    queue.splice(to, 0, item);
+    this.replace(t.id, { queue });
+  }
   dequeue(index: number, edit: boolean) {
     const t = this.active;
     if (!t || !t.queue[index]) return;
@@ -1011,7 +1060,11 @@ export class ThreadStore {
       return this.error(tx("消息或附件过长，请拆分后发送。"));
     if (busy(t)) {
       if (t.queue.length >= 8) return this.error(tx("最多排队 8 条消息。"));
-      this.replace(t.id, { queue: [...t.queue, item], draft: "", attachments: [] });
+      this.replace(t.id, {
+        queue: [...t.queue, { ...item, id: crypto.randomUUID() }],
+        draft: "",
+        attachments: [],
+      });
       return;
     }
     await this.start(t, item, false);
@@ -1021,22 +1074,22 @@ export class ThreadStore {
     if (!t || t.turns.at(-1)?.id !== run || !busy(t)) return;
     this.replace(id, { turns: [...t.turns.slice(0, -1), { ...t.turns.at(-1)!, ...patch }] }, live);
   }
-  async steer() {
+  async steer(item?: Input) {
     const t = this.active,
       turn = t?.turns.at(-1);
     if (
       !t ||
       turn?.status !== "running" ||
       this.state.saveError ||
-      !t.draft.trim() ||
+      (item ? !t.queue.includes(item) : !t.draft.trim()) ||
       !this.io.control ||
       this.steering.has(turn.id) ||
       turn.prompts?.length
     )
       return;
-    const reason = steerBlocked(t);
+    const reason = steerBlocked(t, item);
     if (reason) return this.error(reason);
-    const text = redact(t.draft.trim());
+    const text = item ? item.text : redact(t.draft.trim());
     if (text.length > 16000) return this.error(tx("消息或附件过长，请拆分后发送。"));
     let settled!: () => void;
     this.steering.set(
@@ -1046,7 +1099,7 @@ export class ThreadStore {
       }),
     );
     this.replace(t.id, {
-      draft: "",
+      ...(item ? { queue: t.queue.filter((q) => q !== item) } : { draft: "" }),
       turns: [...t.turns.slice(0, -1), { ...turn, pendingSteer: text }],
     });
     try {
@@ -1060,8 +1113,12 @@ export class ThreadStore {
         });
     } catch (e) {
       const current = this.thread(t.id);
+      // An unacknowledged steer must never return to the auto-sending queue.
+      // 未确认送达的引导不能重新进入自动发送队列。
       if (current)
-        this.replace(t.id, { draft: [t.draft, current.draft].filter(Boolean).join("\n") });
+        this.replace(t.id, {
+          draft: [item?.text ?? t.draft, current.draft].filter(Boolean).join("\n"),
+        });
       this.turn(t.id, turn.id, { pendingSteer: undefined, steerUnconfirmed: true });
       this.error(e);
     } finally {
@@ -1078,6 +1135,7 @@ export class ThreadStore {
       !turn ||
       turn.id !== id ||
       turn.status !== "running" ||
+      turn.switchingAccess ||
       !request ||
       request.submitting ||
       !this.io.control
@@ -1125,7 +1183,7 @@ export class ThreadStore {
     const t = this.thread(id);
     if (!t || !busy(t)) return;
     const run = t.turns.at(-1)!.id;
-    this.turn(id, run, { status: "stopping", reconnecting: undefined });
+    this.turn(id, run, { status: "stopping", switchingAccess: undefined, reconnecting: undefined });
     this.writers.get(t.directory)?.get(run)?.();
     if (this.sending.has(run)) {
       try {
@@ -1161,11 +1219,16 @@ export class ThreadStore {
     const item = this.retries.get(turn.id) ?? { text: turn.prompt, attachments: [] };
     await this.start(t, item, "retry");
   }
-  private async start(thread: Thread, item: Input, queued: boolean | "retry"): Promise<void> {
+  private async start(
+    thread: Thread,
+    item: Input,
+    queued: boolean | "retry" | "continue",
+  ): Promise<void> {
     const { id, directory, agent, settings, readOnly } = thread;
+    const continuation = queued === "continue";
     const location = this.locations.find((l) => l.directory === directory);
     const fail = (reason: string) => {
-      if (queued === true) this.replace(id, returnQueue(thread));
+      if (queued === true || continuation) this.replace(id, returnQueue(thread));
       this.error(reason);
     };
     const checkTarget = (target: Location | undefined, branch: string) => {
@@ -1202,6 +1265,7 @@ export class ThreadStore {
       events: [],
       requestedModel: settings.model,
       runningAccess: thread.access,
+      continuation: continuation || undefined,
       localContext: !thread.resume && thread.turns.some((m) => m.status === "complete"),
       status: waiting ? "waiting" : "running",
       files: [],
@@ -1214,7 +1278,7 @@ export class ThreadStore {
       done: false,
       at: Date.now(),
       turns: [...thread.turns, turn],
-      ...(queued === "retry"
+      ...(queued === "retry" || continuation
         ? {}
         : queued
           ? { queue: thread.queue.slice(1) }
@@ -1274,9 +1338,10 @@ export class ThreadStore {
             [signal.reason, reviewDetail(signal.detail)].filter(Boolean).join("\n"),
           );
           this.turn(id, run, { denials: [...(current?.denials ?? []), note].slice(-8) }, true);
-        } else if (signal.kind === "live")
+        } else if (signal.kind === "live") {
           this.turn(id, run, { live: true, writerWait: false, model: clean(signal.model) }, true);
-        else if (signal.kind === "writerWait") this.turn(id, run, { writerWait: true }, true);
+          if (current?.switchingAccess && !current.live) void this.interruptForAccess(id, run);
+        } else if (signal.kind === "writerWait") this.turn(id, run, { writerWait: true }, true);
         else if (signal.kind === "recovering")
           this.turn(
             id,
@@ -1362,6 +1427,9 @@ export class ThreadStore {
         );
         if (issue) throw Error(issue);
         startedAt = Date.now();
+        // A confirmed upgrade may have arrived while saving or waiting for the writer lock.
+        // 保存或等待目录写锁期间，用户可能已经确认升级权限。
+        job.access = this.thread(id)?.turns.at(-1)?.runningAccess;
         this.pendingRuns.delete(run);
         this.sending.add(run);
         this.turn(id, run, { status: "running", startedAt });
@@ -1447,25 +1515,45 @@ export class ThreadStore {
       (!pictures.length || this.pictures.has(run))
     )
       this.retries.set(run, item);
-    const stopping = t.turns.at(-1)?.status === "stopping";
-    const proceed = status === "complete" && !stopping;
-    const unsent = notStarted && !stopping && queued !== "retry" ? [item, ...t.queue] : t.queue;
+    const latest = t.turns.at(-1)!;
+    const stopping = latest.status === "stopping";
+    const switching = latest.switchingAccess && !stopping;
+    // Resume only the confirmed native interruption. Never replay the original prompt.
+    // 只有原生会话确认中断才续做，绝不重发原始提问。
+    const resumeFull =
+      switching &&
+      status === "stopped" &&
+      out?.interruptionConfirmed &&
+      resume === run &&
+      !unknown &&
+      !this.state.saveError;
+    const proceed = (status === "complete" && !stopping && !this.state.saveError) || resumeFull;
+    if (switching && !proceed && !error)
+      finish.error = tx("未能确认本轮已安全中断，未自动续做。请核对执行记录。");
+    const unsent =
+      notStarted && !stopping && queued !== "retry" && !continuation ? [item, ...t.queue] : t.queue;
     this.replace(id, {
       at: Date.now(),
       branch: out?.branch ?? t.branch,
       resume,
+      ...(switching && proceed ? { access: "full", readOnly: false } : {}),
       unread: !this.visible || this.state.active !== id,
       turns: [...t.turns.slice(0, -1), finish],
       ...(!proceed && unsent.length ? returnQueue({ ...t, queue: unsent }) : {}),
     });
     const current = this.thread(id);
-    if (
-      proceed &&
-      !this.state.saveError &&
-      current?.turns.at(-1)?.id === run &&
-      current.queue.length
-    )
-      return this.start(current, current.queue[0], true);
+    if (proceed && current?.turns.at(-1)?.id === run) {
+      if (resumeFull)
+        return this.start(
+          current,
+          {
+            text: tx("请核对已完成的操作，从中断处继续当前任务，避免重复执行。"),
+            attachments: [],
+          },
+          "continue",
+        );
+      if (current.queue.length) return this.start(current, current.queue[0], true);
+    }
     await this.flush();
   }
 }

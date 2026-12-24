@@ -133,6 +133,7 @@ async function main(options) {
     const scenarios = {
       threads_codex: threadCodex,
       threads_controls: threadControls,
+      threads_queue: threadQueue,
       threads_images: threadImages,
       threads_review: threadReview,
       threads_layout: threadLayout,
@@ -2694,6 +2695,63 @@ async function threadImages(options) {
     return turns?.length === 3 && turns.every((turn) => turn.status === "complete");
   });
 }
+async function threadQueue() {
+  await click(".wb-switch button:nth-child(2)");
+  const editor = ".tw-box textarea";
+  await input(editor, "review");
+  await click(".tw-send:not(.tw-stop)");
+  await wait(".tw-request pre", (e) => e.textContent.includes("git diff"));
+  for (const text of ["last", "first", "include tests"]) {
+    await input(editor, text);
+    await click(".tw-enqueue");
+  }
+  await input(editor, "unsent draft");
+  const order = () =>
+    visible(".tw-queue span[title]:not(.tw-queue-handle)")
+      .map((e) => e.title)
+      .join(",");
+  await click(".tw-queue > div:first-child .tw-move-down");
+  check(order() === "first,last,include tests", "Could not move down");
+  await click(".tw-queue > div:nth-child(2) .tw-move-up");
+  check(order() === "last,first,include tests", "Could not move up");
+  const handles = visible(".tw-queue-handle").map((el) => el.getBoundingClientRect());
+  const grip = handles[0];
+  await invoke("qa_resize", {
+    x: Math.round(grip.left + grip.width / 2),
+    y: Math.round(grip.top + grip.height / 2 + screen.height - innerHeight),
+    dx: 0,
+    dy: Math.round(handles[2].top - grip.top),
+  });
+  await wait(() => order() === "first,include tests,last");
+  check(!visible(".tw-guide:enabled").length, "Cannot steer during approval");
+  const full = async () => {
+    await click(".tw-access");
+    await click(
+      await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("完全访问"))),
+    );
+  };
+  await full();
+  await shot("01-confirm");
+  await press("取消");
+  check(visible(".tw-request").length === 1, "Cancellation interrupted the turn");
+  await full();
+  await press("启用完全访问");
+  await wait(".tw-access[data-full]");
+  await wait(".tw-guide:enabled");
+  check(order() === "first,include tests,last", "Lost queue during upgrade");
+  await shot("02-queue");
+  await click(".tw-queue > div:nth-child(2) .tw-guide");
+  await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("DONE_last"));
+  await wait(".tw-send:not(.tw-stop)");
+  check(visible(".tw-turn").length === 4 && !visible(".tw-queue").length, "Turn replayed");
+  check(
+    visible(".tw-addition").some((e) => e.textContent.includes("include tests")),
+    "Lost steer",
+  );
+  check((await wait(editor)).value === "unsent draft", "Draft overwritten");
+  await shot("03-finished");
+}
+
 async function threadControls() {
   await click(".wb-switch button:nth-child(2)");
   const editor = ".tw-box textarea";
@@ -2720,12 +2778,29 @@ async function threadControls() {
     "Retry grouping or steering guard",
   );
   check(
-    visible(".tw-step").length === 10 &&
+    visible(".tw-step").length === 13 &&
       visible('.tw-step[data-state="running"]').length === 1 &&
+      visible('.tw-step[data-state="noMatch"]').length === 1 &&
+      visible('.tw-step[data-state="different"]').length === 1 &&
+      visible('.tw-step[data-state="declined"]').length === 1 &&
       visible('.tw-step[data-state="failed"]').length === 3,
     "Incorrect command counts",
   );
   await shot("03-steer");
+  const denied = await wait('.tw-step[data-state="failed"] .tw-step-title', (e) =>
+    e.textContent.includes("EPERM"),
+  );
+  check(denied.textContent.includes(tx("运行 Node.js 脚本")), "Missing Node script label");
+  await click(denied);
+  const help = await wait(".tw-pnpm-help");
+  check(
+    help.textContent.includes("--config.package-import-method=copy"),
+    "Missing copy-install guidance",
+  );
+  help.scrollIntoView({ block: "center" });
+  await pause(180);
+  await shot("03-permission-error");
+  await click(denied);
   await click(".tw-retry button");
   check(visible(".tw-retry .tw-branch > div").length === 4, "Missing retry details");
   await record({ retryDetailsOpen: true });

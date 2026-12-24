@@ -212,6 +212,111 @@ function Files({
   );
 }
 
+function FollowupQueue({
+  thread: t,
+  store,
+  blocked,
+  focus,
+}: {
+  thread: Thread;
+  store: ThreadStore;
+  blocked: boolean;
+  focus: () => void;
+}) {
+  const [target, setTarget] = useState<number>();
+  const queue = useRef<HTMLDivElement>(null);
+  const multiple = t.queue.length > 1;
+  return (
+    <div className="tw-queue" ref={queue}>
+      {t.queue.map((item, i) => {
+        const reason = steerBlocked(t, item);
+        const label = [item.text, ...item.attachments.map((a) => a.title)]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <div key={item.id} data-target={target === i || undefined}>
+            {multiple ? (
+              <span
+                className="tw-queue-handle"
+                title={tx("拖动排序")}
+                onPointerDown={(e) => {
+                  if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const grip = e.currentTarget;
+                  const list = queue.current;
+                  if (!list || !grip.hasPointerCapture(e.pointerId)) return;
+                  const bounds = list.getBoundingClientRect();
+                  if (e.clientY < bounds.top + 10) list.scrollTop -= 10;
+                  if (e.clientY > bounds.bottom - 10) list.scrollTop += 10;
+                  const row = Array.from(list.children).findIndex(
+                    (el) => e.clientY < el.getBoundingClientRect().bottom,
+                  );
+                  setTarget(row < 0 ? t.queue.length - 1 : row);
+                }}
+                onPointerUp={() => {
+                  if (target !== undefined) store.moveQueued(item, target);
+                  setTarget(undefined);
+                }}
+                onLostPointerCapture={() => setTarget(undefined)}
+              >
+                <Icon name="sort" />
+              </span>
+            ) : (
+              <Icon name="sort" />
+            )}
+            <span title={label}>
+              {tx("排队中")} · {label}
+            </span>
+            {multiple && (
+              <>
+                <button
+                  className="tw-move-up"
+                  title={tx("上移")}
+                  disabled={!i}
+                  onClick={() => store.moveQueued(item, i - 1)}
+                >
+                  <Icon name="down" size={15} />
+                </button>
+                <button
+                  className="tw-move-down"
+                  title={tx("下移")}
+                  disabled={i === t.queue.length - 1}
+                  onClick={() => store.moveQueued(item, i + 1)}
+                >
+                  <Icon name="down" size={15} />
+                </button>
+              </>
+            )}
+            {t.agent === "codex" && (
+              <button
+                className="tw-guide"
+                title={reason || tx("追加到本轮")}
+                disabled={blocked || !!reason}
+                onClick={() => void store.steer(item)}
+              >
+                {tx("引导")}
+              </button>
+            )}
+            <button
+              title={tx("撤回编辑")}
+              onClick={() => {
+                store.dequeue(i, true);
+                focus();
+              }}
+            >
+              <Icon name="edit" size={14} />
+            </button>
+            <button title={tx("移除")} onClick={() => store.dequeue(i, false)}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ThreadComposer({
   store,
   thread: t,
@@ -231,7 +336,7 @@ export function ThreadComposer({
   const [open, set] = useState<Popup>();
   const [catalog, setCatalog] = useState<Catalog>();
 
-  const [confirmFull, setFull] = useState(false);
+  const [confirmFull, setFull] = useState<string>();
   const [preview, show] = useState<number>();
   const ready = draftReady(t);
   const attachment = preview === undefined ? undefined : t.attachments[preview];
@@ -326,12 +431,20 @@ export function ThreadComposer({
           {tx("启用 Agent")} <Icon name="next" />
         </button>
       )}
-      {running && t.access && latest?.runningAccess !== t.access && (
+      {latest?.switchingAccess ? (
         <div className="tw-hint" role="status">
-          {tx("新权限从下一轮生效，本轮及追加指令仍使用原权限。")}
+          {tx("正在切换为完全访问…")}
         </div>
+      ) : (
+        running &&
+        t.access &&
+        latest?.runningAccess !== t.access && (
+          <div className="tw-hint" role="status">
+            {tx("新权限从下一轮生效，本轮及追加指令仍使用原权限。")}
+          </div>
+        )
       )}
-      {prompt && latest?.status === "running" && (
+      {prompt && latest?.status === "running" && !latest.switchingAccess && (
         <ThreadPrompt
           key={latest.id + "/" + prompt.token}
           run={latest.id}
@@ -340,31 +453,12 @@ export function ThreadComposer({
         />
       )}
       {t.queue.length > 0 && (
-        <div className="tw-queue">
-          {t.queue.map((m, i) => (
-            <div key={i}>
-              <Icon name="sort" />
-              <span>
-                {tx("排队中")} ·{" "}
-                {[m.text, ...m.attachments.filter(isPicture).map((a) => a.title)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              <button
-                title={tx("撤回编辑")}
-                onClick={() => {
-                  store.dequeue(i, true);
-                  input.current?.focus();
-                }}
-              >
-                <Icon name="edit" size={14} />
-              </button>
-              <button title={tx("移除")} onClick={() => store.dequeue(i, false)}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
+        <FollowupQueue
+          thread={t}
+          store={store}
+          blocked={blocked || !enabled}
+          focus={() => input.current?.focus()}
+        />
       )}
       <div className="tw-box">
         {t.attachments.length > 0 && (
@@ -486,7 +580,9 @@ export function ThreadComposer({
           <button
             className="tw-access"
             data-full={t.access === "full" || undefined}
-            disabled={!write || (running && t.agent !== "codex")}
+            disabled={
+              !write || stopped || latest?.switchingAccess || (running && t.agent !== "codex")
+            }
             aria-expanded={open === "access"}
             title={tx("访问权限")}
             onClick={() => toggle("access")}
@@ -608,7 +704,7 @@ export function ThreadComposer({
                       data-full={mode === "full" || undefined}
                       onClick={() => {
                         close();
-                        if (mode === "full" && t.access !== "full") setFull(true);
+                        if (mode === "full" && t.access !== "full") setFull(latest?.id ?? "");
                         else store.setAccess(mode);
                       }}
                     >
@@ -626,7 +722,11 @@ export function ThreadComposer({
                       {t.access === mode && <Icon name="check" />}
                     </button>
                   ))}
-                  {running && <small>{tx("切换从下一轮生效，排队消息将放回草稿。")}</small>}
+                  {running && (
+                    <small>
+                      {tx("完全访问确认后立即切换。其他模式从下一轮生效，排队消息将放回草稿。")}
+                    </small>
+                  )}
                 </>
               )}
               {write &&
@@ -682,18 +782,18 @@ export function ThreadComposer({
           )}
         </div>
       )}
-      {confirmFull && (
+      {confirmFull === (latest?.id ?? "") && (
         <Sheet
           title={tx("启用完全访问？")}
-          close={() => setFull(false)}
+          close={() => setFull(undefined)}
           footer={
             <>
-              <Btn onClick={() => setFull(false)}>{tx("取消")}</Btn>
+              <Btn onClick={() => setFull(undefined)}>{tx("取消")}</Btn>
               <Btn
                 tone="primary"
                 onClick={() => {
                   store.setAccess("full");
-                  setFull(false);
+                  setFull(undefined);
                 }}
               >
                 {tx("启用完全访问")}
@@ -706,6 +806,13 @@ export function ThreadComposer({
               "Codex 可在系统权限范围内读写工作区外的文件、访问网络和执行命令，无需逐项批准。仅对当前会话生效。",
             )}
           </p>
+          {running && (
+            <p>
+              {tx(
+                "将立即切换权限。正在执行的命令可能中断，Codex 会在原会话中续做，排队消息也将使用完全访问。",
+              )}
+            </p>
+          )}
           <code>{path}</code>
         </Sheet>
       )}

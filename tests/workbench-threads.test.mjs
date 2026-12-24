@@ -650,7 +650,7 @@ test("directory locks keep the last resume key, and a lost resume connection kee
   assert.equal(client.calls.length, 2);
 });
 
-test("approval modes apply on the next turn, keep the native session and never replay drafts under wider access", async () => {
+test("changing to auto applies on the next turn and never replays drafts under wider access", async () => {
   const client = io(),
     store = await open(client);
   const first = await ask(store, "review");
@@ -827,6 +827,105 @@ test("loading a conversation cannot submit later edits, attachments or permissio
   }
 });
 
+test("full access upgrades a waiting writer before dispatch without replaying or losing inputs", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "lock");
+  store.create(loc, "codex");
+  store.attach({ title: "a.txt", text: "keep content", page: "files" });
+  const second = await ask(store, "waiting");
+  await ask(store, "next");
+  store.edit({ draft: "draft" });
+  store.setAccess("full");
+  assert.equal(store.active.turns[0].status, "waiting");
+  assert.equal(store.active.turns[0].runningAccess, "full");
+  client.calls[0].resolve(answer("done"));
+  await first.run;
+  assert.equal(client.calls[1].job.access, "full");
+  assert.match(client.calls[1].job.prompt, /keep content/);
+  client.calls[1].resolve(answer("done"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.calls[2].job.access, "full");
+  assert.match(client.calls[2].job.prompt, /next/);
+  client.calls[2].resolve(answer("done"));
+  await second.run;
+  assert.equal(store.active.draft, "draft");
+});
+
+test("confirmed interruption continues the same native session once, ahead of the queue, including during startup", async () => {
+  for (const ready of [true, false]) {
+    const client = io(),
+      store = await open(client);
+    const { run } = await ask(store, "original instruction");
+    const first = client.calls[0];
+    const live = () => first.report({ signal: { kind: "live", model: "model", reused: false } });
+    let stops = 0;
+    client.cancel = async (id) => {
+      assert.equal(id, first.job.id);
+      stops++;
+    };
+    if (ready) live();
+    await ask(store, "queued");
+    store.edit({ draft: "not sent" });
+    store.setAccess("full");
+    if (!ready) {
+      assert.equal(stops, 0);
+      live();
+    }
+    store.setAccess("full");
+    assert.equal(stops, 1);
+    assert.equal(store.active.turns[0].switchingAccess, true);
+    assert.equal(client.calls.length, 1);
+    assert.equal((await open(client)).active.access, "ask");
+    first.resolve({ ...answer(""), success: false, cancelled: true, interruptionConfirmed: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    const next = client.calls[1];
+    assert.equal(next.job.thread, first.job.thread);
+    assert.equal(next.job.resume, first.job.id);
+    assert.equal(next.job.access, "full");
+    assert.equal(next.job.readOnly, false);
+    assert.doesNotMatch(next.job.prompt, /original instruction|queued|not sent/);
+    assert.equal(store.active.turns.at(-1).runningAccess, "full");
+    next.resolve(answer("done"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(client.calls[2].job.resume, next.job.id);
+    assert.equal(client.calls[2].job.access, "full");
+    assert.match(client.calls[2].job.prompt, /queued/);
+    client.calls[2].resolve(answer("done"));
+    await run;
+    assert.equal(store.active.draft, "not sent");
+    assert.equal(store.active.queue.length, 0);
+    assert.equal((await open(client)).active.access, "ask");
+  }
+});
+
+test("manual stop, lost interruption, missing resume and changed branches prevent automatic continuation", async () => {
+  for (const reason of ["manual", "unknown", "missing", "branch"]) {
+    const client = io(),
+      store = await open(client);
+    client.cancel = async () => {};
+    const { run } = await ask(store, "initial");
+    client.calls[0].report({ signal: { kind: "live", model: "demo", reused: false } });
+    await ask(store, "queued");
+    store.setAccess("full");
+    if (reason === "manual") await store.stop(store.active.id);
+    if (reason === "branch") store.configure([{ ...loc, branch: "other" }], agents);
+    client.calls[0].resolve({
+      ...answer(""),
+      success: false,
+      cancelled: true,
+      interruptionConfirmed: reason !== "unknown",
+      resumable: reason !== "missing",
+    });
+    await run;
+    assert.equal(client.calls.length, 1, reason);
+    assert.equal(store.active.draft, "queued", reason);
+    if (reason !== "branch") assert.equal(store.active.access, "ask");
+    if (["missing", "unknown"].includes(reason))
+      assert.match(store.active.turns[0].error, /未自动续做/);
+  }
+});
+
 test("revoking access cancels a waiting writer and restores messages and attachments in order", async () => {
   const client = io(),
     store = await open(client);
@@ -967,7 +1066,15 @@ test("command totals reflect the last update per ID even for concurrent identica
       state: exitCode === null ? "running" : exitCode ? "failed" : "done",
     }),
   );
-  assert.deepEqual(summarizeSteps(rows), { total: 10, running: 1, done: 6, failed: 3, stopped: 0 });
+  const other = { noMatch: 0, different: 0, declined: 0 };
+  assert.deepEqual(summarizeSteps(rows), {
+    total: 10,
+    running: 1,
+    done: 6,
+    failed: 3,
+    stopped: 0,
+    ...other,
+  });
   for (const [state, exitCode, done, failed, stopped] of [
     ["done", 0, 7, 3, 0],
     ["failed", 101, 6, 4, 0],
@@ -980,6 +1087,7 @@ test("command totals reflect the last update per ID even for concurrent identica
       done,
       failed,
       stopped,
+      ...other,
     });
   }
   const ps = (script) =>
@@ -992,10 +1100,13 @@ test("command totals reflect the last update per ID even for concurrent identica
       }),
     );
   assert.equal(ps("Get-ChildItem; node --test tests/*.test.mjs"), "检查项目并运行 Node 测试");
-  assert.equal(ps("Get-ChildItem; ./build.ps1"), "执行 PowerShell 脚本");
+  assert.equal(ps("Get-ChildItem; ./build.ps1"), "Get-ChildItem; ./build.ps1");
   assert.equal(ps("Get-Content src\\threads.ts"), "读取 threads.ts");
   assert.equal(ps("git status"), "git status");
-  assert.equal(ps("Get-ChildItem; Write-Output 'node --test'"), "执行 PowerShell 脚本");
+  assert.equal(
+    ps("Get-ChildItem; Write-Output 'node --test'"),
+    "Get-ChildItem; Write-Output 'node --test'",
+  );
   assert.equal(
     commandTitle(command({ title: "/bin/zsh -lc 'pnpm test:backend'" })),
     "运行 Rust 后端测试",
@@ -1007,6 +1118,127 @@ test("command totals reflect the last update per ID even for concurrent identica
     commandTitle(command({ action: "listFiles", input: "project/src" })),
     "列出目录 src",
   );
+});
+
+test("only unambiguous probes without errors get neutral results, with original codes and counts", async () => {
+  const { stepOutcome, summarizeSteps, executionLog, validSteps } =
+    await import("../src/lib/workbench/timeline.ts");
+  const fail = (title, fields = {}) => command({ title, exitCode: 1, state: "failed", ...fields });
+  const rows = [
+    fail("pwsh.exe -NoProfile -Command 'rg -n missing src'"),
+    fail("/usr/bin/bash -lc 'git grep nonexistent'"),
+    fail("git ls-remote --exit-code origin refs/heads/gone", { exitCode: 2 }),
+    fail("git -C repo diff --exit-code -- file.txt", {
+      output: "diff --git a/file.txt b/file.txt\n-old\n+new",
+    }),
+    fail("git diff --quiet"),
+    fail("rg private", { commandIssue: "declined" }),
+    fail("rg name", { state: "stopped", exitCode: 130 }),
+    fail("rg missing", { commandIssue: "error" }),
+    fail("rg missing", { output: "access denied" }),
+  ].map((row, id) => ({ ...row, id }));
+  assert.ok(validSteps(rows));
+  assert.ok(!validSteps([fail("rg missing", { commandIssue: "guess" })]));
+  assert.deepEqual(summarizeSteps([rows[0], ...rows]), {
+    total: 9,
+    running: 0,
+    done: 0,
+    noMatch: 3,
+    different: 2,
+    declined: 1,
+    stopped: 1,
+    failed: 2,
+  });
+  assert.match(executionLog(rows), /没有匹配结果\n退出码 1/);
+  assert.match(executionLog(rows), /检测到差异\n退出码 1/);
+  for (const item of [
+    fail("rg missing | node --test"),
+    fail("rg missing; cargo test"),
+    fail("rg missing && exit 1"),
+    fail("rg missing", { truncated: true }),
+    fail("rg missing", { summaryOnly: true }),
+    fail("rg missing", { exitCode: 2 }),
+    fail("git diff -- --quiet"),
+    fail("git diff --check --exit-code"),
+    fail("git diff --quiet", { output: "fatal: no repository" }),
+    fail("git ls-remote --exit-code origin refs/heads/bad"),
+    fail("pnpm test"),
+    fail("Write-Output 'rg nope'"),
+    fail("git diff --exit-code; pnpm test"),
+    fail("node script.js", { action: "search" }),
+  ])
+    assert.equal(stepOutcome(item), "failed", item.title);
+});
+
+test("Windows wrapper, pnpm dependency read denial and other command errors remain actionable", async () => {
+  const { commandTitle, stepOutcome, commandDiagnostic, pnpmReadError, cleanStep } =
+    await import("../src/lib/workbench/timeline.ts");
+  const windows = '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command ';
+  const prefix =
+    "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; ";
+  const script = "@'\nimport 'lossless-json'\n'@ | node --input-type=module";
+  const path =
+    "C:\\Temp\\repo\\node_modules\\.pnpm\\lossless-json@4.3.4\\node_modules\\lossless-json\\lib\\esm\\types.js";
+  const title = windows + '"' + prefix + script + '"';
+  const row = command({
+    title,
+    state: "failed",
+    exitCode: 1,
+    output: "node:fs:561\nError: EPERM: operation not permitted, open '" + path + "'",
+  });
+  assert.equal(commandTitle(row), "运行 Node.js 脚本");
+  assert.equal(stepOutcome(row), "failed");
+  assert.equal(commandDiagnostic(row), "EPERM · 无法读取 pnpm 依赖");
+  assert.equal(
+    pnpmReadError({
+      ...row,
+      output: "code: 'EPERM',\n syscall: 'open',\n path: '" + path.replaceAll("\\", "\\\\") + "'",
+    }),
+    "EPERM",
+  );
+  assert.equal(
+    pnpmReadError({
+      ...row,
+      output: "Error: EPERM: operation not permitted, unlink '" + path + "'",
+    }),
+    undefined,
+  );
+  assert.equal(pnpmReadError({ ...row, state: "done", exitCode: 0 }), undefined);
+  assert.equal(
+    pnpmReadError({
+      ...row,
+      output: "Error: EPERM: operation not permitted, open 'C:\\Temp\\file'",
+    }),
+    undefined,
+  );
+  assert.equal(
+    commandTitle({ ...row, title: windows + '"' + prefix + 'git status"' }),
+    "git status",
+  );
+  assert.equal(
+    commandTitle({ ...row, title: windows.replace("-Command", "-EncodedCommand") + "YXNk" }),
+    "执行 PowerShell 脚本",
+  );
+  assert.equal(
+    stepOutcome({ ...row, title: windows + '"' + prefix + 'rg nope"', output: "" }),
+    "noMatch",
+  );
+  assert.equal(
+    commandDiagnostic({ ...row, output: "CommandNotFoundException" }),
+    "找不到命令，请检查安装和 PATH",
+  );
+  assert.equal(
+    commandDiagnostic({ ...row, output: "No such file or directory" }),
+    "找不到文件或目录",
+  );
+  assert.equal(commandDiagnostic({ ...row, output: "Access is denied." }), "访问被拒绝");
+  assert.equal(commandDiagnostic({ ...row, output: "ParserError" }), "PowerShell 语法错误");
+  assert.equal(
+    commandDiagnostic({ ...row, output: "running scripts is disabled" }),
+    "PowerShell 执行策略阻止了脚本",
+  );
+  assert.equal(commandDiagnostic({ ...row, output: "command timed out" }), "操作超时");
+  assert.equal(commandDiagnostic(cleanStep({ ...row, title: "cat .env" }, (s) => s)), "");
 });
 
 test("only model recovery ends a retry group and history preserves the ordered notifications", async () => {
@@ -1157,6 +1389,80 @@ test("inconclusive checks never adopt a different directory, replay or archive a
   client.check = async () => ({ status: "failed", error: "reported failure", answer: "" });
   await other.checkResult(job.thread);
   assert.equal(other.active.turns[0].status, "failed");
+  assert.equal(client.calls.length, 1);
+});
+
+test("moving a queued item keeps attachments with it and steering consumes only the selected duplicate", async () => {
+  const client = io(),
+    store = await open(client),
+    actions = [];
+  let ack;
+  client.control = (id, action) =>
+    new Promise((resolve) => {
+      actions.push({ id, action });
+      ack = resolve;
+    });
+  const { run } = await ask(store, "initial");
+  const first = client.calls[0];
+  first.report({ signal: { kind: "live", model: "demo", reused: false } });
+  await ask(store, "same");
+  store.attach({ title: "file.md", text: "file content", page: "files" });
+  await ask(store, "with file");
+  await ask(store, "same");
+  store.attach({ title: "draft.md", text: "draft content", page: "files" });
+  store.edit({ draft: "unrelated" });
+  const [one, withFile, three] = store.active.queue;
+  store.moveQueued(withFile, 0);
+  store.moveQueued(three, -1);
+  store.moveQueued(one, 3);
+  await store.steer(withFile);
+  assert.deepEqual(store.active.queue, [withFile, one, three]);
+  const pending = store.steer(three);
+  await store.steer(one);
+  store.moveQueued(three, 0);
+  assert.deepEqual(store.active.queue, [withFile, one]);
+  first.resolve(answer("complete"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.calls.length, 1);
+  ack();
+  await pending;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(actions, [{ id: first.job.id, action: { kind: "steer", text: "same" } }]);
+  assert.deepEqual(store.active.turns[0].additions, ["same"]);
+  assert.match(client.calls[1].job.prompt, /file content/);
+  assert.doesNotMatch(client.calls[1].job.prompt, /draft content/);
+  client.calls[1].resolve(answer("ok"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(client.calls[2].job.prompt, /same/);
+  client.calls[2].resolve(answer("ok"));
+  await run;
+  assert.equal(store.active.draft, "unrelated");
+  assert.equal(store.active.attachments[0].text, "draft content");
+});
+
+test("a lost queued steer returns to the draft once and is never sent as a new turn", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "initial");
+  client.calls[0].report({ signal: { kind: "live", model: "demo", reused: false } });
+  await ask(store, "urgent");
+  store.edit({ draft: "draft" });
+  let reject;
+  client.control = () =>
+    new Promise((_, fail) => {
+      reject = fail;
+    });
+  const item = store.active.queue[0];
+  const pending = store.steer(item);
+  await store.flush();
+  assert.equal((await open(client)).active.draft, "urgent\ndraft");
+  reject(Error("lost"));
+  await pending;
+  await store.steer(item);
+  client.calls[0].resolve(answer("done"));
+  await run;
+  assert.equal(store.active.draft, "urgent\ndraft");
+  assert.equal(store.active.queue.length, 0);
   assert.equal(client.calls.length, 1);
 });
 

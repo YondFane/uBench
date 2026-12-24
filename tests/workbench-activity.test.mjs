@@ -99,6 +99,35 @@ test("activity shows the latest count per command, keeps collapse, copies only s
     setUiLanguage("en");
     await render(rows);
     assert.match(counts(), /Total · 10Succeeded · 7Failed · 3/);
+    const denied = {
+      ...rows[0],
+      id: 51,
+      title: "node inspect.mjs",
+      state: "failed",
+      exitCode: 1,
+      output:
+        "Error: EPERM: operation not permitted, open 'C:/Temp/test/node_modules/.pnpm/pkg/node_modules/pkg/types.js'\n" +
+        "tmp".repeat(999) +
+        "\nEnd of trace",
+    };
+    await render([denied]);
+    assert.match(query(".tw-step-title").textContent, /EPERM.*pnpm.*Exit code 1/);
+    await click(".tw-step-title");
+    assert.match(query(".tw-detail pre").textContent, /EPERM.*\n…\n.*End of trace/s);
+    await click(".tw-pnpm-help button");
+    assert.equal(
+      copied,
+      "pnpm install --frozen-lockfile --ignore-scripts --config.package-import-method=copy",
+    );
+    await click(".tw-command:not(.tw-pnpm-help .tw-command) button");
+    assert.equal(copied, denied.title);
+    await render([
+      denied,
+      { ...denied, id: 52, title: "rg missing", output: "" },
+      { ...denied, id: 53, title: "git diff --quiet", output: "" },
+    ]);
+    assert.match(counts(), /No matches · 1Differences · 1Failed · 1/);
+    assert.equal(document.querySelectorAll('.tw-step[data-state="failed"]').length, 1);
   } finally {
     await act(async () => root.unmount());
     await server.close();

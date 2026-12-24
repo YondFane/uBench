@@ -17,6 +17,7 @@ export type Step = {
   startedMs: number;
   durationMs: number | null;
   exitCode: number | null;
+  commandIssue?: "declined" | "error";
   truncated: boolean;
 };
 const natural = (n: number) => Number.isSafeInteger(n) && n >= 0;
@@ -42,6 +43,7 @@ export function validSteps(steps: Step[]) {
         natural(s.startedMs) &&
         (s.durationMs === null || natural(s.durationMs)) &&
         (s.exitCode === null || Number.isSafeInteger(s.exitCode)) &&
+        (s.commandIssue === undefined || ["declined", "error"].includes(s.commandIssue)) &&
         typeof s.truncated === "boolean",
     )
   );
@@ -109,10 +111,149 @@ export function stepFiles(s: Step): FileTarget[] {
   return files;
 }
 
+function commandBody(title: string) {
+  const raw = title.trim();
+  const ps = /^["']?(?:(?:[a-z]:)?[^"'\r\n;|]*[\\/])?(?:powershell|pwsh)(?:\.exe)?["']?\s+/i.exec(
+    raw,
+  );
+  const script = ps
+    ? raw
+        .slice(ps[0].length)
+        .replace(
+          /^(?:(?:-(?:NoProfile|NoLogo|NonInteractive|STA|MTA)|-(?:ExecutionPolicy|WindowStyle|InputFormat|OutputFormat|Version)\s+[\w.-]+)\s+)*-(?:command|c)\s+/i,
+          "",
+        )
+    : raw.replace(/^(?:\S+\/)?(?:ba|z)?sh -[lc]+\s+/, "");
+  const body = script.replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
+  // Codex prepends these literal UTF-8 settings on Windows. Keep the original in the details.
+  // Codex 在 Windows 上会加上固定的 UTF-8 设置，原文仍保留在详情中。
+  return {
+    ps: !!ps,
+    body: ps
+      ? body.replace(
+          /^(?:(?:\[Console\]::OutputEncoding|\$OutputEncoding)\s*=\s*\[(?:System\.)?Text\.Encoding\]::UTF8\s*;\s*){1,2}/i,
+          "",
+        )
+      : body,
+  };
+}
+
+// Only interpret a single, complete command. A pipeline or script has one shared exit code.
+// 只解读单条完整命令。管道或复合脚本的退出码不能归给其中某一条命令。
+export function stepOutcome(s: Step) {
+  if (s.state !== "failed" || (s.kind !== "command" && s.kind !== "read")) return s.state;
+  if (s.commandIssue === "declined") return "declined";
+  if (s.commandIssue || s.truncated || s.summaryOnly || (s.exitCode !== 1 && s.exitCode !== 2))
+    return "failed";
+  const { body } = commandBody(s.title);
+  if (/[\r\n;|&<>`$(){}#]|\\["']/.test(body)) return "failed";
+  const words = body.replace(/"[^"]*"|'[^']*'/g, "_");
+  if (/["']/.test(words)) return "failed";
+  const output = s.output.trim();
+  if (
+    s.exitCode === 1 &&
+    !output &&
+    (/^(?:[\w.:/\\-]+[\\/])?(?:rg|grep|egrep|fgrep|findstr)(?:\.exe)?\s+\S/i.test(words) ||
+      /^git(?:\.exe)?\s+grep\s+\S/i.test(words) ||
+      (s.action === "search" && !words))
+  )
+    return "noMatch";
+  const git = /^git(?:\.exe)?\s+(?:-C\s+\S+\s+)?(diff|ls-remote)\s+(.+)$/i.exec(words);
+  if (!git) return "failed";
+  const options = git[2].split(/\s+--(?:\s|$)/, 1)[0].split(/\s+/);
+  if (options[0] === "--") return "failed";
+  if (git[1] === "ls-remote" && options.includes("--exit-code") && s.exitCode === 2 && !output)
+    return "noMatch";
+  if (
+    git[1] === "diff" &&
+    s.exitCode === 1 &&
+    !options.includes("--check") &&
+    options.some((v) => v === "--quiet" || v === "--exit-code" || v === "--no-index") &&
+    (!output || (/^diff --git /.test(output) && !/^(?:fatal|error):/im.test(output)))
+  )
+    return "different";
+  return "failed";
+}
+
+export const pnpmCopyInstall =
+  "pnpm install --frozen-lockfile --ignore-scripts --config.package-import-method=copy";
+
+export function pnpmReadError(s: Step) {
+  if (
+    s.state !== "failed" ||
+    (s.kind !== "command" && s.kind !== "read") ||
+    s.summaryOnly ||
+    s.commandIssue === "declined"
+  )
+    return;
+  const error =
+    /\b(EPERM|EACCES)\b[\s\S]{0,150}?\bopen\b(?:['"],\s*path:)?\s*['"]([^\r\n'"]+)['"]/i.exec(
+      s.output,
+    );
+  if (!error || !/(?:^|[\\/])node_modules[\\/]+\.pnpm[\\/]+/i.test(error[2])) return;
+  return error[1].toUpperCase();
+}
+
+export function commandDiagnostic(s: Step, outcome = stepOutcome(s)) {
+  if (outcome === "declined") return tx("执行请求被拒绝");
+  if (outcome === "noMatch") return tx("没有匹配结果");
+  if (outcome === "different") return tx("检测到差异");
+  if (outcome !== "failed" || (s.kind !== "command" && s.kind !== "read") || s.summaryOnly)
+    return "";
+  const text = s.output;
+  const code = pnpmReadError(s);
+  if (code) return tx("{code} · 无法读取 pnpm 依赖", { code });
+  const denied = /\b(EPERM|EACCES)\b/.exec(text);
+  if (denied) return tx("{code} · 访问被拒绝", { code: denied[1] });
+  if (
+    /CommandNotFoundException|is not recognized as (?:the name|an internal)|command not found|无法将.+识别为 (?:cmdlet|命令)|不是内部或外部命令/i.test(
+      text,
+    )
+  )
+    return tx("找不到命令，请检查安装和 PATH");
+  if (
+    /running scripts is disabled|execution of scripts is disabled|禁止运行脚本|无法加载文件.+未进行数字签名/i.test(
+      text,
+    )
+  )
+    return tx("PowerShell 执行策略阻止了脚本");
+  if (
+    /ParserError|UnexpectedToken|MissingEndCurlyBrace|表达式或语句中包含意外的标记/i.test(text) &&
+    commandBody(s.title).ps
+  )
+    return tx("PowerShell 语法错误");
+  if (
+    /PathNotFound|Cannot find path|No such file or directory|找不到路径|系统找不到指定的文件/i.test(
+      text,
+    )
+  )
+    return tx("找不到文件或目录");
+  if (
+    /UnauthorizedAccessException|Permission denied|Access (?:is )?denied|拒绝访问|访问被拒绝/i.test(
+      text,
+    )
+  )
+    return tx("访问被拒绝");
+  if (
+    /command timed out|operation timed out|connection timed out|命令执行超时|连接超时/i.test(text)
+  )
+    return tx("操作超时");
+  return "";
+}
+
 export function summarizeSteps(steps: Step[]) {
-  const latest = new Map(steps.map((s) => [s.id, s.state]));
-  const counts = { total: latest.size, running: 0, done: 0, failed: 0, stopped: 0 };
-  for (const state of latest.values()) counts[state]++;
+  const latest = new Map(steps.map((s) => [s.id, s]));
+  const counts = {
+    total: latest.size,
+    running: 0,
+    done: 0,
+    failed: 0,
+    stopped: 0,
+    noMatch: 0,
+    different: 0,
+    declined: 0,
+  };
+  for (const step of latest.values()) counts[stepOutcome(step)]++;
   return counts;
 }
 
@@ -135,11 +276,12 @@ export function commandTitle(s: Step) {
     return tx("读取 {file}", { file: s.input.includes(", ") ? s.input : name(s.input) });
   if (s.kind !== "read" && s.kind !== "command") return s.title;
   const raw = s.title.trim();
-  const ps = /^"?(?:(?:[a-z]:)?[^"\r\n;|]*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?\s+/i.exec(raw);
-  const script = ps
-    ? raw.slice(ps[0].length).replace(/^(?:-[\w-]+\s+(?:\w+\s+)?)*?-(?:command|c)\s+/i, "")
-    : raw.replace(/^(?:\S+\/)?(?:ba|z)?sh -[lc]+\s+/, "");
-  const body = script.replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
+  const { ps, body } = commandBody(raw);
+  if (ps && body.startsWith("-")) return tx("执行 PowerShell 脚本");
+  if (ps && /^@(["'])\s*\r?\n/.test(body)) {
+    if (/\n["']@\s*\|\s*node(?:\.exe)?(?:\s|$)/i.test(body)) return tx("运行 Node.js 脚本");
+    return tx("执行 PowerShell 脚本");
+  }
   const file =
     /^(?:cat|head|tail|less|type|Get-Content)\s+(?:-n\s+\d+\s+|--\s+)?["']?([^"'|;&\r\n]+?)["']?$/i.exec(
       body,
@@ -164,8 +306,17 @@ export function commandTitle(s: Step) {
     )
   )
     return tx("运行 Rust 后端测试");
-  if (ps && (compound || /[|{}\r\n$]/.test(body) || body.startsWith("-")))
-    return tx("执行 PowerShell 脚本");
+  if (ps && (compound || /[|{}\r\n$]/.test(body))) {
+    const lines = body
+      .split(/\r?\n/)
+      .map((v) => v.trim())
+      .filter((v) => v && !v.startsWith("#"));
+    const first = lines[0]?.replace(
+      /^\$ErrorActionPreference\s*=\s*['"](?:Stop|Continue|SilentlyContinue)['"]\s*;\s*/i,
+      "",
+    );
+    return first ? first + (lines.length > 1 ? " …" : "") : tx("执行 PowerShell 脚本");
+  }
   return body || raw;
 }
 
@@ -220,6 +371,7 @@ export function stepLog(steps: Step[]) {
         s.title,
         s.input,
         s.output,
+        commandDiagnostic(s),
         s.exitCode == null ? "" : tx("退出码 {code}", { code: s.exitCode }),
         s.truncated ? tx("输出已截断") : "",
       ]

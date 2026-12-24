@@ -146,9 +146,16 @@ that mode requires confirmation.
 
 #### Choose Codex approval settings
 
-Use the shield in the input area. Changes apply to the next turn. The current turn and follow-ups
-keep their original permissions. If you change permissions before a request starts, its message and
-attachments return to the draft along with other queued messages. Check them before resending.
+Use the shield in the input area. Confirm **Full access** to switch immediately. A message waiting
+for its directory uses the new permissions when it starts. During a reply, uBench asks Codex to
+interrupt the turn. This can stop a running command. After Codex confirms the interruption, uBench
+resumes the same conversation and asks Codex to check completed work before continuing. The original
+prompt is never replayed. Queued messages keep their order and use full access.
+
+If you press Stop or uBench cannot confirm the interruption or resume the conversation, it stops and
+returns unsent messages to the draft. Check the execution log before continuing. Switching to **Ask
+me** or **Approve for me** applies next turn and returns pending messages and attachments to the
+draft. Instructions added to a running turn keep that turn's permissions.
 
 - **Ask me** is the default for new conversations. Codex can read files and asks for approval before
   edits and other actions that require permission.
@@ -166,11 +173,14 @@ use their own supported controls.
 #### Add instructions and answer requests
 
 - During a reply, type a message and choose **Queue for next turn** or press Enter. Up to eight
-  messages run in order after each preceding turn succeeds. You can withdraw a message. Stopping,
-  changing permissions or detecting a branch change returns unsent messages to the draft.
-- **Add to this turn** sends text once to the connected Codex turn. Attachments, pending requests
-  and reconnection prevent this action. If delivery is unconfirmed, the text returns to the draft.
-  Check the execution log before sending it again.
+  messages run in order after each preceding turn succeeds. Drag the handle on the left or use the
+  up and down arrows to reorder messages with their attachments. You can also edit or remove a
+  queued message. Stopping or a branch change returns unsent messages to the draft.
+- Click **Steer** on a queued text message to send it directly to the current Codex turn. This
+  removes only that message from the queue and leaves your draft alone. **Add to this turn** sends
+  the draft instead. Both actions require a connected turn with no pending requests. Messages with
+  attachments stay in the queue. If delivery is unconfirmed, the text returns to the draft. Check
+  the execution log before sending it again.
 - Permission requests appear above the input. Check the command, target or permissions before
   allowing it once or for this turn. Decline to keep the current scope. Read-only sessions decline
   permission increases. Requests without a clear command or file target and requests to allow writes
@@ -186,12 +196,29 @@ in the other window and choose **Resend** to continue the same conversation.
 
 #### Inspect a turn
 
-Command groups count each retained step once and show how many are running, succeeded, failed or
-stopped. A failed command can belong to a successful turn. Running groups open by default. Collapse
-a group to keep it closed as output arrives. Successful groups collapse when the turn ends.
+Command groups count each retained step once. A command can fail even when its turn succeeds.
+Running groups open by default. Collapse a group to keep it closed as output arrives. Groups with
+failures, declined commands or stopped commands stay open after the turn unless you close them.
 
-Rows show a short description, elapsed time and the exit code when available. Expand a row to check
-the masked command and output before copying. **Show full output** expands long previews.
+Rows show a short description, elapsed time and the original exit code when available. A search with
+no matches or a Git comparison that found differences can return a nonzero exit code. uBench counts
+these separately when a single command and its output clearly identify the result. It keeps failures
+visible for compound scripts, explicit errors and incomplete evidence.
+
+Expand a row to check the masked command and output before copying. Long failure previews include
+the beginning and end. **Show full output** expands the preview. Windows PowerShell previews omit
+the standard UTF-8 setup and identify inline Node.js scripts.
+
+If Node reports `EPERM` or `EACCES` opening a file under `node_modules/.pnpm`, check read
+permissions and file locks. For a temporary checkout, use **Copy install command** and run it in a
+fresh copy with the same lockfile. It installs independent package files and skips installation
+scripts. Review any required build steps before retrying. Copying the command runs nothing.
+
+For new installs in Windows Codex conversations, uBench requests copy mode from pnpm 11 when the
+working directory contains `pnpm-lock.yaml` and has neither `.npmrc` nor `pnpm-workspace.yaml`. An
+explicit import method in the environment takes precedence. This can use more disk space but avoids
+sharing file permissions through hard links. Existing installs and sandbox permissions stay
+unchanged.
 
 Consecutive retry notifications share one row. The fraction comes from Codex when available. Expand
 the row to see the notifications received. Local command output can continue during a reconnection.
@@ -327,11 +354,16 @@ window, export the draft before reloading.
   cover the echoed message size, queued images, retries and restoring failed messages. Native
   Windows and macOS clipboard behavior and live model recognition remain unverified.
 
-- An isolated Linux x64 desktop replayed ten commands and four retry notices from a simulated Codex
+- An isolated Linux x64 desktop replayed 13 commands and four retry notices from a simulated Codex
   App Server in Chinese at 1280 × 1050 and English at 840 × 740. Both windows showed one running
-  command, six successes and three failures. Model output collapsed the notices and enabled **Add to
-  this turn**. All four notices remained in the saved turn. Native Windows and macOS checks for
-  these controls are pending.
+  command, six successes, three failures, one empty search, one difference and one declined request.
+  The Windows `EPERM` fixture showed the pnpm guidance. Model output collapsed the notices and
+  enabled **Add to this turn**. All four notices remained in the saved turn.
+
+- A fresh Linux install with pnpm 11.22.0 in copy mode loaded the conversation module and
+  `lossless-json` from independent files. Local Git and ripgrep checks verified nonzero results for
+  differences and empty searches. Windows file permissions, file locking and native Windows and
+  macOS UI checks are pending.
 - Automated checks cover command counts after completion, failure or interruption, masked copying,
   an unacknowledged follow-up and read-only recovery from paginated and legacy history. Mismatched
   directories and turns remain unconfirmed.
@@ -352,6 +384,12 @@ window, export the draft before reloading.
   The test confirmed that a one-time approval identified the denied command. Local CLI checks
   verified the sandbox and approval settings for all three modes. Native Windows and macOS checks
   for these controls are pending.
+- On isolated Linux x64 with a simulated Codex App Server, the Chinese dark window at 1440 × 900 and
+  English light window at 840 × 700 passed drag and arrow reordering, cancellation and confirmation
+  of full access during approval, and steering the middle of three queued messages. The remaining
+  messages ran in the chosen order and the draft stayed intact. Codex CLI 0.172.0-alpha.2 with a
+  loopback model verified the same thread and original context after interruption and resumption
+  with full access. Native Windows and macOS checks are pending.
 
 - On an isolated Linux x64 desktop, a simulated Codex App Server handled four turns in one process.
   Checks covered events before the start response, a one-time command approval, a question, an

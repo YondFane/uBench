@@ -19,6 +19,8 @@ def controls_server():
     turn = ""
     model = "qa-live"
     auto = "threads_review-" in __file__
+    queue = "threads_queue-" in __file__
+    full = False
     reviewer = "auto_review" if auto else "user"
     def emit(**event):
         print(json.dumps(event), flush=True)
@@ -42,6 +44,14 @@ def controls_server():
         elif method == "config/read":
             emit(id=key, result={"config": {"model": model}})
         elif method in ("thread/start", "thread/resume"):
+            if queue and method == "thread/resume":
+                assert params["threadId"] == thread and (base / "interrupted").read_text() == "review"
+                assert params["sandbox"] == "danger-full-access" and params["approvalPolicy"] == "never"
+                full = True
+                emit(id=key, result={"thread": {"id": thread}, "cwd": str(Path.cwd()),
+                                    "sandbox": {"type": "dangerFullAccess"}, "model": model,
+                                    "serviceTier": "default", "approvalPolicy": "never"})
+                continue
             assert params["approvalPolicy"] == "on-request"
             assert params["sandbox"] == ("workspace-write" if auto else "read-only")
             assert params["approvalsReviewer"] == reviewer
@@ -67,7 +77,14 @@ def controls_server():
             emit(id=key, result={"turn": {"id": turn}})
             notification("thread/tokenUsage/updated", tokenUsage={"last": {"totalTokens": 84000},
                          "total": {"totalTokens": 480000}, "modelContextWindow": 200000})
-            if "threads_images-" in __file__:
+            if full:
+                assert params["approvalPolicy"] == "never" and "review" not in turn
+                if turn in ("first", "last"):
+                    message("DONE_" + turn)
+                    end()
+                else:
+                    assert "中断处" in turn or "interruption" in turn
+            elif "threads_images-" in __file__:
                 count = len((base / "turns.log").read_text().splitlines())
                 assert "data:image" not in params["input"][0]["text"]
                 if count < 3:
@@ -125,11 +142,25 @@ def controls_server():
             message("Waiting for your changes", "commentary")
             for index, code in enumerate([0, None, 0, 0, 1, 0, 0, 1, 1, 0]):
                 script = ["git status", "Get-ChildItem; node --test tests/*.test.mjs", "git branch"][min(index, 2)]
+                output = "Fixture error" if code else ""
+                if index == 4:
+                    script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; @'\nimport 'lossless-json'\n'@ | node --input-type=module"
+                    output = r"Error: EPERM: operation not permitted, open 'C:\Temp\repo\node_modules\.pnpm\lossless-json@4.3.4\node_modules\lossless-json\lib\esm\types.js'"
+                if index == 7:
+                    script = "Get-ChildItem; missing.exe"
+                    output = "FullyQualifiedErrorId : CommandNotFoundException"
                 notification("item/started" if code is None else "item/completed", item={
                     "id": f"check-{index}", "type": "commandExecution",
                     "command": rf'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -Command "{script}"',
                     "exitCode": code, "durationMs": 125 if code is not None else None,
-                    "aggregatedOutput": "Fixture error" if code else "",
+                    "aggregatedOutput": output,
+                })
+            for index, script in enumerate(["rg missing src", "git diff --quiet", "pnpm test"]):
+                notification("item/completed", item={
+                    "id": f"probe-{index}", "type": "commandExecution",
+                    "command": f"pwsh -NoProfile -Command '{script}'",
+                    "exitCode": 1 if index < 2 else None, "durationMs": 25,
+                    "status": "failed" if index < 2 else "declined",
                 })
             for attempt in range(2, 6):
                 notification("error", willRetry=True, error={"message": f"Reconnecting... {attempt}/5 (timeout)"})
@@ -145,6 +176,8 @@ def controls_server():
             notification("item/agentMessage/delta", itemId="next", delta="Connection restored")
             notification("item/completed", item={"id": "next", "type": "agentMessage", "phase": "commentary", "text": "Connection restored"})
         elif method == "turn/steer":
+            if queue:
+                assert full
             assert params["expectedTurnId"] == turn and params["input"][0]["text"] == "include tests"
             emit(id=key, result={"turnId": turn})
             time.sleep(0.25)
@@ -163,7 +196,7 @@ def controls_server():
                     {"id": "answer", "type": "agentMessage", "phase": "final_answer", "text": "RESTORED"}]}]}})
 
 
-if "app-server" in sys.argv and ("threads_images-" in __file__ or "threads_controls-" in __file__ or "threads_review-" in __file__ or
+if "app-server" in sys.argv and ("threads_queue-" in __file__ or "threads_images-" in __file__ or "threads_controls-" in __file__ or "threads_review-" in __file__ or
         ("threads-" in __file__ and (Path(__file__).resolve().parent / "structured").exists())):
     controls_server()
     sys.exit()

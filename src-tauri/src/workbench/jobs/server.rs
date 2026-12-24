@@ -528,6 +528,7 @@ pub(in crate::workbench) fn catalog(
 #[derive(PartialEq)]
 struct Scope {
     cwd: PathBuf,
+    pnpm_copy: bool,
     branch: Option<String>,
     read_only: bool,
     access: Option<Access>,
@@ -537,7 +538,7 @@ struct Scope {
     stamps: Vec<Option<std::time::SystemTime>>,
 }
 impl Scope {
-    fn new(cmd: &Command, cwd: &Path, job: &ThreadRequest) -> Self {
+    fn new(cmd: &Command, cwd: &Path, job: &ThreadRequest, pnpm_copy: bool) -> Self {
         let home = std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
             .or_else(|| {
@@ -551,6 +552,7 @@ impl Scope {
         paths.extend(cwd.ancestors().map(|dir| dir.join(".codex/config.toml")));
         Self {
             cwd: cwd.to_owned(),
+            pnpm_copy,
             branch: job.branch.clone(),
             read_only: job.read_only,
             access: job.access,
@@ -793,8 +795,9 @@ pub(super) fn run(
 ) -> Result<Option<Outcome>> {
     let began = Instant::now();
     let elapsed = || began.elapsed().as_millis() as u64;
-    let cmd = command(config, cwd)?;
-    let scope = Scope::new(&cmd, cwd, job);
+    let mut cmd = command(config, cwd)?;
+    let pnpm_copy = codex_pnpm_env(&mut cmd, cwd);
+    let scope = Scope::new(&cmd, cwd, job, pnpm_copy);
     let mut kept = Parked::take(ticket, job, &scope, resume);
     if let Some((wire, _)) = kept.as_mut() {
         mark_running(ticket, record)?;
@@ -1022,6 +1025,9 @@ pub(super) fn run(
         success,
         code: (!cancelled).then_some(i32::from(!success)),
         cancelled,
+        // A stop request alone cannot distinguish a timeout or a concurrent normal completion.
+        // 仅凭停止请求，无法区分超时、正常结束和已确认中断。
+        interruption_confirmed: interrupted && turn.interrupted,
         timed_out,
         truncated,
         stdout_incomplete: clipped,

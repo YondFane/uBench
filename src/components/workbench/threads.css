@@ -852,12 +852,43 @@
 }
 .tw-queue {
   margin-bottom: 6px;
-  max-height: 13vh;
+  max-height: max(70px, 15vh);
   overflow: auto;
-  padding: 5px 12px;
+  padding: 4px 8px;
 }
-.tw-queue span {
+.tw-queue > div {
+  gap: 2px;
+  padding-left: 4px;
+  border-radius: 6px;
+}
+.tw-queue > div[data-target] {
+  background: var(--tw-active);
+}
+.tw-queue span:not(.tw-queue-handle) {
   flex: 1;
+  margin-inline: 5px;
+}
+.tw-queue .tw-queue-handle {
+  display: flex;
+  align-items: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  height: 28px;
+}
+.tw-queue .tw-queue-handle:active {
+  cursor: grabbing;
+}
+.tw-queue .tw-move-up svg {
+  transform: rotate(180deg);
+}
+.tw-queue button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.tw .tw-queue .tw-guide {
+  color: var(--tw-accent);
+  font-weight: 500;
 }
 .tw .tw-compose-pop {
   position: absolute;
@@ -1034,6 +1065,30 @@
 .tw-group-title small {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.tw-step-title .tw-diagnostic {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tw-reason {
+  color: var(--tw-sub);
+  margin-bottom: 4px;
+}
+.tw-pnpm-help {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  background: var(--tw-hover);
+  border-radius: 7px;
+}
+.tw-pnpm-help .tw-command {
+  flex-wrap: wrap;
+}
+.tw-pnpm-help button {
+  color: var(--tw-accent);
 }
 .tw-step[data-state="failed"] .tw-step-title small,
 .tw-group-title small {

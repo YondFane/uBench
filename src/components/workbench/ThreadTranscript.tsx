@@ -126,12 +126,14 @@ function Changes({ files }: { files: Patch[] }) {
 const Exchange = memo(function Exchange({
   index,
   turn,
+  continued,
   latest,
   agent,
   store,
 }: {
   index: number;
   turn: Turn;
+  continued: boolean;
   latest: boolean;
   agent: string;
   store: ThreadStore;
@@ -171,10 +173,16 @@ const Exchange = memo(function Exchange({
           <img className="tw-picture-preview" src={preview.image} alt={preview.title} />
         </Sheet>
       )}
-      {turn.prompt && (
-        <div className="tw-prompt">
-          <div>{turn.prompt}</div>
+      {turn.continuation ? (
+        <div className="tw-hint" title={turn.prompt}>
+          <Icon name="shield" /> {tx("以完全访问继续当前任务")}
         </div>
+      ) : (
+        turn.prompt && (
+          <div className="tw-prompt">
+            <div>{turn.prompt}</div>
+          </div>
+        )
       )}
       {references.length > 0 && (
         <div className="tw-refs">
@@ -266,11 +274,11 @@ const Exchange = memo(function Exchange({
           )}
         </div>
       )}
-      {turn.status === "stopped" && <p className="tw-hint">{tx("已停止本轮")}</p>}
+      {turn.status === "stopped" && !continued && <p className="tw-hint">{tx("已停止本轮")}</p>}
       {turn.truncated && <p className="tw-hint">{tx("输出已截断")}</p>}
       {turn.files.length > 0 && <Changes files={turn.files} />}
       {turn.partial && <p className="tw-hint">{tx("部分改动无法预览，请在 Git 中查看。")}</p>}
-      {!running && (
+      {!running && !continued && (
         <div className="tw-reply-actions">
           {turn.answer && (
             <button title={tx("复制回复")} onClick={() => void copy(turn.answer)}>
@@ -393,6 +401,7 @@ export function ThreadTranscript({
                 key={turn.id}
                 index={j + first}
                 turn={turn}
+                continued={!!thread.turns[j + first + 1]?.continuation}
                 latest={turn === latest}
                 store={store}
                 agent={thread.agent}

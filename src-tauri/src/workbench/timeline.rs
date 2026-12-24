@@ -26,6 +26,8 @@ pub(crate) struct Step {
     started_ms: u64,
     duration_ms: Option<u64>,
     exit_code: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_issue: Option<&'static str>,
     truncated: bool,
     #[serde(skip)]
     dirty: bool,
@@ -133,9 +135,11 @@ impl Timeline {
                     row.title = bounded(cmd, 8192);
                     row.truncated |= cmd.len() > 8192;
                 }
-                if let Some(actions) = item["commandActions"]
+                let actions = item["commandActions"]
                     .as_array()
-                    .filter(|a| !a.is_empty() && a.iter().all(|c| c["type"] == "read"))
+                    .or_else(|| item["command_actions"].as_array());
+                if let Some(actions) =
+                    actions.filter(|a| !a.is_empty() && a.iter().all(|c| c["type"] == "read"))
                 {
                     row.paths = file_paths(actions);
                     row.input = bounded(
@@ -147,7 +151,7 @@ impl Timeline {
                         2048,
                     );
                 }
-                if let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice) {
+                if let Some([action]) = actions.map(Vec::as_slice) {
                     let summary = match string(&action["type"]) {
                         "search" => Some(("search", string(&action["query"]))),
                         "listFiles" => Some(("listFiles", string(&action["path"]))),
@@ -220,22 +224,44 @@ impl Timeline {
         if let Some(err) = item["error"]["message"]
             .as_str()
             .or_else(|| item["error"].as_str())
+            .filter(|e| !e.is_empty())
         {
-            if !body.is_empty() {
-                body.push('\n');
+            // A terminal error can arrive without an aggregate after earlier output deltas.
+            // 命令结束时可能只有错误信息，须保留此前收到的增量输出。
+            if kind == "command" && body.is_empty() {
+                body = std::mem::take(&mut row.output);
             }
-            body.push_str(err);
+            if !body.ends_with(err) {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(err);
+            }
         }
         if !body.is_empty() {
             row.output = bounded(&body, DETAIL);
             row.truncated |= body.len() > DETAIL;
         }
-        let failed = matches!(string(&item["status"]), "failed" | "declined" | "error")
+        let status = string(&item["status"]);
+        let stopped = matches!(status, "interrupted" | "cancelled" | "canceled");
+        let error = status == "error"
             || item["success"] == false
             || item["result"]["isError"] == true
-            || !item["error"].is_null()
-            || row.exit_code.is_some_and(|code| code != 0);
-        row.state = if matches!(string(&item["status"]), "interrupted" | "cancelled") {
+            || !item["error"].is_null();
+        if kind == "command" && !stopped {
+            row.command_issue = if status == "declined" {
+                Some("declined")
+            } else if error {
+                Some("error")
+            } else {
+                None
+            };
+        }
+        let failed = !stopped
+            && (matches!(status, "failed" | "declined")
+                || error
+                || row.exit_code.is_some_and(|code| code != 0));
+        row.state = if stopped {
             "stopped"
         } else if failed {
             "failed"
@@ -244,7 +270,7 @@ impl Timeline {
         } else {
             "running"
         };
-        if done || failed {
+        if done || failed || stopped {
             row.duration_ms = Some(
                 item["durationMs"]
                     .as_u64()
@@ -414,6 +440,29 @@ mod tests {
         assert_eq!(rows[1].paths, ["docs/README.md"]);
     }
     #[test]
+    fn command_diagnostics_preserve_streamed_text_and_distinguish_denials() {
+        let mut t = Timeline::default();
+        t.delta(
+            "item/commandExecution/outputDelta",
+            &json!({"itemId":"a","delta":"checking src"}),
+            1,
+        );
+        t.item(&json!({"type":"commandExecution","id":"a","error":{"message":"Access denied"},"exitCode":1}), true, 20);
+        t.item(
+            &json!({"type":"commandExecution","id":"b","status":"declined","exitCode":1}),
+            true,
+            21,
+        );
+        t.item(&json!({"type":"command_execution","id":"c","command_actions":[{"type":"search","query":"file"}],"status":"failed","exit_code":1}), true, 22);
+        let rows = t.finish();
+        assert_eq!(rows[0].output, "checking src\nAccess denied");
+        assert_eq!(rows[0].command_issue, Some("error"));
+        assert_eq!(rows[1].command_issue, Some("declined"));
+        assert_eq!(rows[2].action, Some("search"));
+        assert_eq!(rows[2].command_issue, None);
+        assert_eq!(rows[2].exit_code, Some(1));
+    }
+    #[test]
     fn interrupted_commands_keep_their_exit_code_and_structured_actions() {
         let mut t = Timeline::default();
         for (id, actions) in [
@@ -424,12 +473,13 @@ mod tests {
                 json!([{"type":"search","query":"a"},{"type":"unknown"}]),
             ),
         ] {
-            t.item(
+            let event = t.item(
                 &json!({"type":"commandExecution","id":id,"commandActions":actions,
                 "exitCode":130,"status":"interrupted"}),
                 true,
                 80,
             );
+            assert_eq!(event, Some("commandDone"));
         }
         let rows = t.finish();
         assert!(rows

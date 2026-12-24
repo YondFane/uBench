@@ -13,6 +13,25 @@ export const workbenchMessages = {
   "共 {n} 条": "Total · {n}",
   "{n} 条运行中": "Running · {n}",
   "{n} 条成功": "Succeeded · {n}",
+  "{n} 条未匹配": "No matches · {n}",
+  "{n} 条有差异": "Differences · {n}",
+  "{n} 条被拒绝": "Declined · {n}",
+  执行请求被拒绝: "Execution declined",
+  "{code} · 无法读取 pnpm 依赖": "{code} · Cannot read a pnpm dependency",
+  "{code} · 访问被拒绝": "{code} · Access denied",
+  "请检查依赖文件的读取权限和占用情况。若使用临时仓库，可在新的干净副本中复制安装依赖，再重试原检查。":
+    "Check read permissions and whether the dependency file is locked. For a temporary checkout, install independent copies in a fresh checkout and retry the check.",
+  复制安装命令: "Copy install command",
+  "运行 Node.js 脚本": "Run Node.js script",
+  检测到差异: "Differences found",
+  "找不到命令，请检查安装和 PATH": "Command not found. Check installation and PATH.",
+  "PowerShell 执行策略阻止了脚本": "PowerShell execution policy blocked the script",
+  "PowerShell 语法错误": "PowerShell syntax error",
+  找不到文件或目录: "File or directory not found",
+  访问被拒绝: "Access denied",
+  操作超时: "Operation timed out",
+  "命令没有返回错误说明，请检查命令参数和工作目录。":
+    "No error details returned. Check the arguments and working directory.",
   "{n} 条失败": "Failed · {n}",
   "{n} 条已停止": "Stopped · {n}",
   执行命令: "Run command",
@@ -51,8 +70,21 @@ export const workbenchMessages = {
   修改前请求你的批准: "Ask before making edits",
   "关闭 Codex 沙箱与审批提示": "Disable sandboxing and approval prompts",
   "工作区可写，额外权限由 Codex 审核": "Allow workspace edits. Codex reviews extra permissions.",
-  "切换从下一轮生效，排队消息将放回草稿。":
-    "Changes apply next turn. Queued messages return to the draft.",
+  "完全访问确认后立即切换。其他模式从下一轮生效，排队消息将放回草稿。":
+    "Full access takes effect on confirmation. Other modes apply next turn and return queued messages to the draft.",
+  "将立即切换权限。正在执行的命令可能中断，Codex 会在原会话中续做，排队消息也将使用完全访问。":
+    "Switch immediately. Running commands may be interrupted. Codex will continue in this conversation and queued messages will also use full access.",
+  "正在切换为完全访问…": "Switching to full access…",
+  "请等待当前请求处理完毕，再启用完全访问。":
+    "Wait for the pending request to finish before enabling full access.",
+  "未能确认本轮已安全中断，未自动续做。请核对执行记录。":
+    "Interruption unconfirmed. Check the execution log before continuing manually.",
+  "请核对已完成的操作，从中断处继续当前任务，避免重复执行。":
+    "Check completed actions first. Continue the current task from the interruption without repeating work.",
+  以完全访问继续当前任务: "Continue this task with full access",
+  拖动排序: "Drag to reorder",
+  引导: "Steer",
+  "带附件的消息只能排队发送。": "Messages with attachments can only be queued.",
   "启用完全访问？": "Enable full access?",
   启用完全访问: "Enable full access",
   "Codex 可在系统权限范围内读写工作区外的文件、访问网络和执行命令，无需逐项批准。仅对当前会话生效。":
