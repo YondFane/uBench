@@ -39,10 +39,34 @@ fn read(file: &Path) -> Result<Record> {
     }
 }
 
+pub(super) struct ExclusiveLock(fs::File);
+
+impl ExclusiveLock {
+    pub(super) fn acquire(path: &Path, busy: &str) -> Result<Self> {
+        let file = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        file.try_lock().map_err(|_| busy.to_owned())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for ExclusiveLock {
+    fn drop(&mut self) {
+        // A concurrent child launch can briefly hold a duplicate descriptor after we close ours.
+        // 并发启动子进程时，即使本进程已关闭文件，子进程仍可能短暂持有同一文件描述符的副本。
+        let _ = self.0.unlock();
+    }
+}
+
 pub(crate) struct Run {
     file: PathBuf,
     record: Record,
-    _lock: fs::File,
+    _lock: ExclusiveLock,
 }
 
 fn valid_turn(value: &str) -> bool {
@@ -59,14 +83,7 @@ impl Run {
     pub fn acquire(folder: &Path, conversation: &str) -> Result<Self> {
         let file = path(folder, conversation)?;
         fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-        let lock = fs::File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(file.with_extension("lock"))
-            .map_err(|e| e.to_string())?;
-        lock.try_lock().map_err(|_| UNKNOWN.to_owned())?;
+        let lock = ExclusiveLock::acquire(&file.with_extension("lock"), UNKNOWN)?;
         let record = read(&file)?;
         if record.pid.is_some_and(BackgroundChild::possibly_running) {
             return Err(UNKNOWN.into());
@@ -216,6 +233,22 @@ mod tests {
     use super::*;
     fn unique() -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_duplicate_descriptor_cannot_delay_or_release_the_next_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("session.lock");
+        let first = ExclusiveLock::acquire(&path, UNKNOWN).unwrap();
+        let duplicate = first.0.try_clone().unwrap();
+        assert!(ExclusiveLock::acquire(&path, UNKNOWN).is_err());
+        drop(first);
+        let next = ExclusiveLock::acquire(&path, UNKNOWN).unwrap();
+        drop(duplicate);
+        assert!(ExclusiveLock::acquire(&path, UNKNOWN).is_err());
+        drop(next);
+        assert!(ExclusiveLock::acquire(&path, UNKNOWN).is_ok());
     }
 
     #[test]

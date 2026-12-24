@@ -89,9 +89,10 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
    to remove it. Send images alone or with text. During a reply, images queue for the next turn.
 4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
    more messages. Edit or remove them before they run. Stop ends the current turn and returns
-   pending text to the draft. Writes in one directory run in order in this window. Use separate
-   Worktrees for concurrent edits. If you edit a message, its attachments, the model or permissions
-   while history loads, check the draft and send it again.
+   pending text to the draft. Writes in one directory run in order in this window. When a turn ends,
+   uBench releases its session and directory locks so the next turn can start immediately. Use
+   separate Worktrees for concurrent edits. If you edit a message, its attachments, the model or
+   permissions while history loads, check the draft and send it again.
 5. Expand commands to see output. Select a changed file to see the diff for that turn. Open
    **Execution log** in the conversation menu to inspect commands and diagnostics by turn. Scroll up
    to pause following. Choose **Jump to bottom** to resume. Ask for tests or Git operations when
@@ -380,6 +381,10 @@ window, export the draft before reloading.
   pausing hidden panels, keeping expanded directories and the Git page when switching tabs,
   resetting the page for another directory, slow directory reads and a delayed terminal close after
   switching workspaces.
+- On Linux x64, six session and directory lock tests passed 100 consecutive rounds with four
+  parallel test threads. They cover immediate resumption while a duplicate file descriptor remains
+  open and rejection of a second active writer. Native desktop checks for this timing on Windows and
+  macOS are pending.
 - A test Codex App Server reported 42% context usage. Another run reached 90%, then dropped to 6%.
   The test confirmed that a one-time approval identified the denied command. Local CLI checks
   verified the sandbox and approval settings for all three modes. Native Windows and macOS checks

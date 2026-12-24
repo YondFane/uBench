@@ -1,7 +1,8 @@
 pub(crate) mod interaction;
 pub(super) mod server;
+use super::runtime::{ExclusiveLock, Run};
 use super::timeline::{Step, Timeline};
-use super::{background, codex, events::Events, id, project, runtime::Run, storage, Result};
+use super::{background, codex, events::Events, id, project, storage, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -679,7 +680,7 @@ pub(crate) struct ThreadResult {
     changes: crate::git::turn::Changes,
 }
 
-fn writer_lock(folder: &Path, cwd: &Path) -> Result<std::fs::File> {
+fn writer_lock(folder: &Path, cwd: &Path) -> Result<ExclusiveLock> {
     use sha2::{Digest, Sha256};
     let mut key = cwd.to_str().ok_or("无效的工作区路径。")?.to_string();
     if cfg!(windows) {
@@ -687,16 +688,10 @@ fn writer_lock(folder: &Path, cwd: &Path) -> Result<std::fs::File> {
     }
     let path = folder.join("writers");
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-    let lock = std::fs::File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path.join(format!("{:x}.lock", Sha256::digest(key.as_bytes()))))
-        .map_err(|e| e.to_string())?;
-    lock.try_lock()
-        .map_err(|_| "该目录已有会话正在写入，请稍后重试或选择其他工作目录。".to_owned())?;
-    Ok(lock)
+    ExclusiveLock::acquire(
+        &path.join(format!("{:x}.lock", Sha256::digest(key.as_bytes()))),
+        "该目录已有会话正在写入，请稍后重试或选择其他工作目录。",
+    )
 }
 
 // On Windows a hard link can retain the store file's ACL across sandbox identities.
