@@ -111,14 +111,8 @@
 .wb-develop
   .app-shell:has(> :is(.developer-tools[data-embedded][open], .wb-overview))
   > .sidebar
-  > .sidebar-main {
-  margin-bottom: 0;
-}
-.wb-develop
-  .app-shell:has(> :is(.developer-tools[data-embedded][open], .wb-overview))
-  > .sidebar
-  > .sidebar-resizer {
-  bottom: 0;
+  > :is(.sidebar-main, .sidebar-resizer) {
+  grid-row-end: -1;
 }
 
 .wb-top,

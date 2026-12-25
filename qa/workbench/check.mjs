@@ -155,6 +155,7 @@ async function main(options) {
       extensions,
       branch_menu: branchMenu,
       history_graph: historyGraph,
+      sidebar_dock: sidebarDock,
       large_changes: largeChanges,
       terminal_links: terminalLinks,
       skills,
@@ -275,6 +276,16 @@ export async function launch() {
         sessions: [],
       },
     ];
+  }
+  if (options.suite === "sidebar_dock") {
+    for (let i = 1; i <= 32; i++) {
+      workspace.projects.push({
+        ...workspace.projects[1],
+        id: "service-" + i,
+        name: "service-" + i,
+        directory: options.projects[1] + "/service-" + i,
+      });
+    }
   }
   if (options.suite === "empty") workspace.projects = [];
   workspace.selectedProject = workspace.projects[0]?.id ?? null;
@@ -2119,6 +2130,70 @@ async function toolbar() {
   await wait(".git-history-dock");
   await click(".git-history-launcher");
   await wait(() => !visible(".git-history-dock").length);
+}
+
+async function sidebarDock() {
+  await click(".sidebar-project-scope button:last-child");
+  const list = await wait(".project-list");
+  const box = (node) => node.getBoundingClientRect();
+  async function measure(stage) {
+    await pause(200);
+    const edge = box(visible(".run-dock")[0] ?? document.querySelector(".wb-foot")).top;
+    const panel = box(list.parentElement);
+    const grip = box(await wait(".sidebar-resizer"));
+    const bottom = box(list).bottom;
+    await record({ stage, edge, panel: panel.bottom, bottom, grip: grip.bottom });
+    check(
+      Math.abs(box(await wait(".sidebar-rail")).bottom - box(await wait(".wb-foot")).top) <= 1,
+      "Navigation rail shrank",
+    );
+    check(
+      Math.abs(panel.bottom - edge) <= 1 && Math.abs(grip.bottom - edge) <= 1,
+      "Sidebar and Git panel misaligned at " + stage,
+    );
+    check(
+      Math.abs(bottom + parseFloat(getComputedStyle(list.parentElement).paddingBottom) - edge) <= 1,
+      "Project list leaves unused space at " + stage,
+    );
+  }
+  await measure("closed");
+  await click(".git-history-launcher");
+  await wait(".git-history-dock");
+  const divider = await wait(".run-dock-divider");
+  await measure("open");
+  const initial = box(divider);
+  await invoke("qa_resize", {
+    x: Math.round(initial.left + initial.width / 2),
+    y: Math.round(initial.top + initial.height / 2 + screen.height - innerHeight),
+    dx: 0,
+    dy: -72,
+  });
+  await measure("dragged");
+  check(Math.abs(initial.top - box(divider).top - 72) <= 3, "Git divider did not move");
+  for (const key of ["End", "Home"]) {
+    divider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await measure(key);
+  }
+  list.scrollTop = list.scrollHeight;
+  await pause();
+  const last = list.querySelector('[data-project-id="service-32"]');
+  const row = box(last);
+  check(
+    row.bottom <= box(list).bottom + 1 &&
+      last.contains(document.elementFromPoint(row.x + 30, row.bottom - 5)),
+    "Last project is obscured",
+  );
+  await shot("sidebar-git");
+  await press("展开 Git 面板", ".git-history-dock");
+  await wait(".app-shell[data-run-dock-expanded]");
+  await press("还原 Git 面板", ".git-history-dock");
+  await measure("unmaximized");
+  await click(".sidebar-rail-button[aria-pressed=true]");
+  await wait(() => list.parentElement.hidden);
+  await click(".sidebar-rail-button[aria-pressed=true]");
+  await measure("reopened");
+  await click(".git-history-launcher");
+  await measure("restored");
 }
 
 async function titlebar(options) {

@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # uBench feature guide
@@ -6181,6 +6181,10 @@ settings and restored defaults use the same navigation layout.
   connections and tasks continue in the background. When leaving an edited remote file, the editor
   resolves unsaved changes before switching views.
 
+- The project list fills the space above the Git or Run panel. Drag the top edge of the panel to
+  resize it. The list and its divider follow the panel, while the navigation rail stays full height.
+  Scroll to the end to reach the last project.
+
 - The project list defaults to **Current** on macOS and **All** on other platforms. Restoring a
   selected SSH session opens **SSH connections**.
 
@@ -6202,6 +6206,12 @@ settings and restored defaults use the same navigation layout.
   highlight color.
 
 #### Sidebar checks and limits
+
+- An isolated Linux WebKit desktop with 34 project entries verified the sidebar and Git panel at
+  1280 × 1023 in Chinese (dark) and 900 × 713 in English (light). The list and divider aligned after
+  opening, dragging, keyboard resizing, maximizing and restoring, reopening the sidebar and closing
+  the panel. The last row remained reachable. The macOS and Windows title bars were simulated.
+  Native checks on both systems are pending.
 
 - On an isolated Linux desktop, the Chinese interface showed matching button sizes and captions on
   both rails at 1440 × 909 in dark mode and 1100 × 541 in light mode. Both layouts and the English

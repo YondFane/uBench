@@ -7573,15 +7573,21 @@ button:hover:not(:disabled) > .close-icon > circle {
   --run-dock-height: 0px;
   grid-template-rows: minmax(0, 1fr) var(--run-dock-height);
 }
-.app-shell[data-tool-rail] > .sidebar,
-.app-shell[data-tool-rail] > .sidebar > :is(.sidebar-main, .sidebar-resizer) {
-  --run-dock-height: inherit;
+/* Inherit the shell's rows. WebKit can leave a copied dock height stale after resizing.
+   继承工作台的网格行，避免 WebKit 调整面板后仍按旧高度预留空间。 */
+.app-shell[data-tool-rail] > .sidebar {
+  display: grid;
+  grid-template-columns: var(--workspace-bar-size) minmax(0, 1fr);
+  grid-template-rows: inherit;
+}
+.app-shell[data-tool-rail] > .sidebar > .sidebar-rail {
+  grid-area: 1 / 1 / -1 / 2;
 }
 .app-shell[data-tool-rail] > .sidebar > .sidebar-main {
-  margin-bottom: var(--run-dock-height);
+  grid-area: 1 / 2 / 2 / 3;
 }
 .app-shell[data-tool-rail] > .sidebar > .sidebar-resizer {
-  bottom: var(--run-dock-height);
+  grid-row: 1 / 2;
 }
 .app-shell > .inspector-switcher {
   grid-area: 1 / -2 / -1 / -1;
