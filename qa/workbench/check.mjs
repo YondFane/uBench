@@ -1883,12 +1883,7 @@ async function redis(options) {
   const ttl = () => wait(".redis-workspace button", (e) => e.innerText.includes("TTL ·"));
   check((await ttl()).disabled, "TTL not protected by read-only connection");
   await shot("110-redis");
-  await press("分析缓存", ".redis-toolbar");
-  const source = await wait(".wb-sheet textarea.wb-mono");
-  const safe = (value) =>
-    value.includes("ttlMs") && !value.includes("qa-sensitive") && !value.includes("qa-cache-value");
-  check(safe(source.value), "Unsafe Redis context");
-  await press("关闭");
+  check(!document.querySelector(".redis-toolbar .wb-assist"), "Unexpected Redis AI action");
   await click('.redis-toolbar input[type="checkbox"]');
   await click(await ttl());
   await input('dialog[open] input[aria-label="' + tx("TTL（秒）") + '"]', "300");

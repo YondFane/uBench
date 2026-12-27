@@ -36,7 +36,7 @@ interface Draft {
   savedScore?: string;
 }
 let nextDocument = 1;
-import { Assist, useResource } from "./workbench/Bridge";
+import { useResource } from "./workbench/Bridge";
 export function RedisWorkspace({
   config,
   active,
@@ -879,15 +879,6 @@ export function RedisWorkspace({
       }}
     >
       <header className="redis-toolbar">
-        <Assist
-          title={tx("分析缓存")}
-          disabled={!handle || !data}
-          request={() => ({
-            title: tx("分析缓存"),
-            instruction: tx("依据已选键的类型、大小和 TTL 判断缓存风险。不要访问实例或修改数据。"),
-            source: attachment(),
-          })}
-        />
         {handle && (
           <button
             ref={browserToggle}
