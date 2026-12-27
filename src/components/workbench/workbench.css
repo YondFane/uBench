@@ -145,27 +145,6 @@
   color: var(--wb-secondary);
   gap: 8px;
 }
-.wb-top.wb-panel > .wb-brand {
-  padding: 0 12px 0 0;
-  gap: 9px;
-}
-.wb-brand img {
-  width: 24px;
-  height: 24px;
-  filter: invert(1);
-}
-:root[data-appearance="light"] .wb-brand img {
-  filter: none;
-}
-.wb-brand b {
-  font-size: 16px;
-  color: var(--ui-text);
-  letter-spacing: -0.65px;
-}
-.wb-brand .wb-icon {
-  margin-left: 11px;
-  color: var(--wb-muted);
-}
 .wb-top.wb-panel > button.wb-switch {
   width: 32px;
   padding: 0;
@@ -599,9 +578,6 @@
   .wb-top {
     gap: 3px;
   }
-  .wb-top .wb-brand .wb-icon {
-    display: none;
-  }
   .wb-top.wb-panel > .wb-find {
     min-width: 32px;
     width: 32px;
@@ -621,7 +597,6 @@
   }
 }
 @media (max-width: 1200px) {
-  .wb-brand b,
   .wb-sep {
     display: none;
   }

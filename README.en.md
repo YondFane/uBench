@@ -52,10 +52,10 @@ If the Dock icon stays red after an update,
 3. **Run and review.** Choose **Run project** in the bottom bar, then select Java, Python or
    Frontend. Review output below the editor and inspect changes in **Git** on the right.
 
-4. **Switch workbenches.** Click the **AI workbench** sparkle next to the uBench logo or press Alt+A
-   on Windows or Option+A on macOS. Press the shortcut again to return to your terminal or editor
-   with drafts intact. Use the **uBench** logo for all features, or Ctrl+K / Command+K to search
-   tools and files.
+4. **Switch workbenches.** Click the **AI workbench** sparkle at the left of the top bar or press
+   Alt+A on Windows or Option+A on macOS. Press the shortcut again to return to your terminal or
+   editor with drafts intact. Open **Search features or files** with Ctrl+K or Command+K. Leave the
+   search box empty to see all tools.
 
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
 definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
@@ -118,7 +118,7 @@ Both workbenches filter changes using the project's `.gitignore`. Click the hidd
 matching tracked changes. A diff below a reply covers that turn. Use **Panels → Terminal** to open a
 shell below the composer. Commands you enter there run with your local user permissions.
 
-Select **AI workbench** in **All features** to return to project conversations. In Development, use
+Select **AI workbench** in the top bar to return to project conversations. In Development, use
 **Recent activity** to reopen tools and read saved suggestions. Before sending anything to a CLI,
 check for sensitive content. The CLI uses your local permissions.
 

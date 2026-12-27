@@ -31,7 +31,6 @@ import {
 } from "./Bridge";
 import { Btn, Sheet, useActions } from "./Common";
 import { Icon, pageName } from "./Icons";
-import logo from "../../../site/icon.svg?url";
 
 const ThreadWorkbench = lazy(() => import("./ThreadWorkbench"));
 const Editors = lazy(() => import("./Editors"));
@@ -130,7 +129,6 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
       });
     },
     read,
-    guide: () => setEditor({ kind: "features" }),
     recent,
   };
   useEffect(() => {
@@ -225,7 +223,7 @@ function Loading() {
   );
 }
 function TopBar({ enterThreads }: { enterThreads: () => void }) {
-  const { host, go, guide, edit } = useDesk();
+  const { host, go, edit } = useDesk();
   const shortcut = host.mac ? "⌥ A" : "Alt+A";
   const aiLabel = tx("AI 工作台");
   const search = () => edit({ kind: "search" });
@@ -235,17 +233,6 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
       data-tauri-drag-region
       data-file-drop-target={!host.active && host.fileDrop ? "open" : undefined}
     >
-      <button
-        type="button"
-        className="wb-brand"
-        aria-label={tx("全部功能")}
-        title={tx("全部功能")}
-        onClick={guide}
-      >
-        <img src={logo} alt="" />
-        <b>uBench</b>
-        <Icon name="workspace" size={15} />
-      </button>
       <button
         type="button"
         className="wb-switch"

@@ -74,12 +74,12 @@ async function shot(name) {
   await record({ name, overflow }, name);
 }
 async function guide(id) {
-  await click(".wb-brand");
+  await click(".wb-find");
   await click('[data-jump="' + id + '"]');
 }
 async function clean() {
   await shot("00-development");
-  await click(".wb-brand");
+  await click(".wb-find");
   await wait(".wb-sheet[open]");
   const links = visible("[data-jump]").map((node) => node.dataset.jump);
   check(
@@ -2181,7 +2181,7 @@ async function titlebar(options) {
   check(controls.length === (windows ? 3 : 0), "Window controls duplicated");
   if (!windows)
     check(
-      top.querySelector(".wb-brand").getBoundingClientRect().left >= 74,
+      top.querySelector(".wb-switch").getBoundingClientRect().left >= 74,
       "No space for macOS window controls",
     );
   await shot("title-" + options.titlebar + "-" + mode);
