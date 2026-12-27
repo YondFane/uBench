@@ -48,15 +48,25 @@ function withText(draft: ApiDraft, text: string) {
 
 // Parse only literal arguments. Never run imported commands or read referenced files.
 // 仅解析字面参数，不运行导入的命令，也不读取其中引用的文件。
-function curlWords(text: string) {
+function curlWords(line: string) {
   const words: string[] = [];
   let value = "",
     quote = "",
     pending = false;
-  const powershell = /^\s*curl\.exe\s/i.test(text);
-  const line = text.replace(/\\\r?\n/g, " ").trim();
+  const powershell = /^\s*curl\.exe\s/i.test(line);
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
+    // Keep quoted payloads literal. Only a backslash can join lines inside double quotes.
+    // 保留引号内的原始正文。双引号内仅反斜杠可用于续行。
+    if ((c === "\\" && quote !== "'") || (!quote && (c === "^" || c === "`"))) {
+      let end = i + 1;
+      if (!quote) while (line[end] === " " || line[end] === "\t") end++;
+      if (line[end] === "\r" && line[end + 1] === "\n") end++;
+      if (line[end] === "\n") {
+        i = end;
+        continue;
+      }
+    }
     if (powershell && quote === "'" && c === "'" && line[i + 1] === "'") {
       value += "'";
       i++;
@@ -85,10 +95,11 @@ export function importCurl(input: string): ImportedRequest {
   if (!/^curl(?:\.exe)?$/i.test(tokens[0])) throw Error("API_IMPORT");
   const draft = blankRequest();
   let explicit = false;
+  let cookie: Field | undefined;
   const data: string[] = [];
   for (let i = 1; i < tokens.length; i++) {
     const token = tokens[i];
-    const match = /^(--[a-z-]+)=([\s\S]*)$|^(-[XHdF])(.+)$/.exec(token);
+    const match = /^(--[a-z-]+)=([\s\S]*)$|^(-[XHbdF])([\s\S]+)$/.exec(token);
     const flag = match?.[1] ?? match?.[3] ?? token;
     const arg = () => {
       const value = match?.[2] ?? match?.[4] ?? tokens[++i];
@@ -105,6 +116,20 @@ export function importCurl(input: string): ImportedRequest {
       case "--header":
         draft.headers.push(header(arg()));
         break;
+      case "-b":
+      case "--cookie": {
+        const value = arg();
+        if (!value) break;
+        if (/[\r\n\0]/.test(value)) throw Error("API_HEADERS");
+        if (!value.includes("="))
+          throw Error(tx("请使用 name=value 格式的 Cookie，不支持导入 Cookie 文件。"));
+        if (cookie) cookie.value += "; " + value;
+        else {
+          cookie = field("Cookie", value);
+          draft.headers.push(cookie);
+        }
+        break;
+      }
       case "--url":
         if (draft.url) throw Error("API_IMPORT");
         draft.url = arg();
