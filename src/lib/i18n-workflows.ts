@@ -7,6 +7,8 @@ export const workflowMessages: Record<string, string> = {
     "Request templates are kept for this session only. Responses are not recorded.",
   "仅支持单条 cURL 请求及常用方法、请求头和请求体参数。":
     "Import one cURL request using common method, header and body options.",
+  "请使用 name=value 格式的 Cookie，不支持导入 Cookie 文件。":
+    "Provide cookies as name=value pairs. Cookie files cannot be imported.",
   "令牌仅保留在内存中。其他认证方式可在请求头中填写。":
     "The token stays in memory. Use headers for other authentication methods.",
   "传输失败。请检查网络和服务端状态。": "Transfer failed. Check the network and server status.",

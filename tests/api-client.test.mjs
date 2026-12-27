@@ -169,6 +169,54 @@ test("cURL import treats arguments literally and never resolves local file refer
   assert.throws(() => importCurl("curl http://site && echo test"));
 });
 
+test("a multiline browser cURL imports headers, cookies and JSON into a single draft", () => {
+  const lines = [
+    "curl --url 'https://example.invalid/api/detail'",
+    "  -H 'Accept: application/json, text/plain, */*'",
+    "  -H 'Authorization: Bearer demo-only'",
+    "  -H 'Connection: keep-alive'",
+    "  -H 'Content-Type: application/json'",
+    "  -b 'id=example%20value; route=a=b=='",
+    "  -H 'Origin: https://example.invalid'",
+    "  --data-raw '{\n  \"id\": 7\n}' --compressed",
+  ];
+  for (const join of [" \\\n", " \\\r\n", " \\  \t\r\n", "\n", " ^\r\n", " `\r\n"]) {
+    const { draft } = importCurl(lines.join(join));
+    assert.equal(draft.url, "https://example.invalid/api/detail");
+    assert.equal(draft.method, "POST");
+    assert.equal(draft.kind, "json");
+    assert.equal(draft.text, '{\n  "id": 7\n}');
+    assert.deepEqual(draft.headers[2], field("Connection", "keep-alive", false));
+    assert.deepEqual(draft.headers[4], field("Cookie", "id=example%20value; route=a=b=="));
+    const request = prepareRequest(draft, env);
+    assert.deepEqual(request.headers.at(-1), ["Origin", "https://example.invalid"]);
+    assert.equal(request.headers.find(([key]) => key === "Authorization")[1], "Bearer demo-only");
+    assert.doesNotMatch(JSON.stringify(savedDraft(draft)), /example%20value|demo-only/);
+  }
+});
+
+test("cURL continuations preserve literal bodies and reject cookie files and extra commands", () => {
+  const text = "first\\\r\nsecond\nthird";
+  const { draft } = importCurl(
+    "curl.exe https://example.invalid -ba=1 --cookie 'b=2' --cookie=c=3 `\r\n" +
+      "  --data-raw '" +
+      text +
+      "'",
+  );
+  assert.equal(draft.text, text);
+  assert.deepEqual(draft.headers[0], field("Cookie", "a=1; b=2; c=3"));
+  assert.equal(
+    importCurl('curl --url "https://exam\\\nple.invalid"').draft.url,
+    "https://example.invalid",
+  );
+  assert.throws(() => importCurl("curl https://example.invalid -b cookies.txt"), /Cookie/);
+  assert.throws(
+    () => importCurl("curl https://example.invalid --cookie 'a=1\r\nX-Test: 1'"),
+    /API_HEADERS/,
+  );
+  assert.throws(() => importCurl("curl https://example.invalid\ncurl https://example.invalid/2"));
+});
+
 test("HTTP import keeps per-request variable snapshots, names, headers and JSON", () => {
   const requests = importHttp(
     '@baseUrl = http://localhost:9000\r\n### Read\r\nGET {{baseUrl}}/a HTTP/1.1\r\nX-A: 1\r\n\r\n### Write\r\n@baseUrl = http://localhost:9001\r\nPOST {{baseUrl}}/b\r\nContent-Type: application/json\r\n\r\n{"ok":true}',

@@ -4249,6 +4249,10 @@ Controller annotations can generate drafts. Review paths, parameters, authentica
 Import neither runs shell commands nor sends requests. External references, scripts and generated
 framework routes need manual review.
 
+For cURL, paste one request, including all its lines, and choose **Preview requests**. You can keep
+the trailing backslashes copied from a browser. Inline cookies supplied with `-b` or `--cookie`
+become a `Cookie` header. Check the destination before sending. Cookie files are not read.
+
 Integer IDs in query parameters, headers and JSON examples retain their digits, including values
 above `2^53`. When the YAML reader would convert a large number to an imprecise floating-point
 value, the import stops and identifies the field. Use JSON or quote the ID if the API expects a
@@ -4353,6 +4357,9 @@ native desktop app.
   export preview omitted the token. Import and preview sent no requests.
 - The log toolbar showed no **AI diagnosis** button. After filtering by trace ID, the export
   included only matching lines.
+
+Automated tests covered multiline cURL with LF and CRLF endings, inline cookies, quoted request
+bodies and removal of literal credentials from saved templates. The tests sent no requests.
 
 On an isolated Linux desktop, two local endpoints verified the Bearer authorization prompt for
 history, favorites, changed origins and deleted environments. JSON and YAML examples preserved
