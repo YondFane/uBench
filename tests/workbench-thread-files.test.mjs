@@ -15,6 +15,7 @@ test("preview actions stay scoped to the conversation, ignore late reads and sur
     "HTMLElement",
     "Node",
     "Image",
+    "localStorage",
   ]) {
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   }
@@ -73,10 +74,37 @@ test("preview actions stay scoped to the conversation, ignore late reads and sur
     const query = (selector) => document.querySelector(selector);
     const click = (selector) => act(async () => query(selector).click());
     await render(true);
+    const pane = query(".tw-body");
+    let width = 1200;
+    Object.defineProperty(pane, "clientWidth", { get: () => width });
     await click("#link0");
     await click("#link1");
     await act(async () => late({ kind: "text", text: "# Late" }));
     assert.equal(query(".tw-doc h1").textContent, "Document");
+    const titles = () =>
+      Array.from(document.querySelectorAll(".tw-file-strip [role=tab]"), (el) => el.title);
+    assert.deepEqual(titles(), ["old.md", "docs/分析.md"]);
+    await click(".tw-file-strip .tw-close-tab");
+    assert.deepEqual(titles(), ["docs/分析.md"]);
+    const grip = () => query(".tw-grip-preview");
+    const keyboardResize = () =>
+      act(async () => {
+        grip().dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+        );
+      });
+    const beforeResize = calls.length;
+    assert.equal(grip().getAttribute("aria-valuenow"), "600");
+    await keyboardResize();
+    assert.equal(grip().getAttribute("aria-valuenow"), "616");
+    assert.equal(query(".tw-doc").style.getPropertyValue("--tw-size"), "616px");
+    await click(".tw-doc-width");
+    assert.equal(grip(), null);
+    assert.ok(query(".tw-conversation").hasAttribute("inert"));
+    await click(".tw-doc-width");
+    assert.equal(query(".tw-conversation").hasAttribute("inert"), false);
+    assert.equal(grip().getAttribute("aria-valuenow"), "616");
+    assert.equal(calls.length, beforeResize);
     await click(".tw-doc-edit + button");
     assert.equal(copied, directory + "/docs/分析.md");
     await click(".tw-doc-edit + button + button");
@@ -87,6 +115,7 @@ test("preview actions stay scoped to the conversation, ignore late reads and sur
       ["file_open_document", args],
     ]);
     assert.match(query(".tw-doc [role=alert]").textContent, /No default application/);
+    query(".tw-doc-body").scrollTop = 87;
     await click(".tw-doc-body a");
     assert.equal(calls.at(-1)[1].path, "src/index.ts");
     assert.equal(
@@ -95,6 +124,34 @@ test("preview actions stay scoped to the conversation, ignore late reads and sur
     );
     await click(".tw-doc-edit");
     assert.deepEqual(edits, [["src/index.ts", 2, directory]]);
+    await click(".tw-doc-title button:first-child");
+    assert.equal(query(".tw-doc-body").scrollTop, 87);
+    await click(".tw-doc-body a");
+    await click("#link1");
+    query(".tw-doc-body").scrollTop = 320;
+    await click(".tw-file-strip [role=tab]");
+    query(".tw-doc-body").scrollTop = 34;
+    await click(".tw-doc-title button:first-child");
+    assert.deepEqual(titles(), ["docs/分析.md"]);
+    assert.equal(query(".tw-doc-body").scrollTop, 320);
+    await click(".tw-doc-title button:last-child");
+    assert.equal(document.activeElement.id, "link1");
+    width = 840;
+    await click("#link1");
+    assert.equal(grip(), null);
+    assert.equal(query(".tw-doc-width"), null);
+    assert.ok(query(".tw-conversation").hasAttribute("inert"));
+    await click(".tw-doc-title button:last-child");
+    width = 1500;
+    await click("#link1");
+    assert.equal(grip().getAttribute("aria-valuenow"), "770");
+    query(".tw-doc-body").scrollTop = 233;
+    await click("#link2");
+    assert.deepEqual(titles(), ["docs/分析.md", "missing.md"]);
+    await click(".tw-file-strip [role=tab]");
+    assert.equal(query(".tw-doc-body").scrollTop, 233);
+    await click("#link1");
+    assert.equal(titles().length, 2);
     await click("#link2");
     assert.match(query(".tw-doc [role=alert]").textContent, /File is missing/);
     assert.ok(query(".tw-doc-edit").disabled);

@@ -186,6 +186,7 @@ async function main(options) {
   }
 }
 export async function launch() {
+  if (window.__TAURI_INTERNALS__?.metadata.currentWindow.label.startsWith("reader-")) return;
   window.addEventListener("error", (event) => {
     errors.push(String(event.message));
     void record({ error: event.message, stack: event.error?.stack?.slice(0, 300) });
@@ -2291,6 +2292,152 @@ async function threadCodex(options) {
   await shot("07-project-switch");
 }
 
+async function checkDocumentPreview() {
+  const frame = await wait(".tw-body[data-preview]");
+  const panel = await wait(".tw-doc");
+  const body = await wait(".tw-doc-body");
+  const table = await wait(".tw-doc-body table");
+  const cell = await wait(".tw-doc-body td");
+  check(cell.clientWidth >= 65, "Table columns too narrow");
+  check(body.scrollWidth <= body.clientWidth + 1, "Table overflowed the whole document");
+  if (body.clientWidth < 800) {
+    check(table.scrollWidth > table.clientWidth, "Wide table must scroll independently");
+  }
+  const isFull = () =>
+    Math.abs(panel.clientWidth - frame.clientWidth) < 2 &&
+    frame.querySelector(".tw-conversation").inert;
+  if (frame.clientWidth < 900) {
+    check(
+      isFull() && !visible(".tw-grip-preview,.tw-doc-width").length,
+      "Expected compact reading layout",
+    );
+    return;
+  }
+  const start = panel.clientWidth;
+  check(Math.abs(start - frame.clientWidth / 2) <= 2, "Expected equal widths");
+  const grip = await wait(".tw-grip-preview");
+  const box = grip.getBoundingClientRect();
+  await invoke("qa_resize", {
+    x: Math.round(box.left + box.width / 2),
+    y: Math.round(box.top + box.height / 2 + screen.height - innerHeight),
+    dx: -56,
+    dy: 0,
+  });
+  await wait(
+    () => panel.clientWidth > start + 25 && localStorage.getItem("ubench.ai.panel.preview"),
+  );
+  const resized = panel.clientWidth;
+  await click(".tw-doc-width");
+  check(isFull() && !visible(".tw-grip-preview").length, "Full view did not fill the pane");
+  await shot("02-reading");
+  await click(".tw-doc-width");
+  check(panel.clientWidth === resized, "Width lost when returning to split view");
+  (await wait(".tw-grip-preview")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(() => panel.clientWidth === start);
+}
+
+async function checkFileWindows(doc) {
+  await click(doc);
+  await wait(".tw-doc-body h1");
+  const tab = ".tw-file-strip [role=tab]";
+  await click(".tw-file-strip .tw-add-tab");
+  const files = await wait('.tw-explorer [role=tab]:first-child[aria-selected="true"]');
+  check(document.activeElement === files, "File picker lost keyboard focus");
+  check(key(files, "Escape"), "Could not cancel file picker");
+  await wait(".tw-doc-body h1");
+  await click(".tw-file-strip .tw-add-tab");
+  await click(await wait(".tw-node button", (e) => e.title === "server.js"));
+  await wait(".tw-source");
+  check(visible(tab).length === 2, "Opening a file from the tree lost the previous tab");
+  check(key(await wait(tab, (e) => e.title === "server.js"), "ArrowLeft"), "File tab shortcut");
+  const markdown = await wait(
+    tab,
+    (e) => e.title === "PORT.md" && e.getAttribute("aria-selected") === "true",
+  );
+  check(document.activeElement === markdown, "ArrowLeft moved focus away from file tabs");
+  await wait(".tw-doc-body h1");
+  const width = innerWidth;
+  const top = screen.height - innerHeight;
+  if (width >= 1450) {
+    const box = (await wait(".tw-file-slot")).getBoundingClientRect();
+    check(
+      Math.abs(box.x - (await wait(".tw-doc")).getBoundingClientRect().x) < 2,
+      "Split and tab bars are not aligned",
+    );
+    const a = (await wait(tab, (e) => e.title === "PORT.md")).getBoundingClientRect();
+    const b = (await wait(tab, (e) => e.title === "server.js")).getBoundingClientRect();
+    await invoke("qa_resize", {
+      x: Math.round(a.left + 22),
+      y: Math.round(a.top + a.height / 2 + top),
+      dx: Math.round(b.left - a.left),
+      dy: 0,
+    });
+    await wait(() => visible(tab)[0]?.title === "server.js");
+    await shot("02-tabs");
+    await invoke("qa_reader_windows", { width: 1200 });
+    // ResizeObserver updates the split and its tab strip after the native window resizes.
+    // 原生窗口缩放后，等待 ResizeObserver 同步分栏和标签位置再拖动。
+    await wait(() => {
+      const frame = visible(".tw-body[data-preview]")[0];
+      const doc = visible(".tw-doc")[0];
+      const strip = visible(".tw-file-slot")[0];
+      return (
+        innerWidth === 1200 &&
+        frame &&
+        doc &&
+        strip &&
+        Math.abs(frame.clientWidth / 2 - doc.clientWidth) < 2 &&
+        Math.abs(strip.getBoundingClientRect().x - doc.getBoundingClientRect().x) < 2
+      );
+    });
+  }
+  (await wait(".tw-doc-body")).scrollTop = 113;
+  if (width >= 1450) {
+    const box = (await wait(tab, (e) => e.title === "PORT.md")).getBoundingClientRect();
+    const x = Math.round(box.left + 22);
+    await invoke("qa_resize", {
+      x,
+      y: Math.round(box.top + box.height / 2 + top),
+      dx: width - 30 - x,
+      dy: 110,
+    });
+  } else await click(".tw-detach");
+  await wait(
+    async () => visible(tab).length === 1 && (await invoke("qa_reader_windows")).length === 1,
+  );
+  await wait(".tw-source");
+  await pause(750);
+  await shot("02-window");
+  const [[left, topEdge, w, h]] = await invoke("qa_reader_windows");
+  check(
+    left >= 0 && topEdge >= 0 && left + w <= screen.width && topEdge + h <= screen.height,
+    "Detached reader extends outside the screen",
+  );
+  if (width >= 1450) {
+    const x = left + 42;
+    await invoke("qa_resize", {
+      x,
+      y: topEdge + top + 18,
+      dx: (left > 200 ? 130 : 1080) - x,
+      dy: 74,
+    });
+  } else await invoke("qa_reader_windows", { sendBack: true });
+  await wait(".tw-doc-body h1");
+  await wait(".tw-doc-body", (e) => e.scrollTop === 113);
+  await wait(
+    async () => visible(tab).length === 2 && (await invoke("qa_reader_windows")).length === 0,
+  );
+  await click(".tw-doc-title button:last-child");
+  await wait(".tw-source");
+  await click(".tw-doc-title button:last-child");
+  await wait(".tw-explorer");
+  await toggleThreadSidebar();
+  if (width >= 1450) {
+    await invoke("qa_reader_windows", { width });
+    await wait(() => innerWidth === width);
+  }
+}
+
 async function threads(options) {
   const directory = options.projects[0];
   const old = {
@@ -2451,19 +2598,24 @@ async function threads(options) {
     "File tools clipped",
   );
   await shot("02-document");
+  await checkDocumentPreview();
   await click(".tw-doc-modes button:last-child");
   await wait(".tw-source", (e) => e.textContent.includes("[server.js]"));
   await click(".tw-doc-modes button:first-child");
+  (await wait(".tw-doc-body")).scrollTop = 80;
   await click(".tw-doc-body a[data-thread-link]");
   await wait(".tw-source mark", (e) => e.textContent.includes("process.env.PORT"));
   await click(".tw-doc-title button:first-child");
   await wait(".tw-doc-body h1");
+  await wait(".tw-doc-body", (e) => e.scrollTop === 80);
   check(key(await wait(".tw-doc-body"), "Escape"), "Preview didn't handle Escape");
   await wait(() => !visible(".tw-doc").length);
   check(document.activeElement === doc, "Preview did not restore focus");
   key(doc, "Enter");
   await wait(".tw-doc-body h1");
-  await click(".tw-doc-title button:last-child");
+  check(key(await wait(".tw-doc-body"), "KeyW", modifier), "Preview missed the close shortcut");
+  await wait(() => !visible(".tw-doc").length && document.activeElement === doc);
+  await checkFileWindows(doc);
   await message(en ? "How do I start it on port 8080?" : "怎么临时用 8080 端口启动？");
   await wait(".tw-turn > .wb-chat-answer", (e) => e.textContent.includes("8080"));
   await shot("03-chat");
@@ -2559,6 +2711,57 @@ async function threads(options) {
   check(!visible(".tw aside > .tw-back").length, "Duplicate sidebar return button");
   await press("返回开发工作台", ".tw-toolbar");
   check((await wait(".api-target input")).value === options.url, "Development state lost");
+}
+
+async function threadFontSize() {
+  const field = await wait(".tw-box textarea");
+  const targets = [await wait(".tw-prompt > div"), await wait(".tw-turn .wb-chat-answer p"), field];
+  const code = await wait(".tw-turn .wb-chat-answer pre code");
+  const command = await wait(".tw-group-title em");
+  const sidebar = await wait(".tw-thread");
+  const sidebarSize = getComputedStyle(sidebar).fontSize;
+  const verify = (size) => {
+    for (const target of targets)
+      check(getComputedStyle(target).fontSize === size + "px", "Wrong size for " + target.tagName);
+    check(
+      getComputedStyle(code).fontSize === size - 1 + "px",
+      "Code font size did not follow chat",
+    );
+    check(
+      getComputedStyle(command).fontSize === size - 2 + "px",
+      "Command font did not follow chat",
+    );
+    check(getComputedStyle(sidebar).fontSize === sidebarSize, "Chat font resized the sidebar");
+  };
+  verify(14);
+  const draft = "first line\nsecond line";
+  await input(field, draft);
+  const height = field.clientHeight;
+  for (const size of [20, 14]) {
+    await click(".tw-settings");
+    await press("外观", ".settings-layout nav");
+    const label = await wait(
+      ".settings-content label",
+      (el) => el.textContent.trim() === tx("AI 对话字号"),
+    );
+    const control = label.querySelector("input");
+    control.scrollIntoView({ block: "center" });
+    control.focus();
+    if (size === 20) await shot("01-font-setting");
+    await input(control, String(size));
+    if (size === 20) key(control, "Enter");
+    else control.blur();
+    await wait(() => JSON.parse(localStorage.getItem(settingsKey)).aiChatFontSize === size);
+    await click(".settings-close");
+    verify(size);
+    check(field.value === draft, "Font change lost draft");
+    check(
+      size === 20 ? field.clientHeight > height : field.clientHeight === height,
+      "Draft did not reflow",
+    );
+    if (size === 20) await shot("01-font-large");
+  }
+  await input(field, "");
 }
 
 async function threadLayout(options) {
@@ -2668,6 +2871,7 @@ async function threadLayout(options) {
   await wait(".tw-files");
   check(visible(".tw-thread").length === 8, "Unexpected conversation count");
   await shot("01-history");
+  await threadFontSize();
   await click(visible(".tw-thread")[1]);
   await wait('.tw-step[data-state="failed"]');
   check(visible(".tw-branch").length === 1, "Failed command group collapsed");
@@ -2908,7 +3112,7 @@ async function threadImages(options) {
   const expected = "10210110-1111-4921-b812-123456789012\n";
   await wait(async () => (await readFork()) === expected);
   await click(".tw-tabs>button:last-child");
-  await toggleThreadPanel("终端");
+  await openThreadTerminal();
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
   await pause(600);
   check((await readFork()) === expected, "Replayed terminal command");
@@ -3054,10 +3258,22 @@ async function threadControls() {
   await shot("07-editor");
 }
 
-async function toggleThreadPanel(name) {
-  await click(".tw-panels > button");
-  await press(name, ".tw-panels [role=menu]");
-  await wait(() => !visible(".tw-panels [role=menu]").length);
+async function toggleThreadSidebar() {
+  const opening = !visible(".tw-explorer").length;
+  const button = await wait("header > button.tw-panels");
+  check(button.getAttribute("aria-expanded") === String(!opening), "Wrong sidebar state");
+  await click(button);
+  await wait(() => !!visible(".tw-explorer").length === opening);
+  check(button.getAttribute("aria-expanded") === String(opening), "Sidebar state did not update");
+  check(!visible(".tw main > header [role=menu]").length, "Unexpected panels menu");
+}
+
+async function openThreadTerminal() {
+  if (!visible(".tw-explorer").length) await toggleThreadSidebar();
+  const overlay = getComputedStyle(await wait(".tw-explorer")).position === "absolute";
+  await click(await wait(".tw-rail-icons button", (button) => button.title === tx("终端")));
+  await wait(".tw-pty");
+  check(!!visible(".tw-explorer").length !== overlay, "Sidebar blocked the terminal");
 }
 
 async function threadSpaces(options) {
@@ -3114,38 +3330,27 @@ async function threadSpaces(options) {
   await wait(".tw-where", (e) => e.title === options.projects[1]);
   check(!(await wait(editor)).value, "Draft crossed workspaces");
   if (visible(".tw-mask").length) await click(".tw-mask");
-  await toggleThreadPanel("文件和变更文件");
+  await toggleThreadSidebar();
   await click(".tw-explorer [role=tab]:last-child");
   await wait(".tw-empty-changes[data-centered]");
-  await click(".tw-panels > button");
-  const files = await wait(".tw-panels [aria-checked=true]");
-  check(files.getAttribute("aria-label") === tx("文件和变更文件"), "Wrong panel marked open");
-  const terminal = await wait(".tw-panels [aria-checked=false]");
-  check(
-    files.clientHeight === terminal.clientHeight &&
-      files.querySelector("svg").getBoundingClientRect().left ===
-        terminal.querySelector("svg").getBoundingClientRect().left,
-    "Panel rows are misaligned",
-  );
+  await toggleThreadSidebar();
+  await toggleThreadSidebar();
+  await wait(".tw-empty-changes[data-centered]");
   await shot("02-panels");
-  check(key(files, "Escape"), "Panel menu did not close");
-  await wait(".tw-panels > button", (b) => b === document.activeElement);
   check(!visible(".tw-git .inspector-header,.tw-selection-bar").length, "Empty Git actions");
   await shot("02-empty");
   await click(".tw-empty-changes button");
   await click(await wait(".tw-node button", (el) => el.title === "src"));
   await click(await wait(".tw-node button", (el) => el.title === "src/order.ts"));
   await wait(".tw-doc-body", (el) => el.textContent.includes("calculate"));
-  await click(".tw-panels > button");
-  check(!visible(".tw-panels [aria-checked=true]").length, "Covered file tree marked open");
-  await press("文件和变更文件", ".tw-panels [role=menu]");
+  await toggleThreadSidebar();
   check(!visible(".tw-doc").length, "Files action left the document over the tree");
   await wait(".tw-file-panel .tw-recent");
   await click(".tw-explorer [role=tab]:last-child");
   await wait(".tw-empty-changes .tw-recent", (el) => el.title === "src/order.ts");
   await shot("02-recent");
   await click(".tw-explorer [role=tab]:first-child");
-  await toggleThreadPanel("文件和变更文件");
+  await toggleThreadSidebar();
   await workspace("Empty");
   await wait(".tw-empty .tw-project");
   await click(".tw-empty .tw-settings");
@@ -3175,8 +3380,8 @@ async function threadSpaces(options) {
   await click(".tw-hit");
   await wait(editor, (e) => e.value === "test draft 77");
   if (visible(".tw-mask").length) await click(".tw-mask");
-  await toggleThreadPanel("文件和变更文件");
-  const tabs = visible(".tw-explorer [role=tab]");
+  await toggleThreadSidebar();
+  let tabs = visible(".tw-explorer [role=tab]");
   check(
     tabs.length === 2 &&
       tabs[0].textContent === tx("文件") &&
@@ -3279,28 +3484,19 @@ async function threadSpaces(options) {
   await wait(".tw-conversation");
   await click(row);
   await wait(".tw-git-preview .git-diff");
-  if (!visible(".tw-explorer").length) {
-    await click(".tw-panels > button");
-    check(
-      !visible(".tw-panels [aria-checked=true]").length,
-      "Full diff marked a hidden panel open",
-    );
-    await shot("03-covered");
-    await press("文件和变更文件", ".tw-panels [role=menu]");
-    await click(row);
-    await wait(".tw-git-preview .git-diff");
-  }
-  await toggleThreadPanel("终端");
+  if (!visible(".tw-explorer").length) await shot("03-covered");
+  await openThreadTerminal();
   const shellId = (await wait(".tw-pty .session-panel")).dataset.sessionId;
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  if (!visible(".tw-explorer").length) await toggleThreadSidebar();
   await click(row);
   await wait(".tw-git-preview .git-diff");
-  await click(".tw-panels > button");
-  await wait(".tw-panels [aria-checked=false]", (b) => b.getAttribute("aria-label") === tx("终端"));
-  await press("终端", ".tw-panels [role=menu]");
+  await openThreadTerminal();
   await wait(".tw-pty .session-panel", (el) => el.dataset.sessionId === shellId);
-  await toggleThreadPanel("终端");
+  await click(".tw-tabs > button:last-child");
   await wait(() => !visible(".tw-pty").length);
+  if (!visible(".tw-explorer").length) await toggleThreadSidebar();
+  tabs = visible(".tw-explorer [role=tab]");
   key(tabs[1], "ArrowLeft");
   await wait(() => document.activeElement === tabs[0]);
   await click(".tw-explorer-tools > button");
@@ -3315,10 +3511,12 @@ async function threadSpaces(options) {
   await click(".tw-explorer-tools > button");
   await press("移到右侧", ".tw-explorer-menu");
   await wait(".tw-explorer:not([data-left])");
-  await click(await wait(".tw-node button", (e) => e.title === "server.js"));
+  const fileButton = await wait(".tw-node button", (e) => e.title === "server.js");
+  await click(fileButton);
   await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
   await click(".tw-doc-title button:last-child");
   await wait(".tw-file-panel .tw-recent", (el) => el.title === "server.js");
+  check(document.activeElement === fileButton, "Preview did not restore file tree focus");
   await shot("04-recent-files");
   await click(".tw-rail-tools button[aria-expanded]");
   await input(".tw-file-panel input", "server");
@@ -3328,14 +3526,14 @@ async function threadSpaces(options) {
   await shot("04-files");
   await click(tabs[1]);
   await wait(".tw-git .git-file");
-  await toggleThreadPanel("文件和变更文件");
+  await toggleThreadSidebar();
   await wait(() => !visible(".tw-explorer").length);
-  await toggleThreadPanel("文件和变更文件");
+  await toggleThreadSidebar();
   await wait(".tw-git .git-file");
   await click(".tw-explorer [role=tab]:first-child");
   await wait(".tw-file-panel input", (e) => e.value === "server");
-  await toggleThreadPanel("文件和变更文件");
-  await toggleThreadPanel("终端");
+  await openThreadTerminal();
+  if (visible(".tw-explorer").length) await toggleThreadSidebar();
   const first = await wait(".tw-pty .session-panel");
   const id = first.dataset.sessionId;
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
@@ -3353,7 +3551,7 @@ async function threadSpaces(options) {
   await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
   await click(".tw-tabs>button:last-child");
   await wait(() => !visible(".tw-pty").length);
-  await toggleThreadPanel("终端");
+  await openThreadTerminal();
   await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
   await send('printf "%s" "$UBENCH_DOCK_TEST" > qa-shell.txt');

@@ -98,3 +98,37 @@ fn qa_finish(app: tauri::AppHandle) {
     }
     app.exit(0)
 }
+
+#[tauri::command]
+async fn qa_reader_windows(
+    window: tauri::WebviewWindow,
+    width: Option<u32>,
+    send_back: Option<bool>,
+) -> Result<Vec<(i32, i32, u32, u32)>, String> {
+    use tauri::Manager;
+    if let Some(width) = width {
+        let height = window.inner_size().map_err(|e| e.to_string())?.height;
+        window
+            .set_size(tauri::PhysicalSize::new(width, height))
+            .map_err(|e| e.to_string())?;
+    }
+    let readers = window
+        .webview_windows()
+        .into_values()
+        .filter(|w| w.label().starts_with("reader-") && w.is_visible().unwrap_or(false))
+        .collect::<Vec<_>>();
+    if send_back.unwrap_or(false) {
+        let reader = readers.first().ok_or("Missing reader")?;
+        reader
+            .eval("document.querySelector('.tw-return-file')?.click()")
+            .map_err(|e| e.to_string())?;
+    }
+    readers
+        .iter()
+        .map(|reader| {
+            let p = reader.outer_position().map_err(|e| e.to_string())?;
+            let size = reader.outer_size().map_err(|e| e.to_string())?;
+            Ok((p.x, p.y, size.width, size.height))
+        })
+        .collect()
+}

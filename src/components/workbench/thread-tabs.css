@@ -264,3 +264,60 @@
   width: max-content;
   max-width: min(320px, 90vw);
 }
+.tw-chat-head,
+.tw-file-slot,
+.tw-file-strip {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.tw-file-slot:empty {
+  display: none;
+}
+.tw main > header:has(> .tw-file-slot:not(:empty)) {
+  padding-left: 0;
+}
+.tw-chat-head {
+  box-sizing: border-box;
+}
+.tw-chat-head:has(+ .tw-file-slot:not(:empty)) {
+  flex: 0 0 calc(100cqw - var(--tw-preview-width, 50cqw) - 2px);
+  padding-left: 7px;
+}
+[data-os="macos"] .tw[data-fold] .tw-chat-head:has(+ .tw-file-slot:not(:empty)) {
+  padding-left: 80px;
+}
+.tw-file-slot:not(:empty) {
+  border-left: 1px solid var(--tw-edge);
+  padding-left: 7px;
+}
+.tw-file-strip {
+  color: var(--wb-muted);
+}
+.tw-doc > .tw-file-strip {
+  flex: none;
+  height: 37px;
+  background: var(--wb-nav);
+  border-bottom: 1px solid var(--tw-edge);
+  padding: 0 7px;
+}
+.tw-file-strip [role="tab"] {
+  cursor: grab;
+}
+.tw-file-strip [role="tab"]:active {
+  cursor: grabbing;
+}
+.tw-file-strip [aria-busy="true"] {
+  opacity: 0.6;
+}
+.dual-workbench.tw-reader {
+  display: flex;
+  height: 100vh;
+}
+.tw-reader .tw-doc-tools > :first-child:not(.tw-doc-modes),
+.tw-reader .tw-doc-modes {
+  margin-right: auto;
+}

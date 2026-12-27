@@ -1,4 +1,8 @@
 export const backendMessages: Record<string, string> = {
+  "请先在目标窗口打开同一工作目录的会话。":
+    "Open a conversation in the same working directory in the destination window first.",
+  "文件窗口未接收标签，原标签已保留。":
+    "The destination window did not accept the file. The original tab is still open.",
   "仅支持用系统应用打开文档或图片。": "Only documents and images can be opened with a system app.",
   "项目复制已取消。": "Project copy was cancelled.",
   "目标目录已存在，请改用其他名称。":

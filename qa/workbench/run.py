@@ -72,7 +72,7 @@ def build():
     inject(
         "src-tauri/src/main.rs",
         "            runtime_info,",
-        "            qa_settings, qa_event, qa_resize, qa_right_click, qa_finish, runtime_info,",
+        "            qa_settings, qa_reader_windows, qa_event, qa_resize, qa_right_click, qa_finish, runtime_info,",
     )
     # Use the offline fixture for repository browsing even if gh is installed.
     # 即使已安装 gh，浏览托管仓库时也只使用离线测试程序。

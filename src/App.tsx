@@ -3220,6 +3220,7 @@ export function App() {
       }
     },
     sessionNotices,
+    aiChatFontSize: settings.aiChatFontSize,
     gitRevision: repositoryRevision,
     threadGit: {
       light: isLightInterfaceTheme(settings.interfaceTheme, light),

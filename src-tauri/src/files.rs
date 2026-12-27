@@ -488,11 +488,16 @@ pub async fn file_mutate(
 
 #[tauri::command]
 pub async fn file_reveal(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     directory: String,
     path: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let directory = window
+            .state::<crate::file_windows::FileWindows>()
+            .checked_root(window.label(), directory)?;
+
         use tauri_plugin_opener::OpenerExt;
         // Resolve within the selected root before handing the path to the OS.
         // 交给系统打开之前，先确保路径位于所选根目录内。
@@ -544,11 +549,16 @@ fn system_document(directory: &str, path: &str) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub async fn file_open_document(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     directory: String,
     path: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let directory = window
+            .state::<crate::file_windows::FileWindows>()
+            .checked_root(window.label(), directory)?;
+
         use tauri_plugin_opener::OpenerExt;
         let target = system_document(&directory, &path)?;
         app.opener()
@@ -926,10 +936,19 @@ pub async fn files_list(directory: String, path: String, hidden: bool) -> Result
         .map_err(|error| error.to_string())?
 }
 #[tauri::command]
-pub async fn file_read(directory: String, path: String) -> Result<Document, String> {
-    tauri::async_runtime::spawn_blocking(move || read(&directory, &path))
-        .await
-        .map_err(|error| error.to_string())?
+pub async fn file_read(
+    window: tauri::WebviewWindow,
+    directory: String,
+    path: String,
+) -> Result<Document, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = window
+            .state::<crate::file_windows::FileWindows>()
+            .checked_root(window.label(), directory)?;
+        read(&directory, &path)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[tauri::command]
 pub async fn file_save(

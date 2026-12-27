@@ -69,6 +69,7 @@ export interface Settings {
   fontFamily: string;
   fontThicken: boolean;
   fontSize: number;
+  aiChatFontSize: number;
   fileFontSize: number;
   codeLineWrapping: boolean;
   gitLineBlame: boolean;
@@ -121,6 +122,7 @@ export const defaults: Settings = {
   fontFamily: defaultMonospaceFont,
   fontThicken: false,
   fontSize: 14,
+  aiChatFontSize: 14,
   fileFontSize: 14,
   codeLineWrapping: false,
   gitLineBlame: true,
@@ -279,6 +281,8 @@ export function readSettings(raw: string | null): Settings {
   const v = parsed?.version === 1 && {
     ...parsed,
     markdownShortcuts: parsed.markdownShortcuts === undefined ? {} : parsed.markdownShortcuts,
+    aiChatFontSize:
+      parsed.aiChatFontSize === undefined ? defaults.aiChatFontSize : parsed.aiChatFontSize,
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
@@ -355,6 +359,8 @@ export function readSettings(raw: string | null): Settings {
     v.fontFamily.length > 300 ||
     typeof v.fontThicken !== "boolean" ||
     !finite(v.fontSize, 10, 32) ||
+    !finite(v.aiChatFontSize, 10, 32) ||
+    !Number.isInteger(v.aiChatFontSize) ||
     !finite(v.fileFontSize, 10, 32) ||
     !Number.isInteger(v.fileFontSize) ||
     typeof v.codeLineWrapping !== "boolean" ||

@@ -117,6 +117,16 @@ check both branch names above the input and select **Continue on current branch*
 draft and pasted images stay in place. Send the message when ready. If the branch changes while a
 message waits for the directory, the message and attachments return to the draft.
 
+#### Adjust AI chat font size
+
+Click the gear at the top right. In **Settings → Appearance → Fonts and layout**, set **AI chat font
+size** to a whole number from 10 to 32 px. The default is 14 px. Press Enter or leave the field to
+apply and save it.
+
+The setting applies to messages, replies and the composer in all AI conversations. Code blocks and
+command text scale with the conversation. Sidebar, terminal, file and Git diff sizes stay
+independent.
+
 #### Manage conversation tabs
 
 Expand or collapse the conversation and project lists separately on the left. Select a conversation
@@ -148,19 +158,17 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
 
 #### Inspect changes, files and terminals
 
-Open **Panels** at the top right to toggle **Files and changes** and **Terminal** independently. A
-check mark shows which panels are visible. From a document preview, choose **Files and changes** to
-return to the file tree. From a Git diff, choose **Terminal** to reveal an existing shell or open
-one. These actions apply to the focused pane.
+Click **Panels** at the top right to open the sidebar in the focused pane. Click again to hide it.
+Ctrl+E or Command+E does the same. When a document preview or a full-width Git diff covers the
+sidebar, the button and shortcut bring the sidebar back in one step.
 
 The gear next to **Panels** opens **Settings** without leaving the conversation or losing the draft.
 You can confirm or cancel a directory workspace import or an update from the AI workbench.
 
-Choose **Files and changes** or press Ctrl+E or Command+E to toggle the sidebar. Use **More
-actions** to move the sidebar to either side. The icons at the top switch between **File explorer**
-and **Changed files**. Use the row below to search, collapse folders or refresh. When a tab has
-focus, use the left and right arrow keys to switch. Reopening the sidebar restores the last tab.
-Only the visible tab refreshes automatically.
+Use **More actions** to move the sidebar to either side. The icons at the top switch between **File
+explorer** and **Changed files**. Use the row below to search, collapse folders or refresh. When a
+tab has focus, use the left and right arrow keys to switch. Reopening the sidebar restores the last
+tab. Only the visible tab refreshes automatically.
 
 - **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
   to conversation** in the context menu to attach text. Switching tabs preserves the search and
@@ -179,10 +187,12 @@ Only the visible tab refreshes automatically.
   affected paths before confirming. Switching tabs preserves the page. Sensitive files and renames
   outside the conversation directory are unavailable. You can still chat and browse files outside a
   Git repository.
-- Choose **Panels → Terminal** for an interactive shell below the input in the conversation
-  directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
-  **End terminal process** closes the selected shell. Commands you type in the shell run with your
-  local permissions, independently of chat approval settings.
+- Click **Terminal** at the top of the sidebar to open a shell below the composer in the
+  conversation directory. If a Git diff covers the shell, this brings it back. In narrow panes the
+  sidebar collapses to reveal the terminal.
+- Use the plus button for up to 12 terminal tabs. Hiding the sidebar or terminal keeps the shell
+  running. **End terminal process** closes the selected shell. Commands you type run with your local
+  permissions, independently of chat approval settings.
 - Drag a divider to resize a panel. Double-click to restore its default size. Sidebars and file
   previews can overlay the conversation in narrow windows.
 
@@ -303,13 +313,32 @@ it.
 
 #### Open files from a conversation
 
-- Click a file link, standalone filename or path in a reply to preview the current file on disk. The
-  preview opens on the right and overlays the conversation in narrow windows. You can also expand a
-  read or edit and click a file path. In a turn’s changes, use the open button beside the filename
-  or click a new line number in the diff to jump to the source.
-- For Markdown, switch between **Preview** and **Source**. Relative links in a document start at its
-  containing folder. Use the back arrow to return to the previous document. Press Esc to close the
-  preview. Choose **Open in editor** to continue in Development.
+- Click a file in the file tree or a filename, link or path in a reply. The file opens in a tab
+  beside the conversation. You can also open a path from a read or edit record, or use the open
+  button or a new line number in a turn’s diff to view the source.
+- Click **+** on the file tab bar to open **Files**. Press Esc on the file list or close the sidebar
+  to return to the document at the same position. Opening the same path selects its tab.
+- Drag tabs to reorder them. With a file tab focused, use the arrow keys to switch tabs, Home or End
+  to jump to the first or last tab, and Delete to close the selected tab. Each open conversation
+  keeps its own tabs and reading positions in memory. Switching tabs reads the file from disk.
+- Drag a file tab outside the window or choose **Move to new window** for a separate reader. Its
+  initial size is limited by the destination screen’s available space and scale. Drag the tab to a
+  reader for the same working directory, or back to the main window. If several windows overlap at
+  the drop point, uBench selects the one most recently focused, excluding the source window.
+- **Move back to chat** returns the file to the active conversation in the same working directory.
+  The source tab stays open until the destination displays the file. If the transfer fails or times
+  out, the original tab stays open. If a link to the working directory now points elsewhere, reopen
+  the project in the main window before reading files there.
+- The conversation and file initially share the pane equally. Drag the divider or focus it and use
+  the arrow keys. uBench remembers the proportion. Double-click the divider to restore equal widths.
+- Choose **Read at full width** to fill the current pane. **Return to split view** restores the
+  previous proportions. Panes narrower than 900 pixels always use the full width.
+- For Markdown, switch between **Preview** and **Source**. Scroll wide tables horizontally. Relative
+  links start at the document’s folder. After opening another file, use the back arrow to return to
+  your reading position.
+- With focus in the preview, press Esc, ⌘W on macOS or Ctrl+W on Windows and Linux to close the
+  current file tab. Closing the last tab returns you to the conversation or file list, or closes the
+  separate reader. To edit, choose **Open in editor** in the main window.
 - Use the toolbar to refresh, copy the path or reveal the file in the file manager. Common documents
   and images can also open in the default app. Web links open in the default browser.
 - Relative paths in replies start at the conversation’s working directory. Absolute paths, `file:`
@@ -405,11 +434,17 @@ window, export the draft before reloading.
 
 ### Workbench validation
 
-- On an isolated Linux x64 desktop, a wide Chinese window and a narrow English window verified
-  **Panels** menu alignment, returning to files from previews and restoring the same terminal from a
-  diff. Closing **Settings** restored keyboard focus and preserved the draft. Automated tests used
-  simulated workspace scans and updates to check both confirmation dialogs and cancellation. Native
-  Windows and macOS checks for these controls are pending.
+- In isolated Linux x64 desktop tests with sample conversations, Chinese and English windows
+  verified the default 14 px, changing to 20 px and back, and resizing a two-line draft without
+  losing text. Code and commands scaled while the sidebar stayed the same size. Automated checks
+  cover older settings, range limits, saving failures and reset. Native Windows and macOS font
+  checks are pending.
+- On an isolated Linux x64 desktop, Chinese (1280×840) and English (780×720) checks verified
+  one-click sidebar toggling, tab restoration, returning from a document preview and reopening the
+  same shell from a Git diff. The narrow sidebar collapsed when the terminal opened. Closing
+  **Settings** restored keyboard focus and preserved the draft. Automated tests used simulated
+  workspace scans and updates to check both confirmation dialogs and cancellation. Native Windows
+  and macOS checks for these controls are pending.
 - Automated checks cover split focus, delayed acknowledgements, cancelled menu requests and shared
   image previews. In a 145-turn conversation, finding an early follow-up loaded one additional page
   of 12 turns. Closing search restored the recent page. On Linux x64, workspace search and **Find in
@@ -515,12 +550,18 @@ window, export the draft before reloading.
   final reply once. The turn succeeded. Automated tests covered output limits, credential masking
   and reloading activity from local history.
 
-- Isolated Linux x64 desktop tests used a wide dark window in Chinese and a narrow light window in
-  English. Both covered opening files from replies, activity and diff lines, switching Markdown
-  modes, following links, going back and restoring keyboard focus with Esc. Automated tests covered
-  Chinese and English paths, Windows drive letters, line numbers, directory boundaries, symlinks and
-  system app file type restrictions. Revealing files and opening the default app remain unverified
-  on native Windows and macOS.
+- Isolated Linux x64 desktop tests used temporary projects. The Chinese dark window (1540 × 900)
+  covered divider resizing and reset, full width, reordering file tabs and dragging a tab into a
+  separate window and back. The English light window (780 × 720) covered automatic full width and
+  moving a tab between windows using the buttons. Both checked that the reader fit on screen, kept
+  the reading position, restored the document after canceling file selection and kept keyboard focus
+  on the active file tab.
+- Both windows covered opening files from replies, the file tree, activity and diff lines, Markdown
+  modes, wide tables, following links, returning and restoring focus. Automated tests covered slow
+  or failed reads, interrupted transfers, changes to directory links, switching conversations during
+  a move, screen coordinates, Chinese and English paths, Windows drive letters, line numbers,
+  symlinks and system app type restrictions. Physical multi-monitor setups and native Windows and
+  macOS window and file handling remain unverified.
 - Two Codex CLI 0.172.0-alpha.2 processes using a loopback model simulator reproduced the active
   writer error. After release, the second process resumed the same conversation. The simulator
   received only one request. Automated tests covered persistent contention, cancellation while

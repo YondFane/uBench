@@ -61,6 +61,7 @@ export interface Host {
   runButton?: ReactNode;
   closeHistory?: () => void;
   sessionNotices: { session: string; agent: string; text: string; at: number }[];
+  aiChatFontSize: number;
   gitRevision: number;
   threadGit: {
     light: boolean;

@@ -1034,6 +1034,7 @@ export const messages: Record<string, string> = {
   "文件字号用于文本编辑和 Markdown 预览；对比字号用于 Git 差异。更改立即生效并自动保存。":
     "File size applies to text editing and Markdown previews; diff size applies to Git diffs. Changes apply immediately and save automatically.",
   界面字号: "Interface font size",
+  "AI 对话字号": "AI chat font size",
   侧栏行间距: "Sidebar row spacing",
   终端内边距: "Terminal padding",
   背景不透明度: "Background opacity",

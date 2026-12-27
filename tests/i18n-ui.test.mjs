@@ -700,9 +700,12 @@ test("real settings tabs, commands and panels render in both languages without u
             control.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
           });
         };
+        assert.equal(input("AI chat font size").value, "14");
+        await update("AI chat font size", 18);
         await update("File font size", 20);
         await update("Git diff font size", 32);
         let saved = JSON.parse(localStorage.getItem(settingsKey));
+        assert.equal(saved.aiChatFontSize, 18);
         assert.equal(saved.fileFontSize, 20);
         assert.equal(saved.gitDiffFontSize, 32);
         assert.equal(saved.fontSize, defaults.fontSize);
@@ -719,6 +722,9 @@ test("real settings tabs, commands and panels render in both languages without u
           throw new Error("Storage full");
         };
         try {
+          await update("AI chat font size", 22);
+          assert.match(host.textContent, /Storage full/);
+          assert.equal(JSON.parse(localStorage.getItem(settingsKey)).aiChatFontSize, 18);
           await update("Git diff font size", 18);
           assert.match(host.textContent, /Storage full/);
           assert.equal(
@@ -731,11 +737,13 @@ test("real settings tabs, commands and panels render in both languages without u
         await click("General");
         await click("Reset interface and terminal settings");
         saved = JSON.parse(localStorage.getItem(settingsKey));
+        assert.equal(saved.aiChatFontSize, 14);
         assert.equal(saved.fileFontSize, 14);
         assert.equal(saved.gitDiffFontSize, 14);
         await click("Appearance");
         assertEnglish();
         await act(async () => i18n.setUiLanguage("zh-Hans"));
+        assert.match(host.textContent, /AI 对话字号/);
         assert.match(host.textContent, /文件查看字号/);
         assert.match(host.textContent, /Git 对比字号/);
       },

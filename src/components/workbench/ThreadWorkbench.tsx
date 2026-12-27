@@ -25,6 +25,7 @@ import { Btn, Sheet, useActions } from "./Common";
 import { Icon } from "./Icons";
 import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
+import { FileBar, type FileMemory } from "./ThreadFileTabs";
 import { ThreadFiles } from "./ThreadFiles";
 import type { PanelPreview } from "./ThreadChanges";
 import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
@@ -33,9 +34,6 @@ import { useShellDock } from "./ThreadDock";
 import { ThreadContextMenu, type ChatPoint } from "./ThreadContextMenu";
 import { ThreadTabs, useThreadTabs } from "./ThreadTabs";
 import { tabName as name, type Direction } from "../../lib/workbench/thread-tabs";
-import "./threads.css";
-import "./thread-layout.css";
-import "./thread-tabs.css";
 
 const library = new Map<string, ThreadStore>();
 function libraryFor(root: string) {
@@ -84,106 +82,6 @@ function SettingsButton() {
     >
       <Icon name="settings" size={18} />
     </button>
-  );
-}
-
-function PanelMenu({
-  available,
-  explorer,
-  toggleExplorer,
-  terminal,
-  toggleShell,
-}: {
-  available: boolean;
-  explorer: boolean;
-  toggleExplorer: () => void;
-  terminal: boolean;
-  toggleShell: () => void;
-}) {
-  const { host } = useDesk();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const items = [
-    { icon: "files", title: tx("文件和变更文件"), checked: explorer, toggle: toggleExplorer },
-    { icon: "terminal", title: tx("终端"), checked: terminal, toggle: toggleShell },
-  ] as const;
-  function close() {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
-  }
-  useLayoutEffect(() => {
-    if (!open) return;
-    if (!available) {
-      setOpen(false);
-      return;
-    }
-    const outside = (e: Event) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("focusin", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("focusin", outside, true);
-    };
-  }, [available, open]);
-  return (
-    <div className="tw-panels" ref={root}>
-      <button
-        ref={trigger}
-        title={tx("面板")}
-        aria-label={tx("面板")}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-active={(available && (explorer || terminal)) || undefined}
-        disabled={!available}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="panels" size={18} />
-      </button>
-      {open && (
-        <div
-          className="tw-pop"
-          role="menu"
-          aria-label={tx("面板")}
-          onKeyDown={(e) => {
-            if (e.key === "Tab" || ((host.mac ? e.metaKey : e.ctrlKey) && e.code === "KeyE")) {
-              close();
-              return;
-            }
-            if (e.key === "Escape") close();
-            else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              const rows = Array.from(e.currentTarget.querySelectorAll("button"));
-              const index = rows.indexOf(e.target as HTMLButtonElement);
-              rows[(index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
-            } else return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
-          {items.map(({ icon, title, checked, toggle }, index) => (
-            <button
-              key={icon}
-              role="menuitemcheckbox"
-              aria-checked={checked}
-              aria-label={title}
-              tabIndex={-1}
-              autoFocus={index === 0}
-              onClick={() => {
-                close();
-                toggle();
-              }}
-            >
-              <Icon name={icon} />
-              {title}
-              {icon === "files" && <small>{host.mac ? "⌘E" : "Ctrl+E"}</small>}
-              {checked && <Icon name="check" />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -265,17 +163,18 @@ function ProjectThreads({
   const directory = available ? active.directory : "";
   const shell = useShellDock(host.workspaceId, directory, state.active, store.error);
   const [preview, setPreview] = useState<PanelPreview>();
-  const filesVisible = explorer && (!preview || preview.covers === "terminal");
-  const shellVisible = shell.opened && (!preview || preview.covers === "files");
+  const filesVisible = available && explorer && (!preview || preview.covers === "terminal");
   function toggleExplorer() {
     if (!filesVisible) preview?.close();
     showExplorer(!filesVisible);
   }
   function toggleShell() {
-    if (preview && preview.covers !== "files") {
-      preview.close();
-      if (shell.opened) return;
-    }
+    const sidebar = main.current?.querySelector(".tw-pane[data-current] .tw-explorer");
+    const overlay = sidebar && getComputedStyle(sidebar).position === "absolute";
+    const covered = preview && preview.covers !== "files";
+    if (overlay) showExplorer(false);
+    if (covered) preview.close();
+    if (shell.opened && (overlay || covered)) return;
     shell.toggle();
   }
   const [head, setHead] = useState<Location>();
@@ -357,6 +256,7 @@ function ProjectThreads({
   const [now, tick] = useState(Date.now);
   const popup = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
+  const [fileSlot, setFileSlot] = useState<HTMLDivElement | null>(null);
   const [point, setPoint] = useState<ChatPoint>();
   const dismiss = useCallback(() => setPoint(undefined), []);
   const [finding, setFinding] = useState("");
@@ -365,6 +265,11 @@ function ProjectThreads({
     JSON.stringify([host.workspaceId, host.projectId, store.root]),
     create,
   );
+  const fileMemory = useMemo<FileMemory>(() => new Map(), [store]);
+  useEffect(() => {
+    const open = new Set(tabs.items.map((t) => t.id));
+    for (const id of fileMemory.keys()) if (!open.has(id)) fileMemory.delete(id);
+  }, [tabs.items, fileMemory]);
   const [focusTarget, requestFocus] = useState("");
   const focusInput = () => requestFocus(store.get().active);
   useLayoutEffect(() => {
@@ -645,7 +550,12 @@ function ProjectThreads({
     </button>
   );
   return (
-    <div className="tw" data-fold={fold || undefined} data-mobile={mobile || undefined}>
+    <div
+      className="tw"
+      style={{ "--tw-chat-size": `${host.aiChatFontSize}px` } as React.CSSProperties}
+      data-fold={fold || undefined}
+      data-mobile={mobile || undefined}
+    >
       <aside aria-label={tx("会话列表")}>
         <PanelHandle edge="left" />
         <div className="tw-toolbar" data-tauri-drag-region>
@@ -741,28 +651,34 @@ function ProjectThreads({
       )}
       <main ref={main}>
         <header data-tauri-drag-region>
-          <span className="tw-mini">
-            {switcher}
-            {picker}
-          </span>
+          <div className="tw-chat-head" data-tauri-drag-region>
+            <span className="tw-mini">
+              {switcher}
+              {picker}
+            </span>
+            {active && (
+              <ThreadTabs
+                tabs={tabs}
+                active={active.id}
+                select={select}
+                create={create}
+                menu={chatMenu}
+              />
+            )}
+          </div>
+          <div className="tw-file-slot" ref={setFileSlot} />
           {active && (
-            <ThreadTabs
-              tabs={tabs}
-              active={active.id}
-              select={select}
-              create={create}
-              menu={chatMenu}
-            />
-          )}
-          {active && (
-            <PanelMenu
-              key={active.id}
-              available={available}
-              explorer={filesVisible}
-              toggleExplorer={toggleExplorer}
-              terminal={shellVisible}
-              toggleShell={toggleShell}
-            />
+            <button
+              className="tw-panels"
+              title={`${tx("面板")} (${host.mac ? "⌘E" : "Ctrl+E"})`}
+              aria-label={tx("面板")}
+              aria-keyshortcuts={host.mac ? "Meta+E" : "Control+E"}
+              aria-expanded={filesVisible}
+              disabled={!available}
+              onClick={toggleExplorer}
+            >
+              <Icon name="panels" size={18} />
+            </button>
           )}
           <SettingsButton />
           {active && active.turns.length > 0 && (
@@ -812,32 +728,40 @@ function ProjectThreads({
           </div>
         )}
         {active ? (
-          <div className="tw-panes" data-split={tabs.axis}>
-            {tabs.visible.map((thread) => (
-              <ChatPane
-                key={thread.id}
-                thread={thread}
-                store={store}
-                loc={loc}
-                locations={locations}
-                focused={thread === active}
-                split={!!tabs.axis}
-                select={select}
-                explorer={thread === active && explorer}
-                onPreview={thread === active ? setPreview : undefined}
-                closeExplorer={() => showExplorer(false)}
-                terminal={thread === active && terminal}
-                closeLog={() => showOutput(false)}
-                find={thread === active && finding === thread.id}
-                closeFind={() => setFinding("")}
-                menu={chatMenu}
-                close={() => tabs.close(thread.id)}
-                showLog={thread.turns.length ? () => showOutput(true) : undefined}
-                toggleShell={toggleShell}
-                shell={thread === active ? shell.panel : null}
-              />
-            ))}
-          </div>
+          <FileBar.Provider
+            value={{
+              memory: fileMemory,
+              slot: tabs.axis ? null : fileSlot,
+              browse: () => showExplorer(true),
+            }}
+          >
+            <div className="tw-panes" data-split={tabs.axis}>
+              {tabs.visible.map((thread) => (
+                <ChatPane
+                  key={thread.id}
+                  thread={thread}
+                  store={store}
+                  loc={loc}
+                  locations={locations}
+                  focused={thread === active}
+                  split={!!tabs.axis}
+                  select={select}
+                  explorer={thread === active && explorer}
+                  onPreview={thread === active ? setPreview : undefined}
+                  closeExplorer={() => showExplorer(false)}
+                  terminal={thread === active && terminal}
+                  closeLog={() => showOutput(false)}
+                  find={thread === active && finding === thread.id}
+                  closeFind={() => setFinding("")}
+                  menu={chatMenu}
+                  close={() => tabs.close(thread.id)}
+                  showLog={thread.turns.length ? () => showOutput(true) : undefined}
+                  toggleShell={toggleShell}
+                  shell={thread === active ? shell.panel : null}
+                />
+              ))}
+            </div>
+          </FileBar.Provider>
         ) : (
           !state.error && <div className="tw-empty">{tx("正在加载…")}</div>
         )}
@@ -1078,6 +1002,7 @@ function ChatPane({
         </div>
       )}
       <ThreadFiles
+        scope={thread.id}
         onPreview={onPreview}
         key={thread.directory}
         directory={thread.directory}

@@ -74,6 +74,7 @@ function fixture(t, total = 0) {
   });
 
   const host = {
+    aiChatFontSize: 14,
     agents: [
       { id: "codex", name: "Codex" },
       { id: "claude", name: "Claude" },
@@ -191,53 +192,214 @@ function fixture(t, total = 0) {
     unmount: () => act(async () => root.render(null)),
   };
 }
-test("the header menu switches the file sidebar and terminal independently and keeps the draft", async (t) => {
+test("one click toggles the file sidebar without a menu or changing the shell or draft", async (t) => {
   const { host, mount, q, all, click, key, input, editor } = fixture(t);
   const opened = [];
   host.open = (page) => opened.push(page);
   await mount();
   await input(q(editor), "unfinished");
-  const trigger = q(".tw-panels > button");
-  const choices = () => all(".tw-panels [role=menuitemcheckbox]");
-  const checkMenu = async (files, terminal) => {
-    await click(trigger);
-    assert.equal(trigger.getAttribute("aria-expanded"), "true");
-    assert.deepEqual(
-      choices().map((el) => el.getAttribute("aria-checked")),
-      [String(files), String(terminal)],
-    );
-    assert.equal(document.activeElement, choices()[0]);
+  const trigger = q("header > button.tw-panels");
+  const sidebar = (visible) => {
+    assert.equal(trigger.getAttribute("aria-expanded"), String(visible));
+    assert.equal(!!q(".tw-explorer:not([hidden])"), visible);
+    assert.equal(trigger.hasAttribute("aria-haspopup"), false);
+    assert.equal(q("header [role=menu]"), null);
   };
-  await checkMenu(false, false);
-  await key(document.activeElement, "ArrowDown");
-  assert.equal(document.activeElement, choices()[1]);
-  await key(document.activeElement, "Escape");
-  assert.equal(document.activeElement, trigger);
-  assert.equal(trigger.getAttribute("aria-expanded"), "false");
-  await checkMenu(false, false);
-  await click(choices()[0]);
-  assert.ok(q(".tw-explorer"));
+  sidebar(false);
+  await click(trigger);
+  sidebar(true);
   assert.equal(q(".tw-dock"), null);
-  await checkMenu(true, false);
-  await click(choices()[1]);
-  assert.ok(q(".tw-explorer"));
-  assert.ok(q(".tw-pty"));
+  await click(".tw-explorer [role=tab]:last-child");
+  await click(trigger);
+  sidebar(false);
+  await click(trigger);
+  sidebar(true);
+  assert.equal(all(".tw-explorer [role=tab]")[1].getAttribute("aria-selected"), "true");
+  await click(".tw-rail-icons > button[title='终端']");
+  const shell = q(".tw-pty");
+  assert.ok(shell);
+  await click(trigger);
+  sidebar(false);
+  assert.equal(q(".tw-pty"), shell);
   await key(trigger, "KeyE", { ctrlKey: true });
-  assert.equal(q(".tw-explorer"), null);
-  await checkMenu(false, true);
-  await click(choices()[1]);
+  sidebar(true);
+  await click(".tw-rail-icons > button[title='终端']");
   assert.equal(q(".tw-dock"), null);
-  await checkMenu(false, false);
-  await act(async () =>
-    q(".tw-settings").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
-  );
-  assert.equal(choices().length, 0);
   await click(".tw-settings");
   assert.deepEqual(opened, ["settings"]);
   assert.equal(q(editor).value, "unfinished");
 });
 
-test("the files shortcut restores the tree only in the focused preview pane", async (t) => {
+test("opening the terminal from an overlay reveals the existing shell", async (t) => {
+  const { mount, q, click } = fixture(t);
+  await mount();
+  for (let i = 0; i < 2; i++) {
+    await click(".tw-panels");
+    q(".tw-explorer").style.position = "absolute";
+    await click(".tw-rail-icons > button[title='终端']");
+    assert.equal(q(".tw-explorer"), null);
+    assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "false");
+    assert.ok(q(".tw-pty"));
+  }
+});
+
+test("file tabs stay with their chat and failed transfers preserve the document", async (t) => {
+  const { mount, q, click, all } = fixture(t);
+  let transfer;
+  mockIPC(async (command, args) => {
+    if (command === "files_list")
+      return {
+        entries: [{ name: "notes.md", path: "notes.md", directory: false }],
+        partial: false,
+      };
+    if (command === "file_read") return { kind: "text", text: "# Notes" };
+    if (command === "file_window_move") {
+      transfer = args;
+      throw Error("Move failed");
+    }
+    if (command === "git_file_status") return null;
+  });
+  await mount();
+  await click(".tw-panels");
+  const file = '[data-thread-path="notes.md"]';
+  await waitForPanel(act, () => q(file));
+  await click(file);
+  await click(".tw-doc-modes button:last-child");
+  q(".tw-doc-body").scrollTop = 119;
+  await click(".tw-detach");
+  assert.equal(transfer.destination, "new");
+  assert.equal(transfer.transfer.page.scrollTop, 119);
+  assert.equal(transfer.transfer.page.source, true);
+  assert.ok(q(".tw-doc .tw-source"));
+  assert.match(q(".tw-warning").textContent, /Move failed/);
+  await click(".tw-warning button");
+  await click(".tw-tab-strip .tw-add-tab");
+  assert.equal(all(".tw-file-tab").length, 0);
+  await click(".tw-tab-strip [role=tab]");
+  await waitForPanel(act, () => q(".tw-doc .tw-source"));
+  assert.equal(q(".tw-doc-body").scrollTop, 119);
+  assert.equal(all(".tw-file-tab").length, 1);
+});
+
+test("file picker starts on files, cancels back to the reader and keeps keyboard focus", async (t) => {
+  const { mount, q, click, key, turns } = fixture(t, 1);
+  localStorage.setItem("ubench.ai.layout.changes", "1");
+  turns[0].answer = "[A](a.md)";
+  mockIPC(async (cmd) => {
+    if (cmd === "files_list")
+      return { entries: [{ name: "b.md", path: "b.md", directory: false }], partial: false };
+    if (cmd === "file_read") return { kind: "text", text: "# Notes" };
+    if (cmd === "git_file_status") return null;
+  });
+  await mount();
+  const link = '[data-thread-link="a.md"]';
+  await waitForPanel(act, () => q(link));
+  await click(link);
+  q(".tw-doc-body").scrollTop = 110;
+  const plus = ".tw-file-strip .tw-add-tab";
+  await click(plus);
+  assert.equal(q(".tw-explorer [role=tab]").getAttribute("aria-selected"), "true");
+  assert.ok(document.activeElement === q(".tw-explorer [role=tab]"));
+  await key(document.activeElement, "Escape");
+  assert.equal(q(".tw-doc-body").scrollTop, 110);
+  await click(plus);
+  const file = '[data-thread-path="b.md"]';
+  await waitForPanel(act, () => q(file));
+  await click(file);
+  const selected = '.tw-file-tab [aria-selected="true"]';
+  assert.equal(q(selected).title, "b.md");
+  await key(q(selected), "ArrowLeft");
+  assert.equal(q(selected).title, "a.md");
+  assert.ok(document.activeElement === q(selected));
+  await key(document.activeElement, "Delete");
+  assert.equal(q(selected).title, "b.md");
+  assert.ok(document.activeElement === q(selected));
+});
+
+test("only a mounted, successfully rendered file can finish an incoming move", async (t) => {
+  const { host, mount, click, q } = fixture(t);
+  const { emit } = await import("@tauri-apps/api/event");
+  const replies = [];
+  const reads = new Map();
+  const takes = new Map();
+  const earlier = globalThis.isTauri;
+  globalThis.isTauri = true;
+  t.after(() => {
+    globalThis.isTauri = earlier;
+  });
+  const ticket = (id) => ({ directory: host.directory, page: { path: "file" + id + ".md" } });
+  mockIPC(
+    async (cmd, args) => {
+      if (cmd === "file_window_take")
+        return args.id === 3
+          ? new Promise((resolve) => takes.set(args.id, resolve))
+          : ticket(args.id);
+      if (cmd === "file_read")
+        return new Promise((resolve, reject) => reads.set(args.path, { resolve, reject }));
+      if (cmd === "file_window_finish") {
+        replies.push([args.id, args.loaded]);
+        if (args.loaded) assert.equal(q(".tw-doc h1")?.textContent, "Loaded");
+        return true;
+      }
+      if (cmd === "git_file_status") return null;
+    },
+    { shouldMockEvents: true },
+  );
+  await mount();
+  const deliver = (id) =>
+    act(async () => {
+      await emit("file-tab-incoming", id);
+    });
+  await deliver(0);
+  assert.ok(reads.has("file0.md"));
+  assert.deepEqual(replies, []);
+  await act(async () => reads.get("file0.md").resolve({ kind: "text", text: "# Loaded" }));
+  assert.deepEqual(replies, [[0, true]]);
+  await deliver(1);
+  await act(async () => reads.get("file1.md").reject(Error("read failed")));
+  assert.deepEqual(replies.at(-1), [1, false]);
+  await deliver(2);
+  await deliver(3);
+  await click(".tw-tab-strip .tw-add-tab");
+  assert.deepEqual(replies.at(-1), [2, false]);
+  await act(async () => {
+    reads.get("file2.md").resolve({ kind: "text", text: "# Too late" });
+    takes.get(3)(ticket(3));
+  });
+  assert.deepEqual(replies, [
+    [0, true],
+    [1, false],
+    [2, false],
+    [3, false],
+  ]);
+  assert.ok(!q(".tw-doc"));
+});
+
+test("a move in flight stays with its source tab while switching conversations", async (t) => {
+  const { mount, click, q, key } = fixture(t);
+  let complete;
+  mockIPC(async (cmd) => {
+    if (cmd === "files_list")
+      return { entries: [{ name: "a.md", path: "a.md", directory: false }], partial: false };
+    if (cmd === "file_read") return { kind: "text", text: "# A" };
+    if (cmd === "file_window_move") return new Promise((resolve) => (complete = resolve));
+    if (cmd === "git_file_status") return null;
+  });
+  await mount();
+  await click(".tw-panels");
+  const file = '[data-thread-path="a.md"]';
+  await waitForPanel(act, () => q(file));
+  await click(file);
+  await click(".tw-detach");
+  await key(q(".tw-doc-body"), "KeyW", { ctrlKey: true });
+  assert.ok(q(".tw-doc"));
+  await click(".tw-tab-strip .tw-add-tab");
+  await act(async () => complete());
+  await click(".tw-tab-strip [role=tab]");
+  assert.ok(!q(".tw-doc"));
+});
+
+test("the sidebar button and shortcut restore the tree only in the focused preview pane", async (t) => {
   const { host, mount, q, click, key, panes, focus } = fixture(t);
   host.mac = true;
   mockIPC(async (command) => {
@@ -261,12 +423,21 @@ test("the files shortcut restores the tree only in the focused preview pane", as
   await toggle();
   assert.ok(q(".tw-doc"), "toggling the other pane dismissed the first preview");
   await focus(panes()[0]);
-  await click(".tw-panels > button");
-  assert.equal(q(".tw-panels [role=menuitemcheckbox]").getAttribute("aria-checked"), "false");
+  assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "false");
+  await click(".tw-panels");
+  assert.equal(q(".tw-doc"), null);
+  assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "true");
+  await click(file);
+  assert.ok(q(".tw-doc"));
+  assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "false");
   await toggle();
   assert.equal(q(".tw-doc"), null);
-  assert.equal(q(".tw-panels [role=menu]"), null);
   assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
+  await click(file);
+  await key(q(".tw-doc-body"), "KeyW", { metaKey: true });
+  assert.equal(q(".tw-doc"), null);
+  assert.equal(panes().length, 2);
+  assert.equal(document.activeElement, q(file));
 });
 
 for (const shiftKey of [false, true]) {

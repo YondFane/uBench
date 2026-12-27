@@ -12,6 +12,7 @@ mod directory_workspaces;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod downloads;
+mod file_windows;
 mod files;
 mod frontend;
 mod git;
@@ -404,7 +405,12 @@ fn main() {
                 app.exit(0);
             }
             if event.id().as_ref() == "desktop-window-close" {
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = app
+                    .webview_windows()
+                    .into_values()
+                    .find(|w| w.is_focused().unwrap_or(false))
+                    .or_else(|| app.get_webview_window("main"))
+                {
                     if let Err(error) = window.close() {
                         eprintln!("Close window: {error}");
                     }
@@ -434,9 +440,20 @@ fn main() {
         .manage(workbench::jobs::Jobs::default())
         .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
+        .manage(file_windows::FileWindows::default())
         .manage(directory_workspaces::ProjectCopies::default())
         .manage(project_search::ProjectSearch::default())
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                window
+                    .state::<file_windows::FileWindows>()
+                    .focused(window.label());
+            }
+            if let tauri::WindowEvent::Destroyed = event {
+                window
+                    .state::<file_windows::FileWindows>()
+                    .forget(window.label());
+            }
             if window.label() == "main" {
                 if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) =
                     event
@@ -453,7 +470,10 @@ fn main() {
         .manage(database_components::Components::default())
         .manage(java_components::Components::default())
         .manage(navigation::Navigation::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(file_windows::restrict(tauri::generate_handler![
+            file_windows::file_window_move,
+            file_windows::file_window_take,
+            file_windows::file_window_finish,
             #[cfg(windows)]
             windows_system_menu,
             workbench::resources::workbench_resources,
@@ -665,7 +685,7 @@ fn main() {
             projects::create_worktree,
             projects::worktree_suggestion,
             projects::delete_worktree
-        ])
+        ]))
         .build(context);
     match result {
         Ok(app) => app.run(|handle, event| {
@@ -674,8 +694,9 @@ fn main() {
                 tauri::RunEvent::Ready => dock_icon::refresh(),
                 tauri::RunEvent::WindowEvent {
                     event: tauri::WindowEvent::CloseRequested { api, .. },
+                    label,
                     ..
-                } => {
+                } if label == "main" => {
                     api.prevent_close();
                     if handle
                         .state::<global_agent_config::AgentConfigState>()
