@@ -1989,6 +1989,13 @@ async function ssh(options) {
 }
 
 async function routes() {
+  await click(".wb-top .project-search-trigger");
+  await click(".project-search-dialog .dialog-close");
+  check(
+    key(document.body, "KeyF", { ctrlKey: true, altKey: true }),
+    "Missing project search shortcut",
+  );
+  await click(".project-search-dialog .dialog-close");
   const pages = [
     ".local-session.active .terminal-status.running",
     ".wb-chat",
@@ -2020,6 +2027,13 @@ async function routes() {
     if (page === "search") {
       await input(".project-search-query input", "port");
       await wait(".project-search-match");
+    }
+    if (["api", "services", "logs"].includes(page)) {
+      const header = await wait(".developer-tools > header");
+      check(
+        header.textContent === header.querySelector(".flow-tabs").textContent,
+        "Developer tools repeated the project name",
+      );
     }
     await shot("route-" + page);
     if (target.matches("dialog")) await click(target.querySelector(".dialog-close"));
@@ -2053,7 +2067,7 @@ async function toolbar() {
       ".sidebar-rail button[data-caption],.inspector-switcher button[data-caption]",
     );
     check(visible(".sidebar-rail button[data-caption]").length >= 8, "Missing sidebar buttons");
-    check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
+    check(visible(".inspector-switcher button").length === 5, "Unexpected project tools");
     for (const button of rails) {
       const content = getComputedStyle(button, "::after").content;
       check(
@@ -2204,7 +2218,7 @@ async function titlebar(options) {
     const launch = foot.querySelector(".wb-launch");
     check(launch.scrollWidth <= launch.clientWidth + 1, "Launcher clipped");
     check(visible(".wb-launch button").length === 5, "Missing project tools");
-    check(visible(".inspector-switcher button").length === 6, "Unexpected project tools");
+    check(visible(".inspector-switcher button").length === 5, "Unexpected project tools");
   }
   for (const button of visible(".wb-top button, .wb-foot button")) {
     if (button.closest(".branch-menu")) continue;

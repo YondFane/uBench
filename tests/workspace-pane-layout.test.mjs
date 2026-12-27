@@ -304,7 +304,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(document.querySelector('.sidebar-rail [data-caption="Agent"]'));
     assert.deepEqual(
       [...document.querySelectorAll(".inspector-switcher button")].map((button) => button.title),
-      ["Files", "Project search", "Git", "GitHub", "Working directory", "API client"],
+      ["Files", "Git", "GitHub", "Working directory", "API client"],
     );
     assert.equal(document.querySelectorAll(".wb-readings > span").length, 3);
     assert.equal(document.querySelector(".wb-readings progress"), null);

@@ -2864,20 +2864,6 @@ export function App() {
       {showProjectTools && (
         <>
           <button
-            type="button"
-            className="toolbar-icon-button"
-            title={tx("项目搜索")}
-            aria-label={tx("项目搜索")}
-            data-caption={tx("搜索")}
-            disabled={!commandAvailable("search")}
-            onClick={() => {
-              leaveTools();
-              runCommand("search");
-            }}
-          >
-            <ToolbarIcon name="search" />
-          </button>
-          <button
             className="toolbar-icon-button"
             data-caption="Git"
             aria-label="Git"
