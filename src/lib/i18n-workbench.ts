@@ -467,9 +467,6 @@ export const workbenchMessages = {
   待确认: "Pending",
   任务: "Task",
   用时: "Elapsed",
-  生成测试用例: "Generate test cases",
-  "根据接口方法、路径和响应生成成功、失败和边界测试。给出可执行的断言示例，不调用接口。":
-    "Use the method, route and response to design success, failure and boundary tests. Provide runnable example assertions without calling the API.",
   关联日志: "Related logs",
   生成查询: "Generate query",
   "请根据以下结构和我的需求生成一条只读查询，仅输出 SQL，不执行。我的需求是":
@@ -494,7 +491,6 @@ export const workbenchMessages = {
   "合并当前和传入的冲突块，保留双方意图。仅输出替代该冲突块的代码，不输出冲突标记或解释。":
     "Merge the current and incoming blocks, preserving both intentions. Output only replacement code without conflict markers or explanations.",
   替换当前冲突块: "Replace current block",
-  "请选择当前项目的日志后再排障。": "Select a log from the current project first.",
   "AI 分析结果": "Analyze with AI",
   分析搜索结果: "Analyze search results",
   "根据搜索命中梳理调用关系、影响范围和进一步需要核查的文件。":

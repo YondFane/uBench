@@ -268,8 +268,7 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
       setOpening(false);
     }
   }
-  const desk = useOptionalDesk();
-  const project = desk?.host.directory ?? "";
+  const project = useOptionalDesk()?.host.directory ?? "";
   const inScope = (root: string) => !!project && relativeRunDirectory(project, root) !== null;
   const toSample = (line: LogLine): LogSample => {
     const position = sourceLocation(line.text, line.source.root);
@@ -357,19 +356,6 @@ export function LogCenter({ active, workspace, runTasks, book, filter, source, o
             </option>
           ))}
         </select>
-        {desk && (
-          <button
-            className="wb-assist"
-            disabled={!visible.length || filters !== viewFilter}
-            onClick={() => {
-              const item = report();
-              if (item) desk.diagnose(item);
-              else setNotice(tx("请选择当前项目的日志后再排障。"));
-            }}
-          >
-            {tx("AI 排障")}
-          </button>
-        )}
         <button className="push-end" aria-pressed={paused} onClick={() => setPaused(!paused)}>
           {paused ? tx("继续接收") : tx("暂停接收")}
         </button>

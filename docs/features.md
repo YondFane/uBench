@@ -390,10 +390,10 @@ within a budget of 12,000 UTF-16 code units. Previous replies may quote past att
 
 ### Get suggestions from development tools
 
-Select **AI diagnosis** in a terminal, the log viewer or an API response. Review the instructions
-and context. Remove anything you do not want to send. If a request ID is available, the preview
-includes matching logs from the current project. Confirm to send and read the suggestion. To retest
-an API call, check the request in the API client and send it manually.
+Select **AI diagnosis** in a terminal or an API response. Review the instructions and context.
+Remove anything you do not want to send. If a request ID is available, the preview includes matching
+logs from the current project. Confirm to send and read the suggestion. To retest an API call, check
+the request in the API client and send it manually.
 
 The local CLI runs in a temporary directory. Use a trusted CLI and check for sensitive content
 before sending. **Recent activity** keeps the last 18 suggestions for the selected project
@@ -4325,6 +4325,14 @@ limit per line. Gaps can occur when a task’s replay buffer rolls over. The vie
 discarded entries. Export is limited to 8 MiB.
 
 ### Checks for the API client, services and logs
+
+Chromium checks covered English and Chinese with sample requests and logs. They did not cover the
+native desktop app.
+
+- The API toolbar showed no **Generate test cases** button for blank or imported requests. The
+  export preview omitted the token. Import and preview sent no requests.
+- The log toolbar showed no **AI diagnosis** button. After filtering by trace ID, the export
+  included only matching lines.
 
 On an isolated Linux desktop, two local endpoints verified the Bearer authorization prompt for
 history, favorites, changed origins and deleted environments. JSON and YAML examples preserved

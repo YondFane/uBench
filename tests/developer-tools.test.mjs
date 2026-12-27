@@ -32,6 +32,7 @@ async function withTools(scenario, setup) {
   };
   const server = await createTestServer();
   const { DeveloperTools } = await server.ssrLoadModule("/src/components/DeveloperTools.tsx");
+  const { DeskContext } = await server.ssrLoadModule("/src/components/workbench/Bridge.tsx");
   const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
   setUiLanguage("zh-Hans");
   const { createRoot } = await import("react-dom/client");
@@ -158,7 +159,12 @@ async function withTools(scenario, setup) {
       el.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
   try {
-    await act(async () => root.render(React.createElement(Host)));
+    const desk = { host: { directory }, resources: new Map() };
+    await act(async () =>
+      root.render(
+        React.createElement(DeskContext.Provider, { value: desk }, React.createElement(Host)),
+      ),
+    );
     const pick = async (selector, value) =>
       act(async () => {
         const select = get(selector);
@@ -193,6 +199,8 @@ async function withTools(scenario, setup) {
 test("developer tools keep requests explicit, group launches scoped and log exports filtered", async () => {
   await withTools(
     async ({ enter, click, get, pick, requests, web, slowScript, address, tasks }) => {
+      assert.match(get(".api-actions").textContent, /导出请求/);
+      assert.doesNotMatch(get(".api-actions").textContent, /生成测试用例/);
       await click(".api-actions", "导入请求");
       await enter(
         ".api-import textarea",
@@ -201,6 +209,7 @@ test("developer tools keep requests explicit, group launches scoped and log expo
       await click(".api-import", "解析请求");
       await click(".api-templates button");
       assert.equal(requests("api_send").length, 0);
+      assert.doesNotMatch(get(".api-actions").textContent, /生成测试用例/);
       await click(".api-target", "发送");
       assert.deepEqual(requests("api_send")[0].request.headers, [
         ["Authorization", "Bearer sample-value"],
@@ -237,6 +246,7 @@ test("developer tools keep requests explicit, group launches scoped and log expo
       assert.equal(requests("service_probe").at(-1).available, false);
       await click(".flow-tabs", "聚合日志");
       await waitForPanel(act, () => document.querySelectorAll(".log-line-text").length === 2);
+      assert.doesNotMatch(get(".log-tools").textContent, /AI 排障/);
       await enter('.log-filters input[aria-label="traceId"]', "c1");
       assert.equal(document.querySelectorAll(".log-line-text").length, 1);
       await click(".log-tools", "导出日志");

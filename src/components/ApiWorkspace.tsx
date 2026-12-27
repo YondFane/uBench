@@ -26,7 +26,7 @@ import { ApiImport } from "./ApiImport";
 import { ToolbarIcon } from "./SidebarIcon";
 import { requestExport } from "../lib/api-export";
 import { useActions } from "./workbench/Common";
-import { useDesk, useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
+import { useDesk, useOptionalDesk, useResource } from "./workbench/Bridge";
 import { extractTrace, incident, redact } from "../lib/workbench/context";
 
 const savedKey = "ubench.api.favorites.v1";
@@ -642,17 +642,6 @@ export function ApiWorkspace({
             </button>
           ),
         )}
-        <Assist
-          title={tx("生成测试用例")}
-          disabled={!draft.url.trim() || !!busy}
-          request={() => ({
-            title: tx("生成测试用例"),
-            instruction: tx(
-              "根据接口方法、路径和响应生成成功、失败和边界测试。给出可执行的断言示例，不调用接口。",
-            ),
-            source: attachment(),
-          })}
-        />
         <select
           ref={environmentRef}
           className="push-end"
