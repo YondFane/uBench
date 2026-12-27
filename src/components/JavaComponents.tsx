@@ -1,13 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { useJavaComponents } from "../lib/useJavaComponents";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { javaError, javaSize, type JavaComponentsStatus } from "../lib/java-build";
+import { javaError, javaSize, type JavaConfiguration } from "../lib/java-build";
 import { displayLocalPath } from "../lib/file-target";
-import type { JavaConfiguration } from "../lib/java-build";
-
-type ComponentAction = "install" | "import" | "cancel";
 
 export function JavaComponents({
   changed,
@@ -16,17 +13,21 @@ export function JavaComponents({
   changed?: () => void;
   navigation?: boolean;
 }) {
-  const componentCommand = navigation ? "navigation_components" : "java_components";
   useUiLanguage();
   const jdkHomeId = useId();
-  const [componentStatus, setComponentStatus] = useState<JavaComponentsStatus | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [progress, setProgress] = useState<{ id: string; received: number; total: number } | null>(
-    null,
-  );
+  const {
+    componentStatus,
+    busy,
+    error,
+    setError,
+    progress,
+    refreshStatus,
+    runComponentAction,
+    installationPending,
+  } = useJavaComponents(navigation, changed, navigation ? undefined : refreshJdks);
   const mounted = useRef(true);
-  const statusRequestVersion = useRef(0);
+  const onComponentsChanged = useRef(changed);
+  onComponentsChanged.current = changed;
   const jdkRequestVersion = useRef(0);
   const [localJdks, setLocalJdks] = useState<JavaConfiguration["jdks"] | null>(null);
   const [jdkError, setJdkError] = useState("");
@@ -92,83 +93,14 @@ export function JavaComponents({
       if (mounted.current) setJdkBusy(false);
     }
   }
-  // Cancellation can finish before installation; keep controls busy until both replies settle.
-  // 取消请求可能比安装先完成，需要等待两个响应都结束后再解除控件忙态。
-  const pendingOperations = useRef(0);
-  const onComponentsChanged = useRef(changed);
-  onComponentsChanged.current = changed;
-  async function refreshStatus(clearError = false) {
-    const request = ++statusRequestVersion.current;
-    if (clearError) setError("");
-    try {
-      const next = await invoke<JavaComponentsStatus>(componentCommand, {
-        action: "status",
-        id: null,
-      });
-      if (mounted.current && request === statusRequestVersion.current) setComponentStatus(next);
-    } catch (reason) {
-      if (mounted.current && request === statusRequestVersion.current) setError(javaError(reason));
-    }
-  }
   useEffect(() => {
     mounted.current = true;
-    let disposed = false;
-    const stops: (() => void)[] = [];
-    void refreshStatus();
     if (!navigation) void refreshJdks();
-    for (const promise of [
-      listen<{ id: string; received: number; total: number }>(
-        "java-component-progress",
-        (event) => {
-          if (!disposed && navigation === ["jdtls", "pyright"].includes(event.payload.id))
-            setProgress(event.payload);
-        },
-      ),
-      listen("java-components-changed", () => {
-        if (!disposed) {
-          void refreshStatus();
-          if (!navigation && !pendingOperations.current) void refreshJdks();
-          onComponentsChanged.current?.();
-        }
-      }),
-    ])
-      void promise
-        .then((stop) => (disposed ? stop() : stops.push(stop)))
-        .catch((reason) => {
-          if (!disposed) setError(javaError(reason));
-        });
     return () => {
-      disposed = true;
       mounted.current = false;
-      statusRequestVersion.current++;
       jdkRequestVersion.current++;
-      stops.forEach((stop) => stop());
     };
   }, []);
-  async function runComponentAction(action: ComponentAction, id?: string) {
-    if (action !== "cancel" && pendingOperations.current) return;
-    pendingOperations.current++;
-    statusRequestVersion.current++;
-    setBusy(true);
-    setError("");
-    if (action !== "cancel") setProgress(null);
-    try {
-      await invoke<JavaComponentsStatus>(componentCommand, { action, id: id ?? null });
-      if (mounted.current && action !== "cancel") onComponentsChanged.current?.();
-    } catch (reason) {
-      if (mounted.current) setError(javaError(reason));
-    } finally {
-      pendingOperations.current--;
-      if (mounted.current) {
-        setBusy(pendingOperations.current > 0);
-        // An action reply may already be stale after another action; read a versioned snapshot.
-        // 另一操作可能已使当前响应过期，因此重新读取带请求版本校验的状态快照。
-        void refreshStatus();
-        if (!navigation && action !== "cancel") void refreshJdks();
-      }
-    }
-  }
-  const installationPending = busy || componentStatus?.busy === true;
   return (
     <section
       className="java-components"

@@ -2,7 +2,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { javaError, type JavaConfiguration, type MavenConfig } from "../lib/java-build";
+import { useJavaComponents } from "../lib/useJavaComponents";
+import { javaError, javaSize, type JavaConfiguration, type MavenConfig } from "../lib/java-build";
 import { displayLocalPath } from "../lib/file-target";
 
 type MavenScope = "global" | "project";
@@ -59,7 +60,10 @@ export function MavenSettings({
   const [operation, setOperation] = useState<MavenOperation | null>(null),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
-  const busy = operation !== null;
+  const tools = useJavaComponents();
+  const maven = tools.componentStatus?.items.find((item) => item.id === "maven");
+  const progress = tools.progress?.id === "maven" ? tools.progress : null;
+  const busy = operation !== null || tools.busy;
   const draftDisabled = busy && (!autoSave || operation !== "save");
   const [autoFailure, setAutoFailure] = useState<"conflict" | "retry" | null>(null);
   const mounted = useRef(true);
@@ -113,6 +117,7 @@ export function MavenSettings({
     };
   }, []);
   const activeDraft = activeScope === "global" ? globalDraft : projectDraft;
+  const managed = activeDraft?.distribution === "managed";
   const updateActiveDraft = (patch: Partial<MavenConfig>) => {
     dirtyScopes.current[activeScope] = true;
     if (autoSave && autoFailure !== "conflict") {
@@ -123,6 +128,14 @@ export function MavenSettings({
       ? setGlobalDraft((previous) => previous && { ...previous, ...patch })
       : setProjectDraft((previous) => previous && { ...previous, ...patch });
   };
+  async function installMaven(action: "install" | "import") {
+    if (busy || tools.installationPending || !maven || maven.installed) return;
+    setMessage("");
+    const result = await tools.runComponentAction(action, "maven");
+    if (mounted.current && result?.items.some((item) => item.id === "maven" && item.installed)) {
+      updateActiveDraft({ distribution: "managed" });
+    }
+  }
   async function choosePath(kind: "home" | "settings" | "repository") {
     if (!activeDraft || operationPending.current) return;
     setPendingOperation("choose");
@@ -144,7 +157,7 @@ export function MavenSettings({
     }
   }
   async function saveSettings(inherit = false) {
-    if (!savedConfiguration || !activeDraft || operationPending.current) return;
+    if (!savedConfiguration || !activeDraft || operationPending.current || tools.busy) return;
     setPendingOperation("save");
     // Keep the draft's scope fixed until a write or native path selection finishes.
     // 写入或原生路径选择完成前固定草稿所属层级，避免结果落到另一份配置。
@@ -204,8 +217,12 @@ export function MavenSettings({
     );
   const autoSaveLocksNavigation = autoPending || operation === "choose" || operation === "save";
   useLayoutEffect(() => {
-    if (autoSave) busyChangedRef.current?.(autoSaveLocksNavigation);
-  }, [autoSave, autoSaveLocksNavigation]);
+    if (autoSave) busyChangedRef.current?.(autoSaveLocksNavigation || tools.busy);
+    else if (tools.busy) {
+      busyChangedRef.current?.(true);
+      return () => busyChangedRef.current?.(false);
+    }
+  }, [autoSave, autoSaveLocksNavigation, tools.busy]);
   const savePending = useEffectEvent(() => void saveSettings());
   useEffect(() => {
     if (!autoPending || busy) return;
@@ -261,28 +278,113 @@ export function MavenSettings({
                 }
               >
                 <option value="local">{tx("本机 Maven")}</option>
-                <option value="managed">{tx("托管 Maven")}</option>
+                <option value="managed" disabled={!maven?.installed}>
+                  {tx("托管 Maven")}
+                  {maven?.installed ? ` ${maven.version}` : ""}
+                </option>
               </select>
             </span>
           </label>
+          {maven && (!maven.installed || tools.busy) && (
+            <div className="maven-package">
+              <span title={maven.source}>
+                {tx("Maven {version} · {size}", {
+                  version: maven.version,
+                  size: javaSize(maven.size),
+                })}
+              </span>
+              {tools.busy ? (
+                <>
+                  <span role="status">
+                    {tools.cancelling
+                      ? tx("正在取消")
+                      : progress && progress.received < progress.total
+                        ? tx("已下载 {size}", { size: javaSize(progress.received) })
+                        : tx("正在安装…")}
+                  </span>
+                  <progress
+                    aria-label={tx("托管 Maven")}
+                    value={progress?.received}
+                    max={progress?.total}
+                  />
+                  <button
+                    type="button"
+                    disabled={tools.cancelling}
+                    onClick={() => void tools.runComponentAction("cancel", "maven")}
+                  >
+                    {tx("取消安装")}
+                  </button>
+                </>
+              ) : (
+                <div className="java-component-actions">
+                  <button
+                    type="button"
+                    disabled={busy || tools.installationPending}
+                    onClick={() => void installMaven("install")}
+                  >
+                    {maven.downloaded ? tx("继续下载并使用") : tx("下载并使用")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || tools.installationPending}
+                    onClick={() => void installMaven("import")}
+                  >
+                    {tx("离线安装")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void invoke("open_external", { url: maven.source }).catch((reason) =>
+                        tools.setError(javaError(reason)),
+                      )
+                    }
+                  >
+                    {tx("手动下载")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {tools.error && (
+            <div className="maven-package">
+              <span role="alert">{tools.error}</span>
+              <button
+                type="button"
+                disabled={tools.busy}
+                onClick={() => void tools.refreshStatus(true)}
+              >
+                {tx("重新检测")}
+              </button>
+            </div>
+          )}
           <label>
             {tx("Maven 主目录")}
             <div className="java-path-input">
               <input
                 aria-label={tx("Maven 主目录")}
-                value={displayLocalPath(activeDraft.home)}
-                disabled={draftDisabled || activeDraft.distribution !== "local"}
-                placeholder={tx("留空自动检测本机 Maven")}
+                value={displayLocalPath(managed ? (maven?.home ?? "") : activeDraft.home)}
+                disabled={draftDisabled}
+                readOnly={managed}
+                title={managed && maven?.home ? displayLocalPath(maven.home) : undefined}
+                placeholder={
+                  managed
+                    ? tools.componentStatus || tools.error
+                      ? tx("未安装")
+                      : tx("正在读取…")
+                    : tx("留空自动检测本机 Maven")
+                }
                 onChange={(event) => updateActiveDraft({ home: event.target.value })}
               />
-              <button
-                type="button"
-                aria-label={tx("选择 Maven 主目录")}
-                disabled={busy || activeDraft.distribution !== "local"}
-                onClick={() => void choosePath("home")}
-              >
-                {tx("选择")}
-              </button>
+              {!managed && (
+                <button
+                  type="button"
+                  aria-label={tx("选择 Maven 主目录")}
+                  disabled={busy}
+                  onClick={() => void choosePath("home")}
+                >
+                  {tx("选择")}
+                </button>
+              )}
             </div>
           </label>
           <label>
@@ -349,7 +451,7 @@ export function MavenSettings({
       {message && <p role="status">{message}</p>}
       {autoSave ? (
         <div className="maven-autosave-status">
-          {!error && !autoFailure && (
+          {!error && !autoFailure && !tools.busy && (
             <span role="status">
               {autoPending || operation === "save"
                 ? tx("保存中…")

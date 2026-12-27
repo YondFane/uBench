@@ -90,8 +90,9 @@ Drag the lower-right corner of Settings to resize it. Open **Settings → Genera
 cursor, scrollback and copy-on-selection preferences.
 
 Open **Settings → Development tools** for database components, Maven, Java, code navigation and
-Node.js / Python defaults. The Maven tab opens the system-wide form directly. Use the plus button
-beside **Databases** to add a connection.
+Node.js / Python defaults. In **Maven settings**, choose **Download and use** to install and select
+managed Maven for projects that inherit the system-wide settings. Use the plus button beside
+**Databases** to add a connection.
 
 ## What you can do
 

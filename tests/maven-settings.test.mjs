@@ -55,6 +55,8 @@ test("Maven settings isolate project writes and automatically save the settings-
     releasePicker;
   const picks = [];
   mockIPC((command, args) => {
+    if (command.startsWith("plugin:event|")) return 1;
+    if (command === "java_components") return { items: [], busy: false };
     if (command === "java_configuration") return structuredClone(state);
     if (command === "java_select_path") {
       picks.push(structuredClone(args));
@@ -261,6 +263,200 @@ test("Maven settings isolate project writes and automatically save the settings-
     await click("Retry save");
     assert.equal(state.global.repository, "/retry-draft");
     assert.equal(document.querySelector('[role="status"]').textContent, "Saved");
+  } finally {
+    await act(async () => root.unmount());
+    clearMocks();
+    await server.close();
+    dom.window.close();
+  }
+});
+
+test("Maven settings apply only this form's successful package installation", async (context) => {
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  for (const key of ["window", "document", "navigator", "HTMLElement"])
+    Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const server = await createTestServer();
+  const { MavenSettings } = await server.ssrLoadModule("/src/components/MavenSettings.tsx");
+  const { setUiLanguage } = await server.ssrLoadModule("/src/lib/i18n.ts");
+  const { emit } = await import("@tauri-apps/api/event");
+  setUiLanguage("en");
+  const local = {
+    distribution: "local",
+    home: "/tools/local",
+    settings: "/custom/settings.xml",
+    repository: "/repo",
+    wrapper: true,
+  };
+  const state = {
+    revision: "initial",
+    global: local,
+    project: { maven: { ...local, repository: "/project-repo" }, maven_scope: "project" },
+    jdks: [],
+  };
+  const maven = {
+    id: "maven",
+    version: "3.10.0",
+    source: "https://example.org/maven.zip",
+    size: 10000000,
+    installed: false,
+    downloaded: 0,
+  };
+  const status = () => ({ items: [{ id: "jdk-21", installed: true }, { ...maven }], busy: false });
+  const writes = [],
+    operations = [],
+    locks = [];
+  let opened, finish, fail, finishCancel;
+  mockIPC(
+    (command, args) => {
+      if (command === "java_configuration") return structuredClone(state);
+      if (command === "java_save_configuration") {
+        writes.push(structuredClone(args));
+        return {
+          ...state,
+          global: args.global ?? state.global,
+          project: args.project ?? state.project,
+        };
+      }
+      if (command === "open_external") {
+        opened = args.url;
+        return;
+      }
+      assert.equal(command, "java_components");
+      if (args.action === "status") return status();
+      assert.equal(args.id, "maven");
+      operations.push(args.action);
+      if (args.action === "cancel")
+        return new Promise((resolve) => {
+          finishCancel = () => resolve(status());
+        });
+      return new Promise((resolve, reject) => {
+        finish = (options = {}) => resolve({ ...status(), ...options });
+        fail = reject;
+      });
+    },
+    { shouldMockEvents: true },
+  );
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+  const render = (props) =>
+    act(async () =>
+      root.render(
+        React.createElement(MavenSettings, {
+          busyChanged: (value) => locks.push(value),
+          ...props,
+        }),
+      ),
+    );
+  const button = (text) =>
+    [...document.querySelectorAll("button")].find((node) => node.textContent === text);
+  const click = (text) =>
+    act(async () => {
+      assert.equal(button(text)?.disabled, false, text);
+      button(text).click();
+    });
+  const home = () => document.querySelector('[aria-label="Maven home"]');
+  const source = () => document.querySelector("select");
+  const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 425)));
+  try {
+    await render({});
+    await context.test(
+      "manual download, invalid archive and dismissed picker leave the source alone",
+      async () => {
+        assert.equal(source().options[1].disabled, true);
+        assert.match(document.querySelector(".maven-package").textContent, /3\.10\.0.*10\.0 MB/);
+        await click("Download manually");
+        assert.equal(opened, maven.source);
+        await click("Offline install");
+        await act(async () => fail("DB_COMPONENT_HASH"));
+        assert.match(
+          document.querySelector('[role="alert"]').textContent,
+          /verification|checksum/i,
+        );
+        await click("Offline install");
+        maven.installed = true;
+        await act(async () => finish({ picker_cancelled: true }));
+        assert.equal(source().value, "local");
+        assert.equal(home().value, local.home);
+        assert.equal(locks.at(-1), false);
+        maven.installed = false;
+        await act(async () => emit("java-components-changed"));
+        assert.equal(writes.length, 0);
+      },
+    );
+    await context.test(
+      "cancellation waits for both replies and ignores a late success",
+      async () => {
+        await click("Download and use");
+        assert.equal(locks.at(-1), true);
+        assert.equal(source().disabled, true);
+        await act(async () =>
+          emit("java-component-progress", { id: "maven", received: 4000000, total: maven.size }),
+        );
+        assert.equal(document.querySelector("progress").value, 4000000);
+        await click("Cancel installation");
+        maven.downloaded = 4000000;
+        await act(async () => finish({ items: [{ ...maven, installed: true }] }));
+        assert.equal(locks.at(-1), true);
+        await act(async () => finishCancel());
+        assert.equal(locks.at(-1), false);
+        assert.equal(source().value, "local");
+        assert.equal(writes.length, 0);
+      },
+    );
+    await context.test(
+      "resume uses managed home, autosaves only the source and restores the local path",
+      async () => {
+        await click("Resume download and use");
+        maven.installed = true;
+        maven.home = String.raw`\\?\C:\Managed Maven\apache-maven`;
+        await act(async () => finish());
+        assert.equal(source().value, "managed");
+        assert.equal(home().readOnly, true);
+        assert.equal(home().value, String.raw`C:\Managed Maven\apache-maven`);
+        assert.equal(locks.at(-1), true);
+        await settle();
+        assert.equal(locks.at(-1), false);
+        assert.equal(writes.length, 1);
+        assert.deepEqual(writes[0].global, { ...local, distribution: "managed" });
+        assert.equal(writes[0].project, null);
+        await act(async () => {
+          source().value = "local";
+          source().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+        });
+        assert.equal(home().value, local.home);
+        assert.equal(home().readOnly, false);
+        await settle();
+        assert.deepEqual(writes.at(-1).global, local);
+      },
+    );
+    await context.test("offline import updates only the project draft until Save", async () => {
+      maven.installed = false;
+      const before = writes.length;
+      await render({
+        key: "project",
+        directory: "/project",
+        initial: state,
+        initialScope: "project",
+      });
+      await click("Offline install");
+      assert.ok(
+        [...document.querySelectorAll(".java-scope-tabs button")].every((node) => node.disabled),
+      );
+      assert.equal(button("Save project configuration").disabled, true);
+      maven.installed = true;
+      await act(async () => finish());
+      assert.equal(source().value, "managed");
+      assert.equal(locks.at(-1), false);
+      assert.equal(writes.length, before);
+      await click("Save project configuration");
+      assert.equal(writes.at(-1).global, null);
+      assert.deepEqual(writes.at(-1).project.maven, {
+        ...state.project.maven,
+        distribution: "managed",
+      });
+      assert.deepEqual(operations, ["import", "import", "install", "cancel", "install", "import"]);
+    });
   } finally {
     await act(async () => root.unmount());
     clearMocks();
