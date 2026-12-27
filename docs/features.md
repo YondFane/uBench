@@ -161,11 +161,14 @@ that mode requires confirmation.
 
 #### Choose Codex approval settings
 
-Use the shield in the input area. Confirm **Full access** to switch immediately. A message waiting
-for its directory uses the new permissions when it starts. During a reply, uBench asks Codex to
-interrupt the turn. This can stop a running command. After Codex confirms the interruption, uBench
-resumes the same conversation and asks Codex to check completed work before continuing. The original
-prompt is never replayed. Queued messages keep their order and use full access.
+Click the shield in the input area and select **Full access**. The switch starts immediately without
+another confirmation. Closing the menu without making a selection keeps the current setting.
+
+A message waiting for its directory uses the new permissions when it starts. During a reply, uBench
+asks Codex to interrupt the turn. This can stop a running command. After Codex confirms the
+interruption, uBench resumes the same conversation and asks Codex to check completed work before
+continuing. The original prompt is never replayed. Queued messages keep their order and use full
+access.
 
 If you press Stop or uBench cannot confirm the interruption or resume the conversation, it stops and
 returns unsent messages to the draft. Check the execution log before continuing. Switching to **Ask
@@ -177,9 +180,9 @@ draft. Instructions added to a running turn keep that turn's permissions.
 - **Approve for me** allows workspace writes. Codex reviews additional permissions and explains
   denials. You can approve an identifiable action once while the turn is still live. Switching
   conversations keeps the decision buttons disabled until the response arrives.
-- **Full access** requires confirmation. Codex can access files outside the workspace, run commands
-  and use the network within system permissions without asking again. Full access does not carry
-  over to new conversations or app restarts.
+- **Full access** applies only to this conversation. Codex can access files outside the workspace,
+  run commands and use the network within system permissions without asking again. Full access does
+  not carry over to new conversations or app restarts.
 
 Existing read-only and workspace write conversations keep their settings. These three approval modes
 require a compatible Codex App Server. Sending stops if the policy cannot be verified. Other agents
@@ -412,11 +415,12 @@ window, export the draft before reloading.
   verified the sandbox and approval settings for all three modes. Native Windows and macOS checks
   for these controls are pending.
 - On isolated Linux x64 with a simulated Codex App Server, the Chinese dark window at 1440 × 900 and
-  English light window at 840 × 700 passed drag and arrow reordering, cancellation and confirmation
-  of full access during approval, and steering the middle of three queued messages. The remaining
-  messages ran in the chosen order and the draft stayed intact. Codex CLI 0.172.0-alpha.2 with a
-  loopback model verified the same thread and original context after interruption and resumption
-  with full access. Native Windows and macOS checks are pending.
+  English light window at 840 × 700 verified that dismissing the menu kept the current permissions.
+  Selecting **Full access** with an idle conversation or a pending approval required no second
+  click. Checks covered drag and arrow reordering and steering the middle of three queued messages.
+  The remaining messages ran in the chosen order and the draft stayed intact. Codex CLI
+  0.172.0-alpha.2 with a loopback model verified the same thread and original context after
+  interruption and resumption with full access. Native Windows and macOS checks are pending.
 
 - On an isolated Linux x64 desktop, a simulated Codex App Server handled four turns in one process.
   Checks covered events before the start response, a one-time command approval, a question, an

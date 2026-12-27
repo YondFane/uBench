@@ -336,7 +336,6 @@ export function ThreadComposer({
   const [open, set] = useState<Popup>();
   const [catalog, setCatalog] = useState<Catalog>();
 
-  const [confirmFull, setFull] = useState<string>();
   const [preview, show] = useState<number>();
   const ready = draftReady(t);
   const attachment = preview === undefined ? undefined : t.attachments[preview];
@@ -719,8 +718,7 @@ export function ThreadComposer({
                       data-full={mode === "full" || undefined}
                       onClick={() => {
                         close();
-                        if (mode === "full" && t.access !== "full") setFull(latest?.id ?? "");
-                        else store.setAccess(mode);
+                        store.setAccess(mode);
                       }}
                     >
                       <Icon name="shield" />
@@ -731,7 +729,7 @@ export function ThreadComposer({
                             ? tx("修改前请求你的批准")
                             : mode === "auto"
                               ? tx("工作区可写，额外权限由 Codex 审核")
-                              : tx("关闭 Codex 沙箱与审批提示")}
+                              : tx("仅本会话关闭 Codex 沙箱与审批提示")}
                         </small>
                       </span>
                       {t.access === mode && <Icon name="check" />}
@@ -739,7 +737,9 @@ export function ThreadComposer({
                   ))}
                   {running && (
                     <small>
-                      {tx("完全访问确认后立即切换。其他模式从下一轮生效，排队消息将放回草稿。")}
+                      {tx(
+                        "完全访问立即生效，可能中断当前命令，排队消息也将使用完全访问。其他模式从下一轮生效，排队消息将放回草稿。",
+                      )}
                     </small>
                   )}
                 </>
@@ -796,40 +796,6 @@ export function ThreadComposer({
             </>
           )}
         </div>
-      )}
-      {confirmFull === (latest?.id ?? "") && (
-        <Sheet
-          title={tx("启用完全访问？")}
-          close={() => setFull(undefined)}
-          footer={
-            <>
-              <Btn onClick={() => setFull(undefined)}>{tx("取消")}</Btn>
-              <Btn
-                tone="primary"
-                onClick={() => {
-                  store.setAccess("full");
-                  setFull(undefined);
-                }}
-              >
-                {tx("启用完全访问")}
-              </Btn>
-            </>
-          }
-        >
-          <p>
-            {tx(
-              "Codex 可在系统权限范围内读写工作区外的文件、访问网络和执行命令，无需逐项批准。仅对当前会话生效。",
-            )}
-          </p>
-          {running && (
-            <p>
-              {tx(
-                "将立即切换权限。正在执行的命令可能中断，Codex 会在原会话中续做，排队消息也将使用完全访问。",
-              )}
-            </p>
-          )}
-          <code>{path}</code>
-        </Sheet>
       )}
       {nextAgent && (
         <Sheet

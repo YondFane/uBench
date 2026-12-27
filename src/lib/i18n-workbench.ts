@@ -68,12 +68,11 @@ export const workbenchMessages = {
   完全访问: "Full access",
   "上下文已用 {n}%": "{n}% of context used",
   修改前请求你的批准: "Ask before making edits",
-  "关闭 Codex 沙箱与审批提示": "Disable sandboxing and approval prompts",
+  "仅本会话关闭 Codex 沙箱与审批提示":
+    "Disable sandboxing and approval prompts for this conversation only",
   "工作区可写，额外权限由 Codex 审核": "Allow workspace edits. Codex reviews extra permissions.",
-  "完全访问确认后立即切换。其他模式从下一轮生效，排队消息将放回草稿。":
-    "Full access takes effect on confirmation. Other modes apply next turn and return queued messages to the draft.",
-  "将立即切换权限。正在执行的命令可能中断，Codex 会在原会话中续做，排队消息也将使用完全访问。":
-    "Switch immediately. Running commands may be interrupted. Codex will continue in this conversation and queued messages will also use full access.",
+  "完全访问立即生效，可能中断当前命令，排队消息也将使用完全访问。其他模式从下一轮生效，排队消息将放回草稿。":
+    "Full access applies immediately, including to queued messages, and may interrupt running commands. Other modes apply next turn and return queued messages to the draft.",
   "正在切换为完全访问…": "Switching to full access…",
   "请等待当前请求处理完毕，再启用完全访问。":
     "Wait for the pending request to finish before enabling full access.",
@@ -85,10 +84,6 @@ export const workbenchMessages = {
   拖动排序: "Drag to reorder",
   引导: "Steer",
   "带附件的消息只能排队发送。": "Messages with attachments can only be queued.",
-  "启用完全访问？": "Enable full access?",
-  启用完全访问: "Enable full access",
-  "Codex 可在系统权限范围内读写工作区外的文件、访问网络和执行命令，无需逐项批准。仅对当前会话生效。":
-    "Codex can read and write files outside the workspace, access the network and run commands without asking, subject to system permissions. Applies to this conversation only.",
   调整终端高度: "Resize terminal",
   调整侧栏宽度: "Resize sidebar",
   结束终端进程: "End terminal process",

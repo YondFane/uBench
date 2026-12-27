@@ -2815,18 +2815,11 @@ async function threadQueue() {
   });
   await wait(() => order() === "first,include tests,last");
   check(!visible(".tw-guide:enabled").length, "Cannot steer during approval");
-  const full = async () => {
-    await click(".tw-access");
-    await click(
-      await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("完全访问"))),
-    );
-  };
-  await full();
-  await shot("01-confirm");
-  await press("取消");
-  check(visible(".tw-request").length === 1, "Cancellation interrupted the turn");
-  await full();
-  await press("启用完全访问");
+  await click(".tw-access");
+  await shot("01-access");
+  check(visible(".tw-request").length === 1, "Opening the menu interrupted the turn");
+  await click(".tw-compose-pop button[data-full]");
+  check(!visible(".wb-sheet[open]").length, "Full access opened an extra confirmation");
   await wait(".tw-access[data-full]");
   await wait(".tw-guide:enabled");
   check(order() === "first,include tests,last", "Lost queue during upgrade");
@@ -2955,12 +2948,15 @@ async function threadSpaces(options) {
   await wait(".tw-access", (b) => b.textContent.includes(tx("请我批准")));
   await click(".tw-access");
   await shot("01-access");
-  await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("完全访问"))));
-  await press("取消");
+  await click(".tw-access");
+  check(
+    (await wait(".tw-access")).textContent.includes(tx("请我批准")),
+    "Dismissal changed access",
+  );
   await access("替我批准");
   await wait(".tw-access", (b) => b.textContent.includes(tx("替我批准")));
   await access("完全访问");
-  await press("启用完全访问");
+  check(!visible(".wb-sheet[open]").length, "Full access opened an extra confirmation");
   await wait(".tw-access[data-full]");
   await access("请我批准");
   await side();
