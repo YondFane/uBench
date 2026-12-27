@@ -1507,29 +1507,11 @@ async function database(options) {
     ".database-results",
     (e) => !e.textContent.includes("user-local") && e.textContent.includes("•••"),
   );
-  await press("生成查询", ".database-query-actions");
-  const context = await wait(".wb-sheet textarea.wb-mono");
-  check(
-    context.value.includes("postgresql") && !context.value.includes("user-local"),
-    "Database context leaked row data",
-  );
-  await input(".wb-sheet .wb-agent-select select", "codex");
-  await press("确认发送");
-  const generated = await wait(".wb-sheet textarea[rows='12']", (e) =>
-    e.value.includes("SELECT 1"),
-  );
-  await input(generated, "DELETE FROM orders");
-  await press("插入新查询标签");
-  await wait(".wb-sheet [role='alert'],.wb-sheet .wb-error-text");
-  await input(generated, "SELECT 1 AS answer");
-  await press("插入新查询标签");
-  await wait(".database-sql-editor .cm-content", (e) => e.textContent.includes("answer"));
-  check(visible(".database-query-tab").length === 2, "Replaced the draft");
-  check(
-    !visible(".database-results").some((el) => el.textContent.includes("answer")),
-    "Auto-executed generated SQL",
-  );
-  await click(".database-run");
+  const toolbar = await wait(".database-query-actions");
+  check(!toolbar.querySelector(".wb-assist"), "Unexpected SQL assistant button");
+  await press("新建查询", ".database-view-tabs");
+  await wait(() => visible(".database-query-tab").length === 2);
+  await query("SELECT 1 AS answer");
   await wait(
     ".database-results",
     (e) => e.textContent.includes("answer") && e.textContent.includes("1"),

@@ -31,17 +31,8 @@ import {
   type DatabaseChange,
   type DatabaseFilter,
 } from "../lib/database";
-import { Assist, useOptionalDesk, useResource } from "./workbench/Bridge";
-import { Icon } from "./workbench/Icons";
-import {
-  sqlStatements,
-  sqlExecution,
-  sqlGenerationContext,
-  queryTableColumns,
-  formatDatabaseSql,
-  type QueryTable,
-  type SqlStatement,
-} from "../lib/database-sql";
+import { useResource } from "./workbench/Bridge";
+import { sqlExecution, formatDatabaseSql, type SqlStatement } from "../lib/database-sql";
 import {
   databaseChangeCell,
   databaseDraftRows,
@@ -1039,12 +1030,6 @@ function SqlDatabaseWorkspace({
       }}
     />
   );
-  const connectionDetail = {
-    engine: config.kind,
-    environment: config.environment ?? "development",
-    production: protection.production,
-    connected: !!handle,
-  };
   const schema = () => {
     const browsing = tab === "object";
     // Results stay visible during edits. Only attach metadata that belongs to this document.
@@ -1055,7 +1040,10 @@ function SqlDatabaseWorkspace({
       ? handle && (objectResults.data?.table?.columns ?? objectResults.data?.columns)
       : currentResult?.columns;
     return {
-      ...connectionDetail,
+      engine: config.kind,
+      environment: config.environment ?? "development",
+      production: protection.production,
+      connected: !!handle,
       ...(browsing && handle && object ? { table: object.name, schema: object.schema } : {}),
       ...(columns
         ? {
@@ -1070,95 +1058,13 @@ function SqlDatabaseWorkspace({
         : {}),
     };
   };
-  const attachment = (suffix = "") => ({
-    page: "database" as const,
-    title: databaseNames[config.kind],
-    text: JSON.stringify(schema(), null, 2) + suffix,
+  useResource("database", active && !!handle, {
+    attachment: () => ({
+      page: "database",
+      title: databaseNames[config.kind],
+      text: JSON.stringify(schema(), null, 2),
+    }),
   });
-  useResource("database", active && !!handle, { attachment: () => attachment() });
-  const desk = useOptionalDesk();
-  const generationId = useRef(0);
-  useEffect(() => {
-    generationId.current++;
-  }, [active, tab, activeQuery, handle, desk?.store, desk?.host.active]);
-
-  async function generationColumns(table: QueryTable) {
-    // The object tab may still show a different table, even after Generate SELECT.
-    // 即使刚使用“生成 SELECT”，对象标签也可能仍在展示另一张表。
-    const sameTable =
-      object &&
-      table.name === object.name &&
-      (table.catalog ? table.catalog === object.catalog : table.schema === object.schema);
-    if (sameTable && objectResults.data?.columns?.length)
-      return objectResults.data.columns.slice(0, 150).map(({ name, type }) => ({ name, type }));
-    const metadata =
-      (sameTable && objectResults.columns) ||
-      (await request({
-        op: "browse",
-        view: "columns",
-        catalog: table.catalog,
-        schema: table.schema,
-        table: table.name,
-      }));
-    return queryTableColumns(metadata, table);
-  }
-
-  async function generateQuery() {
-    if (!desk || !active || tab !== "query") return;
-    const id = generationId.current;
-    const context = sqlGenerationContext(
-      sql,
-      config.kind,
-      config.database,
-      controls.current?.state.selection.main,
-    );
-    const table = context?.table;
-    const resultDetail = context?.sql === executed ? schema() : undefined;
-    const isCurrent = () =>
-      mounted.current && current.current === handle && id === generationId.current;
-    let columns: ReturnType<typeof queryTableColumns> | undefined = resultDetail?.columns;
-    if (handle && table && (table.catalog || table.schema)) {
-      try {
-        const fields = await generationColumns(table);
-        if (fields.length) columns = fields;
-      } catch (reason) {
-        if (current.current !== handle) throw reason;
-        if (isCurrent()) setError(databaseError(reason));
-      }
-    }
-    if (!isCurrent()) return;
-    const name = table && [table.catalog || table.schema, table.name].filter(Boolean).join(".");
-    const engine = databaseNames[config.kind];
-    desk.ask({
-      title: tx("生成查询"),
-      instruction: tx("请根据以下结构和我的需求生成一条只读查询，仅输出 SQL，不执行。我的需求是"),
-      source: {
-        page: "database",
-        title: name ? `${engine} · ${name}` : engine,
-        text: JSON.stringify(
-          {
-            database: table?.catalog || config.database || undefined,
-            schema: table?.schema || undefined,
-            table: table?.name,
-            columns,
-            ...connectionDetail,
-            duration: resultDetail?.duration,
-            rowsShown: resultDetail?.rowsShown,
-          },
-          null,
-          2,
-        ),
-      },
-      plain: true,
-      action: tx("插入新查询标签"),
-      apply: (value) => {
-        const statements = sqlStatements(value, config.kind);
-        if (statements.length !== 1 || !statements[0].readonly)
-          throw Error(tx("只接受一条只读查询。请在预览中检查并修改。"));
-        addQuery(value);
-      },
-    });
-  }
 
   return (
     <section
@@ -1419,30 +1325,6 @@ function SqlDatabaseWorkspace({
                 <option value="selection">{tx("选中语句")}</option>
                 <option value="all">{tx("全部语句")}</option>
               </select>
-              {desk && (
-                <button
-                  type="button"
-                  className="wb-assist"
-                  title={tx("生成查询")}
-                  aria-label={tx("生成查询")}
-                  disabled={busy || queries.length >= 8}
-                  onClick={() => void run(generateQuery)}
-                >
-                  <Icon name="sparkle" size={14} />
-                  <span>{tx("生成查询")}</span>
-                </button>
-              )}
-              <Assist
-                title={tx("分析查询")}
-                disabled={busy || !sql.trim()}
-                request={() => ({
-                  title: tx("分析查询"),
-                  instruction: tx("分析慢查询风险、索引和执行计划检查步骤。只给建议，不执行 SQL。"),
-                  source: attachment(
-                    "\n" + sql.replace(/'(?:''|[^'])*'/g, "'?'").replace(/\b\d{3,}\b/g, "?"),
-                  ),
-                })}
-              />
               <button
                 className="db-command"
                 aria-label={tx("格式化 SQL")}

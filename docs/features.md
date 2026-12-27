@@ -7396,6 +7396,9 @@ Use **Filter loaded objects** to narrow the list of collections or indices witho
 target or sending a request. The footer shows the range of loaded documents. When you edit the
 query, a reminder identifies the previous results until you run the query again.
 
+For MongoDB and Elasticsearch, **Generate query** prepares a JSON query. Review it and choose
+**Replace query draft** to put it in the editor. Run the query manually.
+
 #### Document writes and connection protection
 
 Connections start read-only. Enable editing to create documents or replace/delete a selected query
@@ -7529,32 +7532,7 @@ statement in a batch.
   filters or reloading the first page resets the boundaries. Missing boundaries, unsupported keys,
   other engines, editable transactions and custom SQL use the bounded offset path.
 
-### Generate and analyze queries
-
-In the SQL editor, place the cursor in a `SELECT` statement or select one complete statement. You
-can also use **Generate SELECT** in a table's menu. Click **Generate query** without running the
-SQL.
-
-- Check the database, table and fields in the preview. For example,
-  `SELECT * FROM ai_resource.tb_resources` identifies `tb_resources` in `ai_resource`. The preview
-  uses the first table named directly in the outer `FROM` clause. It excludes the SQL text, row
-  values and column defaults.
-
-- When connected, uBench uses matching table metadata or reads up to 150 column names and types for
-  the preview. Specify the MySQL database if the connection has no default, or the schema for
-  PostgreSQL and Oracle. If metadata is unavailable, matching result columns can still appear.
-
-- For a common table expression, a derived table or a selection spanning several statements, add any
-  missing structure in the preview. Changing tabs during a lookup discards that preview.
-
-Describe the query, review the context and confirm sending. Check the returned statement before
-selecting **Insert in new query tab**. This action accepts a single SQL statement classified as
-read-only. Run it manually. For document databases, confirm the generated JSON to replace the query
-draft.
-
-**Analyze query** prepares the structure and SQL with some literals replaced. Check identifiers,
-comments and other sensitive content before sending. Generation and analysis leave database
-execution to you.
+### SQL query activity
 
 In **SQL → Active query**, view the current tab, statement category, batch progress and time elapsed
 for SQL issued by this workbench on this connection. Cancelling closes the connection. Check the
@@ -7686,14 +7664,9 @@ document search. Automated tests also cover collapsed object search, editing saf
 tables, paging within a batch and pending query edits. These interaction checks used fixtures and do
 not verify live services or native WebViews.
 
-#### Query generation checks
-
-An isolated Linux desktop connected to MySQL 8.4.13 showed the database, table and field types for
-an unexecuted query and for the second statement under the cursor. The preview excluded row values,
-column defaults and filter literals. No prompt was sent. Automated tests cover same-name tables in
-different databases, failed and delayed metadata requests, and PostgreSQL and Oracle identifier
-quoting. Native checks for this preview on Windows and macOS and live PostgreSQL and Oracle checks
-remain pending.
+Linux Chromium checks with simulated database replies verified the Chinese toolbar at full width and
+the English toolbar at a narrow width. In both layouts, **Format SQL** follows the scope selector
+before and after connecting. The checks also covered running a query and opening a new tab.
 
 #### Read-only table paging checks
 

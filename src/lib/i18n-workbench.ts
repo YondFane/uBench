@@ -469,14 +469,6 @@ export const workbenchMessages = {
   用时: "Elapsed",
   关联日志: "Related logs",
   生成查询: "Generate query",
-  "请根据以下结构和我的需求生成一条只读查询，仅输出 SQL，不执行。我的需求是":
-    "Write a single read-only query for this schema and requirement. Output SQL only and do not execute it. My requirement is",
-  插入新查询标签: "Insert in new query tab",
-  "只接受一条只读查询。请在预览中检查并修改。":
-    "Only one read-only query is accepted. Check and edit the preview.",
-  分析查询: "Analyze query",
-  "分析慢查询风险、索引和执行计划检查步骤。只给建议，不执行 SQL。":
-    "Analyze slow query risks, indexes and plan checks. Give advice without running SQL.",
   "请生成只读查询对象，使用示例结构，仅输出 JSON。我的需求是":
     "Generate a read-only query object using the example structure. Output JSON only. My requirement is",
   替换查询草稿: "Replace query draft",
