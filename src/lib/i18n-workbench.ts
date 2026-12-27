@@ -278,8 +278,10 @@ export const workbenchMessages = {
   "请检查模型名称。": "Check the model name.",
   "该目录已有会话正在写入，请稍后重试或选择其他工作目录。":
     "Another conversation is writing to this directory. Retry later or choose another directory.",
-  "工作目录的分支已改变，请在当前分支新建会话。":
-    "The branch changed. Start a new conversation on the current branch.",
+  "工作目录的分支已改变，请确认当前分支后继续。":
+    "The branch changed. Confirm the current branch to continue.",
+  "分支已切换：{from} → {to}": "Branch changed from {from} to {to}",
+  在当前分支继续会话: "Continue on current branch",
   "此 Agent 不支持只读模式。": "This agent does not support read-only mode.",
   进程已启动: "Process started",
   会话已建立: "Session opened",

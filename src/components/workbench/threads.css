@@ -352,6 +352,20 @@
   color: var(--wb-muted);
   font-size: 13px;
 }
+.tw .tw-branch-change {
+  flex-wrap: wrap;
+  padding: 4px 6px;
+}
+.tw .tw-branch-change span {
+  overflow-wrap: anywhere;
+  max-height: 4.65em;
+  overflow: auto;
+}
+.tw .tw-branch-change button {
+  color: var(--tw-accent);
+  background: var(--tw-hover);
+  padding: 5px 9px;
+}
 .tw .tw-miniback,
 .tw-mini,
 .tw .tw-mask {

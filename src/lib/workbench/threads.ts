@@ -7,7 +7,7 @@ import {
   type ThreadAttachment,
   type Picture,
 } from "./thread-images.ts";
-import { cleanStep, validSteps, type Step } from "./timeline.ts";
+import { cleanStep, switchedToBranch, validSteps, type Step } from "./timeline.ts";
 import { localizeMessage, tx } from "../i18n.ts";
 import { AgentFailure, validSettings } from "./agent-diagnostics.ts";
 import { redact, safeAttachment, sensitivePath } from "./context.ts";
@@ -497,6 +497,7 @@ function returnQueue(t: Thread) {
   };
 }
 const interrupt = () => tx("上次请求中断，请检查工作目录后再试。");
+const branchWarning = () => tx("工作目录的分支已改变，请确认当前分支后继续。");
 export class ThreadStore {
   readonly root: string;
   private io: ThreadIO;
@@ -725,6 +726,15 @@ export class ThreadStore {
     const current = locations.find((l) => l.directory === t.directory);
     if (current?.branch && current.branch !== t.branch)
       this.replace(t.id, { branch: current.branch });
+  }
+  continueOnBranch(id: string, branch: string) {
+    const t = this.active;
+    if (!t || t.id !== id || busy(t) || t.turns.at(-1)?.checking || this.state.saveError) return;
+    const current = this.locations.find((l) => l.directory === t.directory);
+    if (!branch || current?.branch !== branch) return this.error(branchWarning());
+    this.preparing = undefined;
+    if (this.state.error === branchWarning()) this.set({ error: "" });
+    this.replace(id, { branch });
   }
   show(visible: boolean) {
     if (!visible) this.preparing = undefined;
@@ -1034,6 +1044,7 @@ export class ThreadStore {
       if (!current || current.id !== t.id) return;
       if (
         current.draft !== t.draft ||
+        current.branch !== t.branch ||
         current.attachments !== t.attachments ||
         current.settings !== t.settings ||
         current.access !== t.access ||
@@ -1233,8 +1244,7 @@ export class ThreadStore {
     };
     const checkTarget = (target: Location | undefined, branch: string) => {
       if (!target) return tx("工作目录已失效，请选择其他目录新建会话。");
-      if (branch && target.branch && target.branch !== branch)
-        return tx("工作目录的分支已改变，请在当前分支新建会话。");
+      if (branch && target.branch && target.branch !== branch) return branchWarning();
       if (!this.agents.includes(agent)) return tx("请在 Agent 管理中启用此 Agent。");
     };
     const issue = checkTarget(location, thread.branch);
@@ -1499,7 +1509,7 @@ export class ThreadStore {
     };
     const lockDenied =
       !out && error === tx("该目录已有会话正在写入，请稍后重试或选择其他工作目录。");
-    const branchChanged = !out && error === tx("工作目录的分支已改变，请在当前分支新建会话。");
+    const branchChanged = !out && error === branchWarning();
     const notStarted = !startedAt || branchChanged;
     const resume =
       status === "unconfirmed"
@@ -1527,14 +1537,29 @@ export class ThreadStore {
       resume === run &&
       !unknown &&
       !this.state.saveError;
-    const proceed = (status === "complete" && !stopping && !this.state.saveError) || resumeFull;
+    const head = out?.branch || next.branch;
+    const moved = !!next.branch && head !== next.branch;
+    const follow =
+      moved &&
+      !readOnly &&
+      status === "complete" &&
+      !stopping &&
+      switchedToBranch(finish.steps ?? [], head);
+    if (moved)
+      this.locations = this.locations.map((l) =>
+        l.directory === directory ? { ...l, branch: head } : l,
+      );
+    // Even a confirmed checkout does not authorize replaying the old branch's queue.
+    // 即使确认本轮切换了分支，也不自动在新分支发送旧队列。
+    const proceed =
+      !moved && ((status === "complete" && !stopping && !this.state.saveError) || resumeFull);
     if (switching && !proceed && !error)
       finish.error = tx("未能确认本轮已安全中断，未自动续做。请核对执行记录。");
     const unsent =
       notStarted && !stopping && queued !== "retry" && !continuation ? [item, ...t.queue] : t.queue;
     this.replace(id, {
       at: Date.now(),
-      branch: out?.branch ?? t.branch,
+      branch: moved && !follow ? next.branch : head,
       resume,
       ...(switching && proceed ? { access: "full", readOnly: false } : {}),
       unread: !this.visible || this.state.active !== id,

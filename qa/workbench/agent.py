@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -96,6 +97,12 @@ def controls_server():
                     assert ("Explain the spike" in turn) == (count == 2)
                     for event in ("item/started", "item/completed"):
                         notification(event, item={"type": "userMessage", "id": "request", "content": params["input"]})
+                    if count == 1:
+                        assert Path.cwd().resolve() == (base / "order-service").resolve()
+                        command = ["git", "switch", "-c", "qa-picture"]
+                        subprocess.run(command, check=True, capture_output=True)
+                        notification("item/completed", item={"type": "commandExecution", "id": "switch",
+                                     "status": "completed", "command": " ".join(command), "exitCode": 0})
                     message("IMAGE_ONLY" if count == 1 else "WITH_TEXT")
                 else:
                     assert len(params["input"]) == 1 and turn == "continue"

@@ -2749,8 +2749,24 @@ async function threadImages(options) {
   await wait(".tw-send:not(:disabled)");
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(".wb-chat-answer", (e) => e.textContent.includes("IMAGE_ONLY"), 20000);
+  await wait(".tw-where", (e) => e.textContent.includes("qa-picture"));
+  await wait(() => !visible(".tw-stop,.tw-branch-change").length);
   await input(editor, "Explain the spike in this chart");
   await paste();
+  await invoke("git_switch_branch", {
+    directory: options.projects[0],
+    expected: "qa-picture",
+    branch: "release",
+  });
+  await wait(".tw-branch-change button");
+  check(visible(".tw-send:disabled").length, "Sending allowed before branch confirmation");
+  await shot("02-branch");
+  await click(".tw-branch-change button");
+  await wait(".tw-send:not(:disabled)");
+  check(
+    field.value === "Explain the spike in this chart" && visible(".tw-thumb").length === 1,
+    "Lost the screenshot or the question on branch confirmation",
+  );
   await shot("02-draft");
   await click(".tw-send:not(:disabled)");
   await wait(".wb-chat-answer", (e) => e.textContent.includes("WITH_TEXT"), 20000);

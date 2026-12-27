@@ -737,7 +737,7 @@ fn thread_run(
     let dir = cwd.to_str().ok_or("无效的工作区路径。")?;
     let branch = crate::git::current_branch(dir)?;
     if job.branch.is_some() && job.branch != branch {
-        return Err("工作目录的分支已改变，请在当前分支新建会话。".into());
+        return Err("工作目录的分支已改变，请确认当前分支后继续。".into());
     }
     if job.read_only && !matches!(job.agent.as_str(), "codex" | "claude") {
         return Err("此 Agent 不支持只读模式。".into());
@@ -863,6 +863,13 @@ fn thread_run(
         empty.partial = track;
         empty
     });
+    // Report the checkout after the turn while the directory writer lock is still held.
+    // 在释放目录写锁前读取本轮结束时实际检出的分支。
+    let branch = if track && result.success {
+        crate::git::current_branch(dir).ok().flatten().or(branch)
+    } else {
+        branch
+    };
     Ok(ThreadResult {
         result,
         branch,

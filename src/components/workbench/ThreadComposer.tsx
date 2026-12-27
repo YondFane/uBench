@@ -413,19 +413,34 @@ export function ThreadComposer({
   useEffect(() => {
     if (fresh) input.current?.focus({ preventScroll: true });
   }, [fresh, input]);
+  const path = t.directory;
+  const location = locations.find((l) => l.directory === path);
+  const branch = location?.branch || t.branch;
+  const changed = !running && !!t.branch && !!branch && t.branch !== branch;
   function send() {
-    if (ready && !blocked && enabled && !stopped && !latest?.checking) {
+    if (ready && !blocked && !changed && enabled && !stopped && !latest?.checking) {
       set(undefined);
       void store.send();
       input.current?.focus();
     }
   }
-  const path = t.directory;
-  const location = locations.find((l) => l.directory === path);
-  const branch = t.branch || location?.branch;
   return (
     <div className="tw-wrap tw-compose" data-new={fresh || undefined}>
       {fresh && <h1 className="tw-welcome">{tx("我们要构建什么？")}</h1>}
+      {changed && (
+        <div className="tw-hint tw-branch-change" role="status">
+          <span>{tx("分支已切换：{from} → {to}", { from: t.branch, to: branch })}</span>
+          <button
+            disabled={blocked || latest?.checking}
+            onClick={() => {
+              store.continueOnBranch(t.id, branch);
+              input.current?.focus();
+            }}
+          >
+            {tx("在当前分支继续会话")}
+          </button>
+        </div>
+      )}
       {!enabled && (
         <button className="tw-hint" onClick={() => go("agents")}>
           {tx("启用 Agent")} <Icon name="next" />
@@ -636,7 +651,7 @@ export function ThreadComposer({
             <button
               className="tw-send"
               title={tx("发送")}
-              disabled={!enabled || !ready || blocked || latest?.checking}
+              disabled={!enabled || !ready || blocked || changed || latest?.checking}
               onClick={send}
             >
               <Icon name="up" size={20} />
@@ -657,7 +672,7 @@ export function ThreadComposer({
         {branch && (
           <>
             <Icon name="branches" size={13} />
-            <span>{branch}</span>
+            <span title={branch}>{branch}</span>
           </>
         )}
         <Icon name="down" size={12} />

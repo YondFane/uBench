@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # uBench feature guide
@@ -80,9 +80,7 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
    Work continues in the background and your draft stays with the conversation.
 2. Choose **New session** or press Ctrl+N or Command+N. Check the directory and branch below the
    input. Choose another Worktree before sending the first message. Conversations stay in their
-   original directory. If you switch branches, start a new conversation on the checked-out branch.
-   If the branch changes while a message waits for the directory, the message and attachments return
-   to the draft.
+   original directory.
 3. Choose a trusted CLI, model and access level. Type `@` or click **+** to attach a text file,
    selection or terminal output. For a Codex model that accepts images, copy a screenshot or image
    and paste it into the message with Ctrl+V or Command+V. Click a thumbnail to preview it or **×**
@@ -100,6 +98,15 @@ inside inputs, terminals and editors. Custom development shortcuts take preceden
 6. Copy a reply or start another conversation from it in the same directory. Right-click a
    conversation to rename it, move it to **Done** or restore it. Sending again restores it too. Stop
    active work before deleting its history. Deletion keeps files, branches and CLI-owned data.
+
+You can keep the conversation when the branch changes. The conversation follows a successful
+`git switch` or `git checkout` in a completed turn when its explicit target matches the branch
+checked out at the end of the turn.
+
+If you switched branches in a terminal or another tool, or the source of the switch is unclear,
+check both branch names above the input and select **Continue on current branch**. The conversation,
+draft and pasted images stay in place. Send the message when ready. If the branch changes while a
+message waits for the directory, the message and attachments return to the draft.
 
 #### Inspect changes, files and terminals
 
@@ -349,6 +356,10 @@ window, export the draft before reloading.
   English windows verified image preview and removal. A simulated Codex App Server received
   image-only and mixed messages, then a text message with no image attached. The saved index and
   turn files contained no image data.
+- An isolated Linux x64 desktop used a temporary Git repository and a simulated Codex App Server to
+  verify automatic branch updates, confirmation of external switches and sending text with an image
+  in the same conversation in Chinese and English. Automated tests check that queued messages return
+  to the draft on a branch change. Native macOS and Windows checks are pending.
 - The desktop app used Codex CLI 0.172.0-alpha.2 to send a pasted PNG with Enter. A local test
   endpoint confirmed the image dimensions and verified that a later text-only message had no new
   image. A separate CLI request delivered eight PNG images totaling 8,361,680 bytes. Automated tests

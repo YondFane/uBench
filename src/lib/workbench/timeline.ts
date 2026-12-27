@@ -138,6 +138,26 @@ function commandBody(title: string) {
   };
 }
 
+// A changed HEAD alone does not establish who switched branches. Match a literal destination.
+// 仅凭 HEAD 变化无法判断谁切换了分支，需匹配命令明确指定的目标。
+export function switchedToBranch(steps: Step[], branch: string) {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step.kind !== "command") continue;
+    const { body } = commandBody(step.title);
+    if (!/^git(?:\.exe)?\s+(?:switch|checkout)\s/.test(body)) continue;
+    if (step.state !== "done" || step.exitCode !== 0 || step.commandIssue || step.truncated)
+      return false;
+    const command = body.replace(/\s*&&\s*git(?:\.exe)?\s+status(?:\s+[-\w]+)*$/, "");
+    const match =
+      /^git(?:\.exe)?\s+(?:switch(?:\s+(?:-[cC]|--create|--force-create))?|checkout(?:\s+-[bB])?)\s+(["']?)([^\s"';&|<>`$]+)\1$/.exec(
+        command,
+      );
+    return match?.[2] === branch;
+  }
+  return false;
+}
+
 // Only interpret a single, complete command. A pipeline or script has one shared exit code.
 // 只解读单条完整命令。管道或复合脚本的退出码不能归给其中某一条命令。
 export function stepOutcome(s: Step) {

@@ -1563,6 +1563,114 @@ const clipboardImage = (name = "capture.png", type = "image/png") =>
 const inlineImage =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
+function checkoutReply(title, exitCode = 0) {
+  return {
+    ...answer("ok"),
+    branch: "develop",
+    steps: [
+      {
+        id: 0,
+        kind: "command",
+        state: exitCode ? "failed" : "done",
+        title,
+        exitCode,
+        input: "",
+        output: "",
+        startedMs: 0,
+        durationMs: 20,
+        truncated: false,
+      },
+    ],
+  };
+}
+
+test("a verified agent checkout follows HEAD and returns queued image and text for manual sending", async () => {
+  for (const command of [
+    '/bin/zsh -lc "git switch develop && git status --short --branch"',
+    'powershell.exe -Command "git checkout -b develop"',
+  ]) {
+    const client = io(),
+      store = await open(client);
+    const id = store.active.id;
+    const { run } = await ask(store, "switch to develop");
+    await store.pasteImages([clipboardImage()], async () => inlineImage);
+    await ask(store, "explain the screenshot");
+    client.calls[0].resolve(checkoutReply(command));
+    await run;
+    assert.equal(store.active.branch, "develop");
+    assert.equal(store.active.id, id);
+    assert.equal(store.active.queue.length, 0);
+    assert.equal(store.active.draft, "explain the screenshot");
+    assert.equal(client.calls.length, 1);
+    const sent = store.send();
+    await store.flush();
+    const second = client.calls[1];
+    assert.equal(second.job.branch, "develop");
+    assert.equal(second.job.resume, client.calls[0].job.id);
+    assert.deepEqual(second.job.images, [inlineImage]);
+    assert.match(second.job.prompt, /explain the screenshot/);
+    second.resolve({ ...answer("done"), branch: "develop" });
+    await sent;
+  }
+});
+
+test("an external checkout needs an explicit decision and preserves the same conversation and draft", async () => {
+  const client = io(),
+    store = await open(client);
+  const id = store.active.id;
+  const { run } = await ask(store, "check project");
+  store.continueOnBranch(id, "develop");
+  client.calls[0].resolve(answer("ok"));
+  await run;
+  store.edit({ draft: "read this image" });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  store.configure([{ ...loc, branch: "develop" }], agents);
+  await store.send();
+  assert.equal(client.calls.length, 1);
+  store.continueOnBranch(id, "stale");
+  assert.equal(store.active.branch, "release");
+  store.continueOnBranch(id, "develop");
+  assert.equal(store.get().error, "");
+  assert.equal(store.active.id, id);
+  assert.equal(store.active.draft, "read this image");
+  assert.equal(store.active.turns.length, 1);
+  assert.equal(client.calls.length, 1);
+  const sent = store.send();
+  await store.flush();
+  assert.equal(client.calls[1].job.branch, "develop");
+  assert.equal(client.calls[1].job.resume, client.calls[0].job.id);
+  assert.deepEqual(client.calls[1].job.images, [inlineImage]);
+  client.calls[1].resolve({ ...answer("ok"), branch: "develop" });
+  await sent;
+});
+
+test("external or ambiguous changes never rebind a conversation or drain its queue", async () => {
+  for (const reply of [
+    checkoutReply("git status"),
+    checkoutReply("git switch other"),
+    checkoutReply("echo git switch develop"),
+    checkoutReply("git checkout develop", 1),
+    checkoutReply("git switch develop; git status"),
+    {
+      ...checkoutReply("git switch develop"),
+      steps: [
+        ...checkoutReply("git switch develop").steps,
+        { ...checkoutReply("git switch other").steps[0], id: 1 },
+      ],
+    },
+  ]) {
+    const client = io(),
+      store = await open(client);
+    const { run } = await ask(store, "check");
+    await ask(store, "later");
+    client.calls[0].resolve(reply);
+    await run;
+    assert.equal(store.active.branch, "release");
+    assert.equal(client.calls.length, 1);
+    assert.equal(store.active.draft, "later");
+  }
+});
+
 test("clipboard images use native inputs without leaking into history, follow-ups or other conversations", async () => {
   const client = io(),
     store = await open(client);

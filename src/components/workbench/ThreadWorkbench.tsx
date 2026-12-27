@@ -153,24 +153,38 @@ function ProjectThreads({
       : configured;
   useEffect(() => {
     if (!directory || !isTauri()) return;
-    let sequence = 0;
+    let disposed = false;
+    let reading = false;
     // The shell and other Git clients can change HEAD without going through the branch picker.
     // 终端和其他 Git 客户端能直接切换分支，不会触发分支选择器。
     const read = () => {
-      const request = ++sequence;
+      if (reading || document.hidden) return;
+      reading = true;
       void invoke<string | null>("git_branch", { directory })
         .then((branch) => {
-          if (request === sequence) setHead({ directory, branch: branch ?? "" });
+          if (!disposed)
+            setHead((prev) =>
+              prev?.directory === directory && prev.branch === (branch ?? "")
+                ? prev
+                : { directory, branch: branch ?? "" },
+            );
         })
         .catch((err) => {
-          if (request === sequence) store.error(err);
+          if (!disposed) store.error(err);
+        })
+        .finally(() => {
+          reading = false;
         });
     };
     read();
+    const timer = window.setInterval(read, 4000);
     window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
     return () => {
-      sequence++;
+      disposed = true;
+      clearInterval(timer);
       window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
     };
   }, [store, directory, state.active, host.gitRevision, host.branch, shell.opened, revision]);
   const selectionKey = JSON.stringify([host.workspaceId, host.projectId]);
