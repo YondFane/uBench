@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createWorkspaceGroup,
   canRemoveWorkspace,
+  workspaceRemovalBlock,
   removeWorkspace,
   readWorkspace,
   removeSession,
@@ -66,6 +67,93 @@ const fixture = () => ({
   ],
   selectedProject: "p1",
   selectedSession: "s2",
+});
+
+function linkedWorkspace() {
+  const state = readWorkspace(JSON.stringify(fixture()));
+  for (const p of state.projects) p.sessions = [];
+  state.selectedSession = null;
+  state.projects[0].pinned = true;
+  state.projects[0].worktrees = [{ id: "wt", name: "Fix", path: "/tmp/fix", branch: "fix" }];
+  state.groups.push(
+    createWorkspaceGroup("empty", "Empty"),
+    { ...createWorkspaceGroup("target", "Target"), selectedProject: "existing" },
+    { ...createWorkspaceGroup("disk", "Files"), directoryRoot: "/tmp/files" },
+  );
+  state.projects.push({
+    id: "existing",
+    name: "Other",
+    directory: "/tmp/other",
+    workspaceId: "target",
+    sessions: [],
+  });
+  return state;
+}
+
+test("removing a logical workspace moves all links to the chosen group and restores its selection", () => {
+  const state = linkedWorkspace();
+  const original = JSON.stringify(state);
+  assert.equal(canRemoveWorkspace(state, "local"), true);
+  for (const target of ["local", "missing", "disk"])
+    assert.equal(removeWorkspace(state, "local", { kind: "move", target }), state);
+  assert.equal(removeWorkspace(state, "disk", { kind: "move", target: "target" }), state);
+  const moved = removeWorkspace(state, "local", { kind: "move", target: "target" });
+  assert.equal(JSON.stringify(state), original);
+  assert.equal(moved.selectedWorkspace, "target");
+  assert.equal(moved.selectedProject, "existing");
+  assert.deepEqual(
+    moved.projects,
+    state.projects.map((p) => ({ ...p, workspaceId: "target" })),
+  );
+  const restored = readWorkspace(JSON.stringify(moved));
+  assert.equal(
+    restored.groups.some((g) => g.id === "local"),
+    false,
+  );
+  assert.deepEqual(
+    restored.projects.map((p) => p.workspaceId),
+    ["target", "target", "target"],
+  );
+  assert.equal(restored.projects[0].worktrees[0].id, "wt");
+});
+
+test("unlinking only removes the selected group's links and leaves the active group intact", () => {
+  const state = switchWorkspace(linkedWorkspace(), "target");
+  const removed = removeWorkspace(state, "local", { kind: "unlink" });
+  assert.deepEqual(removed.projects, [state.projects[2]]);
+  assert.equal(removed.selectedWorkspace, "target");
+  assert.equal(removed.selectedProject, "existing");
+  assert.deepEqual(
+    removed.groups.map((g) => g.id),
+    ["empty", "target", "disk"],
+  );
+});
+
+test("neither deletion choice bypasses workspace or project session and connection checks", () => {
+  const state = linkedWorkspace();
+  const project = state.projects[0];
+  project.sessions.push({ id: "session", worktreeId: "wt" });
+  assert.ok(workspaceRemovalBlock(state, "local").includes(project.name));
+  const blocked = () => {
+    assert.equal(removeWorkspace(state, "local", { kind: "unlink" }), state);
+    assert.equal(removeWorkspace(state, "local", { kind: "move", target: "target" }), state);
+  };
+  blocked();
+  project.sessions = [];
+  for (const key of [
+    "terminals",
+    "chats",
+    "sshConnections",
+    "databaseConnections",
+    "redisConnections",
+  ]) {
+    state.groups[0][key] = [{ id: "used" }];
+    blocked();
+    state.groups[0][key] = [];
+  }
+  assert.equal(workspaceRemovalBlock(state, "local"), undefined);
+  state.groups = state.groups.slice(0, 1);
+  blocked();
 });
 
 test("workspace cycling includes empty groups, wraps and restores project/Worktree selections", () => {

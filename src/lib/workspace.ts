@@ -787,33 +787,63 @@ export function ordered<T extends { pinned?: boolean }>(items: T[]): T[] {
   return [...items.filter((item) => item.pinned), ...items.filter((item) => !item.pinned)];
 }
 
-export function canRemoveWorkspace(workspace: Workspace, id: string): boolean {
+export function workspaceRemovalBlock(workspace: Workspace, id: string): string | undefined {
   const group = workspace.groups?.find((item) => item.id === id);
-  return (
-    !!group &&
-    (workspace.groups?.length ?? 0) > 1 &&
-    !workspace.projects.some(
-      (project) =>
-        project.workspaceId === id && (!group.directoryRoot || project.sessions.length > 0),
-    ) &&
-    !group.terminals?.length &&
-    !group.chats?.length &&
-    !group.sshConnections?.length &&
-    !group.databaseConnections?.length &&
-    !group.redisConnections?.length
-  );
+  if (!group) return tx("找不到目标工作区。");
+  if ((workspace.groups?.length ?? 0) <= 1) return tx("至少保留一个工作区。");
+  const active = workspace.projects.find((p) => p.workspaceId === id && p.sessions.length);
+  if (active) return tx("请先关闭项目“{name}”中的会话。", { name: active.name });
+  if (group.terminals?.length) return tx("请先关闭工作区中的终端会话。");
+  if (group.chats?.length) return tx("请先关闭工作区中的聊天会话。");
+  if (group.sshConnections?.length) return tx("请先移除工作区中的 SSH 连接。");
+  if (group.databaseConnections?.length) return tx("请先移除工作区中的数据库连接。");
+  if (group.redisConnections?.length) return tx("请先移除工作区中的 Redis 连接。");
 }
 
-export function removeWorkspace(workspace: Workspace, id: string): Workspace {
+export function canRemoveWorkspace(workspace: Workspace, id: string): boolean {
+  return !workspaceRemovalBlock(workspace, id);
+}
+
+export type WorkspaceProjectAction = { kind: "move"; target: string } | { kind: "unlink" };
+
+export function removeWorkspace(
+  workspace: Workspace,
+  id: string,
+  action?: WorkspaceProjectAction,
+): Workspace {
   if (!canRemoveWorkspace(workspace, id)) return workspace;
+  const logical = !workspace.groups?.find((group) => group.id === id)?.directoryRoot;
   const remaining = (workspace.groups ?? []).filter((group) => group.id !== id);
   if (!remaining.length) return workspace;
+  const target = action?.kind === "move" ? action.target : undefined;
+  if (action && !logical) return workspace;
+  if (
+    target !== undefined &&
+    !remaining.some((group) => group.id === target && !group.directoryRoot)
+  )
+    return workspace;
+  // Never drop manually added projects without an explicit choice.
+  // 手动添加的项目必须明确选择处理方式，避免意外移除。
+  if (
+    logical &&
+    action?.kind !== "unlink" &&
+    target === undefined &&
+    workspace.projects.some((p) => p.workspaceId === id)
+  )
+    return workspace;
   const next =
-    workspace.selectedWorkspace === id ? switchWorkspace(workspace, remaining[0].id) : workspace;
+    workspace.selectedWorkspace === id
+      ? switchWorkspace(workspace, target ?? remaining[0].id)
+      : workspace;
   return normalizeSelection({
     ...next,
     groups: next.groups?.filter((group) => group.id !== id),
-    projects: next.projects.filter((project) => project.workspaceId !== id),
+    projects:
+      target === undefined
+        ? next.projects.filter((project) => project.workspaceId !== id)
+        : next.projects.map((project) =>
+            project.workspaceId === id ? { ...project, workspaceId: target } : project,
+          ),
   });
 }
 

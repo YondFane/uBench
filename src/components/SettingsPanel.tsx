@@ -13,7 +13,8 @@ import { interfacePalette, interfaceThemes } from "../lib/interface-themes";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AgentSettings } from "./AgentPanel";
-import { canRemoveWorkspace, createWorkspaceGroup, removeWorkspace } from "../lib/workspace";
+import { createWorkspaceGroup, workspaceRemovalBlock } from "../lib/workspace";
+import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 import type { Workspace } from "../lib/workspace";
 import { useSettings } from "../lib/SettingsContext";
 import { availableAgents, interfaceFonts, terminalFonts } from "../lib/settings";
@@ -179,7 +180,7 @@ export function SettingsPanel({
   updateWorkspace,
   updates,
   initialTab,
-  allowDirectoryRemoval,
+  workspaceActivityBlock,
   addDirectoryWorkspace,
 }: {
   runtime: RuntimeInfo;
@@ -187,9 +188,9 @@ export function SettingsPanel({
   close: () => void;
   reloadAgents: () => Promise<void>;
   workspace: Workspace | null;
-  updateWorkspace: (change: (previous: Workspace) => Workspace) => void;
+  updateWorkspace: (change: (previous: Workspace) => Workspace) => boolean | void;
   initialTab?: "workspace";
-  allowDirectoryRemoval?: (state: Workspace, id: string) => boolean;
+  workspaceActivityBlock?: (state: Workspace, id: string) => string | undefined;
   addDirectoryWorkspace?: () => void;
 }) {
   useUiLanguage();
@@ -203,10 +204,8 @@ export function SettingsPanel({
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(
     () => tabs.find(([, , id]) => id === initialTab)?.[0] ?? tabs[0][0],
   );
-  const canRemove = (state: Workspace, id: string) =>
-    canRemoveWorkspace(state, id) &&
-    (!state.groups?.find((group) => group.id === id)?.directoryRoot ||
-      (allowDirectoryRemoval?.(state, id) ?? true));
+  const removalBlock = (state: Workspace, id: string) =>
+    workspaceRemovalBlock(state, id) ?? workspaceActivityBlock?.(state, id);
   const showingDownloadProgress = ["downloading", "ready"].includes(updates.phase);
   const downloadProgressMax =
     updates.progress.total ??
@@ -853,38 +852,48 @@ export function SettingsPanel({
           {tab === "工作区" && (
             <>
               <section className="workspace-manager" aria-label={tx("管理工作区")}>
-                {workspace?.groups?.map((group) => (
-                  <div className="workspace-manager-row" key={group.id}>
-                    <span className="workspace-manager-name">
-                      <span>
-                        {group.name}
-                        {group.id === workspace.selectedWorkspace ? tx("（当前）") : ""}
+                {workspace?.groups?.map((group) => {
+                  const reason = removalBlock(workspace, group.id);
+                  return (
+                    <div className="workspace-manager-row" key={group.id}>
+                      <span className="workspace-manager-name">
+                        <span>
+                          {group.name}
+                          {group.id === workspace.selectedWorkspace ? tx("（当前）") : ""}
+                        </span>
+                        {group.directoryRoot && (
+                          <small title={displayLocalPath(group.directoryRoot)}>
+                            {displayLocalPath(group.directoryRoot)}
+                          </small>
+                        )}
+                        {reason && (
+                          <small className="workspace-block" title={reason}>
+                            {reason}
+                          </small>
+                        )}
                       </span>
-                      {group.directoryRoot && (
-                        <small title={displayLocalPath(group.directoryRoot)}>
-                          {displayLocalPath(group.directoryRoot)}
-                        </small>
-                      )}
-                    </span>
-                    <button
-                      onClick={() => {
-                        setWorkspaceEdit({ id: group.id, name: group.name });
-                        setWorkspaceDelete(null);
-                      }}
-                    >
-                      {tx("编辑")}
-                    </button>
-                    <button
-                      disabled={!canRemove(workspace, group.id)}
-                      onClick={() => {
-                        setWorkspaceDelete(group.id);
-                        setWorkspaceEdit(null);
-                      }}
-                    >
-                      {tx("删除")}
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        onClick={() => {
+                          setWorkspaceEdit({ id: group.id, name: group.name });
+                          setWorkspaceDelete(null);
+                        }}
+                      >
+                        {tx("编辑")}
+                      </button>
+                      <button
+                        disabled={!!reason}
+                        title={reason}
+                        aria-description={reason}
+                        onClick={() => {
+                          setWorkspaceDelete(group.id);
+                          setWorkspaceEdit(null);
+                        }}
+                      >
+                        {tx("删除")}
+                      </button>
+                    </div>
+                  );
+                })}
                 <button
                   disabled={!workspace}
                   onClick={() => {
@@ -900,9 +909,7 @@ export function SettingsPanel({
                   </button>
                 )}
                 <p className="muted">
-                  {tx(
-                    "至少保留一个工作区。移除前请关闭相关会话、任务和打开的文件，并移除连接。逻辑工作区需先移出项目。",
-                  )}
+                  {tx("删除逻辑工作区时，可迁移项目或仅移除关联。磁盘文件会保留。")}
                 </p>
                 {workspaceEdit && (
                   <form
@@ -942,31 +949,6 @@ export function SettingsPanel({
                       {tx("取消")}
                     </button>
                   </form>
-                )}
-                {workspaceDelete && (
-                  <div role="group" aria-label={tx("确认删除工作区")}>
-                    <p>
-                      {tx("删除工作区“{p0}”？不会删除磁盘文件。", {
-                        p0:
-                          workspace?.groups?.find((group) => group.id === workspaceDelete)?.name ??
-                          "",
-                      })}
-                    </p>
-                    <button
-                      disabled={!workspace || !canRemove(workspace, workspaceDelete)}
-                      onClick={() => {
-                        updateWorkspace((previous) =>
-                          canRemove(previous, workspaceDelete)
-                            ? removeWorkspace(previous, workspaceDelete)
-                            : previous,
-                        );
-                        setWorkspaceDelete(null);
-                      }}
-                    >
-                      {tx("确认删除")}
-                    </button>
-                    <button onClick={() => setWorkspaceDelete(null)}>{tx("取消")}</button>
-                  </div>
                 )}
               </section>
               <label>
@@ -1207,6 +1189,16 @@ export function SettingsPanel({
           )}
         </section>
       </div>
+      {workspaceDelete && workspace && (
+        <WorkspaceRemovalDialog
+          id={workspaceDelete}
+          key={workspaceDelete}
+          workspace={workspace}
+          block={removalBlock}
+          update={updateWorkspace}
+          close={() => setWorkspaceDelete(null)}
+        />
+      )}
       <button
         type="button"
         className="settings-resize-handle"
