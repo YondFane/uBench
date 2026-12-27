@@ -295,13 +295,17 @@ test("file picker starts on files, cancels back to the reader and keeps keyboard
   const link = '[data-thread-link="a.md"]';
   await waitForPanel(act, () => q(link));
   await click(link);
-  q(".tw-doc-body").scrollTop = 110;
+  const body = q(".tw-doc-body");
+  body.scrollTop = 110;
   const plus = ".tw-file-strip .tw-add-tab";
   await click(plus);
   assert.equal(q(".tw-explorer [role=tab]").getAttribute("aria-selected"), "true");
   assert.ok(document.activeElement === q(".tw-explorer [role=tab]"));
+  assert.ok(q(".tw-doc-body") === body);
   await key(document.activeElement, "Escape");
-  assert.equal(q(".tw-doc-body").scrollTop, 110);
+  assert.ok(!q(".tw-explorer"));
+  assert.ok(q(".tw-doc-body") === body);
+  assert.equal(body.scrollTop, 110);
   await click(plus);
   const file = '[data-thread-path="b.md"]';
   await waitForPanel(act, () => q(file));
@@ -399,7 +403,7 @@ test("a move in flight stays with its source tab while switching conversations",
   assert.ok(!q(".tw-doc"));
 });
 
-test("the sidebar button and shortcut restore the tree only in the focused preview pane", async (t) => {
+test("the sidebar button and shortcut keep the focused reader open across splits", async (t) => {
   const { host, mount, q, click, key, panes, focus } = fixture(t);
   host.mac = true;
   mockIPC(async (command) => {
@@ -424,20 +428,100 @@ test("the sidebar button and shortcut restore the tree only in the focused previ
   assert.ok(q(".tw-doc"), "toggling the other pane dismissed the first preview");
   await focus(panes()[0]);
   assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "false");
+  const body = q(".tw-doc-body");
+  body.scrollTop = 91;
   await click(".tw-panels");
-  assert.equal(q(".tw-doc"), null);
+  await waitForPanel(act, () => q(file));
+  assert.ok(q(".tw-doc-body") === body);
   assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "true");
-  await click(file);
-  assert.ok(q(".tw-doc"));
+  await toggle();
+  assert.ok(q(".tw-doc-body") === body);
   assert.equal(q(".tw-panels").getAttribute("aria-expanded"), "false");
   await toggle();
-  assert.equal(q(".tw-doc"), null);
+  await waitForPanel(act, () => q(file));
+  assert.ok(q(".tw-doc-body") === body);
+  assert.equal(body.scrollTop, 91);
   assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
   await click(file);
   await key(q(".tw-doc-body"), "KeyW", { metaKey: true });
   assert.equal(q(".tw-doc"), null);
   assert.equal(panes().length, 2);
   assert.equal(document.activeElement, q(file));
+});
+
+for (const width of [1480, 1000, 720]) {
+  test(`panels preserve source mode and scroll without rereading at ${width}px`, async (t) => {
+    const { mount, turns, q, click, key, all } = fixture(t, 1);
+    let reads = 0;
+    turns[0].answer = "[A](a.md)";
+    mockIPC(async (cmd) => {
+      if (cmd === "files_list")
+        return { entries: [{ name: "b.md", path: "b.md", directory: false }], partial: false };
+      if (cmd === "file_read") {
+        reads++;
+        return { kind: "text", text: "# Notes" };
+      }
+      if (cmd === "git_file_status") return null;
+    });
+    await mount();
+    Object.defineProperty(q(".tw-body"), "clientWidth", { value: width });
+    const link = '[data-thread-link="a.md"]';
+    await waitForPanel(act, () => q(link));
+    await click(link);
+    await click(".tw-doc-modes button:last-child");
+    const body = q(".tw-doc-body");
+    body.scrollTop = 121;
+    body.scrollLeft = 15;
+    const panel = q(".tw-panels");
+    await click(panel);
+    await waitForPanel(act, () => q(".tw-node button"));
+    assert.equal(panel.getAttribute("aria-expanded"), "true");
+    assert.ok(!q(".tw-explorer").hidden);
+    assert.ok(q(".tw-doc-body") === body);
+    await click(".tw-explorer [role=tab]:last-child");
+    await click(".tw-explorer [role=tab]:first-child");
+    await key(q(".tw-explorer [role=tab]"), "Escape");
+    assert.equal(panel.getAttribute("aria-expanded"), "false");
+    assert.ok(q(".tw-doc-body") === body);
+    assert.equal(body.scrollTop, 121);
+    assert.equal(body.scrollLeft, 15);
+    assert.ok(q(".tw-doc .tw-source"));
+    assert.equal(reads, 1);
+    await key(panel, "KeyE", { ctrlKey: true });
+    await waitForPanel(act, () => q(".tw-node button"));
+    await click(".tw-node button");
+    assert.equal(all(".tw-file-tab").length, 2);
+    assert.equal(q(".tw-explorer").hidden, width <= 820);
+    assert.equal(panel.getAttribute("aria-expanded"), String(width > 820));
+    await click(".tw-file-tab [role=tab]");
+    assert.ok(q(".tw-doc .tw-source"));
+    assert.equal(q(".tw-doc-body").scrollTop, 121);
+    await key(q(".tw-doc-body"), "Escape");
+    assert.equal(all(".tw-file-tab").length, 1);
+  });
+}
+
+test("a terminal opened beside a full-width reader restores the split without losing the file", async (t) => {
+  const { mount, turns, q, click } = fixture(t, 1);
+  turns[0].answer = "[Notes](notes.md)";
+  mockIPC(async (cmd) => {
+    if (cmd === "files_list") return { entries: [], partial: false };
+    if (cmd === "file_read") return { kind: "text", text: "# Notes" };
+    if (cmd === "git_file_status") return null;
+  });
+  await mount();
+  Object.defineProperty(q(".tw-body"), "clientWidth", { value: 1400 });
+  const link = '[data-thread-link="notes.md"]';
+  await waitForPanel(act, () => q(link));
+  await click(link);
+  const body = q(".tw-doc-body");
+  await click(".tw-doc-width");
+  await click(".tw-panels");
+  assert.ok(q(".tw-conversation").hasAttribute("inert"));
+  await click(".tw-rail-icons > button[title='终端']");
+  assert.ok(q(".tw-pty"));
+  assert.ok(!q(".tw-conversation").hasAttribute("inert"));
+  assert.ok(q(".tw-doc-body") === body);
 });
 
 for (const shiftKey of [false, true]) {

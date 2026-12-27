@@ -118,7 +118,8 @@ files**, choose a view and click a file to compare versions. Check files to show
 Open files from replies or the file tree in tabs beside the conversation. Drag a file tab to reorder
 it, drag it outside the window to read separately or drag it back to a conversation in the same
 working directory. Drag the divider to resize the preview or choose **Read at full width**. Narrow
-panes use the full width automatically. Press Esc to close the current file tab.
+panes use the full width automatically. Toggle **Panels** to browse files without closing the
+document. Press Esc in the file list to hide the sidebar or in the reader to close the current tab.
 
 Both workbenches filter changes using the project's `.gitignore`. Click the hidden count to inspect
 matching tracked changes. A diff below a reply covers that turn. Click **Terminal** at the top of

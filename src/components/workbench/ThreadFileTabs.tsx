@@ -93,7 +93,7 @@ export function useFileTabs(
   const body = useRef<HTMLDivElement>(null);
   const moving = tabs.moving;
   const focusTab = useRef(false);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"files" | "panel">();
   function snapshot() {
     const el = body.current;
     if (!el || el.getAttribute("aria-busy") === "true") return;
@@ -129,7 +129,7 @@ export function useFileTabs(
   const open = useCallback(
     (next: Page, follow = false) => {
       const position = snapshot();
-      setPicking(false);
+      setPicking(undefined);
       const id = ++nextId;
       setTabs((previous) => {
         const s = withPosition(previous, position);
@@ -323,7 +323,6 @@ export function useFileTabs(
     focusTab,
     picking,
     setPicking,
-    savePosition,
     open,
     close,
     hide,

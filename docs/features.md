@@ -159,8 +159,9 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
 #### Inspect changes, files and terminals
 
 Click **Panels** at the top right to open the sidebar in the focused pane. Click again to hide it.
-Ctrl+E or Command+E does the same. When a document preview or a full-width Git diff covers the
-sidebar, the button and shortcut bring the sidebar back in one step.
+Ctrl+E or Command+E does the same. The active document keeps its tab, reading position and
+preview or source mode. If a full-width Git diff covers the sidebar, the button or shortcut
+returns to the sidebar.
 
 The gear next to **Panels** opens **Settings** without leaving the conversation or losing the draft.
 You can confirm or cancel a directory workspace import or an update from the AI workbench.
@@ -180,16 +181,17 @@ tab. Only the visible tab refreshes automatically.
   tree.
 - **Changed files** includes edits by other tools in the conversation directory. Select **List**,
   **Tree** or **Extension**. This choice is independent of the Development workbench. Click a file
-  for a side-by-side diff. Close the diff to return to the conversation. Right-click for file
-  actions.
+  for a side-by-side diff. Close the diff to return to the open document or conversation.
+  Right-click for file actions.
 - Check the versions to include. **Select all** applies to the current page when changes span
   multiple pages. Use **Commit** in the bottom bar to enter a message or **Roll back** to review the
   affected paths before confirming. Switching tabs preserves the page. Sensitive files and renames
   outside the conversation directory are unavailable. You can still chat and browse files outside a
   Git repository.
 - Click **Terminal** at the top of the sidebar to open a shell below the composer in the
-  conversation directory. If a Git diff covers the shell, this brings it back. In narrow panes the
-  sidebar collapses to reveal the terminal.
+  conversation directory. If a Git diff covers the shell, this brings it back. When space permits,
+  the full-width reader switches to split view. In narrow panes the document and floating sidebar
+  give way to the terminal.
 - Use the plus button for up to 12 terminal tabs. Hiding the sidebar or terminal keeps the shell
   running. **End terminal process** closes the selected shell. Commands you type run with your local
   permissions, independently of chat approval settings.
@@ -316,8 +318,10 @@ it.
 - Click a file in the file tree or a filename, link or path in a reply. The file opens in a tab
   beside the conversation. You can also open a path from a read or edit record, or use the open
   button or a new line number in a turn’s diff to view the source.
-- Click **+** on the file tab bar to open **Files**. Press Esc on the file list or close the sidebar
-  to return to the document at the same position. Opening the same path selects its tab.
+- Click **+** on the file tab bar to focus **Files**. Open another file to add a tab or select an
+  existing file to return to its tab. Press Esc in the list to hide the sidebar.
+- Wide panes can show the conversation, document and sidebar together. In panes up to 820 pixels
+  wide, the sidebar floats over the document and folds away when you select a file.
 - Drag tabs to reorder them. With a file tab focused, use the arrow keys to switch tabs, Home or End
   to jump to the first or last tab, and Delete to close the selected tab. Each open conversation
   keeps its own tabs and reading positions in memory. Switching tabs reads the file from disk.
@@ -331,8 +335,9 @@ it.
   working directory link points elsewhere, reopen the project in the main window.
 - The conversation and file initially share the pane equally. Drag the divider or focus it and use
   the arrow keys. uBench remembers the proportion. Double-click the divider to restore equal widths.
-- Choose **Read at full width** to fill the current pane. **Return to split view** restores the
-  previous proportions. Panes narrower than 900 pixels always use the full width.
+- Choose **Read at full width** to fill the space beside the sidebar. **Return to split view**
+  restores the previous proportions. The reader automatically fills the available space when
+  less than 900 pixels remain.
 - For Markdown, switch between **Preview** and **Source**. Scroll wide tables horizontally. Relative
   links start at the document’s folder. After opening another file, use the back arrow to return to
   your reading position.
@@ -460,9 +465,9 @@ exercise native drag-and-drop across monitors.
   cover older settings, range limits, saving failures and reset. Native Windows and macOS font
   checks are pending.
 - On an isolated Linux x64 desktop, Chinese (1280×840) and English (780×720) checks verified
-  one-click sidebar toggling, tab restoration, returning from a document preview and reopening the
-  same shell from a Git diff. The narrow sidebar collapsed when the terminal opened. Closing
-  **Settings** restored keyboard focus and preserved the draft. Automated tests used simulated
+  one-click sidebar toggling, tab restoration and reopening the same shell from a Git diff.
+  The narrow sidebar collapsed when the terminal opened. Closing **Settings** restored keyboard
+  focus and preserved the draft. Automated tests used simulated
   workspace scans and updates to check both confirmation dialogs and cancellation. Native Windows
   and macOS checks for these controls are pending.
 - Automated checks cover split focus, delayed acknowledgements, cancelled menu requests and shared
@@ -574,8 +579,13 @@ exercise native drag-and-drop across monitors.
   covered divider resizing and reset, full width, reordering file tabs and dragging a tab into a
   separate window and back. The English light window (780 × 720) covered automatic full width and
   moving a tab between windows using the buttons. Both checked that the reader fit on screen, kept
-  the reading position, restored the document after canceling file selection and kept keyboard focus
-  on the active file tab.
+  the reading position and kept keyboard focus on the active file tab.
+- Desktop checks on Linux x64 covered opening and closing **Panels** while reading in three layouts.
+  At 1540 × 900 the conversation, document and file tree fit side by side. At 1250 × 850 the reader
+  filled the space beside the tree. At 780 × 720 the tree opened over the document. All three
+  layouts retained the reading position after opening and closing a Git diff. Automated tests
+  verified that toggling the sidebar kept the source view and scroll offsets without rereading the
+  file. They also covered canceling file selection and opening the terminal from full-width reading.
 - Both windows covered opening files from replies, the file tree, activity and diff lines, Markdown
   modes, wide tables, following links, returning and restoring focus. Automated tests covered slow
   or failed reads, interrupted transfers, changes to directory links, switching conversations during

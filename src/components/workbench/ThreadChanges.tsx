@@ -12,7 +12,7 @@ import { GitPanel } from "../DeferredPanels";
 import type { GitPanelHandle } from "../GitPanel";
 import { ResourceContext, useOptionalDesk } from "./Bridge";
 
-export type PanelPreview = { covers: "files" | "terminal" | "both"; close: () => void };
+export type PanelPreview = { revealFiles?: () => void; revealTerminal: () => void };
 export type ThreadDiff = {
   diffTarget?: HTMLElement | null;
   gitRef?: RefObject<GitPanelHandle | null>;
@@ -53,7 +53,8 @@ export const ThreadChanges = memo(function ThreadChanges({
       const hidden = !panel.getClientRects().length;
       if (hidden === covered) return;
       covered = hidden;
-      onPreview({ covers: hidden ? "both" : "terminal", close: () => gitRef.current?.closeDiff() });
+      const close = () => gitRef.current?.closeDiff();
+      onPreview({ revealFiles: hidden ? close : undefined, revealTerminal: close });
     };
     sync();
     const observer = new ResizeObserver(sync);

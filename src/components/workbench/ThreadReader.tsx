@@ -27,7 +27,7 @@ import { createPortal } from "react-dom";
 import { FileBar, FileTabs, useFileTabs, type Page, type Transfer } from "./ThreadFileTabs";
 import { Icon } from "./Icons";
 import type { GitPanelHandle } from "../GitPanel";
-import type { ThreadDiff } from "./ThreadChanges";
+import type { PanelPreview, ThreadDiff } from "./ThreadChanges";
 import type { ThreadExplorer } from "./ThreadExplorer";
 import { PanelHandle } from "./ThreadPanelHandle";
 import type { ThreadStore } from "../../lib/workbench/threads";
@@ -116,12 +116,12 @@ export function FileWorkspace({
     bar?.memory,
     scope,
   );
-  const { picking, setPicking, hide, close } = reader;
-  const choosing = picking && explorer && available;
-  const target = choosing ? undefined : reader.target;
+  const { target, picking, setPicking, hide, close } = reader;
+  const browsing = !!(Explorer && explorer && available && store);
   useLayoutEffect(() => {
-    if (!choosing) setPicking(false);
-  }, [choosing, setPicking]);
+    if (!browsing || !target) setPicking(undefined);
+    else if (picking === "files") setPicking("panel");
+  }, [browsing, target, picking, setPicking]);
   const [recent, setRecent] = useState(() => recentFiles.get(directory) ?? []);
   const remember = useCallback(
     (path: string) => {
@@ -144,6 +144,9 @@ export function FileWorkspace({
   const reading = !!target;
   const frame = useRef<HTMLDivElement>(null);
   const [paneWidth, setPaneWidth] = useState(0);
+  const [overlay, setOverlay] = useState(false);
+  const covered = reading && overlay && !picking;
+  const [diff, setDiff] = useState<PanelPreview>();
   const [expanded, setExpanded] = useState(false);
   const compact = !!initial || paneWidth < 900;
   const fullWidth = reading && (expanded || compact);
@@ -156,31 +159,49 @@ export function FileWorkspace({
   useLayoutEffect(() => {
     const pane = frame.current;
     if (!reading) {
-      if (choosing) return;
       setExpanded(false);
       if (origin.current?.isConnected) origin.current.focus({ preventScroll: true });
       origin.current = null;
       return;
     }
     if (!pane) return;
-    const measure = () => setPaneWidth(pane.clientWidth);
+    const sidebar = pane.querySelector<HTMLElement>(":scope > .tw-explorer");
+    const header = bar?.slot?.parentElement;
+    // Only a docked sidebar takes width from the conversation and reader.
+    // 只有停靠的侧栏会占用会话和阅读区的可用宽度。
+    const measure = () => {
+      const width = pane.clientWidth;
+      const floating = width > 0 && width <= 820;
+      const dock = floating ? 0 : (sidebar?.offsetWidth ?? 0);
+      setOverlay(floating);
+      setPaneWidth(width - dock);
+      header?.style.setProperty("--tw-tree-width", dock + "px");
+    };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    return () => observer.disconnect();
-  }, [reading, choosing]);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(pane);
+    if (sidebar) observer?.observe(sidebar);
+    return () => {
+      observer?.disconnect();
+      header?.style.removeProperty("--tw-tree-width");
+    };
+  }, [reading, browsing, bar?.slot]);
   useLayoutEffect(() => {
-    if (!reading || !onPreview) return;
+    if (!onPreview || (!diff && !fullWidth)) return;
     onPreview({
-      covers: fullWidth ? "both" : "files",
-      close: () => {
-        origin.current = null;
-        hide();
+      revealFiles: diff ? diff.revealFiles : covered ? () => setPicking("panel") : undefined,
+      revealTerminal: () => {
+        diff?.revealTerminal();
+        if (!fullWidth) return;
+        if (!compact) setExpanded(false);
+        else {
+          origin.current = null;
+          hide();
+        }
       },
     });
     return () => onPreview();
-  }, [reading, fullWidth, onPreview, hide]);
+  }, [diff, fullWidth, compact, covered, onPreview, hide, setPicking]);
   function activate(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     const link = event.target.closest<HTMLElement>("[data-thread-link],[data-thread-path]");
@@ -220,8 +241,7 @@ export function FileWorkspace({
       browse={
         bar
           ? () => {
-              reader.savePosition();
-              setPicking(true);
+              setPicking("files");
               bar.browse();
             }
           : undefined
@@ -234,7 +254,7 @@ export function FileWorkspace({
       className="tw-body"
       data-preview={reading || undefined}
       data-reading={fullWidth || undefined}
-      data-tree={(explorer && !target) || undefined}
+      data-tree={(browsing && !covered) || undefined}
       onClick={activate}
       onKeyDown={(e) => {
         if (
@@ -247,13 +267,22 @@ export function FileWorkspace({
         ) {
           e.preventDefault();
           e.stopPropagation();
-          if (target) close();
-          else if (
+          if (
             e.currentTarget.querySelector(
               ".tw-git-preview .git-diff, .tw-git:not([hidden]) .git-diff",
             )
           )
             git.current?.closeDiff();
+          else if (
+            browsing &&
+            ((overlay && !covered) ||
+              (e.target instanceof Element && e.target.closest(".tw-explorer")))
+          ) {
+            closeExplorer();
+            e.currentTarget
+              .querySelector<HTMLButtonElement>(".tw-doc-title button:last-child")
+              ?.focus({ preventScroll: true });
+          } else if (target) close();
           else closeExplorer();
         } else activate(e);
       }}
@@ -264,14 +293,14 @@ export function FileWorkspace({
       <div className="tw-git-preview" ref={setDiffTarget} />
       {Explorer && explorer && available && store && (
         <Explorer
-          onPreview={onPreview}
+          onPreview={setDiff}
           diffTarget={diffTarget}
           gitRef={git}
           directory={directory}
           store={store}
           revision={revision}
-          hidden={!!target}
-          picking={choosing}
+          hidden={covered}
+          picking={picking === "files"}
           recent={recent}
           clearRecent={() => {
             recentFiles.delete(directory);
@@ -289,7 +318,7 @@ export function FileWorkspace({
           mac={mac}
           copy={copy}
           openFile={openFile}
-          tabs={!fullWidth && bar?.slot ? createPortal(fileTabs, bar.slot) : fileTabs}
+          tabs={!fullWidth && !diff && bar?.slot ? createPortal(fileTabs, bar.slot) : fileTabs}
           target={target}
           paneWidth={paneWidth}
           expanded={expanded}

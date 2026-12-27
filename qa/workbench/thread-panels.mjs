@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../../src/lib/i18n";
-import { check, click, key, pause, shot, visible, wait } from "./helpers.mjs";
+import { check, click, key, pause, press, shot, visible, wait } from "./helpers.mjs";
 
 export async function toggleThreadSidebar() {
   const opening = !visible(".tw-explorer").length;
@@ -31,6 +31,33 @@ export async function checkDocumentPreview() {
   if (body.clientWidth < 800) {
     check(table.scrollWidth > table.clientWidth, "Wide table must scroll independently");
   }
+  body.scrollTop = 100;
+  const top = body.scrollTop;
+  check(top > 0, "Expected a scrollable document");
+  await toggleThreadSidebar();
+  const tree = await wait(".tw-explorer");
+  check(visible(".tw-doc-body")[0] === body, "Panel replaced the document");
+  if (frame.clientWidth > 820) {
+    await wait(() => panel.getBoundingClientRect().right <= tree.getBoundingClientRect().left + 1);
+    if (frame.clientWidth >= 1120) {
+      const slot = await wait(".tw-file-slot");
+      await wait(
+        () => Math.abs(slot.getBoundingClientRect().x - panel.getBoundingClientRect().x) < 2,
+      );
+      check(!frame.querySelector(".tw-conversation").inert, "Sidebar hid the conversation");
+    }
+  } else check(getComputedStyle(tree).position === "absolute", "Missing file drawer");
+  await shot("02-panel-reader");
+  await click(".tw-explorer [role=tab]:last-child");
+  await click('.tw-git .git-file[data-path="server.js"]');
+  await wait(".tw-git-preview .git-diff");
+  if (visible(".tw-explorer").length) await press("关闭差异", ".tw-git-preview .git-diff-actions");
+  else await toggleThreadSidebar();
+  await wait(() => visible(".tw-doc-body")[0] === body);
+  await click(".tw-explorer [role=tab]:first-child");
+  await toggleThreadSidebar();
+  check(visible(".tw-doc-body")[0] === body && body.scrollTop === top, "Reading position lost");
+  body.scrollTop = 0;
   const isFull = () =>
     Math.abs(panel.clientWidth - frame.clientWidth) < 2 &&
     frame.querySelector(".tw-conversation").inert;
@@ -58,6 +85,11 @@ export async function checkDocumentPreview() {
   await click(".tw-doc-width");
   check(isFull() && !visible(".tw-grip-preview").length, "Full view did not fill the pane");
   await shot("02-reading");
+  await toggleThreadSidebar();
+  await wait(".tw-explorer");
+  check(visible(".tw-doc-body")[0] === body, "Panel replaced the full-width document");
+  await toggleThreadSidebar();
+  await wait(isFull);
   await click(".tw-doc-width");
   check(panel.clientWidth === resized, "Width lost when returning to split view");
   (await wait(".tw-grip-preview")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
@@ -84,6 +116,7 @@ export async function checkFileWindows(doc) {
   );
   check(document.activeElement === markdown, "ArrowLeft moved focus away from file tabs");
   await wait(".tw-doc-body h1");
+  if (visible(".tw-explorer").length) await toggleThreadSidebar();
   const width = innerWidth;
   const top = screen.height - innerHeight;
   if (width >= 1450) {
@@ -158,8 +191,7 @@ export async function checkFileWindows(doc) {
   await click(".tw-doc-title button:last-child");
   await wait(".tw-source");
   await click(".tw-doc-title button:last-child");
-  await wait(".tw-explorer");
-  await toggleThreadSidebar();
+  if (visible(".tw-explorer").length) await toggleThreadSidebar();
   if (width >= 1450) {
     await invoke("qa_reader_windows", { width });
     await wait(() => innerWidth === width);

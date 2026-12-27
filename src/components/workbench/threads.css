@@ -1467,12 +1467,12 @@
   container-type: inline-size;
 }
 .tw-body[data-reading] > .tw-conversation {
+  position: absolute;
+  inset: 0;
   visibility: hidden;
 }
 .tw-body[data-reading] > .tw-doc {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
+  flex: 1;
   border: 0;
 }
 .tw-doc-title,

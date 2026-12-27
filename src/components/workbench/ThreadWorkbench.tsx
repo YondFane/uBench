@@ -156,18 +156,17 @@ function ProjectThreads({
   const directory = available ? active.directory : "";
   const shell = useShellDock(host.workspaceId, directory, state.active, store.error);
   const [preview, setPreview] = useState<PanelPreview>();
-  const filesVisible = available && explorer && (!preview || preview.covers === "terminal");
+  const filesVisible = available && explorer && !preview?.revealFiles;
   function toggleExplorer() {
-    if (!filesVisible) preview?.close();
+    preview?.revealFiles?.();
     showExplorer(!filesVisible);
   }
   function toggleShell() {
     const sidebar = main.current?.querySelector(".tw-pane[data-current] .tw-explorer");
     const overlay = sidebar && getComputedStyle(sidebar).position === "absolute";
-    const covered = preview && preview.covers !== "files";
     if (overlay) showExplorer(false);
-    if (covered) preview.close();
-    if (shell.opened && (overlay || covered)) return;
+    preview?.revealTerminal();
+    if (shell.opened && (overlay || preview)) return;
     shell.toggle();
   }
   const [head, setHead] = useState<Location>();

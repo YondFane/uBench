@@ -155,7 +155,7 @@
   overflow: hidden;
 }
 .tw-git-preview:empty,
-.tw-body:has(> .tw-git-preview:not(:empty)) > .tw-conversation {
+.tw-body:has(> .tw-git-preview:not(:empty)) > :is(.tw-conversation, .tw-doc) {
   display: none;
 }
 .tw-git > .git-panel {
@@ -167,6 +167,7 @@
   flex-direction: column;
 }
 .tw-explorer {
+  order: 1;
   background: var(--wb-nav);
   border-left: 1px solid var(--tw-edge);
   position: relative;
@@ -388,6 +389,11 @@
 }
 .tw .tw-conversation:has(.tw-dock) .tw-request {
   max-height: 20vh;
+}
+@container (min-width: 1120px) {
+  .tw-body[data-preview] > .tw-explorer {
+    max-width: calc(100% - 900px);
+  }
 }
 @container (max-width: 820px) {
   .tw-explorer {
