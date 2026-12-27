@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   apiError,
   blankRequest,
+  favoritePreview,
   field,
   formatResponse,
   missingVariables,
@@ -153,6 +154,60 @@ test("API response formatting retains big numbers, escaped strings and duplicate
   );
   for (const raw of ["", "1.23", "{invalid", "[".repeat(66) + "]".repeat(66)])
     assert.equal(formatResponse(raw), raw);
+});
+
+test("favorite previews and persistence scrub known body fields across import formats", () => {
+  const secret = "sample-secret-value";
+  const encoded = "id=100%2B1&%70assword=" + secret + "&scope=one&scope=two&token={{token}}";
+  const json =
+    '{"id":9007199254740993,"id":2,"passenger":"Ada","items":[{"p\\u0061ssword":"' +
+    secret +
+    '","token":"{{token}}","n":{{n}},"api_key":[1,{"id":2}],"pwd":false,"message":"x: \\"token\\""}]}';
+  const base = { ...blankRequest("https://example.org/orders"), method: "POST" };
+  const samples = [
+    [
+      importCurl("curl -d '" + encoded + "' https://example.org/orders").draft,
+      encoded.replace(secret, ""),
+    ],
+    [
+      importHttp(
+        "POST https://example.org/orders\nContent-Type: application/x-www-form-urlencoded\n\n" +
+          encoded,
+      )[0].draft,
+      encoded.replace(secret, ""),
+    ],
+    [
+      importCurl("curl -d '" + json + "' https://example.org/orders").draft,
+      json.replace(secret, "").replace('[1,{"id":2}]', '""').replace("false", '""'),
+    ],
+    [
+      { ...base, kind: "json", text: json },
+      json.replace(secret, "").replace('[1,{"id":2}]', '""').replace("false", '""'),
+    ],
+    [
+      {
+        ...base,
+        kind: "form",
+        fields: [field("password", secret), field("id", "1"), field("token", "{{token}}")],
+      },
+      "",
+    ],
+  ];
+  for (const [draft, expected] of samples) {
+    const preview = favoritePreview(draft);
+    assert.equal(preview.needsReview, false);
+    assert.equal(preview.draft.text, expected);
+    const raw = JSON.stringify([{ name: "test", draft: preview.draft }]);
+    assert.doesNotMatch(raw, /sample-secret-value/);
+    assert.deepEqual(readRequests(raw)[0].draft, preview.draft);
+    assert.deepEqual(savedDraft(draft), preview.draft);
+    assert.ok(JSON.stringify(draft).includes(secret));
+  }
+  for (const text of ["raw message", '{"password":', "a=1&%zz=2"]) {
+    const preview = favoritePreview({ ...base, kind: "text", text });
+    assert.equal(preview.needsReview, true);
+    assert.equal(preview.draft.text, text);
+  }
 });
 
 test("cURL import treats arguments literally and never resolves local file references", () => {

@@ -916,10 +916,10 @@ pub(crate) async fn workbench_thread_check(
     background(move || {
         let cwd = project(&directory)?;
         let record = Run::acquire(&storage(&app)?.join("threads"), &thread)?;
-        let Some((native, turn)) = record.original(&run, &cwd) else {
+        let Some((native, turn)) = record.for_check(&run, &cwd)? else {
             return Ok(None);
         };
-        server::recovery::check(&config, &cwd, &ticket, native, turn)
+        server::recovery::check(&config, &cwd, &ticket, &native, &turn)
     })
     .await
 }

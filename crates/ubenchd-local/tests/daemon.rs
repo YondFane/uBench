@@ -987,6 +987,23 @@ fn reconnect_preserves_process_environment_output_and_exit() {
         generation,
         "reopening an exited session must not launch a new shell"
     );
+    host.client
+        .request(Operation::Close {
+            id: "persist".into(),
+            generation: generation.clone(),
+        })
+        .expect("close exited shell");
+    let next = host.open("replacement");
+    assert_ne!(next, generation);
+    assert!(host
+        .client
+        .request(Operation::Close {
+            id: "replacement".into(),
+            generation,
+        })
+        .is_err());
+    host.write("replacement", &next, "printf 'replacement:%s\\n' active\n");
+    host.until("replacement", &next, "replacement:active");
 }
 
 #[cfg(unix)]

@@ -29,12 +29,14 @@ test("automatic updates download and install once, preserve file guards and stop
     const calls = [];
     let updates;
     let automatic = false;
+    let version = "2.0.0";
+    let downloaded = false;
     let rejectPrepare = true;
     let corruptCache = false;
     mockIPC((command) => {
       calls.push(command);
       if (command === "update_status" || command === "update_check")
-        return { enabled: true, version: "2.0.0", notes: null, downloaded: false };
+        return { enabled: true, version, notes: null, downloaded };
       if (command === "update_install" && corruptCache) throw new Error("DOWNLOAD_VERIFY");
     });
     function Harness() {
@@ -68,6 +70,12 @@ test("automatic updates download and install once, preserve file guards and stop
     assert.ok(!calls.includes("update_install"));
     await act(async () => root.render(React.createElement(Harness)));
     assert.equal(updates.confirmation, null);
+    downloaded = true;
+    await act(async () => t.mock.timers.tick(3600000));
+    assert.equal(calls.filter((c) => c === "update_check").length, 1);
+    assert.equal(updates.phase, "ready");
+    assert.equal(updates.confirmation, null);
+    downloaded = false;
     await act(async () => updates.install());
     await act(async () => t.mock.timers.tick(9999));
     assert.equal(calls.filter((item) => item === "prepare").length, 0);
@@ -96,6 +104,12 @@ test("automatic updates download and install once, preserve file guards and stop
     const attempts = calls.filter((item) => item === "update_download").length;
     await act(async () => root.render(React.createElement(Harness)));
     assert.equal(calls.filter((item) => item === "update_download").length, attempts);
+    await act(async () => updates.check());
+    assert.equal(updates.phase, "ready");
+    version = "2.1.0";
+    await act(async () => t.mock.timers.tick(3600000));
+    assert.equal(updates.available.version, "2.1.0");
+    assert.equal(updates.confirmation, 10);
     await act(async () => updates.download());
     assert.equal(updates.phase, "ready");
   } finally {

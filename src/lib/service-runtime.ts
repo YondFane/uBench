@@ -1,3 +1,4 @@
+import { prepareTaskLaunch } from "./task-control.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
 import { runDefaults } from "./runtime-defaults.ts";
@@ -96,7 +97,6 @@ export async function savedLaunch(s: Service) {
       throw Error("FRONTEND_SCRIPT_INVALID");
     return {
       detail: info.scripts[s.script],
-      command: "frontend_start",
       params: {
         directory,
         node: node || null,
@@ -115,7 +115,6 @@ export async function savedLaunch(s: Service) {
     const config = value.project;
     return {
       detail: config.mode + " · " + config.target,
-      command: "python_start",
       params: { directory, config },
     };
   }
@@ -127,7 +126,6 @@ export async function savedLaunch(s: Service) {
       (config.module || ".") +
       " · " +
       (config.mode === "jar" ? config.jar || "JAR" : config.main_class || "Spring Boot"),
-    command: "java_start",
     params: { directory, config, action: "run" },
   };
 }
@@ -136,8 +134,7 @@ export async function prepareService(
   environment: Record<string, string>,
   restarting: boolean,
 ) {
-  const { command, params } = await savedLaunch(s);
+  const { params } = await savedLaunch(s);
   const launch = { ...params, environment };
-  if (restarting) await invoke<void>(s.language + "_check_launch", launch);
-  return () => invoke<JavaTask>(command, launch);
+  return prepareTaskLaunch(s.language, launch, restarting);
 }

@@ -1,3 +1,4 @@
+import { launchPanelTask, matchesTask, stopTaskProcess, taskIdentity } from "../lib/task-control";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { applyPythonTools, runDefaults, blankTools } from "../lib/runtime-defaults";
@@ -285,7 +286,7 @@ export function PythonRunPanel({
     await operation(async () => {
       setStopping(true);
       setNotice("");
-      await invoke("python_stop", { id: running.spec.id, generation: running.generation, force });
+      await stopTaskProcess("python", taskIdentity(running), force);
       await refreshTasks();
     });
   }
@@ -295,28 +296,19 @@ export function PythonRunPanel({
       const environment = parsePythonEnvironment(environmentText);
       const config = await saveDraft();
       if (!mounted.current) return;
-      if (running) {
-        setStopping(true);
-        await invoke("python_stop", {
-          id: running.spec.id,
-          generation: running.generation,
-          force: false,
-        });
-        const deadline = Date.now() + 8000;
-        let exited = false;
-        while (Date.now() < deadline && mounted.current) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          const snapshot = await invoke<PythonTask[]>("python_tasks", { directory });
-          if (!snapshot.some((task) => task.spec.id === running.spec.id && task.running)) {
-            exited = true;
-            break;
-          }
-        }
-        if (!exited) throw new Error(tx("任务尚未退出，请先强制停止后再运行。"));
-      }
-      if (!mounted.current) return;
-      const task = await invoke<PythonTask>("python_start", { directory, config, environment });
-      if (!mounted.current) return;
+      const launch = { directory, config, environment };
+      const task = await launchPanelTask("python", launch, running, {
+        active: () => mounted.current,
+        stopping: () => setStopping(true),
+        stopped: (previous) => {
+          requests.current++;
+          setTasks((items) =>
+            items.map((item) => (matchesTask(item, previous) ? { ...item, running: false } : item)),
+          );
+          setStopping(false);
+        },
+      });
+      if (!task || !mounted.current) return;
       requests.current++;
       setTasks((previous) => [task, ...previous.filter((value) => value.spec.id !== task.spec.id)]);
       setSelectedId(task.spec.id);
@@ -342,9 +334,10 @@ export function PythonRunPanel({
   const restarted = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!restartRequest || restarted.current === restartRequest || busy || !draft) return;
+    if (requestedTask && running?.spec.id !== requestedTask) return;
     restarted.current = restartRequest;
     void start();
-  }, [restartRequest, busy, draft]);
+  }, [restartRequest, busy, draft, requestedTask, running]);
   const canStart = !dock?.projectActionsDisabled && !busy && !!draft?.interpreter && !!draft.target;
   const stopPending = !!running && stopping;
   const statusNotice =

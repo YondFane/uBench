@@ -13,7 +13,9 @@ test("both history views window rows, navigate grouped links, and cancel a pendi
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const server = await createTestServer();
-  const { GitHistoryRows } = await server.ssrLoadModule("/src/components/GitHistoryGraph.tsx");
+  const { GitHistoryRows, HistoryDisplayButton } = await server.ssrLoadModule(
+    "/src/components/GitHistoryGraph.tsx",
+  );
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const list = React.createRef();
@@ -50,6 +52,29 @@ test("both history views window rows, navigate grouped links, and cancel a pendi
   }
   const click = (selector) => act(async () => document.querySelector(selector).click());
   try {
+    await act(async () =>
+      root.render(
+        React.createElement(
+          "div",
+          { id: "toolbar" },
+          React.createElement(HistoryDisplayButton),
+          React.createElement("div", { id: "commit-list" }),
+        ),
+      ),
+    );
+    await click(".git-graph-settings");
+    await act(async () =>
+      document.querySelector("#commit-list").dispatchEvent(new window.Event("scroll")),
+    );
+    assert.ok(
+      document.querySelector(".git-graph-options"),
+      "A late list scroll must not dismiss graph settings",
+    );
+    await act(async () =>
+      document.querySelector("#toolbar").dispatchEvent(new window.Event("scroll")),
+    );
+    assert.equal(document.querySelector(".git-graph-options"), null);
+
     for (const height of [28, 48]) {
       await act(async () => render(height, items));
       assert.ok(document.querySelectorAll(".git-commit").length < 40);

@@ -1,6 +1,7 @@
 use super::{id, jobs::Jobs, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -21,6 +22,15 @@ struct Record {
     turn: Option<String>,
     development: Option<String>,
 }
+
+#[derive(Serialize, Deserialize)]
+struct Binding {
+    checkout: PathBuf,
+    thread: String,
+    turn: String,
+}
+
+type Checks = BTreeMap<String, Binding>;
 
 fn path(folder: &Path, conversation: &str) -> Result<PathBuf> {
     Ok(folder
@@ -67,6 +77,7 @@ pub(crate) struct Run {
     file: PathBuf,
     record: Record,
     _lock: ExclusiveLock,
+    previous: Option<String>,
 }
 
 fn valid_turn(value: &str) -> bool {
@@ -76,6 +87,9 @@ fn valid_turn(value: &str) -> bool {
 impl Run {
     pub fn begin(folder: &Path, conversation: &str, key: &str) -> Result<Self> {
         let mut run = Self::acquire(folder, conversation)?;
+        if run.resumable() && run.record.run != key && run.record.turn.is_some() {
+            run.previous = Some(run.record.run.clone());
+        }
         run.record.run = id(key)?.to_owned();
         Ok(run)
     }
@@ -92,6 +106,7 @@ impl Run {
             file,
             record,
             _lock: lock,
+            previous: None,
         })
     }
 
@@ -106,9 +121,24 @@ impl Run {
                 return Err(INVALID.into());
             }
         } else {
+            // A disconnected turn can be checked after the next request starts a new native thread.
+            // 断线后发起的新请求会建立新的原生会话，旧轮次仍需保留只读核对依据。
+            if let Some(previous) = self.previous.as_deref() {
+                let mut checks = self.checks()?;
+                checks.insert(
+                    id(previous)?.to_owned(),
+                    Binding {
+                        checkout: self.record.checkout.clone().ok_or(INVALID)?,
+                        thread: self.record.thread.clone().ok_or(INVALID)?,
+                        turn: self.record.turn.clone().ok_or(INVALID)?,
+                    },
+                );
+                self.persist(&self.file.with_extension("checks"), &checks)?;
+            }
             self.record.checkout = Some(checkout);
             self.record.thread = None;
         }
+        self.previous = None;
         self.record.turn = None;
         self.record.development = Some(self.record.run.clone());
         Ok(self.record.thread.clone())
@@ -139,14 +169,45 @@ impl Run {
         valid_turn(turn).then_some((thread, turn))
     }
 
+    fn checks(&self) -> Result<Checks> {
+        let path = self.file.with_extension("checks");
+        match path.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Checks::new()),
+            Ok(meta) if meta.is_file() && !crate::files::unsafe_copy_entry(&meta) => {
+                let bytes = crate::files::read_bytes(&path, 12 * 1024 * 1024)?;
+                serde_json::from_slice(&bytes).map_err(|_| UNKNOWN.to_owned())
+            }
+            _ => Err(UNKNOWN.into()),
+        }
+    }
+
+    // Archived bindings are for read-only recovery. Resume and terminal copies require the current run.
+    // 历史映射只用于只读核对，续聊和终端副本仍必须匹配当前轮次。
+    pub fn for_check(&self, key: &str, cwd: &Path) -> Result<Option<(String, String)>> {
+        if let Some((native, turn)) = self.original(id(key)?, cwd) {
+            return Ok(Some((native.to_owned(), turn.to_owned())));
+        }
+        if self.record.run == key {
+            return Ok(None);
+        }
+        Ok(self.checks()?.remove(key).and_then(|binding| {
+            (binding.checkout == cwd && id(&binding.thread).is_ok() && valid_turn(&binding.turn))
+                .then_some((binding.thread, binding.turn))
+        }))
+    }
+
     fn save(&self) -> Result<()> {
+        self.persist(&self.file, &self.record)
+    }
+
+    fn persist(&self, target: &Path, value: &impl Serialize) -> Result<()> {
         let mut next = tempfile::NamedTempFile::new_in(self.file.parent().unwrap())
             .map_err(|e| e.to_string())?;
-        let data = serde_json::to_vec(&self.record).map_err(|e| e.to_string())?;
+        let data = serde_json::to_vec(value).map_err(|e| e.to_string())?;
         next.write_all(&data)
             .and_then(|_| next.as_file().sync_all())
             .map_err(|e| e.to_string())?;
-        next.persist(&self.file).map_err(|e| e.to_string())?;
+        next.persist(target).map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -188,9 +249,11 @@ impl Run {
     }
 
     pub fn forget(self) {
-        if let Err(error) = fs::remove_file(self.file) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("uBench: could not remove conversation metadata: {error}");
+        for path in [self.file.with_extension("checks"), self.file] {
+            if let Err(error) = fs::remove_file(path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("uBench: could not remove conversation metadata: {error}");
+                }
             }
         }
     }
@@ -314,6 +377,45 @@ mod tests {
         let mut record = Run::begin(&root, &conversation, &next).unwrap();
         record.developer(&root, Some(&key)).unwrap();
         assert!(record.original(&next, &root).is_none());
+    }
+
+    #[test]
+    fn checks_can_recover_an_older_acknowledgement_without_rebinding_the_current_thread() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let conversation = unique();
+        let keys = [unique(), unique(), unique()];
+        let native = [unique(), unique(), unique()];
+        for (n, key) in keys.iter().enumerate() {
+            let mut run = Run::begin(&root, &conversation, key).unwrap();
+            run.developer(&root, None).unwrap();
+            run.remember(&native[n]).unwrap();
+            run.confirm(&native[n], &format!("turn-{n}")).unwrap();
+            run.finished().unwrap();
+        }
+        let current = Run::acquire(&root, &conversation).unwrap();
+        for (n, key) in keys.iter().enumerate() {
+            assert_eq!(
+                current.for_check(key, &root).unwrap(),
+                Some((native[n].clone(), format!("turn-{n}")))
+            );
+            assert!(current
+                .for_check(key, &root.join("runs"))
+                .unwrap()
+                .is_none());
+        }
+        assert!(current.original(&keys[0], &root).is_none());
+        assert!(current.for_check(&unique(), &root).unwrap().is_none());
+        assert!(current.for_check("--last", &root).is_err());
+        let other = Run::acquire(&root, &unique()).unwrap();
+        assert!(other.for_check(&keys[0], &root).unwrap().is_none());
+        assert_eq!(
+            current.original(&keys[2], &root),
+            Some((native[2].as_str(), "turn-2"))
+        );
+        current.forget();
+        let fresh = Run::acquire(&root, &conversation).unwrap();
+        assert!(fresh.for_check(&keys[0], &root).unwrap().is_none());
     }
 
     #[test]

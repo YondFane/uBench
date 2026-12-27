@@ -325,10 +325,10 @@ it.
   initial size is limited by the destination screen’s available space and scale. Drag the tab to a
   reader for the same working directory, or back to the main window. If several windows overlap at
   the drop point, uBench selects the one most recently focused, excluding the source window.
-- **Move back to chat** returns the file to the active conversation in the same working directory.
-  The source tab stays open until the destination displays the file. If the transfer fails or times
-  out, the original tab stays open. If a link to the working directory now points elsewhere, reopen
-  the project in the main window before reading files there.
+- **Move back to chat** sends the file to the active conversation in the same working directory. The
+  source tab closes only after the destination confirms receipt. If the move fails or times out, the
+  source stays open and the destination restores its previous tabs and reading position. If the
+  working directory link points elsewhere, reopen the project in the main window.
 - The conversation and file initially share the pane equally. Drag the divider or focus it and use
   the arrow keys. uBench remembers the proportion. Double-click the divider to restore equal widths.
 - Choose **Read at full width** to fill the current pane. **Return to split view** restores the
@@ -354,11 +354,22 @@ it.
   match. An older record, a busy process or missing history may leave **Result unconfirmed**. Choose
   **Check again** to read history without sending a message. Check the working tree before starting
   another turn.
+- You can **Check again** on an earlier unconfirmed Codex turn even after sending a follow-up. A
+  recovered answer stays on its original turn. The next message still continues from the latest
+  turn.
 - The desktop app keeps an index and separate local turn files per project. The index and each file
   have a 12 MiB limit. Open an earlier page to load up to 12 more turns. Editing a draft only
   updates the index. The first save converts existing history. Older versions cannot read the new
   index. Interrupted requests never restart automatically. If another window saved first, export
   your draft before reloading.
+- Returning to an idle project checks the saved revision. Changes from another window load when
+  local state is clear. If the conversation changes during reload, uBench keeps the newer local
+  input and attachments. Review them before reloading again.
+- Titles and summaries preserve complete emoji and combined characters when shortened. Save errors
+  distinguish invalid records from the 12 MiB size limit.
+- Closing a search or changing its terms cancels the earlier lookup. Search reuses indexed text for
+  unchanged turns. The in-memory search index covers up to three recent projects, each with at most
+  16,384 entries and a 16 MiB text budget. Other turns remain searchable from disk.
 - Each message accepts up to eight attachments. Text attachments can total 24,000 characters. PNG,
   JPEG, WebP and GIF images can total 8 MiB and require a compatible Codex App Server and model.
   Review screenshots for sensitive content before sending. uBench keeps recent previews in memory
@@ -372,6 +383,10 @@ it.
 - Git previews compare text before and after a turn, including other edits made at the same time.
   Large changes, binary or sensitive files and changes to HEAD may prevent a full preview. Check the
   Git panel in Development. Projects without Git still support conversation.
+
+The workbench keeps up to three idle, clean projects in memory for quick reopening. Active jobs,
+pending file attachments, unsaved edits and failed saves keep their projects available until
+resolved.
 
 ### Inspect projects and background sessions
 
@@ -433,6 +448,11 @@ directory. Without a project, suggestions are temporary. If saving conflicts wit
 window, export the draft before reloading.
 
 ### Workbench validation
+
+Linux component tests with delayed local reads cover title truncation, reloads during edits and
+image pastes, project changes, cancelled searches and checks of earlier turns. Simulated window
+transfers cover late receipts and restoration of an existing reading position. These tests do not
+exercise native drag-and-drop across monitors.
 
 - In isolated Linux x64 desktop tests with sample conversations, Chinese and English windows
   verified the default 14 px, changing to 20 px and back, and resizing a two-line draft without
@@ -1402,9 +1422,24 @@ terminates a process.
 Reconnection retains session identity and acknowledges replay in order. The service requires
 authentication and binds only to loopback.
 
+After a local process exits, **Restart** starts a new session in the same tab and split.
+**Reconnect** attaches to the existing process. Repeated reconnects share one attempt. If the stream
+breaks, **Close Session** checks the original process before stopping it. If the host cannot verify
+the process, check **Background sessions** before trying again.
+
 Running sessions prevent replacement of their service executable.
 
+#### Session recovery checks
+
+Linux host and component tests cover repeated local restarts and the position of split tabs.
+Simulated disconnects cover repeated reconnects, closing while reconnecting and a failed reconnect
+followed by **Close Session**.
+
 ### Saved workspace data
+
+The main window saves changes to workspace, project, Worktree and session selection in order. If
+storage fails, the previous selection stays active and the error appears in the window. Identical
+saved state is reused.
 
 Workspace storage uses schema version 7, accepts versions 3, 4, 5 and 6 and retains each original
 version backup before saving upgraded data; settings accept version 1 and require valid current
@@ -1667,6 +1702,13 @@ Upload files from the toolbar or a directory’s context menu; download an ordin
 context menu into a native save dialog. Transfers stream bounded chunks and show byte progress,
 completion, errors and cancellation.
 
+Cancellation remains available during the final download check. If cancellation succeeds, the
+existing destination stays intact. Once replacement starts, uBench reports that cancellation is no
+longer possible.
+
+While a host waits for authentication, other hosts remain available. Concurrent requests for the
+same connection share the attempt. Failed attempts release the reserved slot.
+
 - Upload overwrite is off until explicitly selected; directory and link transfers are rejected.
   Cancellation attempts to remove temporary files, while disconnection may leave a `.ubench-*`
   temporary file for manual cleanup.
@@ -1685,6 +1727,10 @@ completion, errors and cancellation.
 - Existing sessions retain their target.
 
 #### SSH and SFTP checks
+
+Ten Linux backend tests cover connection reservations, cleanup after failure and cancellation before
+the final download write. The concurrency checks use controlled waits. Real SSH authentication
+prompts and network interruptions require separate checks.
 
 - On Linux, five concurrent test runs covered SSH listener readiness, early exit, timeout and
   cancellation. The timeout test starts its short timer after the child reports a different
@@ -1752,6 +1798,10 @@ not an installer-size estimate.
 The Redis sidebar lists connections from all workspaces. Open a profile while keeping the current
 workspace selected. Add a name, host, port, database number and optional ACL username and password
 from the sidebar.
+
+- Clear **Remember password** to test and connect using only the password entered in the form.
+  Leaving it blank tests unauthenticated access. Saving removes the old credential. To reuse a saved
+  password, keep the option selected. If the connection target changes, enter the password again.
 
 - Test connection performs authentication and PING, then releases its temporary connection. Profiles
   are restored without connecting automatically.
@@ -1837,6 +1887,9 @@ incomplete/completed scans, empty batches and the 10,000-key limit.
 Empty batches remain resumable until the cursor reaches zero. There is no background scanning or TTL
 polling.
 
+Keys longer than 4,096 bytes are skipped. The footer reports how many were skipped. **Load more**
+still works when an entire batch was skipped and the cursor has more results.
+
 ### Collection browsing and drafts
 
 Hash browsing retains its current member batch and pattern while a separate lower pane opens a
@@ -1850,6 +1903,11 @@ ZSet tables show member/score; range-based collections provide previous/next nav
 String metadata reports bytes, collection metadata reports member counts, and field metadata reports
 value bytes rather than Redis memory usage. TTL displays an explicit duration or No expiration, with
 the millisecond snapshot available on hover.
+
+**New key** requires an unused name. **Add field** requires an existing Hash and an unused field
+name. Saving keeps the current TTL. If the Hash expires, the draft stays open. Before deleting a
+field, uBench checks the value you read. If the field changed or disappeared, reload the Hash and
+review the current value.
 
 New keys, added fields, renames and TTL changes use dialogs; delete actions identify the connection,
 DB and target. Creation dialogs open an unsaved value draft; Save writes it.
@@ -2018,6 +2076,10 @@ installation. At most eight Redis connections are open at once.
 Connected, busy or dirty profiles cannot be edited or removed.
 
 #### Redis connection and write checks
+
+Fourteen Linux backend tests passed, including two-client Hash conflicts, expiry, TTL retention and
+mixed or entirely oversized scan batches on disposable loopback Redis servers. Component tests
+simulate credential selection and storage failures. They do not verify a native credential store.
 
 - Linux tests with temporary Redis servers covered authenticated connections, TTL, concurrent edits,
   binary values, collection operations, TLS trust and server name checks. Run
@@ -2300,9 +2362,10 @@ Rollback runs off the UI thread and is serialized with branch operations. The ed
 closes the directory's cached files first; save conflicts retain the draft and block rollback
 through the existing Retry/Discard/Cancel flow.
 
-Changing repositories while a save is pending cancels the deferred rollback. A changed file status
-or HEAD rejects the request. A batch validates all selected paths and statuses before the first
-write. If a write fails partway through, the refreshed list shows the changes that remain.
+Changing repositories during a pending save cancels rollback. Before the first write, uBench
+rechecks HEAD and every selected path, including both sides of a rename. A change to the index, file
+type or working contents stops the entire batch. Review the files and confirm again. If a write
+fails partway through, refresh to see the remaining changes.
 
 Completion refreshes the file, Git and GitHub panels; failures remain visible through background
 refreshes.
@@ -2952,7 +3015,18 @@ results do not fill the list, the search continues automatically. Refresh reread
 history and branches with the applied filters. Clear the search and the author, date and path
 filters to return to the commit graph.
 
+Changing filters or closing history stops the old query’s log and branch checks. Other windows
+keep their searches. A history search examines up to 100,000 commits. If older commits remain, paging stops with a prompt
+to narrow the branch, date or path filters. **Cherry-pick** becomes available only after uBench
+confirms the commit is absent from the current branch. This also applies when searching all
+branches.
+
 #### Git dock validation
+
+On Linux, temporary repositories cover changes between rollback confirmation and execution,
+checks across multiple paths and history paging at a reduced test limit. Component tests cover
+cancellation on filter changes. After a jump across pages, a late list scroll leaves the graph
+settings menu open. A process test verifies cancellation stops an active reader.
 
 A temporary Git repository with 282 commits and 140 long connections verified previews, jumps across
 pages and back, all three modes, expanded edges and context menus in isolated Linux windows using
@@ -3760,6 +3834,10 @@ acceptance remain unverified.
 File access stays within the selected project root. Text saves check for conflicts and retain
 unsaved drafts for recovery.
 
+Local files opened through a symbolic link or a linked parent directory are read-only, including
+when the destination is inside the project. Open the actual path to edit. Saving checks the path
+again, even when you choose to overwrite after a conflict.
+
 For files and notes with at least 262,144 UTF-16 code units, the first edit writes a recovery
 snapshot. Subsequent edits immediately store changes tied to that snapshot. Large changes start a
 new snapshot. Other views receive the full text at intervals of up to 150 ms. Saving, switching
@@ -3784,6 +3862,11 @@ empty without displaying Git's fatal diagnostic or retaining a previous reposito
 discovery and GitHub operation failures remain visible.
 
 #### Draft recovery checks
+
+The 55 Linux document and draft checks cover delayed writes, undo while saving, switching notebooks
+and trying to create a resource with an unsaved draft under the same name. File tests use temporary
+paths and include linked files and linked parent directories. Native Windows reparse points need
+separate validation.
 
 Linux component tests with simulated desktop commands cover recovery after exceeding 2 MiB, backup
 of malformed drafts and conflicts reported while a large note is being edited. The conflict notice
@@ -3882,6 +3965,10 @@ The editor saves after a short pause in typing. Press Cmd+S on macOS or Ctrl+S o
 immediately. Switching notes and closing the window wait for pending edits. The app keeps notes in
 its local data directory and reselects the last note when you reopen Notepad. If the saved note
 changed while a draft was open, choose **Keep a copy** or **Reload**.
+
+Before switching notebooks or closing, uBench waits for a save already in progress. If you undo an
+edit while saving, it writes the final text as needed. A failed save keeps your work available for
+retry.
 
 The Markdown preview renders headings, task lists, tables, and code blocks. Embedded images show
 their labels. Click an HTTP or HTTPS link to open it in your browser.
@@ -4051,6 +4138,10 @@ baseline, the current disk contents, and your draft. If the resource changed ext
 difference before reloading the disk version. Closing or updating the app prompts you to save all
 drafts, discard drafts, or cancel.
 
+If a file was moved outside uBench while you were editing, enter the same name under **New** and
+choose **Open existing resource** to reopen your unsaved draft. Copy the draft somewhere safe before
+discarding it. Refreshing the resource list does not discard edits.
+
 Markdown resource files open in **Edit**. Use **Preview** next to **Compare** to read the current
 draft, including changes you have yet to save. Switching back keeps the editor and its undo history.
 **Save** and **Compare** are available in Preview. Images display their alternative text, and HTTP
@@ -4159,6 +4250,14 @@ Each language and directory retains its configuration and log view during the ap
 the panel saves Java/Python configuration, and tasks continue in the background. Reopening the app
 discovers tasks still running on the host.
 
+**Stop** in the frontend log panel applies to the selected task. Viewing a finished task leaves
+other running scripts alone. To stop a different script, select it in the run list first.
+
+Before restarting a frontend, Java or Python task, uBench validates the launch configuration and
+checks that the running process is the one you selected. A failed check leaves the current task
+running. If startup fails after the old process has stopped, check the error and start the task
+again.
+
 ### Choose development tool paths
 
 In **Settings → Development tools → Node.js / Python**, choose system-wide or current-project
@@ -4216,10 +4315,10 @@ PATH directories. Corepack shims and custom installations may require an ordinar
 Select a script, optionally add literal arguments and per-run environment variables, then choose
 **Run**. Install dependencies only runs when explicitly clicked and may execute the package
 manager's usual lifecycle scripts. Manager, script and arguments are saved separately for each
-working directory. Environment values are not persisted. Restart stops the existing frontend task
-and waits for exit before starting it again. Complete HTTP/HTTPS addresses found in logs have an
-Open in browser action; an address is not proof of service readiness. Logs support search, copying,
-clearing the displayed buffer and auto-follow.
+working directory. Environment values are not persisted. Restart checks the launch settings before
+stopping the selected frontend task. It waits for the process to exit before starting it again.
+Complete HTTP/HTTPS addresses found in logs have an Open in browser action; an address is not proof
+of service readiness. Logs support search, copying, clearing the displayed buffer and auto-follow.
 
 Java and Python each allow one task per root. Different languages may run together. To start two
 frontend services such as `apps/admin` and `apps/web`, select each folder in turn and run `dev`. The
@@ -4228,6 +4327,9 @@ independently. Within one package, different scripts may run together. Duplicate
 blocked and dependency installation requires exclusive use of that package.
 
 ### Validation and limits
+
+Linux component tests simulate parallel scripts, selection of an exited task, failed restart checks
+and replacement of a running task. They check which process receives the stop request.
 
 An isolated Linux desktop verified nested package discovery, rescanning after adding a package, two
 concurrent `dev` scripts and restarting just one of them. The native folder picker launched a script
@@ -4310,10 +4412,15 @@ above `2^53`. When the YAML reader would convert a large number to an imprecise 
 value, the import stops and identifies the field. Use JSON or quote the ID if the API expects a
 string.
 
-**History** keeps up to 50 recent templates in memory. The environment values and Bearer token also
-stay in memory. **Save as favorite** previews a local plain-text template. Check its name, URL and
-body for secrets before saving. Known credential fields and upload paths are cleared. Use variables
-for sensitive literals. Re-select files before sending a restored upload.
+**History** keeps up to 50 recent templates in memory. Environment values and the Bearer token also
+stay in memory. **Save as favorite** shows the template that will be stored on this device in plain
+text.
+
+Check the name, URL and body before saving. Known credential fields are cleared in headers, query
+parameters, forms and recognized JSON or URL-encoded bodies, including imported cURL requests. Use a
+whole variable reference such as `{{password}}` to keep a placeholder. If uBench cannot inspect the
+body, review the preview and confirm before saving it as shown. Select upload files again before
+sending.
 
 | Limit                      | Value                                        |
 | -------------------------- | -------------------------------------------- |
@@ -4383,6 +4490,9 @@ log timestamp takes precedence over capture time. Continuation lines can inherit
 preceding diagnostic. Stack frames retain the thread, trace ID and level even when a package name
 contains `error` or `debug`. Exports use the same filter.
 
+If a log source briefly disappears, the same run resumes at its previous position. Displayed and
+exported lines stay in sync without duplicates. Restarting the task starts a new log stream.
+
 Group runs belong to the workspace that launched them, even when another workspace includes a nested
 project. The viewer keeps up to 32 previous group run references per workspace for replay.
 Independent runs use the closest project directory. Replay history never grants permission to stop a
@@ -4405,8 +4515,10 @@ discarded entries. Export is limited to 8 MiB.
 Isolated Linux desktop checks in Chinese and English verified that the three tabs showed no project
 name, the right rail contained five tools and both the top bar and Ctrl+Alt+F opened project search.
 
-Automated tests covered multiline cURL with LF and CRLF endings, inline cookies, quoted request
-bodies and removal of literal credentials from saved templates. The tests sent no requests.
+Automated tests covered multiline cURL requests with LF and CRLF endings, inline cookies, quoted
+bodies, JSON with duplicate fields and large IDs, and credentials in imported forms. Component tests
+compared the favorite preview with local storage and checked confirmation for unrecognized bodies.
+No requests were sent. Simulated log sources verified that reconnects preserve the export position.
 
 Chromium checks covered English and Chinese with sample requests and logs. They did not cover the
 native desktop app.
@@ -4639,8 +4751,8 @@ Apache's SHA-512 before recording SHA-256.
 ### Task lifetime and validation
 
 Each project root runs one Java task at a time. Stop requests interruption; Force stop terminates
-its process tree. Rerun first stops the previous task and waits for exit. Process state and exit
-code are shown independently of whether a web service is ready.
+its process tree. Rerun checks the launch settings before stopping the previous task and waiting for
+it to exit. Process state and exit code are shown independently of whether a web service is ready.
 
 Stop lets the process finish its interruption cleanup and preserves its final logs. Later steps in
 the same task do not start after interruption. Force stop remains available while cleanup is
@@ -5822,6 +5934,9 @@ and prompts before installing and restarting.
   installation of the same version for this run; manual installation remains available in Software
   update.
 
+- Cancelling an installation leaves checks for newer versions enabled. You can still install the
+  downloaded version manually. A newer version gets its own confirmation.
+
 - Manual Install and restart uses the same confirmation. Closing settings does not dismiss the
   prompt.
 
@@ -5843,6 +5958,9 @@ and prompts before installing and restarting.
   acceptance remain pending.
 
 #### Update-confirmation checks
+
+Linux component tests with simulated updates cover cancellation, repeated checks of the downloaded
+version and discovery of a newer version. They do not run the native installer.
 
 - Update confirmation validation: all 159 frontend/build-helper tests, formatting,
   documentation/localization checks, frontend production and isolated macOS desktop builds pass.
@@ -6775,15 +6893,26 @@ supporting import maps, the first three retries also request fresh copies of laz
 failures persist, save your work before restarting uBench. Restoring a visible panel can load it
 during startup.
 
+A detached file reader loads the reading view directly. Workspace navigation, command routing and
+panel layout stay in the main window. Return the file to the conversation to edit it in the
+workbench.
+
 #### Panel loading checks
 
-The production entry and its static JavaScript dependencies total about 487 KiB when compressed
-individually with gzip. None of the six panel modules is a static dependency. An isolated Linux
-desktop verified opening Settings, resizing the window and pressing Escape to return to the
-workspace. Chromium tests blocked the Settings module and two shared dependencies separately.
-Restoring access before either the first or the third retry opened Settings without reloading the
-workspace. Native retry behavior on macOS and Windows and cold startup on both platforms remain
-unverified.
+An isolated Linux desktop verified reading Markdown side by side, moving the file to a separate
+window, returning it to the conversation and restoring the reading position. Dragging across
+displays on macOS and Windows still needs native checks.
+
+The Vite dependency report verified that the reader opens without the main application module. Run
+`pnpm report:bundle` after building to compare startup, reader and main window paths. Each path
+includes its entry and static JavaScript dependencies, compressed separately with gzip. CSS is
+excluded. These figures do not measure launch time or memory use.
+
+An isolated Linux desktop verified opening Settings, resizing the window and pressing Escape to
+return to the workspace. Chromium tests blocked the Settings module and two shared dependencies
+separately. Restoring access before either the first or the third retry opened Settings without
+reloading the workspace. Native retry behavior on macOS and Windows and cold startup on both
+platforms remain unverified.
 
 ### Workspace and session lookups
 
@@ -6828,6 +6957,10 @@ workspaces.
   Windows/Linux runtime behavior and long-running whole-app resource gains remain unmeasured.
 
 ### Git refresh, file search and replay
+
+Simultaneous requests for the same Git status share one read. Adjacent pages can reuse the parsed
+list when the repository, HEAD, live status and ignored paths still match. File contents, diff
+statistics and rollback checks use fresh data.
 
 The Git panel issues one snapshot read when window focus or visibility returns. Selected
 working/staged diffs refresh after that read succeeds, including when Git status is unchanged but
@@ -6973,6 +7106,13 @@ under `.qa-*.local/` at the repository root.
 Linux checks cover version metadata, versioned bilingual release notes, release helpers, TypeScript
 and the production frontend build. The publisher resolves its draft by release ID before
 publication; native platform acceptance remains as recorded below.
+
+### Automated checks
+
+Workbench checks cover conversation controls, navigation, editing, Git, databases and services in
+separate scenarios. The main CI workflow exercises delayed saves, concurrent changes and paging
+limits. It checks Rust warnings with Clippy and reports the JavaScript dependencies included in each
+startup path. Native behavior still needs verification on the target platform.
 
 ### Windows automated checks
 
@@ -7541,6 +7681,9 @@ access mode. Press Enter in the password field to connect.
 Completion uses the selected dialect and loaded object/column names. Formatting changes whitespace,
 retains identifier case, literals, comments and compound operators, and has its own undo step.
 
+Line comments keep the following line break even before punctuation. If formatting changes a token
+or a statement separator, the original selection stays in place.
+
 - Format a selection or the entire draft. Numeric server error positions/lines support Jump to
   failed statement; otherwise it jumps to that statement's start.
 
@@ -7684,6 +7827,14 @@ remain strings and binary is Base64.
 - Development JDKs, Cargo targets, test databases and node_modules never enter installers.
 
 ### Database validation
+
+#### SQL formatting and transaction checks
+
+On Linux, the original and formatted queries returned the same two columns and values on a
+disposable MySQL 8.4 server. Dialect tests cover commas, periods, closing parentheses, semicolons
+and multiple statements. Java 21 checks covered the database bridge, direct and proxied MySQL
+connections, transaction conflicts and savepoints. PostgreSQL and Oracle formatting was checked at
+the token level.
 
 #### Production protection checks
 

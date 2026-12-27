@@ -157,6 +157,7 @@ export const javaMessages: Record<string, string> = {
   "选择完整 JDK 主目录": "Choose a full JDK home",
   "已请求停止；进程仍在运行时可强制停止。":
     "Stop requested. Force stop is available if the process keeps running.",
+  "运行任务已被替换，请刷新后重试。": "The running task was replaced. Refresh and try again.",
   "任务尚未退出，请先强制停止后再运行。":
     "The task has not exited. Force stop it before running again.",
   还原运行面板: "Restore run panel",

@@ -4,11 +4,77 @@ import {
   readWorkspace,
   nextSessionToClose,
   removeSession,
+  replaceExitedSession,
+  reconcileLocalSessionSnapshot,
   createWorkspaceGroup,
   selectSession,
   switchWorkspace,
   sessionRosters,
 } from "../src/lib/workspace.ts";
+
+test("repeated local restarts preserve pinned worktree tabs, nested split positions and selection", () => {
+  const base = readWorkspace(null);
+  const leaf = (session) => ({ kind: "leaf", session });
+  const split = (id, first, second) => ({
+    kind: "split",
+    id,
+    axis: "horizontal",
+    ratio: 0.4,
+    first,
+    second,
+  });
+  const layout = (id) => [split("left", leaf("sibling"), split("right", leaf(id), leaf("third")))];
+  const shell = {
+    id: "old",
+    name: "backend",
+    pinned: true,
+    worktreeId: "feature",
+    shell: "default",
+  };
+  const workspace = {
+    ...base,
+    selectedProject: "project",
+    selectedWorktree: "feature",
+    selectedSession: shell.id,
+    projects: [
+      {
+        id: "project",
+        workspaceId: base.selectedWorkspace,
+        sessions: [{ id: "sibling" }, shell, { id: "third" }],
+        splitGroups: layout(shell.id),
+      },
+    ],
+  };
+  const first = replaceExitedSession(workspace, shell.id, "next");
+  const second = replaceExitedSession(first, "next", "again");
+  assert.equal(second.selectedSession, "again");
+  assert.deepEqual(second.projects[0].splitGroups, layout("again"));
+  assert.deepEqual(second.projects[0].sessions, [
+    { id: "sibling" },
+    { ...shell, id: "again" },
+    { id: "third" },
+  ]);
+  assert.deepEqual(workspace.projects[0].splitGroups, layout("old"));
+  assert.equal(
+    reconcileLocalSessionSnapshot(second, { sessions: [], closed: ["old", "next"] }),
+    second,
+  );
+  assert.equal(replaceExitedSession(second, "again", "sibling"), second);
+  assert.equal(replaceExitedSession(second, "old", "unrelated"), second);
+});
+
+test("restarting a standalone session preserves an unrelated selection and its saved workspace", () => {
+  const base = readWorkspace(null);
+  const group = {
+    ...createWorkspaceGroup("secondary", "Other"),
+    selectedSession: "old",
+    terminals: [{ id: "old", directory: "/tmp" }],
+  };
+  const next = replaceExitedSession({ ...base, groups: [...base.groups, group] }, "old", "next");
+  assert.equal(next.selectedSession, base.selectedSession);
+  assert.equal(next.groups.at(-1).selectedSession, "next");
+  assert.deepEqual(next.groups.at(-1).terminals, [{ id: "next", directory: "/tmp" }]);
+});
 
 test("close prioritizes selected project then drains all projects and loose sessions", () => {
   const base = readWorkspace(null);

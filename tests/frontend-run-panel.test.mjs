@@ -174,9 +174,30 @@ test("frontend panel preserves literal arguments, protects pending launches, ext
     await act(async () => finish());
     assert.equal(tasks.filter((task) => task.running).length, 2);
     assert.equal(button("Install dependencies").disabled, true);
+    const [history, dev, build] = tasks;
+    const selectOutput = (task) =>
+      act(async () => {
+        const log = document.querySelector(".frontend-log-history select");
+        log.value = task.spec.id;
+        log.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+    await selectOutput(history);
+    assert.equal(button("Stop").disabled, true);
+    await selectOutput(dev);
+    assert.equal(globalThis.frontendLog.session.id, dev.spec.id);
+    await act(async () => button("Stop").click());
+    assert.deepEqual(calls.filter(([cmd]) => cmd === "python_stop").at(-1)[1], {
+      id: dev.spec.id,
+      generation: dev.generation,
+      force: true,
+    });
+    assert.equal(build.running, true);
+    assert.equal(dev.running, false);
+    await selectOutput(build);
     await render({ visible: false });
     assert.ok(document.querySelector("[data-output]"), "switching tabs retains output");
     await act(async () => button("Stop").click());
+    assert.equal(build.running, false);
     launchError = "FRONTEND_MANAGER_MISSING";
     await act(async () => new Promise((r) => setTimeout(r, 1100)));
     await act(async () => button("Start").click());

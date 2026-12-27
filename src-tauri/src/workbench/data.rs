@@ -1,4 +1,5 @@
 pub(crate) mod pages;
+mod search;
 use super::{background, project, storage, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -85,8 +86,31 @@ fn replace_with(
 }
 
 #[tauri::command]
-pub async fn workbench_threads_read(app: tauri::AppHandle, directory: String) -> Result<Book> {
-    background(move || load(&path_for(&storage(&app)?.join("threads"), &directory)?)).await
+pub async fn workbench_threads_read(
+    app: tauri::AppHandle,
+    directory: String,
+    known_revision: Option<String>,
+) -> Result<Book> {
+    background(move || {
+        let mut book = load(&path_for(&storage(&app)?.join("threads"), &directory)?)?;
+        if known_revision.as_deref() == Some(&book.revision) {
+            book.data = None;
+        }
+        Ok(book)
+    })
+    .await
+}
+
+fn validate_index(data: &str) -> Result<()> {
+    if data.len() > LIMIT {
+        return Err("会话数据超过 12 MiB，未写入。".into());
+    }
+    if !serde_json::from_str::<serde_json::Value>(data)
+        .is_ok_and(|v| (v["version"] == 1 || v["version"] == 2) && v["threads"].is_array())
+    {
+        return Err("会话数据格式无效，未写入。".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -100,12 +124,7 @@ pub(crate) async fn workbench_threads_save(
 ) -> Result<String> {
     let jobs = jobs.inner().clone();
     background(move || {
-        if data.len() > LIMIT
-            || !serde_json::from_str::<serde_json::Value>(&data)
-                .is_ok_and(|v| (v["version"] == 1 || v["version"] == 2) && v["threads"].is_array())
-        {
-            return Err("工作台数据无效或超过 12 MiB，未写入。".into());
-        }
+        validate_index(&data)?;
         let folder = storage(&app)?.join("threads");
         let mut removed = Vec::new();
         let index = path_for(&folder, &directory)?;
@@ -117,6 +136,7 @@ pub(crate) async fn workbench_threads_save(
             retire = pages::prepare(&index, previous, next, pages.unwrap_or_default())?;
             Ok(())
         })?;
+        search::committed(&index, &revision, &result, &retire);
         for path in retire {
             if let Err(e) = std::fs::remove_file(path) {
                 eprintln!("Unable to retire thread details: {e}")
@@ -196,6 +216,19 @@ pub(crate) async fn workbench_export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn thread_index_validation_distinguishes_utf16_errors_from_size_limits() {
+        validate_index(r#"{"version":2,"threads":[{"title":"😀"}]}"#).unwrap();
+        assert_eq!(
+            validate_index(r#"{"version":2,"threads":[{"title":"\ud83d"}]}"#).unwrap_err(),
+            "会话数据格式无效，未写入。"
+        );
+        assert_eq!(
+            validate_index(&"x".repeat(LIMIT + 1)).unwrap_err(),
+            "会话数据超过 12 MiB，未写入。"
+        );
+    }
+
     #[test]
     fn suggestions_migrate_without_overwriting_legacy_records() {
         let area = tempfile::tempdir().unwrap();

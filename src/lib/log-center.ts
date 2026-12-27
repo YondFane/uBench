@@ -171,6 +171,7 @@ function lineTime(text: string, captured: number) {
 
 const maxText = 12288;
 const maxLines = 5000;
+const maxInactiveStreams = 128;
 const maxChars = 2 * 1024 * 1024;
 const escapes =
   /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-2A-Z]|[@-_])|[\x00-\x08\x0b-\x1f\x7f]/g;
@@ -210,13 +211,35 @@ function firstKept(lines: LogLine[]) {
 export class LogBuffer {
   private revision = 0;
   private streams = new Map<string, Stream>();
+  private checkpoints = new Map<string, Pick<Stream, "ended" | "after">>();
   private lines: LogLine[] = [];
   private nextId = 1;
   private sourceOffset = 0;
   dropped = 0;
   cursors(sources: Source[]) {
     const keys = new Set(sources.map((s) => s.key));
-    for (const key of this.streams.keys()) if (!keys.has(key)) this.streams.delete(key);
+    // Keep partial UTF-8 and line state across short absences. Older retained rows still need a cursor.
+    // 来源短暂消失时保留未解码完的 UTF-8 和半行内容。较早的留存日志也需要游标。
+    for (const key of keys) {
+      const checkpoint = this.checkpoints.get(key);
+      if (checkpoint) {
+        this.streams.set(key, { ...newStream(), ...checkpoint });
+        this.checkpoints.delete(key);
+      }
+    }
+    if (this.streams.size > maxInactiveStreams) {
+      const inactive = Array.from(this.streams.keys()).filter((key) => !keys.has(key));
+      if (inactive.length > maxInactiveStreams) {
+        const retained = new Set(this.lines.map((line) => line.source.key));
+        for (const key of this.checkpoints.keys())
+          if (!retained.has(key)) this.checkpoints.delete(key);
+        for (const key of inactive.slice(0, -maxInactiveStreams)) {
+          const { after, ended } = this.streams.get(key)!;
+          if (retained.has(key)) this.checkpoints.set(key, { after, ended });
+          this.streams.delete(key);
+        }
+      }
+    }
     const pending = sources.filter((s) => !this.streams.get(s.key)?.ended);
     if (!pending.length) return [];
     const start = this.sourceOffset % pending.length;
@@ -286,6 +309,7 @@ export class LogBuffer {
       stream.preview = undefined;
       stream.ended = batch.exited;
       stream.after = batch.sequence;
+      this.streams.delete(key);
       this.streams.set(key, stream);
       const emit = (preview = false) => {
         const raw = stream.carry.replace(/\r$/, "").split("\r").at(-1) ?? "";

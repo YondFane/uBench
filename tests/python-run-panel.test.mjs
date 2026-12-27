@@ -65,6 +65,7 @@ test("Python panel protects drafts and pending runs, preserves history, and expo
     resolveStart,
     hold = false,
     conflict = false;
+  const checks = [];
   mockIPC((command, args) => {
     if (command === "python_configuration") return structuredClone(config);
     if (command === "python_detect_interpreters")
@@ -96,6 +97,10 @@ test("Python panel protects drafts and pending runs, preserves history, and expo
         });
       tasks = [task];
       return task;
+    }
+    if (command === "python_check_launch") {
+      checks.push(args);
+      throw new Error("PYTHON_TARGET_INVALID");
     }
     if (command === "python_stop") {
       stops.push(args);
@@ -177,6 +182,10 @@ test("Python panel protects drafts and pending runs, preserves history, and expo
     assert.equal(JSON.stringify(writes).includes("temporary-secret"), false);
     await act(async () => resolveStart());
     assert.equal(globalThis.pythonTerminal.logView, true);
+    await click("Rerun");
+    assert.deepEqual(checks, [starts[0]]);
+    assert.deepEqual(stops, []);
+    assert.equal(starts.length, 1);
     assert.match(document.querySelector('[role="status"]').textContent, /Process running/);
     await click("Stop");
     assert.match(document.querySelector('[role="alert"]').textContent, /STOP_DENIED/);

@@ -17,25 +17,13 @@ import {
   redisValidScore,
   type RedisCollectionChange,
   type RedisConfig,
-  type RedisDocument,
   type RedisKey,
   type RedisBlob,
 } from "../lib/redis";
 import type { OpenFile } from "../lib/file-document";
 
-interface Draft {
-  key: RedisBlob;
-  field?: RedisBlob;
-  text: string;
-  saved: string;
-  version: string | null;
-  fresh: boolean;
-  id: number;
-  separator: string;
-  collection?: RedisCollectionChange;
-  savedScore?: string;
-}
-let nextDocument = 1;
+import { useRedisScan } from "../lib/useRedisScan";
+import { useRedisDocument, redisDocumentId } from "../lib/useRedisDocument";
 import { useResource } from "./workbench/Bridge";
 export function RedisWorkspace({
   config,
@@ -63,19 +51,38 @@ export function RedisWorkspace({
   const mounted = useRef(true);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
-  const [keys, setKeys] = useState<RedisKey[]>([]);
-  const [cursor, setCursor] = useState("0");
-  const [scanned, setScanned] = useState(false);
-  const [filter, setFilter] = useState("*");
-  const [scanPattern, setScanPattern] = useState("*");
+  const {
+    keys,
+    cursor,
+    scanned,
+    filter,
+    setFilter,
+    emptyBatch,
+    skippedKeys,
+    scan,
+    resetScan,
+    upsertKey,
+    removeKey,
+  } = useRedisScan(request);
   const [grouped, setGrouped] = useState(true);
-  const [selection, setSelection] = useState<RedisKey | null>(null);
-  const [data, setData] = useState<RedisDocument | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [fieldData, setFieldData] = useState<{ field: RedisBlob; document: RedisDocument } | null>(
-    null,
-  );
-  const [emptyBatch, setEmptyBatch] = useState(false);
+  const {
+    selection,
+    data,
+    fieldData,
+    offset,
+    memberPattern,
+    setMemberPattern,
+    draft,
+    setDraft,
+    dirty,
+    dirtyNow,
+    read,
+    createValue,
+    saveValue,
+    deleteField,
+    clearDocument,
+    clearField,
+  } = useRedisDocument(db, request, setError);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [browserWidth, setBrowserWidth] = useState(280);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -89,13 +96,6 @@ export function RedisWorkspace({
   const restoreActionFocus = useRef(false);
   const fieldOrigin = useRef<HTMLButtonElement | null>(null);
   const restoreFieldFocus = useRef(false);
-  const [memberPattern, setMemberPattern] = useState("*");
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const dirty =
-    !!draft &&
-    (draft.fresh || draft.text !== draft.saved || draft.collection?.score !== draft.savedScore);
-  const dirtyNow = useRef(dirty);
-  dirtyNow.current = dirty;
   const [pending, setPending] = useState<(() => void) | null>(null);
   const guardDialog = useRef<HTMLDialogElement>(null);
   const [mutation, setMutation] = useState<{ action: string; argument: string } | null>(null);
@@ -240,31 +240,8 @@ export function RedisWorkspace({
     return invoke<T>("redis_request", { handle: id, request });
   }
   function resetData() {
-    setKeys([]);
-    setCursor("0");
-    setScanned(false);
-    setSelection(null);
-    setData(null);
-    setDraft(null);
-    setOffset(0);
-    setFieldData(null);
-    setEmptyBatch(false);
-  }
-  async function scan(restart: boolean, id = currentHandle.current) {
-    const pattern = restart ? filter : scanPattern;
-    const response = await request<{ cursor: string; entries: RedisKey[] }>(
-      { op: "scan", cursor: restart ? "0" : cursor, pattern },
-      id,
-    );
-    setKeys((previous) => {
-      const entries = new Map((restart ? [] : previous).map((item) => [item.key.data, item]));
-      for (const item of response.entries) entries.set(item.key.data, item);
-      return [...entries.values()].slice(0, 10000);
-    });
-    setEmptyBatch(response.entries.length === 0);
-    setCursor(response.cursor);
-    setScanned(true);
-    setScanPattern(pattern);
+    resetScan();
+    clearDocument();
   }
   async function connect() {
     await run(async () => {
@@ -352,47 +329,6 @@ export function RedisWorkspace({
       });
     });
   }
-  async function read(
-    item: RedisKey,
-    field?: RedisBlob,
-    at = 0,
-    cursor = "0",
-    pattern = memberPattern,
-  ) {
-    const document = await request<RedisDocument>({
-      op: "read",
-      key: item.key.data,
-      field: field?.data ?? null,
-      cursor,
-      offset: at,
-      pattern,
-    });
-    setSelection(item);
-    if (field) setFieldData({ field, document });
-    else {
-      setData(document);
-      setFieldData(null);
-      setOffset(at);
-      setMemberPattern(pattern);
-    }
-    setDraft(
-      document.value?.text !== null &&
-        document.value?.text !== undefined &&
-        (document.version || field)
-        ? {
-            key: item.key,
-            field,
-            text: document.value.text,
-            saved: document.value.text,
-            version: document.version ?? null,
-            fresh: document.version === null,
-            id: nextDocument++,
-            separator: document.value.text.match(/\r\n|\r|\n/)?.[0] ?? "\n",
-          }
-        : null,
-    );
-    return document;
-  }
   async function save(): Promise<boolean> {
     if (!draft || !dirtyNow.current) return true;
     const snapshot = draft;
@@ -424,94 +360,7 @@ export function RedisWorkspace({
       return saved === true;
     }
     const saved = await run(async () => {
-      const value = await request<{ version: string }>({
-        op: "save",
-        db,
-        key: snapshot.key.data,
-        field: snapshot.field?.data ?? null,
-        value: redisEncode(snapshot.text),
-        expected: snapshot.version,
-      });
-      setDraft((current) =>
-        current?.id === snapshot.id
-          ? { ...current, saved: snapshot.text, version: value.version, fresh: false }
-          : current,
-      );
-      const blob = {
-        data: redisEncode(snapshot.text),
-        text: snapshot.text,
-        size: new TextEncoder().encode(snapshot.text).length,
-        truncated: false,
-      };
-      if (snapshot.field) {
-        setFieldData({
-          field: snapshot.field,
-          document: {
-            kind: "hash",
-            ttl: data?.ttl ?? -1,
-            db,
-            value: blob,
-            version: value.version,
-          },
-        });
-        setData((current) => {
-          if (!current) return current;
-          const items = [...(current.items ?? [])];
-          const index = items.findIndex(
-            (item, index) => index % 2 === 0 && item.data === snapshot.field!.data,
-          );
-          const previewBytes = new TextEncoder().encode(snapshot.text).slice(0, 64 * 1024);
-          let binary = "";
-          for (let index = 0; index < previewBytes.length; index += 8192)
-            binary += String.fromCharCode(...previewBytes.subarray(index, index + 8192));
-          const preview = {
-            ...blob,
-            data: btoa(binary),
-            text: new TextDecoder().decode(previewBytes),
-            truncated: blob.size > 64 * 1024,
-          };
-          if (index >= 0) items[index + 1] = preview;
-          else if (snapshot.fresh && memberPattern === "*" && items.length < 2000)
-            items.push(snapshot.field!, preview);
-          return {
-            ...current,
-            items,
-            size: current.size === undefined ? undefined : current.size + (snapshot.fresh ? 1 : 0),
-          };
-        });
-      } else
-        setData((current) =>
-          current ? { ...current, value: blob, size: blob.size, version: value.version } : current,
-        );
-      let savedTtl = data?.ttl ?? -1;
-      if (snapshot.field && data?.size === undefined) {
-        try {
-          const collection = await request<RedisDocument>({
-            op: "read",
-            key: snapshot.key.data,
-            field: null,
-            cursor: "0",
-            offset: 0,
-            pattern: memberPattern,
-          });
-          setData(collection);
-          savedTtl = collection.ttl;
-        } catch (error) {
-          setError(redisError(error));
-        }
-      }
-      const savedKey = {
-        key: snapshot.key,
-        kind: snapshot.field ? "hash" : "string",
-        ttl: savedTtl,
-      };
-      setKeys((previous) =>
-        previous.some((item) => item.key.data === snapshot.key.data)
-          ? previous.map((item) => (item.key.data === snapshot.key.data ? savedKey : item))
-          : previous.length < 10000
-            ? [...previous, savedKey]
-            : previous,
-      );
+      upsertKey(await saveValue(snapshot));
       dirtyNow.current = false;
       await redisGuard(config.id, false);
       return true;
@@ -582,59 +431,11 @@ export function RedisWorkspace({
   function closeField() {
     before(() => {
       restoreFieldFocus.current = true;
-      setDraft(null);
-      setFieldData(null);
+      clearField();
     });
   }
   function createDraft() {
-    const blob = (text: string): RedisBlob => ({
-      text,
-      data: redisEncode(text),
-      size: new TextEncoder().encode(text).length,
-      truncated: false,
-    });
-    const adding = mutation?.action === "field";
-    const key = adding ? selection!.key : blob(newKey);
-    const kind = adding ? "hash" : newKind;
-    const field = kind === "hash" ? blob(newField) : undefined;
-    if (key.size > 4096 || (field && field.size > 4096)) {
-      setError(tx("Key 或字段名超过 4096 字节。"));
-      return;
-    }
-    if (!adding) {
-      setSelection({ key, kind, ttl: -1 });
-      setData({
-        kind,
-        ttl: -1,
-        db,
-        size: field ? undefined : 0,
-        ...(field ? { items: [], cursor: "0" } : {}),
-      });
-      setOffset(0);
-      setMemberPattern("*");
-    }
-    setFieldData(field ? { field, document: { kind: "hash", ttl: data?.ttl ?? -1, db } } : null);
-    setDraft({
-      key,
-      field,
-      text: "",
-      saved: "",
-      version: null,
-      fresh: true,
-      id: nextDocument++,
-      separator: "\n",
-      ...(["list", "set", "zset"].includes(kind)
-        ? {
-            collection: {
-              kind: kind as RedisCollectionChange["kind"],
-              action: "create" as const,
-              ...(kind === "zset" ? { score: "0" } : {}),
-              ...(kind === "list" ? { position: "tail" as const } : {}),
-            },
-            savedScore: kind === "zset" ? "0" : undefined,
-          }
-        : {}),
-    });
+    if (!createValue(mutation?.action === "field", newKey, newKind, newField)) return;
     closeAction();
     closeBrowser();
   }
@@ -667,14 +468,14 @@ export function RedisWorkspace({
         setMemberTarget(change);
         setMutation({ action: "member-delete", argument: item?.text ?? tx("二进制成员") });
       } else {
-        setFieldData(null);
+        clearField();
         setDraft({
           key: selection.key,
           text: item?.text ?? "",
           saved: item?.text ?? "",
           version: null,
           fresh: !item,
-          id: nextDocument++,
+          id: redisDocumentId(),
           separator: item?.text?.match(/\r\n|\r|\n/)?.[0] ?? "\n",
           collection: change,
           savedScore: change.score,
@@ -726,9 +527,8 @@ export function RedisWorkspace({
         await read(target, undefined, Math.floor((loaded.size - 1) / 200) * 200);
     } catch (error) {
       if (String(error).includes("REDIS_KEY_MISSING")) {
-        setSelection(null);
-        setData(null);
-        setKeys((keys) => keys.filter((item) => item.key.data !== target.key.data));
+        clearDocument();
+        removeKey(target.key.data);
       } else setError(redisError(error));
     }
     try {
@@ -751,13 +551,12 @@ export function RedisWorkspace({
     if (!selection) return;
     const target = selection;
     await run(async () => {
-      await request({ op: "mutate", db, key: target.key.data, action, argument });
+      if (action === "hdelete") await deleteField(target.key, argument);
+      else await request({ op: "mutate", db, key: target.key.data, action, argument });
       closeAction();
-      setDraft(null);
-      setFieldData(null);
+      clearField();
       if (action === "delete") {
-        setSelection(null);
-        setData(null);
+        clearDocument();
       } else {
         const next =
           action === "rename"
@@ -774,8 +573,7 @@ export function RedisWorkspace({
         try {
           await read(next);
         } catch (error) {
-          setSelection(null);
-          setData(null);
+          clearDocument();
           if (action !== "hdelete" || !String(error).includes("REDIS_KEY_MISSING")) throw error;
         }
       }
@@ -1387,7 +1185,7 @@ export function RedisWorkspace({
                                   setDraft({
                                     ...draft,
                                     text: JSON.stringify(JSON.parse(draft.text), null, 2),
-                                    id: nextDocument++,
+                                    id: redisDocumentId(),
                                   });
                                 } catch {
                                   setError(tx("内容不是有效的 JSON。"));
@@ -1402,7 +1200,7 @@ export function RedisWorkspace({
                           <>
                             <button
                               className="redis-danger"
-                              disabled={busy || !writable || draft?.fresh}
+                              disabled={busy || !writable || !fieldData.document.version}
                               onClick={() => openAction("hdelete")}
                             >
                               {tx("删除字段")}
@@ -1570,6 +1368,8 @@ export function RedisWorkspace({
                   ? tx("扫描完成")
                   : tx("扫描未完成")}
               {emptyBatch && !busy ? ` · ${tx("本批次无匹配")}` : ""}
+              {skippedKeys > 0 &&
+                ` · ${tx("已跳过 {count} 个超过 4096 字节的 Key", { count: skippedKeys })}`}
             </span>
             {keys.length >= 10000 && <span>{tx("已达 10000 个 Key 上限，请缩小匹配范围。")}</span>}
             <button

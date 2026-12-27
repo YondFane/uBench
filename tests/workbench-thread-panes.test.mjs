@@ -579,3 +579,133 @@ test("a delayed page cannot replace a newer match or lose the handed-off author"
   assert.equal(match().dataset.turn, turns[40].id);
   assert.match(match().textContent, /Claude/);
 });
+
+test("late window receipts roll back the speculative tab and restore the previous position", async (t) => {
+  const { host, mount, q, all, click, turns } = fixture(t, 1);
+  turns[0].answer = "[A](a.md)";
+  const { emit } = await import("@tauri-apps/api/event");
+  const old = globalThis.isTauri;
+  globalThis.isTauri = true;
+  t.after(() => {
+    globalThis.isTauri = old;
+  });
+  const slow = Promise.withResolvers(),
+    ack = Promise.withResolvers(),
+    received = [];
+  const paths = ["a.md", "b.md", "slow.md", "d.md", "e.md", "f.md"];
+  mockIPC(
+    async (cmd, args) => {
+      if (cmd === "file_window_take")
+        return { directory: host.directory, page: { path: paths[args.id], scrollTop: 7 } };
+      if (cmd === "file_read")
+        return args.path === "slow.md" ? slow.promise : { kind: "text", text: "# " + args.path };
+      if (cmd === "file_window_finish") {
+        received.push([args.id, args.loaded]);
+        if (args.id === 4) return ack.promise;
+        if (args.id === 5) throw Error("receipt failed");
+        return args.id === 3;
+      }
+      if (cmd === "git_file_status") return null;
+    },
+    { shouldMockEvents: true },
+  );
+  const deliver = (id) =>
+    act(async () => {
+      await emit("file-tab-incoming", id);
+    });
+  const active = () => q(".tw-file-tab [aria-selected=true]")?.title;
+  await mount();
+  await click('[data-thread-link="a.md"]');
+  await click(".tw-doc-modes button:last-child");
+  q(".tw-doc-body").scrollTop = 112;
+  await deliver(0);
+  await waitForPanel(act, () => q(".tw-doc .tw-source"));
+  assert.equal(q(".tw-doc-body").scrollTop, 112);
+  await deliver(1);
+  assert.equal(active(), "a.md");
+  assert.equal(all(".tw-file-tab").length, 1);
+  assert.equal(q(".tw-doc-body").scrollTop, 112);
+  await deliver(2);
+  await deliver(3);
+  await act(async () => slow.resolve({ kind: "text", text: "# Too late" }));
+  assert.equal(active(), "d.md");
+  assert.equal(all(".tw-file-tab").length, 2);
+  assert.deepEqual(received, [
+    [0, true],
+    [1, true],
+    [2, false],
+    [3, true],
+  ]);
+  await deliver(4);
+  q(".tw-doc-body").scrollTop = 123;
+  await act(async () => ack.resolve(false));
+  assert.equal(active(), "e.md");
+  assert.equal(q(".tw-doc-body").scrollTop, 123);
+  await deliver(5);
+  assert.equal(active(), "e.md");
+  assert.equal(q(".tw-doc-body").scrollTop, 123);
+  assert.match(q(".tw-warning").textContent, /receipt failed/);
+});
+
+test("remounting a clean project reads the latest conversation revision", async (t) => {
+  const { mount, unmount, index, q, editor } = fixture(t, 1);
+  const read = threadIO.read;
+  let revision = "1";
+  const seen = [];
+  threadIO.read = async (root, previous) => {
+    seen.push(previous);
+    return { ...(await read(root)), revision };
+  };
+  index.draft = "before";
+  await mount();
+  assert.equal(q(editor).value, "before");
+  await unmount();
+  revision = "2";
+  index.draft = "after";
+  await mount();
+  assert.equal(q(editor).value, "after");
+  assert.deepEqual(seen, [undefined, "1"]);
+});
+
+test("recheck targets the owning conversation and turn even after the next reply", async (t) => {
+  const { mount, index, q, click, turns } = fixture(t, 2);
+  delete index.turns[0].archived;
+  index.turns[0].status = "unconfirmed";
+  const checks = [];
+  threadIO.check = async (...args) => {
+    checks.push(args);
+    return { status: "complete", answer: "recovered result", error: "" };
+  };
+  t.after(() => delete threadIO.check);
+  await mount();
+  const row = '.tw-turn[data-turn="' + turns[0].id + '"]';
+  await click(row + " .tw-hint button");
+  assert.deepEqual(checks, [[index.id, turns[0].id, index.directory]]);
+  assert.match(q(row).textContent, /recovered result/);
+  assert.match(q('.tw-turn[data-turn="' + turns[1].id + '"]').textContent, /reply/);
+});
+
+test("changing or closing a conversation search cancels only the obsolete history lookup", async (t) => {
+  const { mount, editor, key, q, input } = fixture(t, 45);
+  const pending = [];
+  threadIO.search = async (_directory, _ids, needle, signal) => {
+    const gate = Promise.withResolvers();
+    pending.push({ needle, signal, gate });
+    return gate.promise;
+  };
+  await mount();
+  await key(q(editor), "KeyF", { ctrlKey: true });
+  await input(q(".tw-find input"), "old unique match");
+  await waitForPanel(act, () => pending.length === 1);
+  assert.equal(pending[0].signal.aborted, false);
+  await input(q(".tw-find input"), "fresh");
+  assert.equal(pending[0].signal.aborted, true);
+  await waitForPanel(act, () => pending.length === 2);
+  assert.equal(pending[1].signal.aborted, false);
+  await act(async () => pending[0].gate.reject(Error("obsolete search error")));
+  assert.equal(q(".tw-warning"), null);
+  await key(q(".tw-find input"), "Escape");
+  assert.equal(pending[1].signal.aborted, true);
+  await act(async () => pending[1].gate.resolve([]));
+  assert.equal(q(".tw-find"), null);
+});

@@ -1,8 +1,10 @@
 use super::{
-    git_command, mark_preview_commits, parse_history_page, revision, root, run,
-    run_command_with_input, snapshot, Commit, HISTORY_FORMAT, LIMIT,
+    capture, git_command, mark_commits_in_current_branch, parse_history_page, revision, root, run,
+    run_until_cancelled, snapshot, Commit, HISTORY_FORMAT, LIMIT,
 };
+use crate::search_task::{Registry, Task};
 use chrono::DateTime;
+static SEARCHES: Registry = Registry::new();
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -34,15 +36,22 @@ pub(crate) struct HistoryCursor {
 pub(crate) struct HistoryPage {
     items: Vec<Commit>,
     next: Option<HistoryCursor>,
+    truncated: bool,
 }
 
-fn heads_for(directory: &str, reference: Option<&str>) -> Result<Vec<String>, String> {
+fn heads_for(
+    directory: &str,
+    reference: Option<&str>,
+) -> Result<(Vec<String>, Option<String>), String> {
     if let Some(reference) = reference {
         return match revision(directory, reference) {
-            Ok(oid) => Ok(vec![oid]),
+            Ok(oid) => {
+                let current = (reference == "HEAD").then(|| oid.clone());
+                Ok((vec![oid], current))
+            }
             Err(_) if reference == "HEAD" => {
                 snapshot(directory)?;
-                Ok(vec![])
+                Ok((vec![], None))
             }
             Err(error) => Err(error),
         };
@@ -52,7 +61,7 @@ fn heads_for(directory: &str, reference: Option<&str>) -> Result<Vec<String>, St
         directory,
         &[
             "for-each-ref",
-            "--format=%(objectname) %(symref)",
+            "--format=%(objectname)%00%(HEAD)%00%(symref)",
             "refs/heads",
             "refs/remotes",
         ],
@@ -61,22 +70,44 @@ fn heads_for(directory: &str, reference: Option<&str>) -> Result<Vec<String>, St
         return Err("分支列表过大，请缩小查询范围。".into());
     }
     let raw = String::from_utf8_lossy(&output);
+    let mut current = None;
     let mut heads = raw
         .lines()
-        .filter_map(|line| line.split_once(' '))
-        .filter(|(_, symref)| symref.is_empty())
-        .map(|(oid, _)| oid.to_owned())
+        .filter_map(|line| {
+            let mut fields = line.split('\0');
+            let oid = fields.next()?;
+            let selected = fields.next()? == "*";
+            if !fields.next()?.is_empty() {
+                return None;
+            }
+            if selected {
+                current = Some(oid.to_owned());
+            }
+            Some(oid.to_owned())
+        })
         .collect::<Vec<_>>();
     heads.sort_unstable();
     heads.dedup();
-    Ok(heads)
+    Ok((heads, current))
 }
 
+#[cfg(test)]
 fn query_history(
     directory: &str,
     reference: Option<&str>,
     filter: &HistoryFilter,
     cursor: Option<HistoryCursor>,
+) -> Result<HistoryPage, String> {
+    query_until(directory, reference, filter, cursor, MAX_OFFSET, None)
+}
+
+fn query_until(
+    directory: &str,
+    reference: Option<&str>,
+    filter: &HistoryFilter,
+    cursor: Option<HistoryCursor>,
+    limit: usize,
+    task: Option<&Task>,
 ) -> Result<HistoryPage, String> {
     let directory = root(directory)?;
     if filter.paths.iter().any(|path| {
@@ -123,33 +154,40 @@ fn query_history(
                 }))
     };
 
-    let mut cursor = match cursor {
-        Some(cursor) => cursor,
-        None => HistoryCursor {
-            heads: heads_for(&directory, reference)?,
-            offset: 0,
-        },
+    // Reuse HEAD only within the same request. Later pages keep their walk but recheck the checkout.
+    // 仅在同一请求内复用 HEAD。后续页沿用原遍历起点，但重新核对当前检出。
+    let (mut cursor, current) = match cursor {
+        Some(cursor) => (cursor, None),
+        None => {
+            let (heads, current) = heads_for(&directory, reference)?;
+            (HistoryCursor { heads, offset: 0 }, current)
+        }
     };
     if cursor.heads.iter().any(|oid| {
         !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|byte| byte.is_ascii_hexdigit())
     }) {
         return Err("提交引用无效。".into());
     }
-    if cursor.offset >= MAX_OFFSET {
+    if cursor.offset >= limit {
         return Err("请在终端中查看更早的提交。".into());
     }
     if cursor.heads.is_empty() {
         return Ok(HistoryPage {
             items: vec![],
             next: None,
+            truncated: false,
         });
     }
 
     let heads = cursor.heads.join("\n") + "\n";
     let mut items = Vec::new();
     let mut more = true;
-    for _ in 0..SCAN_PAGES {
-        let count = PAGE.min(MAX_OFFSET - cursor.offset);
+    let end = (cursor.offset + PAGE * SCAN_PAGES).min(limit);
+    let filtered =
+        pattern.is_some() || !author.is_empty() || filter.from.is_some() || filter.until.is_some();
+    let mut batch = if filtered { PAGE * SCAN_PAGES } else { PAGE };
+    while cursor.offset < end {
+        let count = batch.min(end - cursor.offset);
         if count == 0 {
             break;
         }
@@ -173,10 +211,18 @@ fn query_history(
         }
         args.push("--");
         args.extend(filter.paths.iter().map(String::as_str));
-        let output = run_command_with_input(
+        let output = run_until_cancelled(
             git_command(&directory, &args),
             Some(heads.as_bytes().to_vec()),
+            task,
+            |out| capture(out).map_err(|e| e.to_string()),
         )?;
+        // A large commit body can exceed the capture limit even in a sparse query.
+        // 稀疏查询也可能遇到超长提交正文，需要缩小批次重读。
+        if output.len() > LIMIT && count > PAGE {
+            batch = PAGE;
+            continue;
+        }
         let page = parse_history_page(&output)?;
         let scanned = page.len();
         for (index, (commit, email)) in page.into_iter().enumerate() {
@@ -194,24 +240,48 @@ fn query_history(
             break;
         }
     }
-    if let Some(reference) = reference {
-        mark_preview_commits(&directory, reference, &mut items)?;
+    if !items.is_empty() {
+        if let Some(current) = current.or_else(|| revision(&directory, "HEAD").ok()) {
+            if cursor.heads.as_slice() == std::slice::from_ref(&current) {
+                for commit in &mut items {
+                    commit.in_current_branch = Some(true);
+                }
+            } else {
+                mark_commits_in_current_branch(&directory, &current, &mut items, task)?;
+            }
+        }
     }
+    let truncated = more && cursor.offset >= limit;
     Ok(HistoryPage {
         items,
-        next: more.then_some(cursor),
+        next: (more && !truncated).then_some(cursor),
+        truncated,
     })
 }
 
 #[tauri::command]
+pub(crate) fn git_history_cancel(request_id: String) {
+    SEARCHES.cancel(&request_id);
+}
+
+#[tauri::command]
 pub(crate) async fn git_history_query(
+    request_id: Option<String>,
     directory: String,
     reference: Option<String>,
     filter: HistoryFilter,
     cursor: Option<HistoryCursor>,
 ) -> Result<HistoryPage, String> {
+    let task = request_id.map(|id| SEARCHES.start(id)).transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
-        query_history(&directory, reference.as_deref(), &filter, cursor)
+        query_until(
+            &directory,
+            reference.as_deref(),
+            &filter,
+            cursor,
+            MAX_OFFSET,
+            task.as_ref(),
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -219,7 +289,70 @@ pub(crate) async fn git_history_query(
 
 #[cfg(test)]
 mod tests {
+    use super::super::run_command_with_input;
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_history_terminates_an_in_flight_reader() {
+        use std::process::{Command, Stdio};
+        let id = uuid::Uuid::new_v4().to_string();
+        let task = SEARCHES.start(id.clone()).unwrap();
+        let mut command = Command::new("sleep");
+        command
+            .arg("8")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let started = std::time::Instant::now();
+        let result = run_until_cancelled(command, None, Some(&task), move |out| {
+            SEARCHES.cancel(&id);
+            capture(out).map_err(|error| error.to_string())
+        });
+        assert_eq!(result.unwrap_err(), "查询已取消。");
+        assert!(started.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn mixed_history_marks_long_divergence_and_rechecks_checkout_on_resume() {
+        use std::fmt::Write;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let directory = fixture.path().to_str().unwrap();
+        run(directory, &["init", "-q", "-b", "main"]).unwrap();
+        let mut data = String::new();
+        for (branch, count, start) in [("side", 2_100, 0), ("main", 99, 2_100)] {
+            for index in 0..count {
+                let stamp = 1_735_689_600 + start + index;
+                writeln!(
+                    data,
+                    "commit refs/heads/{branch}\ncommitter Test <a@example.org> {stamp} +0000\ndata 4\n{branch}\n"
+                )
+                .unwrap();
+            }
+        }
+        run_command_with_input(
+            git_command(directory, &["fast-import", "--quiet"]),
+            Some(data.into_bytes()),
+        )
+        .unwrap();
+        let filter = HistoryFilter::default();
+        let first = query_history(directory, None, &filter, None).unwrap();
+        assert_eq!(first.items.len(), 100);
+        assert_eq!(
+            first.items.iter().filter(|c| c.subject == "main").count(),
+            99
+        );
+        for commit in &first.items {
+            assert_eq!(commit.in_current_branch, Some(commit.subject == "main"));
+        }
+        run(directory, &["symbolic-ref", "HEAD", "refs/heads/side"]).unwrap();
+        let next = query_history(directory, None, &filter, first.next).unwrap();
+        assert_eq!(next.items.len(), 100);
+        assert!(next.items.iter().all(|c| c.in_current_branch == Some(true)));
+        run(directory, &["symbolic-ref", "HEAD", "refs/heads/unborn"]).unwrap();
+        let unknown = query_history(directory, None, &filter, None).unwrap();
+        assert!(unknown.items.iter().all(|c| c.in_current_branch.is_none()));
+    }
 
     #[test]
     fn first_parent_walk_skips_side_history_before_paging_and_retains_merge_metadata() {
@@ -247,6 +380,20 @@ mod tests {
         };
         let first = query_history(directory, Some("HEAD"), &filter, None).unwrap();
         assert_eq!(first.items.len(), 100);
+        assert!(first
+            .items
+            .iter()
+            .all(|c| c.in_current_branch == Some(true)));
+        let none = HistoryFilter {
+            text: "no such entry".into(),
+            ..Default::default()
+        };
+        let limited = query_until(directory, None, &none, None, 100, None).unwrap();
+        assert!(limited.items.is_empty() && limited.truncated && limited.next.is_none());
+        let complete = query_until(directory, None, &none, None, 105, None).unwrap();
+        assert!(!complete.truncated && complete.next.is_none());
+        let exact = query_until(directory, Some("HEAD"), &filter, None, 100, None).unwrap();
+        assert!(exact.truncated && exact.next.is_none());
         let last = query_history(directory, Some("HEAD"), &filter, first.next).unwrap();
         let side = super::super::history_page(directory, 100, Some("HEAD"), true, 100).unwrap();
         let preview =

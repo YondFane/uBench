@@ -22,6 +22,12 @@ export type Page = FileTarget & {
 export type Transfer = { directory: string; page: Page };
 type Tab = { id: number; stack: Page[] };
 type Tabs = { items: Tab[]; active?: number; moving?: number };
+type Incoming = {
+  id: number;
+  previous?: Tab;
+  active?: number;
+  ack?: Promise<void>;
+};
 type Destination = "main" | "new" | "drop";
 // An outgoing transfer can finish while its conversation is unmounted.
 // 发出的文件可能在会话切换后才完成传输，因此会话标签共享同一份状态。
@@ -117,6 +123,9 @@ export function useFileTabs(
     memory.set(scope, session);
     return savePosition;
   }, [memory, scope, session, savePosition]);
+  const pending = useRef<Incoming | undefined>(
+    initial?.receipt != null ? { id: initial.receipt } : undefined,
+  );
   const open = useCallback(
     (next: Page, follow = false) => {
       const position = snapshot();
@@ -127,6 +136,10 @@ export function useFileTabs(
         const key = gitFileKey(directory, next.path);
         const existing = s.items.find((t) => gitFileKey(directory, current(t).path) === key);
         const active = s.items.find((t) => t.id === s.active);
+        if (pending.current && next.receipt === pending.current.id) {
+          pending.current.active = s.active;
+          pending.current.previous = existing;
+        }
         if (existing) {
           const jump = next.receipt != null || next.anchor || next.line || next.scrollTop != null;
           const items = jump
@@ -150,32 +163,80 @@ export function useFileTabs(
   );
   const errors = useRef(error);
   errors.current = error;
-  const pending = useRef(initial?.receipt);
-  const finish = useCallback((id: number, loaded: boolean) => {
-    if (id !== pending.current) return;
-    pending.current = undefined;
-    void invoke("file_window_finish", { id, loaded }).catch((e) => errors.current(e));
-  }, []);
+  const finish = useCallback(
+    (id: number, loaded: boolean) => {
+      const incoming = pending.current;
+      if (!incoming || incoming.id !== id || incoming.ack) return;
+      const position = snapshot();
+      const undo = () => {
+        // Roll back only this receipt, preserving unrelated tabs and any subsequent navigation.
+        // 只回退本次传输，保留无关标签和用户后续的浏览操作。
+        setTabs((s) => {
+          const sent = s.items.find((t) => current(t).receipt === id);
+          if (!sent) return s;
+          if (loaded && position) {
+            const now = s.active === sent.id ? snapshot() : current(sent);
+            if (
+              now &&
+              (now.scrollTop !== position.scrollTop ||
+                now.scrollLeft !== position.scrollLeft ||
+                now.source !== position.source)
+            )
+              return s;
+          }
+          const previous = incoming.previous;
+          const next = previous
+            ? { ...s, items: s.items.map((t) => (t === sent ? previous : t)) }
+            : remove(s, sent.id);
+          return s.active === sent.id &&
+            (incoming.active == null || next.items.some((t) => t.id === incoming.active))
+            ? { ...next, active: incoming.active }
+            : next;
+        });
+      };
+      if (!loaded) {
+        pending.current = undefined;
+        undo();
+      }
+      incoming.ack = invoke<boolean>("file_window_finish", { id, loaded })
+        .then(
+          (accepted) => {
+            if (loaded && !accepted) undo();
+          },
+          (e) => {
+            if (loaded) undo();
+            errors.current(e);
+          },
+        )
+        .finally(() => {
+          if (pending.current === incoming) pending.current = undefined;
+        });
+    },
+    [setTabs],
+  );
   const cancel = useCallback(() => {
-    if (pending.current != null) finish(pending.current, false);
+    if (pending.current) finish(pending.current.id, false);
   }, [finish]);
   useLayoutEffect(() => {
-    if (!receive || pending.current !== target?.receipt) cancel();
+    if (!receive || pending.current?.id !== target?.receipt) cancel();
   }, [target, receive, cancel]);
   useLayoutEffect(() => {
     if (!receive || !isTauri()) return;
     let alive = true;
+    let sequence = 0;
     const listener = listen<number>("file-tab-incoming", async ({ payload: id }) => {
       if (!alive) return;
+      const order = ++sequence;
       try {
         const data = await invoke<Transfer | null>("file_window_take", { id, directory });
         if (!data) return;
-        if (!alive || data.directory !== directory) {
+        if (pending.current?.ack) await pending.current.ack;
+        if (!alive || order !== sequence || data.directory !== directory) {
           await invoke("file_window_finish", { id, loaded: false });
           return;
         }
         cancel();
-        pending.current = id;
+        pending.current = { id };
         open({ ...data.page, receipt: id });
       } catch (e) {
         errors.current(e);
@@ -236,7 +297,7 @@ export function useFileTabs(
     if (
       !item ||
       session.get().moving != null ||
-      (pending.current != null && pending.current === current(item).receipt)
+      (pending.current != null && pending.current.id === current(item).receipt)
     )
       return;
     const page = { ...current(item), ...(tab === item ? snapshot() : undefined) };

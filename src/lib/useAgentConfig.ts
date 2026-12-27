@@ -213,7 +213,16 @@ export function useAgentConfig(beforeHide: () => Promise<boolean>) {
   }
 
   async function apply(key: ResourceKey, mutation: Mutation, file?: string) {
+    const id = resourceId(key);
+    const snapshot = current.current.get(id);
+    if (mutation.action === "create" && snapshot?.edits.size) throw { code: "exists" };
     const value = await invoke<MutationResult>("agent_config_mutate", { key, mutation, file });
+    const target = resourceId(value.resource.key);
+    if (
+      current.current.get(id) !== snapshot ||
+      (id !== target && current.current.get(target)?.edits.size)
+    )
+      throw { code: "conflict" };
     store(
       value.resource,
       value.document
@@ -357,6 +366,11 @@ export function useAgentConfig(beforeHide: () => Promise<boolean>) {
       }),
     openExisting: (key: ResourceKey) =>
       run(async () => {
+        const saved = current.current.get(resourceId(key));
+        if (saved?.edits.size) {
+          setSelected(saved.resource);
+          return;
+        }
         const listing = await invoke<Inventory>("agent_config_list");
         setInventory(listing);
         const resource = listing.resources.find((item) => resourceId(item.key) === resourceId(key));

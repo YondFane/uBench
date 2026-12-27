@@ -1,3 +1,5 @@
+import { useWorkspaceState } from "./lib/useWorkspaceState";
+import { commandEnabled, leavesTools, activeDeveloperPage } from "./lib/workbench/navigation";
 import { useWorktreeDiscovery } from "./lib/useWorktreeDiscovery";
 import {
   DeveloperTools,
@@ -130,13 +132,11 @@ import { findRunProject, projectRunRootKey, runTaskDirectory } from "./lib/usePr
 import { ProjectRunButton } from "./components/ProjectRunButton";
 import type { JavaTask } from "./lib/java-build";
 import {
-  emptyWorkspace,
   sshTargetFor,
   createWorkspaceGroup,
-  readWorkspace,
   removeSession,
+  replaceExitedSession,
   selectProject,
-  workspaceKey,
   switchWorkspace,
   connectionOwner,
   reorder,
@@ -181,20 +181,6 @@ type WorktreeDeletion =
   | UnlockRequest
   | { status: "confirm_removal"; token: string }
   | { status: "updated"; worktrees: { path: string; branch: string; missing: boolean }[] };
-
-const javaPanelNavigationCommands = new Set<CommandId>([
-  "splitRight",
-  "splitDown",
-  "zoom",
-  "ungroup",
-  "left",
-  "right",
-  "up",
-  "down",
-  "link",
-  "next",
-  "previous",
-]);
 
 function focusedRunPanel() {
   return document.activeElement?.closest(".run-dock .java-build-panel:not([hidden])");
@@ -260,7 +246,7 @@ export function App() {
     ? runtime.platform === "macos"
     : isDesktop() && navigator.userAgent.includes("Macintosh");
   const sidebarView = selectedSidebarView ?? (macos ? "projects" : "all");
-  const firstWorkspace = useRef<Workspace | null>(null);
+
   const [sidebarHeaderHost, setSidebarHeaderHost] = useState<HTMLDivElement | null>(null);
   const [runTabs, setRunTabs] = useState<RunTab[]>([]);
   const [runSelection, setActiveRun] = useState<{
@@ -392,12 +378,6 @@ export function App() {
   const tunnelRevision = useRef(0);
   const tunnelRequests = useRef(0);
   const [selectedSshId, setSelectedSshId] = useState<string | null>(null);
-  const localSelections = useRef(
-    new Map<
-      string | undefined,
-      Pick<Workspace, "selectedProject" | "selectedWorktree" | "selectedSession">
-    >(),
-  );
   const [foreignSsh, setForeignSsh] = useState<{
     connectionId: string;
     sessionId: string | null;
@@ -409,8 +389,11 @@ export function App() {
   const controls = useRef<SessionControls>(new Map());
   const refreshSessions = useRef<() => Promise<void>>(async () => {});
   const [terminalStatuses, setTerminalStatuses] = useState<Record<string, TerminalStatus>>({});
+  const closingTerminals = useRef(new Set<string>());
   const lastSshSessions = useRef<Record<string, string>>({});
   const onTerminalStatus = useCallback((id: string, status: TerminalStatus | null) => {
+    if (status === "closing") closingTerminals.current.add(id);
+    else closingTerminals.current.delete(id);
     setTerminalStatuses((previous) => {
       if (previous[id] === (status ?? undefined)) return previous;
       const next = { ...previous };
@@ -546,8 +529,8 @@ export function App() {
   );
   const [error, setError] = useState("");
   const [sessionSyncError, setSessionSyncError] = useState("");
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const currentWorkspace = useRef<Workspace | null>(null);
+  const { workspace, currentWorkspace, firstWorkspace, localSelections, update, load } =
+    useWorkspaceState(setError, () => setSidebarView("ssh"), clearConnectionSelection);
   const [directory, setDirectory] = useState("");
   const [shell, setShell] = useState<"default" | "cmd">("default");
   useEffect(() => {
@@ -615,35 +598,9 @@ export function App() {
     };
   }, [menu]);
 
-  async function load(cancelled: () => boolean = () => false) {
-    setError("");
-    try {
-      const serialized = localStorage.getItem(workspaceKey);
-      const saved = readWorkspace(serialized);
-      const savedVersion = serialized ? JSON.parse(serialized).version : saved.version;
-      if (cancelled()) return;
-      firstWorkspace.current = serialized === null ? saved : null;
-      currentWorkspace.current = saved;
-      setWorkspace(saved);
-      if (selectedRoster(saved)?.connection) setSidebarView("ssh");
-      if (serialized && savedVersion !== saved.version) {
-        try {
-          const backup = `${workspaceKey}.v${savedVersion}-backup`;
-          if (!localStorage.getItem(backup)) localStorage.setItem(backup, serialized);
-          localStorage.setItem(workspaceKey, JSON.stringify(saved));
-        } catch (reason) {
-          setError(tx("无法保存工作区：{p0}", { p0: String(reason) }));
-        }
-      }
-    } catch (reason) {
-      if (!cancelled()) setError(tx("无法读取工作区：{p0}", { p0: String(reason) }));
-    }
-  }
   useEffect(() => {
     if (!isDesktop()) {
-      const empty = emptyWorkspace();
-      currentWorkspace.current = empty;
-      setWorkspace(empty);
+      void load();
       return;
     }
     let cancelled = false;
@@ -663,42 +620,6 @@ export function App() {
       cancelled = true;
     };
   }, []);
-
-  function update(change: (workspace: Workspace) => Workspace) {
-    const previous = currentWorkspace.current;
-    if (!previous) return false;
-    try {
-      const next = change(previous);
-      if (next === previous) return true;
-      // Synchronous persistence prevents an older asynchronous save from winning.
-      // 同步保存可防止较早的异步写入覆盖当前工作区。
-      localStorage.setItem(workspaceKey, JSON.stringify(next));
-      if (
-        next.selectedWorkspace !== previous.selectedWorkspace ||
-        next.selectedProject !== previous.selectedProject ||
-        next.selectedWorktree !== previous.selectedWorktree ||
-        next.selectedSession !== previous.selectedSession
-      ) {
-        if (
-          (previous.selectedProject || previous.selectedSession) &&
-          !selectedRoster(previous)?.connection
-        )
-          localSelections.current.set(previous.selectedWorkspace, {
-            selectedProject: previous.selectedProject,
-            selectedWorktree: previous.selectedWorktree,
-            selectedSession: previous.selectedSession,
-          });
-        clearConnectionSelection();
-      }
-      currentWorkspace.current = next;
-      setWorkspace(next);
-      setError("");
-      return true;
-    } catch (reason) {
-      setError(tx("无法保存工作区：{p0}", { p0: String(reason) }));
-      return false;
-    }
-  }
 
   const openFilePaths = new Set(editor.documents.map((file) => localPathKey(file.directory)));
   const runningTaskPaths = new Set(
@@ -865,8 +786,16 @@ export function App() {
         const current = currentWorkspace.current;
         if (current) {
           const next = reconcileSshSessions(
-            reconcileLocalSessionSnapshot(current, snapshot),
-            sshSnapshot,
+            // The close callback must replace an exited shell in place before discovery prunes it.
+            // 先让关闭回调在原位替换已退出的终端，再允许后台同步移除旧会话。
+            reconcileLocalSessionSnapshot(current, {
+              ...snapshot,
+              closed: snapshot.closed.filter((id) => !closingTerminals.current.has(id)),
+            }),
+            {
+              ...sshSnapshot,
+              closed: sshSnapshot.closed.filter((id) => !closingTerminals.current.has(id)),
+            },
           );
           if (next !== current) update(() => next);
         }
@@ -1882,75 +1811,31 @@ export function App() {
     });
   }
 
-  function commandAvailable(id: CommandId): boolean {
+  function commandAvailable(id: CommandId) {
     if (!runtime || !workspace || editor.transitioning || editor.pending) return false;
-    if (agentConfig.active)
-      return !agentConfig.busy && ["palette", "settings", "agents", "close"].includes(id);
-    if (notes.active)
-      return (
-        !notes.busy &&
-        [
-          "palette",
-          "settings",
-          "agents",
-          "close",
-          "toggleSidebar",
-          "fontDecrease",
-          "fontIncrease",
-        ].includes(id)
-      );
-    if (focusedRunPanel()) {
-      if (id === "close" || id === "terminalSearch") return true;
-      // While the run panel has focus, navigation must not switch the workspace terminal.
-      // 运行面板有焦点时，导航命令不能切换工作区终端。
-      if (javaPanelNavigationCommands.has(id)) return false;
-    }
-    if (id === "nextWorkspace" || id === "previousWorkspace")
-      return (workspace.groups?.length ?? 0) > 1;
-    if (id === "fontDecrease" || id === "fontIncrease") return contentFontKey() !== null;
-    if (
-      (activeRedis || activeDatabase) &&
-      !["palette", "settings", "agents", "project", "terminal", "close", "toggleSidebar"].includes(
-        id,
-      )
-    )
-      return false;
-    if ((activeRedis || activeDatabase) && id === "close") return true;
-    if (id === "next" || id === "previous")
-      return (
-        !editor.document && sessionRosters(workspace).some((roster) => roster.sessions.length > 0)
-      );
-    if (["splitRight", "splitDown", "terminalSearch"].includes(id))
-      return !!activeSessionId && !editor.document;
-    if (["zoom", "ungroup", "left", "right", "up", "down"].includes(id))
-      return !!activeGroup && !editor.document;
-    if (id === "close") return !!editor.document || !!activeSsh || !!nextSessionToClose(workspace);
-    if (id === "link") return !!activeSessionId && !editor.document;
-    if (id === "search") return showProjectTools && !!projectTitlePath && !!selected;
-    if (["git", "github", "quick"].includes(id) && !showProjectTools) return false;
-    if (id === "chat" && activeSsh) return false;
-    if (id === "github") return !!selected;
-    if (id === "files" || id === "toggleInspector")
-      return showToolRail && (!!fileDirectory || !!activeSsh);
-    if (id === "chat") return !!chatAgent;
-    return true;
+    return commandEnabled(id, {
+      workspace,
+      agentConfig,
+      notes,
+      runFocused: !!focusedRunPanel(),
+      fontAvailable: () => contentFontKey() !== null,
+      activeRedis: !!activeRedis,
+      activeDatabase: !!activeDatabase,
+      opened: !!editor.document,
+      activeSessionId: !!activeSessionId,
+      activeGroup: !!activeGroup,
+      activeSsh: !!activeSsh,
+      showProjectTools: !!showProjectTools,
+      hasPath: !!projectTitlePath,
+      selected: !!selected,
+      showToolRail: !!showToolRail,
+      fileDirectory: !!fileDirectory,
+      chatAgent: !!chatAgent,
+    });
   }
   function runCommand(id: CommandId) {
     if (!commandAvailable(id)) return;
-    if (
-      [
-        "quick",
-        "files",
-        "search",
-        "git",
-        "github",
-        "terminal",
-        "chat",
-        "splitRight",
-        "splitDown",
-      ].includes(id)
-    )
-      leaveTools();
+    if (leavesTools(id)) leaveTools();
     if (agentConfig.active && id === "close") {
       void agentConfig.setVisible(false);
       return;
@@ -2997,35 +2882,29 @@ export function App() {
     !activeSsh &&
     !documentMode;
   const chatOpen = toolPage === "sessions" && canChat;
-  function currentPage(): DevPage {
-    if (agentOpen) return "agents";
-    if (settingsOpen) return settingsFromWorkspace ? "workspace" : "settings";
-    if (benchConflict) return "conflicts";
-    if (projectSearch) return "search";
-    if (toolPage && (toolPage !== "sessions" || chatOpen)) return toolPage;
-    if (agentConfig.active) return "config";
-    if (notes.active) return "notes";
-    if (activeDatabase || sidebarView === "database") return "database";
-    if (activeRedis || sidebarView === "redis") return "redis";
-    if (activeSsh || sidebarView === "ssh") return "ssh";
-    // A side panel and a terminal can stay visible together. Navigate from the active pane.
-    // 侧栏和终端可同时显示。翻页应跟随当前操作的区域。
-    if (panePage === "branches" && gitDockVisible) return "branches";
-    if (panePage === "run" && activeRunTab) return "run";
-    if (panePage === "git" && (gitOpen || gitDiffActive)) return "git";
-    if (panePage === "hosting" && githubOpen) return "hosting";
-    if (panePage === "files" && (filesOpen || (editor.document && !gitDiffActive))) return "files";
-    if (gitDiffActive) return "git";
-    if (editor.document) return "files";
-    if ((panePage === "sessions" || panePage === "terminal") && activeSession)
-      return activeSession.agent ? "sessions" : "terminal";
-    if (gitDockVisible) return "branches";
-    if (activeRunTab) return "run";
-    if (gitOpen) return "git";
-    if (githubOpen) return "hosting";
-    return activeSession?.agent ? "sessions" : "terminal";
-  }
-  const benchPage = currentPage();
+  const benchPage = activeDeveloperPage({
+    agentOpen,
+    settingsOpen,
+    settingsFromWorkspace,
+    conflict: !!benchConflict,
+    search: !!projectSearch,
+    toolPage,
+    chatOpen,
+    config: agentConfig.active,
+    notes: notes.active,
+    database: !!activeDatabase || sidebarView === "database",
+    redis: !!activeRedis || sidebarView === "redis",
+    ssh: !!activeSsh || sidebarView === "ssh",
+    panePage,
+    gitDockVisible,
+    activeRunTab: !!activeRunTab,
+    gitOpen,
+    gitDiffActive: !!gitDiffActive,
+    githubOpen,
+    filesOpen,
+    documentOpen: !!editor.document,
+    session: activeSession ? (activeSession.agent ? "sessions" : "terminal") : null,
+  });
   function followPane(target: EventTarget) {
     if (!(target instanceof window.Element) || target.closest('[role="separator"],dialog')) return;
     if (
@@ -4497,7 +4376,7 @@ export function App() {
                             : tx("任务已完成");
                   notifyAgentActivity(id, body);
                 }}
-                onClosed={(id) => {
+                onClosed={(id, replacement) => {
                   seenAgentEvents.current.delete(id);
                   lastAgentEvent.current.delete(id);
                   pendingAgentNotifications.current.delete(id);
@@ -4514,7 +4393,11 @@ export function App() {
                     delete next[id];
                     return next;
                   });
-                  update((previous) => removeSession(previous, id));
+                  update((previous) =>
+                    replacement
+                      ? replaceExitedSession(previous, id, replacement)
+                      : removeSession(previous, id),
+                  );
                 }}
               />
             )}

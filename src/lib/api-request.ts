@@ -174,7 +174,7 @@ export function prepareRequest(draft: ApiDraft, env: ApiEnvironment, directory?:
 }
 
 const sensitive =
-  /(?:authorization|cookie|pass(?:word|wd)?|token|secret|api[-_]?key|signature|credential|session|^key$|^auth$|^sig$|^pwd$|(?:access|private)[-_]?key)/i;
+  /(?:authorization|cookie|pass(?:word|wd|code|phrase|key)|pass$|token|secret|api[-_]?key|signature|credential|session|^key$|^auth$|^sig$|^pwd$|(?:access|private)[-_]?key)/i;
 export function variableReference(value: string) {
   return /^(?:Bearer )?\{\{\s*[a-zA-Z_][\w.-]*\s*\}\}$/.test(value);
 }
@@ -184,7 +184,71 @@ function safeField(f: Field) {
     ? field(f.key, "", false)
     : field(f.key, f.value, f.enabled);
 }
-export function savedDraft(draft: ApiDraft): ApiDraft {
+const jsonParts = /"(?:\\.|[^"\\])*"|\{\{\s*[a-zA-Z_][\w.-]*\s*\}\}|[{}[\],:]|[^\s{}[\],:"]+/g;
+
+// Replace only the value spans. Re-serializing a parsed object could round IDs or collapse duplicate keys.
+// 仅替换敏感值所在的文本区间。重新序列化对象可能损失大整数精度或合并同名字段。
+function clearJsonFields(text: string) {
+  JSON.parse(
+    text.includes("{{")
+      ? text.replace(jsonParts, (token) => (token.startsWith("{{") ? "null" : token))
+      : text,
+  );
+  let output = "",
+    copied = 0,
+    depth = 0,
+    previous = "",
+    clear = false;
+  for (const match of text.matchAll(jsonParts)) {
+    const token = match[0];
+    const opening = token === "[" || token === "{";
+    if (depth) {
+      if (opening) depth++;
+      if (token === "]" || token === "}") depth--;
+      if (!depth) copied = match.index + token.length;
+    } else if (clear) {
+      clear = false;
+      if (!variableReference(token.startsWith('"') ? JSON.parse(token) : token)) {
+        output += text.slice(copied, match.index) + '""';
+        if (opening) depth = 1;
+        else copied = match.index + token.length;
+      }
+    } else if (token === ":" && previous.startsWith('"')) {
+      clear = sensitive.test(JSON.parse(previous).trim());
+    }
+    previous = token;
+  }
+  return output + text.slice(copied);
+}
+
+function templateBody(text: string) {
+  if (!text.trim()) return { text, needsReview: false };
+  try {
+    if (/^\s*[[{]/.test(text)) return { text: clearJsonFields(text), needsReview: false };
+    const pairs = text.split("&");
+    if (pairs.every((pair) => !pair || /^[^=&\s]+[ \t]*=/.test(pair))) {
+      const decode = (part: string) => decodeURIComponent(part.replace(/\+/g, " "));
+      return {
+        text: pairs
+          .map((pair) => {
+            const start = pair.indexOf("=");
+            if (start < 0 || !sensitive.test(decode(pair.slice(0, start)).trim())) return pair;
+            return variableReference(decode(pair.slice(start + 1)))
+              ? pair
+              : pair.slice(0, start + 1);
+          })
+          .join("&"),
+        needsReview: false,
+      };
+    }
+  } catch {
+    // An unrecognized body must be reviewed before it is persisted.
+    // 无法识别的正文必须在本地保存前由用户核对。
+  }
+  return { text, needsReview: true };
+}
+
+export function favoritePreview(draft: ApiDraft): { draft: ApiDraft; needsReview: boolean } {
   const url = draft.url
     .trim()
     .replace(/^(https?:\/\/)[^/?#]*@/i, "$1")
@@ -199,17 +263,25 @@ export function savedDraft(draft: ApiDraft): ApiDraft {
       return sensitive.test(decoded) && !variableReference(value) ? separator + name + "=" : all;
     });
   const kind = requestBodyEnabled(draft.method) ? draft.kind : "empty";
+  const body = templateBody(kind === "json" || kind === "text" ? draft.text : "");
   return {
-    method: draft.method,
-    bearer: draft.bearer,
-    timeout: draft.timeout,
-    url,
-    kind,
-    text: kind === "json" || kind === "text" ? draft.text : "",
-    params: draft.params.map(safeField),
-    headers: draft.headers.map(safeField),
-    fields: kind === "form" || kind === "multipart" ? draft.fields.map(safeField) : [],
+    needsReview: body.needsReview,
+    draft: {
+      method: draft.method,
+      bearer: draft.bearer,
+      timeout: draft.timeout,
+      url,
+      kind,
+      text: body.text,
+      params: draft.params.map(safeField),
+      headers: draft.headers.map(safeField),
+      fields: kind === "form" || kind === "multipart" ? draft.fields.map(safeField) : [],
+    },
   };
+}
+
+export function savedDraft(draft: ApiDraft): ApiDraft {
+  return favoritePreview(draft).draft;
 }
 
 export function missingVariables(draft: ApiDraft, variables: Field[]) {
@@ -286,8 +358,7 @@ export function formatResponse(text: string): string {
   let depth = 0,
     previous = "",
     output = "";
-  const tokens = /"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:"]+/g;
-  for (const match of text.matchAll(tokens)) {
+  for (const match of text.matchAll(jsonParts)) {
     const token = match[0];
     const closing = token === "]" || token === "}";
     const opened = previous === "[" || previous === "{";

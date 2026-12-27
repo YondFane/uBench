@@ -475,7 +475,13 @@ test("key refresh retains dirty values and grouping while empty scan batches rem
           ? { cursor: "8", entries: [{ key, kind: "string", ttl: -1 }] }
           : batches === 2
             ? { cursor: "9", entries: [] }
-            : { cursor: "0", entries: [{ key, kind: "string", ttl: -1 }] };
+            : batches === 3
+              ? { cursor: "10", entries: [], skipped: 2 }
+              : {
+                  cursor: "0",
+                  entries: [{ key, kind: "string", ttl: -1 }],
+                  skipped: batches === 4 ? 1 : 0,
+                };
       }
       if (request.op === "read")
         return { kind: "string", ttl: -1, db: 0, size: 0, value: blob(""), version: "v1" };
@@ -500,11 +506,18 @@ test("key refresh retains dirty values and grouping while empty scan batches rem
     assert.equal(button("Load more").disabled, false);
     await act(async () => button("Load more").click());
     assert.equal(scans.at(-1).cursor, "9");
+    assert.match(document.querySelector(".redis-scan-status").textContent, /Skipped 2 keys/);
+    assert.equal(button("Load more").disabled, false);
+    await act(async () => button("Load more").click());
+    assert.equal(scans.at(-1).cursor, "10");
+    assert.match(document.querySelector(".redis-scan-status").textContent, /Skipped 3 keys/);
     assert.equal(document.querySelector(".redis-key-list details").open, false);
     assert.equal(globalThis.redisEditorProps.document.text, "草稿");
     assert.match(document.querySelector(".redis-value-meta").textContent, /0 bytes/);
     assert.match(document.querySelector(".redis-scan-status").textContent, /Scan complete/);
     assert.equal(button("Load more").disabled, true);
+    await act(async () => document.querySelector('[aria-label="Refresh keys"]').click());
+    assert.doesNotMatch(document.querySelector(".redis-scan-status").textContent, /Skipped/);
   } finally {
     await view.cleanup();
   }
@@ -577,6 +590,58 @@ test("Hash keeps its batch and pattern while field switches and close honor save
     await act(async () => document.querySelector('[aria-label="Close field editor"]').click());
     await act(async () => button("Next page").click());
     assert.equal(calls.at(-1).cursor, "37");
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("Hash drafts distinguish field addition and deletion checks the latest saved version", async () => {
+  const view = await setup();
+  const key = blob("user:1");
+  const calls = [];
+  let conflict = true;
+  try {
+    await mountConnected(view, (request) => {
+      calls.push(request);
+      if (request.op === "scan")
+        return { cursor: "0", entries: [{ key, kind: "hash", ttl: 65000 }] };
+      if (request.op === "read")
+        return {
+          kind: "hash",
+          ttl: 65000,
+          db: 0,
+          size: 1,
+          items: [blob("id"), blob("1")],
+          cursor: "0",
+        };
+      if (request.op === "save" && !conflict) return { version: "v2" };
+      throw new Error("REDIS_CONFLICT");
+    });
+    await act(async () => document.querySelector(".redis-key").click());
+    await act(async () => document.querySelector('[aria-label="Allow editing"]').click());
+    await act(async () => button("Add field").click());
+    await inputValue(view, "Hash field", "new");
+    await act(async () => button("Create", document.querySelector("dialog[open]")).click());
+    await waitEditor();
+    await act(async () => globalThis.redisEditorProps.change("draft"));
+    await act(async () => button("Save").click());
+    assert.equal(calls.at(-1).add_field, true);
+    assert.equal(calls.at(-1).expected, null);
+    assert.equal(globalThis.redisEditorProps.document.text, "draft");
+    assert.equal(button("Delete field").disabled, true);
+    conflict = false;
+    await act(async () => button("Save").click());
+    await act(async () => button("Delete field").click());
+    await act(async () => document.querySelector("dialog[open] footer .redis-danger").click());
+    assert.deepEqual(calls.at(-1), {
+      op: "delete_field",
+      key: key.data,
+      db: 0,
+      field: blob("new").data,
+      expected: "v2",
+    });
+    assert.ok(document.querySelector("dialog[open] [role=alert]"));
+    assert.equal(globalThis.redisEditorProps.document.text, "draft");
   } finally {
     await view.cleanup();
   }
@@ -1082,11 +1147,93 @@ test("creating Hash data reads authoritative size and TTL without dropping the s
     assert.match(document.querySelector(".redis-value-meta").textContent, /—/);
     await act(async () => button("Save").click());
     assert.equal(calls.find((call) => call.op === "save").field, blob("new").data);
+    assert.equal(calls.find((call) => call.op === "save").add_field, false);
     assert.match(document.querySelector(".redis-value-meta").textContent, /5 members.*2 min/);
     assert.equal(globalThis.redisEditorProps.document.text, "");
     assert.equal(button("Save").disabled, true);
     assert.match(document.querySelector(".redis-key").textContent, /2 min/);
     assert.equal(localStorage.length, 0);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("Redis credential selection stays consistent across testing, saving and failed replacement", async () => {
+  const view = await setup();
+  const original = "11111111-1111-4111-8111-111111111112";
+  const replacement = "11111111-1111-4111-8111-111111111113";
+  const connected = [],
+    saved = [],
+    removed = [];
+  let storageOK = false;
+  try {
+    const { RedisConnectionDialog } = await view.server.ssrLoadModule(
+      "/src/components/RedisConnectionDialog.tsx",
+    );
+    mockIPC((cmd, args) => {
+      if (cmd === "redis_connect") {
+        connected.push(args);
+        return { handle: "test" };
+      }
+      if (cmd === "redis_request") return { elapsed: 1 };
+      if (cmd === "redis_credential") {
+        if (args.remove) removed.push(args.config.credential_id);
+        else if (args.password) return replacement;
+        else if (args.config.host !== config.host)
+          throw new Error("REDIS_CREDENTIAL_TARGET_CHANGED");
+        else return original;
+      }
+      return null;
+    });
+    await act(async () =>
+      view.root.render(
+        React.createElement(RedisConnectionDialog, {
+          connection: { ...config, credential_id: original },
+          ssh: [],
+          workspaceId: "test",
+          save: (config, password) => {
+            saved.push({ config, password });
+            return storageOK;
+          },
+          close() {},
+        }),
+      ),
+    );
+    const remember = document.querySelector("input[type=checkbox]");
+    const password = document.querySelector("input[type=password]");
+    password.id = "password";
+    document.querySelector('input[maxlength="255"]').id = "host";
+    const check = () => act(async () => button("Test connection").click());
+    const save = () => act(async () => button("Save connection").click());
+    await check();
+    assert.equal(connected.at(-1).config.credential_id, original);
+    await inputValue(view, "host", "new.example.org");
+    await save();
+    assert.equal(saved.length, 0);
+    assert.ok(document.querySelector("[role=alert]"));
+    await act(async () => remember.click());
+    assert.equal(password.placeholder, "");
+    await check();
+    await save();
+    assert.equal(connected.at(-1).password, null);
+    assert.equal(connected.at(-1).config.credential_id, null);
+    assert.deepEqual(saved.at(-1).config, connected.at(-1).config);
+    assert.deepEqual(removed, []);
+    await inputValue(view, "password", "temporary");
+    await check();
+    await save();
+    assert.deepEqual(saved.at(-1), connected.at(-1));
+    await act(async () => remember.click());
+    await save();
+    assert.equal(saved.at(-1).config.credential_id, replacement);
+    assert.equal(saved.at(-1).password, "");
+    assert.deepEqual(removed, [replacement]);
+    storageOK = true;
+    await act(async () => remember.click());
+    await inputValue(view, "password", "");
+    await save();
+    assert.equal(saved.at(-1).config.credential_id, null);
+    assert.deepEqual(removed, [replacement, original]);
   } finally {
     await view.cleanup();
   }

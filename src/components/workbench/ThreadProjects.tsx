@@ -146,11 +146,11 @@ export function ProjectGroups({
     set([]);
     wait(!!needle);
     if (!needle) return;
-    let live = true;
+    const search = new AbortController();
     const timer = setTimeout(async () => {
       const queue = projects.filter((p) => p.id !== current && !p.directoryMissing);
       async function worker() {
-        while (live && queue.length) {
+        while (!search.signal.aborted && queue.length) {
           const p = queue.shift()!;
           const state = library.get(p.directory)?.get();
           try {
@@ -159,18 +159,20 @@ export function ProjectGroups({
               p.directory,
               needle,
               state?.ready ? state.threads : undefined,
+              search.signal,
             );
-            if (live && hits.length) set((prev) => [...prev, { id: p.id, hits }]);
+            if (!search.signal.aborted && hits.length) set((prev) => [...prev, { id: p.id, hits }]);
           } catch (e) {
-            if (live) set((prev) => [...prev, { id: p.id, hits: [], error: localizeMessage(e) }]);
+            if (!search.signal.aborted)
+              set((prev) => [...prev, { id: p.id, hits: [], error: localizeMessage(e) }]);
           }
         }
       }
       await Promise.all([worker(), worker()]);
-      if (live) wait(false);
+      if (!search.signal.aborted) wait(false);
     }, 250);
     return () => {
-      live = false;
+      search.abort();
       clearTimeout(timer);
     };
   }, [needle, projects, current, library]);

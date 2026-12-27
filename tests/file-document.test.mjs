@@ -142,3 +142,35 @@ test("a failed write blocks its waiters but permits an explicit retry", async ()
   );
   assert.equal(await queue.run(async () => true), true);
 });
+
+test("a transition waits for the current write and refuses failed or still-dirty documents", async () => {
+  const queue = new DocumentSaveQueue();
+  const gate = Promise.withResolvers();
+  const first = queue.run(() => gate.promise);
+  let writes = 0;
+  const flush = queue.flush(
+    async () => {
+      writes++;
+      return true;
+    },
+    () => false,
+  );
+  gate.resolve(false);
+  assert.equal(await first, false);
+  assert.equal(await flush, false);
+  assert.equal(writes, 0);
+  assert.equal(
+    await queue.flush(
+      async () => true,
+      () => true,
+    ),
+    false,
+  );
+  assert.equal(
+    await queue.flush(
+      async () => true,
+      () => false,
+    ),
+    true,
+  );
+});

@@ -46,7 +46,7 @@ type WorkspaceProps = {
   focusRequest: number;
   closeRequest: { id: string; sequence: number } | null;
   update: (change: (value: Workspace) => Workspace) => void;
-  onClosed: (id: string) => void;
+  onClosed: (id: string, replacement?: string) => void;
 };
 
 type PaneActions = Pick<
@@ -94,7 +94,7 @@ const SessionPane = memo(function SessionPane({ actions, ...props }: SessionPane
         actions.current.onAgentState(id, state, initial, eventDriven)
       }
       onAgentEvent={(event) => actions.current.onAgentEvent?.(id, event)}
-      onClosed={() => actions.current.onClosed(id)}
+      onClosed={(replacement) => actions.current.onClosed(id, replacement)}
     />
   );
 });

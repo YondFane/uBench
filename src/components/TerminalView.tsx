@@ -13,7 +13,12 @@ import {
   terminalClipboardAction,
   terminalPunctuationKey,
 } from "../lib/terminal-input";
-import { autoCloseAgent, closeAttachedSession } from "../lib/session-lifecycle";
+import {
+  autoCloseAgent,
+  reconnectAttachment,
+  releaseAttachment,
+  type SessionAttachment,
+} from "../lib/session-lifecycle";
 import { decodeTerminalFrame } from "../lib/terminal-frame";
 import {
   followTaskReplayViewport,
@@ -27,7 +32,13 @@ import { terminalRendererPool } from "../lib/terminal-renderer";
 import { attachTerminalAccessibilityLimit } from "../lib/terminal-accessibility";
 import { attachTaskLogHighlighting } from "../lib/task-log-highlighting";
 import type { RunLanguage } from "../lib/run-tabs";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  openAttachment,
+  attachmentAction as action,
+  closeProcess,
+  detach,
+} from "../lib/session-transport";
 import { Terminal } from "@xterm/xterm";
 import type { PointerEventHandler } from "react";
 import { SearchAddon } from "@xterm/addon-search";
@@ -38,10 +49,7 @@ import type { PaneFrame, SessionConfig } from "../lib/workspace";
 import type { TerminalStatus } from "../lib/ssh";
 import "@xterm/xterm/css/xterm.css";
 
-type Connection = {
-  id: string;
-  ready: Promise<void>;
-  closed: boolean;
+type Connection = SessionAttachment & {
   exited: boolean;
   replaying: boolean;
   suspended?: boolean;
@@ -50,8 +58,6 @@ type Connection = {
   bytes: number;
   resize: ReturnType<typeof createTerminalResizeQueue>;
 };
-const action = (id: string, action: string, values = {}) =>
-  invoke<void>("session_action", { id, action, ...values });
 
 import { useOptionalDesk, useResource } from "./workbench/Bridge";
 import { incident } from "../lib/workbench/context";
@@ -133,7 +139,7 @@ export function TerminalView({
   focusRequest: string;
   closeRequest: number;
   onFocus: () => void;
-  onClosed: () => void;
+  onClosed: (replacement?: string) => void;
 }) {
   const logData = useRef(onLogData);
   logData.current = onLogData;
@@ -184,7 +190,6 @@ export function TerminalView({
   const lastFrame = useRef<PaneFrame>({ x: 0, y: 0, width: 1, height: 1 });
   if (frame) lastFrame.current = frame;
   const position = lastFrame.current;
-  const shell = session.shell;
   const activeRef = useRef(active);
   activeRef.current = active;
   const container = useRef<HTMLDivElement>(null);
@@ -362,7 +367,14 @@ export function TerminalView({
     const send = (data: Uint8Array) => {
       if (logView) return;
       const current = connection.current;
-      if (!current || current.closed || current.suspended || current.replaying) return;
+      if (
+        !current ||
+        current.closed ||
+        current.disconnected ||
+        current.suspended ||
+        current.replaying
+      )
+        return;
       if (current.bytes + data.length > 1024 * 1024) {
         setError(tx("输入过长，请分段粘贴。"));
         return;
@@ -371,7 +383,11 @@ export function TerminalView({
       current.queue = current.queue
         .then(async () => {
           await current.ready;
-          for (let offset = 0; offset < data.length && !current.closed; offset += 16384)
+          for (
+            let offset = 0;
+            offset < data.length && !current.closed && !current.disconnected;
+            offset += 16384
+          )
             await action(current.id, "write", {
               data: Array.from(data.subarray(offset, offset + 16384)),
             });
@@ -430,7 +446,8 @@ export function TerminalView({
         current.closed = true;
         current.resize.dispose();
         // Unmounting releases the view, not the daemon-owned shell.
-        current.ready.then(() => action(current.id, "detach")).catch(console.error);
+        // 视图卸载时仅释放连接，保留宿主管理的终端进程。
+        releaseAttachment(current, detach).catch(console.error);
       }
       layout.dispose();
       fitLayout.current = null;
@@ -507,16 +524,28 @@ export function TerminalView({
     if (active) terminal.current?.focus();
   }, [active, focusRequest]);
 
-  async function start() {
+  function disconnect(current: Connection, reason: unknown) {
+    if (current.closed || current.disconnected || connection.current !== current) return;
+    current.disconnected = true;
+    current.resize.dispose();
+    if (terminal.current) terminal.current.options.disableStdin = true;
+    setStatus("disconnected");
+    setError(session.ssh ? sshError(reason) : String(reason));
+    void releaseAttachment(current, detach).catch((error) => {
+      if (connection.current === current && !current.closed) setError(String(error));
+    });
+  }
+
+  async function start(previous: Connection | null = null) {
     const term = terminal.current;
-    if (!term || connection.current) return;
+    if (!term || connection.current !== previous) return;
     detectedAgentRef.current(null);
     setError("");
     setStatus("starting");
     term.reset();
-    const events = new Channel<ArrayBuffer>();
     const current: Connection = {
       id: crypto.randomUUID(),
+      generation: previous?.generation,
       closed: false,
       exited: false,
       replaying: false,
@@ -544,17 +573,13 @@ export function TerminalView({
       ),
     };
     connection.current = current;
-    events.onmessage = (payload) => {
-      if (current.closed || connection.current !== current) return;
+    const onFrame = (payload: ArrayBuffer) => {
+      if (current.closed || current.disconnected || connection.current !== current) return;
       let decoded;
       try {
         decoded = decodeTerminalFrame(payload);
       } catch (reason) {
-        current.resize.dispose();
-        setError(session.ssh ? sshError(reason) : String(reason));
-        setStatus("disconnected");
-        term.options.disableStdin = true;
-        void action(current.id, "detach").catch((reason) => setError(String(reason)));
+        disconnect(current, reason);
         return;
       }
       const { data, ...event } = decoded;
@@ -567,8 +592,7 @@ export function TerminalView({
       if (event.error) {
         setError(event.error);
         if (!data.length && event.sequence === 0) {
-          setStatus("disconnected");
-          term.options.disableStdin = true;
+          disconnect(current, event.error);
           return;
         }
       }
@@ -584,7 +608,7 @@ export function TerminalView({
         logView && !followOutput.current ? term.buffer.active.viewportY : null;
       logData.current?.(new TextDecoder().decode(data));
       term.write(data, () => {
-        if (current.closed) return;
+        if (current.closed || current.disconnected || connection.current !== current) return;
         if (event.reset) {
           current.replaying = false;
           // A resized host buffer can replay logs into scrollback and leave the screen blank.
@@ -606,7 +630,8 @@ export function TerminalView({
         // Acknowledge after xterm consumes the bytes to keep output backpressure bounded.
         current.ready
           .then(() => {
-            if (!current.closed) return action(current.id, "ack", { sequence: event.sequence });
+            if (!current.closed && !current.disconnected)
+              return action(current.id, "ack", { sequence: event.sequence });
           })
           .then(() => {
             // Close agent chats only after consuming and acknowledging their final output.
@@ -616,43 +641,40 @@ export function TerminalView({
               autoCloseAgent(session.agent, event.code, session.agentTerminal) &&
               !event.error &&
               !current.closed &&
+              !current.disconnected &&
               connection.current === current
             )
               return closeRef.current();
           })
           .catch((reason: unknown) => {
-            if (!current.closed) setError(session.ssh ? sshError(reason) : String(reason));
+            disconnect(current, reason);
           });
       });
     };
-    current.ready = invoke<void>("start_session", {
-      request: {
-        id: session.id,
-        attachment: current.id,
-        directory,
-        shell,
-        agent: session.agent ?? null,
-        ...(takeCodexFork && { codex_fork: { source: takeCodexFork() ?? null } }),
-        ssh: session.ssh ?? null,
-        create: allowSshCreate,
-        existing_only: existingOnly,
-        rows: term.rows,
-        cols: term.cols,
-      },
-      events,
-    });
     try {
-      await current.ready;
-      if (!current.closed) {
+      await openAttachment(
+        current,
+        {
+          session,
+          directory,
+          rows: term.rows,
+          cols: term.cols,
+          allowSshCreate,
+          existingOnly,
+          takeCodexFork,
+        },
+        onFrame,
+      );
+      if (!current.closed && !current.disconnected && connection.current === current) {
         term.options.disableStdin = logView || current.exited;
         setStatus((value) => (value === "starting" ? "running" : value));
         if (activeRef.current) term.focus();
       }
     } catch (reason) {
-      if (!current.closed) {
+      if (!current.closed && connection.current === current) {
         current.resize.dispose();
-        connection.current = null;
-        setStatus("idle");
+        connection.current = previous;
+        setStatus(previous ? "disconnected" : "idle");
         setError(session.ssh ? sshError(reason) : String(reason));
       }
     }
@@ -662,7 +684,7 @@ export function TerminalView({
     if (closeRequest > 0) void close();
   }, [closeRequest]);
 
-  async function close() {
+  async function close(replacement?: string) {
     const current = connection.current;
     if (current?.closed) return;
     if (!current) {
@@ -670,16 +692,28 @@ export function TerminalView({
       return;
     }
     setStatus("closing");
+    statusCallback.current?.("closing");
     if (terminal.current) terminal.current.options.disableStdin = true;
     try {
-      if (!(await closeAttachedSession(current, () => action(current.id, "close")))) return;
+      if (!(await closeProcess(current, session.id))) return;
+      if (connection.current !== current) return;
       current.resize.dispose();
       connection.current = null;
       setStatus("idle");
-      onClosed();
+      onClosed(replacement);
     } catch (reason) {
+      if (connection.current !== current) return;
       current.closed = false;
-      setStatus("disconnected");
+      if (current.generation) {
+        disconnect(current, reason);
+        setStatus("disconnected");
+        statusCallback.current?.("disconnected");
+      } else {
+        current.resize.dispose();
+        connection.current = null;
+        setStatus("idle");
+        statusCallback.current?.("idle");
+      }
       setError(session.ssh ? sshError(reason) : String(reason));
     }
   }
@@ -732,18 +766,11 @@ export function TerminalView({
   }, [session.id, controls]);
 
   async function reconnect() {
-    const current = connection.current;
-    if (current) {
-      current.closed = true;
-      current.resize.dispose();
-      try {
-        await action(current.id, "detach");
-      } catch (reason) {
-        console.error(reason);
-      }
-      connection.current = null;
+    try {
+      await reconnectAttachment(connection, detach, start);
+    } catch (reason) {
+      setError(session.ssh ? sshError(reason) : String(reason));
     }
-    await start();
   }
 
   async function restart() {
@@ -752,18 +779,8 @@ export function TerminalView({
       return;
     }
     const current = connection.current;
-    if (current) {
-      try {
-        await current.ready;
-        await action(current.id, "close");
-      } catch (reason) {
-        setError(session.ssh ? sshError(reason) : String(reason));
-        return;
-      }
-      current.closed = true;
-      connection.current = null;
-    }
-    await start();
+    if (current?.exited) await close(crypto.randomUUID());
+    else if (!current) await start();
   }
 
   return (

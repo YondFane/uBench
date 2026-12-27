@@ -1,8 +1,10 @@
+use crate::search_task::{Registry, Task};
+static SEARCHES: Registry = Registry::new();
 use super::*;
 use serde_json::Value;
 use std::collections::HashSet;
 
-const CORRUPT: &str = "会话详情不完整，未覆盖原记录。";
+pub(super) const CORRUPT: &str = "会话详情不完整，未覆盖原记录。";
 const MAX_PAGE: usize = 12;
 
 fn ids(raw: &str) -> Result<HashSet<String>> {
@@ -86,12 +88,40 @@ pub(super) fn prepare(
         .collect())
 }
 
-fn matches_turn(row: &Value, query: &str) -> bool {
-    [&row["prompt"], &row["answer"]]
-        .into_iter()
-        .chain(row["additions"].as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
-        .any(|text| text.to_lowercase().contains(query))
+fn lookup(
+    index: &Path,
+    keys: Vec<String>,
+    query: Option<&str>,
+    task: Option<&Task>,
+) -> Result<Vec<Value>> {
+    let cancelled = || task.is_some_and(Task::cancelled);
+    if cancelled() {
+        return Ok(vec![]);
+    }
+    if query.is_none() && keys.len() > MAX_PAGE {
+        return Err(CORRUPT.into());
+    }
+    let book = load(index)?;
+    let known = ids(book.data.as_deref().ok_or(CORRUPT)?)?;
+    let dir = directory(index)?;
+    let search = query.map(|q| (q, search::project(index, &book.revision)));
+    let mut rows = vec![];
+    for key in keys {
+        if cancelled() {
+            return Ok(vec![]);
+        }
+        if !known.contains(&key) {
+            return Err(CORRUPT.into());
+        }
+        if let Some((needle, cache)) = &search {
+            if cache.contains(&book.revision, &key, needle, || read(&dir, &key))? {
+                rows.push(Value::String(key));
+            }
+        } else {
+            rows.push(read(&dir, &key)?)
+        }
+    }
+    Ok(rows)
 }
 
 #[tauri::command]
@@ -100,30 +130,17 @@ pub(crate) async fn workbench_thread_page(
     directory_path: String,
     keys: Vec<String>,
     query: Option<String>,
+    search_id: Option<String>,
+    cancel: Option<String>,
 ) -> Result<Vec<Value>> {
+    if let Some(id) = cancel {
+        SEARCHES.cancel(&id);
+        return Ok(vec![]);
+    }
+    let task = search_id.map(|id| SEARCHES.start(id)).transpose()?;
     background(move || {
-        if query.is_none() && keys.len() > MAX_PAGE {
-            return Err(CORRUPT.into());
-        }
         let index = path_for(&storage(&app)?.join("threads"), &directory_path)?;
-        let book = load(&index)?;
-        let known = ids(book.data.as_deref().ok_or(CORRUPT)?)?;
-        let dir = directory(&index)?;
-        let mut rows = vec![];
-        for key in keys {
-            if !known.contains(&key) {
-                return Err(CORRUPT.into());
-            }
-            let row = read(&dir, &key)?;
-            if let Some(q) = &query {
-                if matches_turn(&row, q) {
-                    rows.push(Value::String(key))
-                }
-            } else {
-                rows.push(row)
-            }
-        }
-        Ok(rows)
+        lookup(&index, keys, query.as_deref(), task.as_ref())
     })
     .await
 }
@@ -133,15 +150,99 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn search_includes_steering_but_excludes_private_logs() {
-        let row =
-            json!({"prompt":"Ask","answer":"Done","additions":["补充","Check-IT"],"log":"hidden"});
-        for text in ["ask", "done", "补充", "check-it"] {
-            assert!(matches_turn(&row, text));
+    fn search_reuses_immutable_bodies_but_checks_each_revision_and_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let index = tmp.path().join("a.json");
+        let other = tmp.path().join("b.json");
+        let a = uuid::Uuid::new_v4().to_string();
+        let b = uuid::Uuid::new_v4().to_string();
+        let keys = vec![a.clone(), b.clone()];
+        let raw =
+            json!({"threads":[{"turns":[{"id":a,"archived":true},{"id":b,"archived":true}]}]})
+                .to_string();
+        let revision = fingerprint(raw.as_bytes());
+        let write = |idx: &Path, key: &str, prompt: &str| {
+            std::fs::write(
+                directory(idx).unwrap().join(format!("{key}.json")),
+                json!({"id":key,"prompt":prompt}).to_string(),
+            )
+            .unwrap();
+        };
+        for file in [&index, &other] {
+            std::fs::write(file, &raw).unwrap();
         }
-        assert!(!matches_turn(&row, "hidden"));
-        assert!(!matches_turn(&json!({"answer":"other"}), "check-it"));
+        write(&index, &a, "First");
+        write(&index, &b, "Second");
+        write(&other, &a, "Third");
+        let lookup_all = |q| lookup(&index, keys.clone(), Some(q), None);
+        assert_eq!(lookup_all("first").unwrap(), vec![json!(a)]);
+        assert!(lookup(&other, vec![a.clone()], Some("first"), None)
+            .unwrap()
+            .is_empty());
+        let old = search::project(&index, &revision);
+        let newer = format!("{raw} ");
+        let revision2 = fingerprint(newer.as_bytes());
+        std::fs::write(&index, &newer).unwrap();
+        search::committed(
+            &index,
+            &revision,
+            &revision2,
+            &[PathBuf::from(format!("{b}.json"))],
+        );
+        assert!(old
+            .contains(&revision2, &a, "first", || panic!(
+                "re-read an immutable turn"
+            ))
+            .unwrap());
+        write(&index, &b, "First");
+        assert_eq!(lookup_all("first").unwrap(), vec![json!(a), json!(b)]);
+        write(&index, &a, "Third");
+        std::fs::write(&index, &raw).unwrap();
+        assert_eq!(lookup_all("first").unwrap(), vec![json!(b)]);
+        assert!(lookup(
+            &index,
+            vec![uuid::Uuid::new_v4().to_string()],
+            Some("first"),
+            None
+        )
+        .is_err());
+        let token = uuid::Uuid::new_v4().to_string();
+        let task = SEARCHES.start(token.clone()).unwrap();
+        SEARCHES.cancel(&token);
+        assert!(lookup(&index, keys, Some("first"), Some(&task))
+            .unwrap()
+            .is_empty());
     }
+
+    #[test]
+    #[ignore = "large local history performance fixture"]
+    fn search_ten_thousand_archived_turns() {
+        let tmp = tempfile::tempdir().unwrap();
+        let index = tmp.path().join("a.json");
+        let dir = directory(&index).unwrap();
+        let keys = (0..10_000)
+            .map(|_| uuid::Uuid::new_v4().to_string())
+            .collect::<Vec<_>>();
+        let headers=keys.iter().map(|id|json!({"id":id,"archived":true,"prompt":"history review","status":"complete","log":"","answer":"","events":[],"references":[],"files":[]})).collect::<Vec<_>>();
+        let raw = json!({"version":2,"threads":[{"turns":headers}]}).to_string();
+        std::fs::write(&index, &raw).unwrap();
+        let answer = "项目分析".repeat(40);
+        let log = "private log ".repeat(64);
+        for (i, id) in keys.iter().enumerate() {
+            std::fs::write(dir.join(format!("{id}.json")),json!({"id":id,"prompt":"history review","answer":answer,"additions":[format!("第{i}项")],"log":log}).to_string()).unwrap();
+        }
+        for mode in ["cold", "warm"] {
+            let start = std::time::Instant::now();
+            let hits = lookup(&index, keys.clone(), Some("第9999项"), None).unwrap();
+            assert_eq!(hits, vec![json!(keys[9999])]);
+            eprintln!("{mode} elapsed: {:?}", start.elapsed());
+        }
+        let cache = search::project(&index, &fingerprint(raw.as_bytes()));
+        let (rows, bytes) = cache.stats();
+        assert_eq!(rows, 10_000);
+        eprintln!("rows={rows}, projected text and slices={bytes} bytes");
+    }
+
     #[test]
     fn append_share_and_retire_only_unreferenced_turns() {
         let tmp = tempfile::tempdir().unwrap();

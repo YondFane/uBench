@@ -215,6 +215,13 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
   const calls = [];
   mockIPC(async (cmd, args) => {
     calls.push([cmd, args]);
+    if (cmd === "git_rollback_preview") {
+      assert.deepEqual(
+        args.expected.map(({ path }) => path),
+        ["sub/app.ts", "sub/readme.md"],
+      );
+      return "checked";
+    }
     if (cmd === "git_snapshot") {
       if (args.directory !== directory) return new Promise((resolve) => (complete = resolve));
       if (!args.filterIgnored)

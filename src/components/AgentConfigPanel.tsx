@@ -157,7 +157,7 @@ function NewResource({ config, close }: { config: AgentConfig; close: () => void
   const existing = config.inventory?.resources.some(
     (item) => resourceId(item.key) === resourceId(key),
   );
-  const canOpen = existing || (attempted && config.error?.code === "exists");
+  const canOpen = config.dirty(key) || existing || (attempted && config.error?.code === "exists");
   async function submit(event: FormEvent) {
     event.preventDefault();
     setAttempted(true);

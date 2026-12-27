@@ -51,6 +51,35 @@ test("read-only SQL classification accepts comments and safe CTEs and rejects wr
   }
 });
 
+test("line comments cannot consume punctuation or merge statements when formatting", () => {
+  for (const kind of ["postgresql", "mysql", "oracle"]) {
+    for (const comment of kind === "mysql" ? ["-- note", "# note"] : ["-- note"]) {
+      for (const newline of ["\n", "\r\n"]) {
+        const original = [
+          "SELECT a",
+          ", b FROM (SELECT 1 AS a, 2 AS b",
+          ") t",
+          "; SELECT t",
+          ".a FROM t;",
+        ].join(" " + comment + newline);
+        const formatted = formatDatabaseSql(original, kind);
+        const signature = (sql) => sqlTokens(sql, kind).map(({ kind, text }) => [kind, text]);
+        assert.deepEqual(signature(formatted), signature(original));
+        assert.equal(sqlStatements(formatted, kind).length, 2);
+        assert.match(formatted, /note\r?\n,/);
+        const end = original.indexOf(",");
+        const partial = formatDatabaseSql(original, kind, 0, end) + original.slice(end);
+        assert.deepEqual(signature(partial), signature(original));
+      }
+    }
+  }
+  assert.equal(formatDatabaseSql("SELECT 'foo'\n'bar'", "postgresql"), "SELECT 'foo'\n'bar'");
+  const ambiguous = "SELECT 1 . 2";
+  assert.equal(formatDatabaseSql(ambiguous, "mysql"), ambiguous);
+  const literal = "SELECT 'a   b' FROM t";
+  assert.equal(formatDatabaseSql(literal, "mysql", 8, 13), "a   b");
+});
+
 test("formatting retains SQL literal/comment contents and compound operators", () => {
   for (const kind of ["mysql", "postgresql", "oracle"]) {
     const original =

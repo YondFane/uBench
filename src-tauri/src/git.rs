@@ -1,3 +1,4 @@
+use crate::search_task::Task;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -82,10 +83,22 @@ fn capture(mut stream: impl Read) -> std::io::Result<Vec<u8>> {
 }
 
 fn run_reading<T: Send + 'static>(
-    mut command: Command,
+    command: Command,
     input: Option<Vec<u8>>,
     read: impl FnOnce(&mut std::process::ChildStdout) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
+    run_until_cancelled(command, input, None, read)
+}
+
+fn run_until_cancelled<T: Send + 'static>(
+    mut command: Command,
+    input: Option<Vec<u8>>,
+    task: Option<&Task>,
+    read: impl FnOnce(&mut std::process::ChildStdout) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    if task.is_some_and(Task::cancelled) {
+        return Err("查询已取消。".into());
+    }
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -111,6 +124,11 @@ fn run_reading<T: Send + 'static>(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
+            Ok(None) if task.is_some_and(Task::cancelled) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err("查询已取消。".to_string());
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             result => {
                 let _ = child.kill();
@@ -643,7 +661,7 @@ fn validate_rollback_modes(
     repository: &str,
     paths: &[&str],
     head: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     let mut indexed = vec!["ls-files", "--stage", "-z", "--"];
     indexed.extend(paths);
     let indexed = run(repository, &indexed)?;
@@ -667,10 +685,17 @@ fn validate_rollback_modes(
             return Err("链接和子模块不能在此回滚，请使用终端。".into());
         }
     }
-    Ok(())
+    Ok(indexed)
 }
 
-fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> Result<(), String> {
+fn checked_rollback(
+    directory: &str,
+    expected: &[Change],
+    head: Option<&str>,
+    confirmation: Option<&str>,
+) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
     let stale = "文件状态已改变，请刷新后重试。";
     let head_changed = "当前提交已改变，请刷新后重试。";
     if expected.is_empty() || expected.len() > status::PAGE_SIZE {
@@ -736,11 +761,52 @@ fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> R
             .count()
             .max(1);
         let (batch, rest) = pending.split_at(count);
-        validate_rollback_modes(&repository, batch, head)?;
+        let staged = validate_rollback_modes(&repository, batch, head)?;
+        digest.update((staged.len() as u64).to_le_bytes());
+        digest.update(staged);
         pending = rest;
     }
     if revision(&repository, "HEAD").ok().as_deref() != head {
         return Err(head_changed.into());
+    }
+    // Bind confirmation to the exact selected bytes, including missing rename sources.
+    // 确认仅对选中的文件内容有效，同时区分重命名原路径是否存在。
+    for relative in validation_paths {
+        digest.update(relative.as_bytes());
+        digest.update([0]);
+        let path = canonical_root.join(relative);
+        match std::fs::File::open(&path) {
+            Ok(mut file) => {
+                let meta = file.metadata().map_err(|e| e.to_string())?;
+                if !meta.is_file() {
+                    return Err(stale.into());
+                }
+                digest.update([1]);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    digest.update(meta.permissions().mode().to_le_bytes());
+                }
+                let mut content = Sha256::new();
+                std::io::copy(&mut file, &mut content).map_err(|e| e.to_string())?;
+                digest.update(content.finalize());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => digest.update([0]),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let actual = format!("{:x}", digest.finalize());
+    let Some(confirmed) = confirmation else {
+        return Ok(actual);
+    };
+    if confirmed != actual {
+        return Err(stale.into());
+    }
+    if revision(&repository, "HEAD").ok().as_deref() != head {
+        return Err(head_changed.into());
+    }
+    for path in &paths {
+        rollback_path(&selected, &canonical_root, path)?;
     }
     if !indexed.is_empty() {
         let mut args = if let Some(head) = head {
@@ -770,9 +836,29 @@ fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> R
         std::fs::remove_file(canonical_root.join(path))
             .map_err(|error| format!("{path}: {error}"))?;
     }
-    Ok(())
+    Ok(actual)
 }
 
+#[tauri::command]
+pub async fn git_rollback_preview(
+    directory: String,
+    expected: Vec<Change>,
+    head: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        checked_rollback(&directory, &expected, head.as_deref(), None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+fn rollback_files(directory: &str, expected: &[Change], head: Option<&str>) -> Result<(), String> {
+    let token = checked_rollback(directory, expected, head, None)?;
+    checked_rollback(directory, expected, head, Some(&token)).map(|_| ())
+}
+
+#[cfg(test)]
 fn rollback_file(directory: &str, expected: &Change, head: Option<&str>) -> Result<(), String> {
     rollback_files(directory, std::slice::from_ref(expected), head)
 }
@@ -782,10 +868,17 @@ pub async fn git_rollback_file(
     directory: String,
     expected: Change,
     head: Option<String>,
+    fingerprint: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = BRANCH_OPERATION.lock().map_err(|error| error.to_string())?;
-        rollback_file(&directory, &expected, head.as_deref())
+        checked_rollback(
+            &directory,
+            std::slice::from_ref(&expected),
+            head.as_deref(),
+            Some(&fingerprint),
+        )
+        .map(|_| ())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -796,10 +889,11 @@ pub async fn git_rollback_files(
     directory: String,
     expected: Vec<Change>,
     head: Option<String>,
+    fingerprint: String,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = BRANCH_OPERATION.lock().map_err(|error| error.to_string())?;
-        rollback_files(&directory, &expected, head.as_deref())
+        checked_rollback(&directory, &expected, head.as_deref(), Some(&fingerprint)).map(|_| ())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1249,7 +1343,7 @@ fn mark_preview_commits(
             let current = text(current);
             if current != reference {
                 if let Ok(head) = revision(directory, &current) {
-                    mark_commits_in_current_branch(directory, &head, commits)?;
+                    mark_commits_in_current_branch(directory, &head, commits, None)?;
                 }
             }
         }
@@ -1260,28 +1354,46 @@ fn mark_commits_in_current_branch(
     directory: &str,
     head: &str,
     commits: &mut [Commit],
+    task: Option<&Task>,
 ) -> Result<(), String> {
-    const LIMIT: usize = 2_000;
-    let exclude = format!("^{head}");
-    let mut input = commits
-        .iter()
-        .map(|commit| commit.id.as_str())
-        .collect::<Vec<_>>();
-    input.push(&exclude);
-    let output = text(run_command_with_input(
-        git_command(
-            directory,
-            &["rev-list", &format!("--max-count={LIMIT}"), "--stdin", "--"],
-        ),
-        Some(format!("{}\n", input.join("\n")).into_bytes()),
-    )?);
-    let unmerged = output.lines().collect::<HashSet<_>>();
+    use std::io::{BufRead, BufReader};
+
+    if commits.is_empty() {
+        return Ok(());
+    }
+    // One walk excludes HEAD's ancestors. Only the requested page needs to stay in memory.
+    // 一次遍历排除 HEAD 的祖先。内存中仅保留待核对的当前页提交。
+    let mut remaining = HashSet::with_capacity(commits.len());
+    let mut input = String::new();
+    for commit in commits.iter() {
+        remaining.insert(commit.id.clone());
+        input.push_str(&commit.id);
+        input.push('\n');
+    }
+    input.push_str(&format!("^{head}\n"));
+    let merged = run_until_cancelled(
+        git_command(directory, &["rev-list", "--stdin", "--"]),
+        Some(input.into_bytes()),
+        task,
+        move |stdout| {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::with_capacity(65);
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+                    break;
+                }
+                let id = line.trim_end();
+                if !matches!(id.len(), 40 | 64) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("提交引用无效。".into());
+                }
+                remaining.remove(id);
+            }
+            Ok(remaining)
+        },
+    )?;
     for commit in commits {
-        commit.in_current_branch = Some(
-            !unmerged.contains(commit.id.as_str())
-                && (unmerged.len() < LIMIT
-                    || run(directory, &["rev-list", "-1", &commit.id, &exclude, "--"])?.is_empty()),
-        );
+        commit.in_current_branch = Some(merged.contains(&commit.id));
     }
     Ok(())
 }
@@ -3044,6 +3156,58 @@ mod tests {
                 .contains("链接和子模块"));
         }
     }
+    #[test]
+    fn rollback_requires_unchanged_bytes_and_index_even_when_status_matches() {
+        for scenario in ["tracked", "untracked", "index"] {
+            let temp = branch_fixture();
+            let directory = temp.path().to_str().unwrap();
+            let tracked = temp.path().join("file.txt");
+            let untracked = temp.path().join("scratch.txt");
+            std::fs::write(&tracked, "stage A").unwrap();
+            run(directory, &["add", "--", "file.txt"]).unwrap();
+            for path in [&tracked, &untracked] {
+                std::fs::write(path, "shown").unwrap();
+            }
+            let shown = snapshot(directory).unwrap();
+            let check =
+                |token| checked_rollback(directory, &shown.changes, shown.head.as_deref(), token);
+            let token = check(None).unwrap();
+            if scenario == "index" {
+                std::fs::write(&tracked, "stage B").unwrap();
+                run(directory, &["add", "--", "file.txt"]).unwrap();
+                std::fs::write(&tracked, "shown").unwrap();
+            } else {
+                std::fs::write(
+                    if scenario == "tracked" {
+                        &tracked
+                    } else {
+                        &untracked
+                    },
+                    "later",
+                )
+                .unwrap();
+            }
+            assert_eq!(snapshot(directory).unwrap().changes, shown.changes);
+            assert!(check(Some(&token)).is_err());
+            assert_eq!(
+                std::fs::read_to_string(&tracked).unwrap(),
+                if scenario == "tracked" {
+                    "later"
+                } else {
+                    "shown"
+                }
+            );
+            assert_eq!(
+                std::fs::read_to_string(&untracked).unwrap(),
+                if scenario == "untracked" {
+                    "later"
+                } else {
+                    "shown"
+                }
+            );
+        }
+    }
+
     #[test]
     fn rollback_batch_restores_only_selected_changes() {
         let temp = branch_fixture();

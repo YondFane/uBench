@@ -69,14 +69,19 @@ function Popup({
     const outside = (e: Event) => {
       if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) close();
     };
+    // A delayed list scroll after a jump must not dismiss a stationary toolbar menu.
+    // 跨页跳转后延迟到达的列表滚动事件不应关闭位置未变的工具栏菜单。
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && e.target.contains(anchor)) close();
+    };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("scroll", outside, true);
+    document.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
-      document.removeEventListener("scroll", outside, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
   }, [anchor, close]);

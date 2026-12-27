@@ -40,6 +40,41 @@ const batch = (s, sequence, data, time = 1000, extra = {}) => ({
   ...extra,
 });
 
+test("an absent source resumes its generation without duplicating exported lines", async () => {
+  const logs = new LogBuffer();
+  const next = { ...one, key: one.id + "/next", generation: "next" };
+  const bytes = Buffer.from("record\npartial文\n");
+  const first = batch(one, 123, bytes.subarray(0, -2));
+  await logs.receive([one], [first]);
+  assert.deepEqual(logs.cursors([]), []);
+  assert.equal(logs.cursors([one])[0].after, 123);
+  await logs.receive([one], [first, batch(one, 124, bytes.subarray(-2))]);
+  assert.deepEqual(
+    logs.snapshot().map((line) => line.text),
+    ["record", "partial文"],
+  );
+  assert.equal(exportLines(logs.snapshot()).match(/record/g).length, 1);
+  assert.equal(logs.cursors([next])[0].after, null);
+  await logs.receive([next], [batch(next, 1, "record\n")]);
+  assert.equal(logs.snapshot().length, 3);
+  logs.cursors([]);
+  logs.clear();
+  assert.equal(logs.cursors([one])[0].after, 124);
+  await logs.receive([one], [first]);
+  assert.deepEqual(logs.snapshot(), []);
+});
+
+test("evicting old stream decoders keeps cursors for retained lines", async () => {
+  const logs = new LogBuffer();
+  await logs.receive([one], [batch(one, 23, "original\n")]);
+  for (let i = 0; i < 135; i++) {
+    const s = source("child" + i);
+    logs.cursors([s]);
+    await logs.receive([s], [batch(s, 1, "row\n")]);
+  }
+  assert.equal(logs.cursors([one])[0].after, 23);
+});
+
 test("log center retains split UTF-8, removes ANSI and reassembles partial lines across independent cursors", async () => {
   const logs = new LogBuffer();
   const message = Buffer.from("\x1b[32mINFO 开始服务\x1b[0m\r\npart");

@@ -217,6 +217,8 @@ xterm.js**，使用 WebGL 渲染终端。编辑器使用 CodeMirror，记事本�
 和 `pnpm report:bundle` 的运行条件。原生启动与拖动工作流在一次性 Windows 和 macOS 运行器上使用
 `qa/native/` 中的探针。
 
+主窗口与独立阅读器分别加载。运行 `pnpm report:bundle` 查看各窗口的静态 JavaScript 依赖。
+
 Linux 上可通过 `python3 qa/workbench/run.py navigation --build`
 执行隔离桌面检查。参见[依赖与测试场景](docs/development.zh-CN.md#工作台桌面检查)。
 

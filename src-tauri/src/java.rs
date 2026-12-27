@@ -1343,10 +1343,18 @@ pub async fn java_check_launch(
     app: tauri::AppHandle,
     directory: String,
     config: ProjectConfig,
+    action: Option<String>,
     environment: HashMap<String, String>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        build_launch(&app, &directory, &config, "run", environment).map(drop)
+        build_launch(
+            &app,
+            &directory,
+            &config,
+            action.as_deref().unwrap_or("run"),
+            environment,
+        )
+        .map(drop)
     })
     .await
     .map_err(|_| "JAVA_OPERATION_FAILED")?

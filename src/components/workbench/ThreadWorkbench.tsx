@@ -11,7 +11,8 @@ import {
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { tx, getUiLanguage } from "../../lib/i18n";
 import {
-  ThreadStore,
+  type ThreadStore,
+  ThreadLibrary,
   busy,
   encodeThreads,
   matchingThreads,
@@ -35,15 +36,7 @@ import { ThreadContextMenu, type ChatPoint } from "./ThreadContextMenu";
 import { ThreadTabs, useThreadTabs } from "./ThreadTabs";
 import { tabName as name, type Direction } from "../../lib/workbench/thread-tabs";
 
-const library = new Map<string, ThreadStore>();
-function libraryFor(root: string) {
-  let store = library.get(root);
-  if (!store) {
-    store = new ThreadStore(root, threadIO);
-    library.set(root, store);
-  }
-  return store;
-}
+const library = new ThreadLibrary(threadIO);
 type Options = { agent: boolean; branch: boolean; time: boolean };
 const key = "ubench.thread.display";
 function preferences(): Options {
@@ -133,7 +126,7 @@ export default function ThreadWorkbench() {
   return (
     <ProjectThreads
       key={JSON.stringify([host.workspaceId, host.projectId, root])}
-      store={libraryFor(root)}
+      store={library.open(root)}
       locations={locations}
       loc={loc}
     />
@@ -416,20 +409,20 @@ function ProjectThreads({
   });
   const [historyHits, setHistoryHits] = useState(new Set<string>());
   useEffect(() => {
-    let alive = true;
+    const search = new AbortController();
     setHistoryHits(new Set());
     const timer = setTimeout(() => {
       void store
-        .searchHistory(query.trim().toLowerCase())
+        .searchHistory(query.trim().toLowerCase(), undefined, search.signal)
         .then((ids) => {
-          if (alive) setHistoryHits(new Set(ids));
+          if (!search.signal.aborted) setHistoryHits(new Set(ids));
         })
         .catch((err) => {
-          if (alive) store.error(err);
+          if (!search.signal.aborted) store.error(err);
         });
     }, 230);
     return () => {
-      alive = false;
+      search.abort();
       clearTimeout(timer);
     };
   }, [store, query, state.active]);

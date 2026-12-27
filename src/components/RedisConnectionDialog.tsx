@@ -58,18 +58,28 @@ export function RedisConnectionDialog({
     setNotice("");
     setConfig((previous) => ({ ...previous, [key]: value }));
   };
-  async function testConnection() {
+  function effectiveConfig() {
     const value = {
       ...resolveRedisSsh(config, ssh, workspaceId),
       name: config.name.trim() || `${config.host}:${config.port}`,
+      credential_id: remember && !password ? config.credential_id : null,
     };
+    setNotice("");
     if (!validRedisConfig(value)) {
       setError(tx("Redis 连接配置无效。"));
-      return;
+      return null;
     }
+    if (remember && !password && !value.credential_id) {
+      setError(tx("请输入需要保存的密码。"));
+      return null;
+    }
+    return value;
+  }
+  async function testConnection() {
+    const value = effectiveConfig();
+    if (!value) return;
     setBusy(true);
     setError("");
-    setNotice("");
     let handle: string | null = null;
     try {
       const opened = await invoke<{ handle: string }>("redis_connect", {
@@ -96,31 +106,20 @@ export function RedisConnectionDialog({
     }
   }
   async function submit() {
-    const value = {
-      ...resolveRedisSsh(config, ssh, workspaceId),
-      name: config.name.trim() || `${config.host}:${config.port}`,
-      credential_id: remember ? config.credential_id : null,
-    };
-    if (!validRedisConfig(value)) {
-      setError(tx("Redis 连接配置无效。"));
-      return;
-    }
-    if (remember && !password && !value.credential_id) {
-      setError(tx("请输入需要保存的密码。"));
-      return;
-    }
+    const value = effectiveConfig();
+    if (!value) return;
     setBusy(true);
     setError("");
-    setNotice("");
     let created: string | null = null;
     try {
-      if (remember && password) {
-        created = await invoke<string>("redis_credential", {
+      if (remember) {
+        const reference = await invoke<string>("redis_credential", {
           config: value,
-          password,
+          password: password || null,
           remove: false,
         });
-        value.credential_id = created;
+        if (reference !== connection?.credential_id) created = reference;
+        value.credential_id = reference;
       }
       if (!save(value, remember ? "" : password)) {
         if (created)
@@ -228,17 +227,23 @@ export function RedisConnectionDialog({
                   setPassword(e.target.value);
                   setNotice("");
                 }}
-                placeholder={config.credential_id ? tx("留空使用已保存密码") : ""}
+                placeholder={remember && config.credential_id ? tx("留空使用已保存密码") : ""}
               />
             </label>
             <label className="redis-checkbox">
               <input
                 type="checkbox"
                 checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
+                onChange={(e) => {
+                  setRemember(e.target.checked);
+                  setNotice("");
+                }}
               />
               {tx("记住密码（系统凭据库）")}
             </label>
+            {!remember && connection?.credential_id && (
+              <small>{tx("保存后将删除原密码。测试和连接仅使用当前输入的密码。")}</small>
+            )}
           </div>
           <div className="dialog-field-group" role="group" aria-labelledby="redis-options-title">
             <h3 id="redis-options-title">{tx("网络与安全")}</h3>
@@ -247,6 +252,7 @@ export function RedisConnectionDialog({
               <select
                 value={config.ssh_target?.connection_id ?? config.ssh_host}
                 onChange={(e) => {
+                  setNotice("");
                   const target = ssh.find((item) => item.id === e.target.value);
                   setConfig((previous) => ({
                     ...previous,

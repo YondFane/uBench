@@ -149,20 +149,31 @@ pub(crate) fn read_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 
 fn mutable_path(directory: &str, path: &str) -> Result<(PathBuf, PathBuf), String> {
     let (root, target) = resolve(directory, path)?;
-    // Mutations must never follow a link to an unrelated file or directory.
-    // 变更文件时不沿符号链接写入其他文件或目录。
-    let mut cursor = root.clone();
-    for part in Path::new(path).components() {
-        cursor.push(part);
-        if std::fs::symlink_metadata(&cursor)
-            .map_err(|error| error.to_string())?
-            .file_type()
-            .is_symlink()
-        {
-            return Err("链接及链接内的文件不能在此修改。".into());
-        }
+    if through_link(&root, path)? {
+        return Err("链接及链接内的文件不能在此修改。".into());
     }
     Ok((root, target))
+}
+
+fn through_link(root: &Path, path: &str) -> Result<bool, String> {
+    // Mutations must never follow a link to an unrelated file or directory.
+    // 变更文件时不沿符号链接写入其他文件或目录。
+    let mut cursor = root.to_path_buf();
+    for part in Path::new(path).components() {
+        cursor.push(part);
+        let meta = std::fs::symlink_metadata(&cursor).map_err(|error| error.to_string())?;
+        if meta.file_type().is_symlink() {
+            return Ok(true);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn snapshot_bytes(source: &Path, text: Option<String>, expected: &str) -> Result<Vec<u8>, String> {
@@ -767,15 +778,16 @@ fn is_pdf(bytes: &[u8]) -> bool {
     bytes.starts_with(b"%PDF-")
 }
 fn read(directory: &str, relative: &str) -> Result<Document, String> {
-    let (_, path) = resolve(directory, relative)?;
+    let (root, path) = resolve(directory, relative)?;
     if !path.is_file() {
         return Err("仅支持普通文件。".into());
     }
     let bytes = read_bytes(&path, PREVIEW_LIMIT)?;
-    let readonly = std::fs::metadata(path)
-        .map_err(|error| error.to_string())?
-        .permissions()
-        .readonly();
+    let readonly = through_link(&root, relative)?
+        || std::fs::metadata(path)
+            .map_err(|error| error.to_string())?
+            .permissions()
+            .readonly();
     document_from_bytes(bytes, readonly)
 }
 pub(crate) fn document_from_bytes(bytes: Vec<u8>, readonly: bool) -> Result<Document, String> {
@@ -849,7 +861,7 @@ pub(crate) fn save(
     force: bool,
 ) -> Result<String, String> {
     let _guard = WRITES.lock().map_err(|error| error.to_string())?;
-    let (_, path) = resolve(directory, relative)?;
+    let (_, path) = mutable_path(directory, relative)?;
     if !path.is_file() {
         return Err("仅支持保存普通文件。".into());
     }
@@ -881,7 +893,7 @@ pub(crate) fn save(
         .as_file()
         .sync_all()
         .map_err(|error| error.to_string())?;
-    if resolve(directory, relative)?.1 != path || read_bytes(&path, TEXT_LIMIT)? != previous {
+    if mutable_path(directory, relative)?.1 != path || read_bytes(&path, TEXT_LIMIT)? != previous {
         return Err("CONFLICT:保存期间文件发生变化，请重新读取。".into());
     }
     temporary
@@ -1308,6 +1320,37 @@ mod tests {
         assert!(dir.path().join("a").is_file());
         assert!(dir.path().join("b").is_dir());
     }
+    #[test]
+    #[cfg(unix)]
+    fn links_and_retargeted_parents_do_not_accept_saves() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().to_str().unwrap();
+        for folder in ["a", "b"] {
+            std::fs::create_dir(temp.path().join(folder)).unwrap();
+            std::fs::write(temp.path().join(folder).join("note"), "same").unwrap();
+        }
+        for (name, suffix) in [("alias", "/note"), ("parent", "")] {
+            let file = if suffix.is_empty() {
+                "parent/note"
+            } else {
+                "alias"
+            };
+            symlink(format!("a{suffix}"), temp.path().join(name)).unwrap();
+            let doc = read(dir, file).unwrap();
+            assert!(doc.readonly);
+            symlink(format!("b{suffix}"), temp.path().join("next")).unwrap();
+            std::fs::rename(temp.path().join("next"), temp.path().join(name)).unwrap();
+            for force in [false, true] {
+                assert!(save(dir, file, "edited", &doc.version, force).is_err());
+            }
+            assert_eq!(
+                std::fs::read_to_string(temp.path().join("b/note")).unwrap(),
+                "same"
+            );
+        }
+    }
+
     #[test]
     fn save_preserves_bytes_permissions_and_rejects_external_changes() {
         let dir = tempfile::tempdir().expect("fixture");

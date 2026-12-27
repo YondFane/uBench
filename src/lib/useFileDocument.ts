@@ -92,45 +92,46 @@ export function useFileDocument(fileTabLimit = 10, beforeExit?: () => Promise<bo
       setDraftError(tx("无法保存恢复草稿，请手动保存文件：{p0}", { p0: String(reason) }));
     }
   }
-  async function save(force = false): Promise<boolean> {
-    return writing.current.run(async () => {
-      buffer.flush();
-      const snapshot = current.current;
-      if (!snapshot || !isDirty(snapshot) || snapshot.readonly) return true;
-      setSaving(true);
-      try {
-        const version = await fileInvoke<string>("file_save", {
-          directory: snapshot.directory,
-          path: snapshot.path,
-          text: fileBytes(snapshot),
-          expected: snapshot.version,
-          force,
-        });
-        if (current.current?.id === snapshot.id) {
-          buffer.flush();
-          setDocument({ ...savedVersion(current.current, snapshot, version), notice: null });
-          setRecovered(false);
-          setError("");
-          setRefreshError("");
-          setConflict(false);
-        }
-        return true;
-      } catch (reason) {
-        const message = reason instanceof Error ? reason.message : String(reason);
-        setError(message.replace(/^CONFLICT:/, ""));
-        setConflict(message.startsWith("CONFLICT:"));
-        return false;
-      } finally {
-        setSaving(false);
-      }
-    });
+  function save(force = false) {
+    return writing.current.run(() => write(force));
   }
 
-  async function flush(): Promise<boolean> {
-    if (!(await save())) return false;
-    if (isDirty(current.current) && !(await save())) return false;
-    return !isDirty(current.current);
+  function flush() {
+    return writing.current.flush(write, () => isDirty(current.current));
   }
+
+  async function write(force = false) {
+    buffer.flush();
+    const snapshot = current.current;
+    if (!snapshot || !isDirty(snapshot) || snapshot.readonly) return true;
+    setSaving(true);
+    try {
+      const version = await fileInvoke<string>("file_save", {
+        directory: snapshot.directory,
+        path: snapshot.path,
+        text: fileBytes(snapshot),
+        expected: snapshot.version,
+        force,
+      });
+      if (current.current?.id === snapshot.id) {
+        buffer.flush();
+        setDocument({ ...savedVersion(current.current, snapshot, version), notice: null });
+        setRecovered(false);
+        setError("");
+        setRefreshError("");
+        setConflict(false);
+      }
+      return true;
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setError(message.replace(/^CONFLICT:/, ""));
+      setConflict(message.startsWith("CONFLICT:"));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function request(action: () => Promise<void>) {
     if (transition.current || pendingAction.current) return;
     operation.current++;

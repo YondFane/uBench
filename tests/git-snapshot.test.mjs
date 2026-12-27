@@ -53,3 +53,23 @@ test("Git snapshots compare without serializing unchanged file lists", () => {
   assert.equal(sameGitSnapshot(snapshot, { ...snapshot, references: ["main"] }), false);
   assert.equal(sameGitSnapshot(snapshot, { ...snapshot, head: "a".repeat(40) }), false);
 });
+
+test("only concurrent matching reads share a Git snapshot and a rejected read is evicted", async () => {
+  const { requestSnapshot } = await import("../src/lib/git-snapshot.ts");
+  const args = { directory: "repo", selectedOnly: true };
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const read = () => {
+    calls++;
+    return gate.promise;
+  };
+  const first = requestSnapshot(args, read);
+  assert.equal(requestSnapshot({ ...args }, read), first);
+  const other = requestSnapshot({ ...args, filterIgnored: true }, read);
+  assert.notEqual(other, first);
+  assert.equal(calls, 2);
+  gate.reject(Error("unavailable"));
+  await Promise.all([assert.rejects(first), assert.rejects(other)]);
+  const next = await requestSnapshot(args, async () => ({ branch: "new" }));
+  assert.equal(next.branch, "new");
+});

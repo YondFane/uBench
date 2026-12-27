@@ -455,7 +455,10 @@ impl Connection {
     async fn request(&self, request: Request) -> Result<serde_json::Value> {
         let _mutation = if matches!(
             &request,
-            Request::Save { .. } | Request::Mutate { .. } | Request::Collection { .. }
+            Request::Save { .. }
+                | Request::DeleteField { .. }
+                | Request::Mutate { .. }
+                | Request::Collection { .. }
         ) {
             self.mutations.fetch_add(1, Ordering::SeqCst);
             Some(MutationGuard(&self.mutations))
@@ -486,17 +489,19 @@ impl Connection {
                     bail!("REDIS_REPLY_LIMIT");
                 }
                 let mut seen = HashSet::new();
-                let keys: Vec<_> = keys
+                let mut keys: Vec<_> = keys
                     .into_iter()
                     .filter(|key| seen.insert(key.clone()))
                     .collect();
+                let total = keys.len();
+                keys.retain(|key| check_key(key).is_ok());
+                let skipped = total - keys.len();
                 // Empty SCAN pages have no metadata requests; an empty pipeline has no reply. 空 SCAN 页无需元数据请求，空管道不会收到响应。
                 if keys.is_empty() {
-                    return Ok(serde_json::json!({"cursor":next,"entries":[]}));
+                    return Ok(serde_json::json!({"cursor":next,"entries":[],"skipped":skipped}));
                 }
                 let mut pipeline = redis::pipe();
                 for key in &keys {
-                    check_key(key)?;
                     pipeline.cmd("TYPE").arg(key).cmd("PTTL").arg(key);
                 }
                 self.budget.store(WIRE_LIMIT, Ordering::Relaxed);
@@ -511,7 +516,7 @@ impl Connection {
                 for (key, values) in keys.iter().zip(metadata.as_chunks::<2>().0) {
                     entries.push(serde_json::json!({"key": blob(key,4096), "kind": redis::from_redis_value::<String>(values[0].clone())?, "ttl": redis::from_redis_value::<i64>(values[1].clone())?}));
                 }
-                Ok(serde_json::json!({"cursor":next,"entries":entries}))
+                Ok(serde_json::json!({"cursor":next,"entries":entries,"skipped":skipped}))
             }
             Request::Read {
                 key,
@@ -698,54 +703,44 @@ impl Connection {
                 field,
                 value,
                 expected,
+                add_field,
                 db,
             } => {
                 self.require_write(db)?;
                 let key = key_bytes(&key)?;
                 let field = field.as_deref().map(key_bytes).transpose()?;
                 let bytes = STANDARD.decode(value)?;
-                if bytes.len() > PREVIEW
-                    || expected
-                        .as_ref()
-                        .is_some_and(|v| v.len() != 64 || !v.bytes().all(|b| b.is_ascii_hexdigit()))
-                {
+                if bytes.len() > PREVIEW {
                     bail!("REDIS_INPUT_LIMIT");
                 }
-                self.query(&mut wire, redis::cmd("WATCH").arg(&key), false)
+                let guard = match (add_field, expected) {
+                    (true, None) if field.is_some() => ValueGuard::MissingField,
+                    (true, _) => bail!("REDIS_INVALID_CONFIG"),
+                    (false, None) => ValueGuard::MissingKey,
+                    (false, Some(version)) => ValueGuard::Version(version),
+                };
+                self.write_value(&mut wire, &key, field.as_deref(), guard, Some(&bytes))
                     .await?;
-                let result = async {
-                    let original = self.current(&mut wire, &key, field.as_deref()).await?;
-                    if original.as_ref().map(|v| digest(v)) != expected {
-                        bail!("REDIS_CONFLICT");
-                    }
-                    let mut command = redis::cmd(if field.is_some() { "HSET" } else { "SET" });
-                    command.arg(&key);
-                    if let Some(field) = &field {
-                        command.arg(field);
-                    }
-                    command.arg(&bytes);
-                    if field.is_none() && original.is_some() {
-                        command.arg("KEEPTTL");
-                    }
-                    self.query(&mut wire, &redis::cmd("MULTI"), false).await?;
-                    self.query(&mut wire, &command, false).await?;
-                    let executed = self.query(&mut wire, &redis::cmd("EXEC"), true).await?;
-                    if executed == Value::Nil {
-                        bail!("REDIS_CONFLICT");
-                    }
-                    if let Value::Array(values) = executed {
-                        if values.iter().any(|v| matches!(v, Value::ServerError(_))) {
-                            bail!("REDIS_WRITE_FAILED");
-                        }
-                    }
-                    Ok(serde_json::json!({"version":digest(&bytes)}))
-                }
-                .await;
-                if result.is_err() {
-                    let _ = self.query(&mut wire, &redis::cmd("DISCARD"), false).await;
-                }
-                let _ = self.query(&mut wire, &redis::cmd("UNWATCH"), false).await;
-                result
+                Ok(serde_json::json!({"version":digest(&bytes)}))
+            }
+            Request::DeleteField {
+                key,
+                field,
+                expected,
+                db,
+            } => {
+                self.require_write(db)?;
+                let key = key_bytes(&key)?;
+                let field = key_bytes(&field)?;
+                self.write_value(
+                    &mut wire,
+                    &key,
+                    Some(&field),
+                    ValueGuard::Version(expected),
+                    None,
+                )
+                .await?;
+                Ok(serde_json::json!({"ok":true}))
             }
             Request::Collection { key, db, change } => {
                 self.require_write(db)?;
@@ -801,12 +796,6 @@ impl Connection {
                     "persist" => {
                         let mut cmd = redis::cmd("PERSIST");
                         cmd.arg(&key);
-                        cmd
-                    }
-                    "hdelete" => {
-                        let field = key_bytes(&argument)?;
-                        let mut cmd = redis::cmd("HDEL");
-                        cmd.arg(&key).arg(field);
                         cmd
                     }
                     _ => bail!("REDIS_COMMAND_BLOCKED"),
@@ -1015,6 +1004,97 @@ impl Connection {
             _ => Ok(serde_json::json!({"ok": true})),
         }
     }
+    async fn write_value(
+        &self,
+        wire: &mut MultiplexedConnection,
+        key: &[u8],
+        field: Option<&[u8]>,
+        guard: ValueGuard,
+        value: Option<&[u8]>,
+    ) -> Result<()> {
+        if let ValueGuard::Version(version) = &guard {
+            if version.len() != 64 || !version.bytes().all(|b| b.is_ascii_hexdigit()) {
+                bail!("REDIS_INPUT_LIMIT");
+            }
+        }
+        self.query(wire, redis::cmd("WATCH").arg(key), false)
+            .await?;
+        let result = async {
+            // A missing field must not recreate an expired hash without its TTL.
+            // 新增字段不能把已过期的 Hash 重建为永久 Key。
+            match &guard {
+                ValueGuard::MissingKey => {
+                    let exists: bool = redis::from_redis_value(
+                        self.query(wire, redis::cmd("EXISTS").arg(key), false)
+                            .await?,
+                    )?;
+                    if exists {
+                        bail!("REDIS_CONFLICT");
+                    }
+                }
+                ValueGuard::MissingField => {
+                    let field = field.context("REDIS_INVALID_CONFIG")?;
+                    let kind: String = redis::from_redis_value(
+                        self.query(wire, redis::cmd("TYPE").arg(key), false).await?,
+                    )?;
+                    if kind != "hash" {
+                        bail!("REDIS_CONFLICT");
+                    }
+                    let exists: bool = redis::from_redis_value(
+                        self.query(wire, redis::cmd("HEXISTS").arg(key).arg(field), false)
+                            .await?,
+                    )?;
+                    if exists {
+                        bail!("REDIS_CONFLICT");
+                    }
+                }
+                ValueGuard::Version(version) => {
+                    let original = self
+                        .current(wire, key, field)
+                        .await?
+                        .context("REDIS_CONFLICT")?;
+                    if digest(&original) != *version {
+                        bail!("REDIS_CONFLICT");
+                    }
+                }
+            }
+            let mut command = match (field, value) {
+                (Some(_), None) => redis::cmd("HDEL"),
+                (Some(_), Some(_)) => redis::cmd("HSET"),
+                (None, Some(_)) => redis::cmd("SET"),
+                _ => bail!("REDIS_INVALID_CONFIG"),
+            };
+            command.arg(key);
+            if let Some(field) = field {
+                command.arg(field);
+            }
+            if let Some(value) = value {
+                command.arg(value);
+            }
+            if field.is_none() && matches!(guard, ValueGuard::Version(_)) {
+                command.arg("KEEPTTL");
+            }
+            self.query(wire, &redis::cmd("MULTI"), false).await?;
+            self.query(wire, &command, false).await?;
+            match self.query(wire, &redis::cmd("EXEC"), true).await? {
+                Value::Nil => bail!("REDIS_CONFLICT"),
+                Value::Array(values) => match values.as_slice() {
+                    [Value::ServerError(_)] => bail!("REDIS_WRITE_FAILED"),
+                    [Value::Int(1)] if value.is_none() => Ok(()),
+                    [Value::Int(0)] if value.is_none() => bail!("REDIS_CONFLICT"),
+                    [_] if value.is_some() => Ok(()),
+                    _ => bail!("REDIS_WRITE_UNCERTAIN"),
+                },
+                _ => bail!("REDIS_WRITE_UNCERTAIN"),
+            }
+        }
+        .await;
+        if result.is_err() {
+            let _ = self.query(wire, &redis::cmd("DISCARD"), false).await;
+            let _ = self.query(wire, &redis::cmd("UNWATCH"), false).await;
+        }
+        result
+    }
     async fn current(
         &self,
         wire: &mut MultiplexedConnection,
@@ -1053,6 +1133,11 @@ impl Connection {
         }
         Ok(Some(bytes))
     }
+}
+enum ValueGuard {
+    MissingKey,
+    MissingField,
+    Version(String),
 }
 struct MutationGuard<'a>(&'a AtomicUsize);
 impl Drop for MutationGuard<'_> {
@@ -1127,6 +1212,14 @@ pub enum Request {
         field: Option<String>,
         value: String,
         expected: Option<String>,
+        #[serde(default)]
+        add_field: bool,
+        db: u16,
+    },
+    DeleteField {
+        key: String,
+        field: String,
+        expected: String,
         db: u16,
     },
     Collection {
@@ -1315,6 +1408,26 @@ struct Credential {
 fn service(app: &tauri::AppHandle) -> String {
     format!("{}.redis", app.config().identifier)
 }
+async fn saved_password(
+    app: &tauri::AppHandle,
+    reference: String,
+    target: &str,
+) -> Result<String, String> {
+    let service = service(app);
+    let bytes = tokio::task::spawn_blocking(move || {
+        crate::redis_credentials::access(&service, &reference, None)
+    })
+    .await
+    .map_err(fail)?
+    .map_err(|_| "REDIS_CREDENTIAL_FAILED")?
+    .ok_or("REDIS_CREDENTIAL_MISSING")?;
+    let credential: Credential =
+        serde_json::from_slice(&bytes).map_err(|_| "REDIS_CREDENTIAL_FAILED")?;
+    if credential.target != target {
+        return Err("REDIS_CREDENTIAL_TARGET_CHANGED".into());
+    }
+    Ok(credential.password)
+}
 #[tauri::command]
 pub async fn redis_credential(
     app: tauri::AppHandle,
@@ -1323,6 +1436,15 @@ pub async fn redis_credential(
     remove: bool,
 ) -> Result<Option<String>, String> {
     config.validate().map_err(fail)?;
+    if !remove && password.is_none() {
+        let reference = config
+            .credential_id
+            .clone()
+            .ok_or("REDIS_CREDENTIAL_MISSING")?;
+        let target = config.target().await.map_err(fail)?;
+        saved_password(&app, reference.clone(), &target).await?;
+        return Ok(Some(reference));
+    }
     let reference = if remove {
         config
             .credential_id
@@ -1375,20 +1497,7 @@ pub async fn redis_connect(
     let password = if password.is_some() {
         password
     } else if let Some(reference) = config.credential_id.clone() {
-        let service = service(&app);
-        let bytes = tokio::task::spawn_blocking(move || {
-            crate::redis_credentials::access(&service, &reference, None)
-        })
-        .await
-        .map_err(fail)?
-        .map_err(|_| "REDIS_CREDENTIAL_FAILED")?
-        .ok_or("REDIS_CREDENTIAL_MISSING")?;
-        let credential: Credential =
-            serde_json::from_slice(&bytes).map_err(|_| "REDIS_CREDENTIAL_FAILED")?;
-        if credential.target != target {
-            return Err("REDIS_CREDENTIAL_TARGET_CHANGED".into());
-        }
-        Some(credential.password)
+        Some(saved_password(&app, reference, &target).await?)
     } else {
         None
     };
@@ -1943,8 +2052,141 @@ mod tests {
             field: field.map(|s| STANDARD.encode(s)),
             value: STANDARD.encode(value),
             expected: expected.map(str::to_owned),
+            add_field: false,
             db: 0,
         }
+    }
+    #[test]
+    #[ignore = "requires redis-server; uses a disposable loopback server"]
+    fn hash_field_writes_reject_stale_values_and_expired_keys() {
+        let server = server(false);
+        runtime().block_on(async {
+            let a = open(&server).await;
+            let b = open(&server).await;
+            a.writable.store(true, Ordering::Release);
+            let add = || Request::Save {
+                key: STANDARD.encode("h"),
+                field: Some(STANDARD.encode("added")),
+                value: STANDARD.encode(""),
+                expected: None,
+                add_field: true,
+                db: 0,
+            };
+            let delete = |expected: &str| Request::DeleteField {
+                key: STANDARD.encode("h"),
+                field: STANDARD.encode("original"),
+                expected: expected.to_owned(),
+                db: 0,
+            };
+            let conflict = |result: Result<serde_json::Value>| {
+                assert_eq!(result.unwrap_err().to_string(), "REDIS_CONFLICT");
+            };
+            a.request(save("h", Some("original"), "v1", None))
+                .await
+                .unwrap();
+            seed(&b, &["EXPIRE", "h", "300"]).await;
+            let first = a.request(read("h", Some("original"))).await.unwrap();
+            seed(&b, &["HSET", "h", "original", "v2"]).await;
+            conflict(a.request(delete(first["version"].as_str().unwrap())).await);
+            let second = a.request(read("h", Some("original"))).await.unwrap();
+            assert_eq!(second["value"]["text"], "v2");
+            conflict(a.request(save("h", Some("added"), "", None)).await);
+            a.request(add()).await.unwrap();
+            conflict(a.request(add()).await);
+            let version = second["version"].as_str().unwrap();
+            a.request(delete(version)).await.unwrap();
+            conflict(a.request(delete(version)).await);
+            let saved = b.request(read("h", Some("added"))).await.unwrap();
+            assert_eq!(saved["value"]["text"], "");
+            assert!(saved["ttl"].as_i64().unwrap() > 0);
+            seed(&b, &["EXPIREAT", "h", "1"]).await;
+            conflict(a.request(add()).await);
+            conflict(a.request(delete(version)).await);
+            assert_eq!(
+                b.request(read("h", None)).await.unwrap_err().to_string(),
+                "REDIS_KEY_MISSING"
+            );
+            seed(&b, &["SET", "h", "other"]).await;
+            conflict(a.request(add()).await);
+            conflict(a.request(delete(version)).await);
+            assert_eq!(
+                b.request(read("h", None)).await.unwrap()["value"]["text"],
+                "other"
+            );
+            assert!(serde_json::from_value::<Request>(serde_json::json!({
+                "op":"delete_field","key":"aA==","field":"YQ==","db":0
+            }))
+            .is_err());
+            assert!(a
+                .request(Request::Mutate {
+                    key: STANDARD.encode("h"),
+                    action: "hdelete".into(),
+                    argument: STANDARD.encode("added"),
+                    db: 0,
+                })
+                .await
+                .is_err());
+        });
+    }
+    #[test]
+    #[ignore = "requires redis-server; uses a disposable loopback server"]
+    fn scan_keeps_cursor_and_valid_keys_when_skipping_oversized_keys() {
+        let server = server(false);
+        runtime().block_on(async {
+            let connection = open(&server).await;
+            let key = "z".repeat(4097);
+            seed(&connection, &["SET", &key, "one"]).await;
+            let scan = |cursor: &str| Request::Scan {
+                cursor: cursor.into(),
+                pattern: "*".into(),
+            };
+            let empty = connection.request(scan("0")).await.unwrap();
+            assert_eq!(empty["skipped"], 1);
+            assert_eq!(empty["entries"], serde_json::json!([]));
+            assert_eq!(empty["cursor"], "0");
+            assert!(connection.request(read(&key, None)).await.is_err());
+            let binary = [0u8, 255];
+            let mut wire = connection.wire.lock().await;
+            connection
+                .query(
+                    &mut wire,
+                    redis::cmd("SET").arg(&binary[..]).arg("two"),
+                    true,
+                )
+                .await
+                .unwrap();
+            drop(wire);
+            seed(&connection, &["SET", &"x".repeat(4096), "three"]).await;
+            let page = connection.request(scan("0")).await.unwrap();
+            let entries = page["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), 2);
+            assert!(entries
+                .iter()
+                .any(|item| item["key"]["data"] == STANDARD.encode(binary)));
+            assert_eq!(page["skipped"], 1);
+            for n in 0..260 {
+                seed(&connection, &["SET", &format!("{key}-{n}"), "x"]).await;
+            }
+            let mut cursor = "0".to_owned();
+            let mut empty_page = false;
+            for _ in 0..10 {
+                let page = connection
+                    .request(Request::Scan {
+                        cursor,
+                        pattern: "z*".into(),
+                    })
+                    .await
+                    .unwrap();
+                cursor = page["cursor"].as_str().unwrap().to_owned();
+                assert_eq!(page["entries"], serde_json::json!([]));
+                if cursor == "0" {
+                    break;
+                }
+                empty_page = true;
+            }
+            assert!(empty_page);
+            assert_eq!(cursor, "0");
+        });
     }
     #[test]
     #[ignore = "requires redis-server with TLS and openssl; run pnpm test:redis"]
@@ -2073,6 +2315,7 @@ mod tests {
                     field: None,
                     value: STANDARD.encode("bad"),
                     expected: Some(digest(b"left")),
+                    add_field: false,
                     db: 1
                 })
                 .await

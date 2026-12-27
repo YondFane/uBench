@@ -11,6 +11,7 @@ import {
   type SavedRequest,
   apiError,
   blankRequest,
+  favoritePreview,
   field,
   formatResponse,
   methods,
@@ -344,6 +345,11 @@ export function ApiWorkspace({
   const draft = tab.draft;
   const [pane, setPane] = useState<Pane>("params");
   const [drawer, setDrawer] = useState<Drawer>();
+  const preview = useMemo(
+    () => (drawer === "save" ? favoritePreview(draft) : undefined),
+    [drawer, draft],
+  );
+  const [reviewed, setReviewed] = useState<ApiDraft>();
   const envSeq = useRef(2);
   const [environments, setEnvironments] = useState(() => [
     defaultEnv(0, "local"),
@@ -560,7 +566,10 @@ export function ApiWorkspace({
     setFilter("");
     setDrawer(next === drawer ? undefined : next);
     if (next === "saved" || next === "save") setSaved(readSaved());
-    if (next === "save") setName((tab.name ?? "").slice(0, 100));
+    if (next === "save") {
+      setReviewed(undefined);
+      setName((tab.name === draft.url ? savedDraft(draft).url : (tab.name ?? "")).slice(0, 100));
+    }
   }
   const fail = (error: string) => patch({ error });
   const library = drawer === "history" ? history : saved.items;
@@ -758,7 +767,7 @@ export function ApiWorkspace({
             <div role="alert" className="flow-error">
               {saved.error}
             </div>
-          ) : drawer === "save" ? (
+          ) : preview ? (
             <>
               <input
                 aria-label={tx("收藏名称")}
@@ -773,15 +782,27 @@ export function ApiWorkspace({
                   "请求模板将明文保存在本机。环境变量、Bearer Token 和上传路径不会保存。请将正文和地址中的私密信息改用变量。",
                 )}
               </small>
-              <pre>{JSON.stringify(savedDraft(draft), null, 2)}</pre>
+              <pre>{JSON.stringify(preview.draft, null, 2)}</pre>
+              {preview.needsReview && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={reviewed === preview.draft}
+                    onChange={(event) =>
+                      setReviewed(event.target.checked ? preview.draft : undefined)
+                    }
+                  />
+                  {tx("无法自动检查正文。我已核对预览，确认将正文原样保存在本机。")}
+                </label>
+              )}
               <div>
                 <button
                   className="primary"
-                  disabled={!name.trim()}
+                  disabled={!name.trim() || (preview.needsReview && reviewed !== preview.draft)}
                   onClick={() => {
                     if (
                       saveItems([
-                        { name: name.trim(), draft: savedDraft(draft) },
+                        { name: name.trim(), draft: preview.draft },
                         ...saved.items.filter((s) => s.name !== name.trim()),
                       ])
                     ) {

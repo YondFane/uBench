@@ -28,6 +28,7 @@ mod projects;
 mod python;
 mod redis;
 mod redis_credentials;
+mod search_task;
 mod services;
 mod sessions;
 mod ssh;
@@ -664,12 +665,14 @@ fn main() {
             git::commit::git_commit_selected,
             git::commit::git_sync_commit_index,
             git::git_file_status,
+            git::git_rollback_preview,
             git::git_rollback_file,
             git::git_rollback_files,
             git::git_diff,
             git::source::git_source_line,
             git::git_history,
             git::history_query::git_history_query,
+            git::history_query::git_history_cancel,
             git::blame::git_line_blame,
             git::git_files,
             git::selection::git_selection_files,
@@ -680,6 +683,7 @@ fn main() {
             agents::agent_usage,
             sessions::start_session,
             sessions::session_action,
+            sessions::close_session_process,
             sessions::project_directory,
             projects::project_worktrees,
             projects::create_worktree,

@@ -385,6 +385,10 @@ export const workbenchMessages = {
   "无效的工作区路径。": "Invalid workspace path.",
   "工作台数据文件无效或超过 12 MiB，已保留原文件。":
     "Workbench data is invalid or exceeds 12 MiB. The original file is intact.",
+  "会话数据超过 12 MiB，未写入。": "Conversation data exceeds 12 MiB. Nothing was saved.",
+  "会话数据格式无效，未写入。": "Conversation data is invalid. Nothing was saved.",
+  "读取期间会话已更改，已保留本地内容。请核对后再重新载入。":
+    "The conversation changed while loading. Check your local changes before reloading. They have been kept.",
   "工作台数据无效或超过 12 MiB，未写入。":
     "Workbench data is invalid or exceeds 12 MiB. Nothing was saved.",
   "工作台数据已在其他窗口更改，未覆盖。请导出草稿再重新载入。":

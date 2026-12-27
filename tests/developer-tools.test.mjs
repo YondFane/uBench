@@ -196,6 +196,33 @@ async function withTools(scenario, setup) {
   }
 }
 
+test("API favorites persist the preview and require confirmation for opaque request bodies", async () => {
+  await withTools(async ({ enter, click, get, requests }) => {
+    const save = async (body, name) => {
+      await click(".api-actions", "导入请求");
+      await enter(".api-import textarea", "curl -d '" + body + "' https://example.org/orders");
+      await click(".api-import", "解析请求");
+      await click(".api-templates button");
+      await click('.api-target [aria-label="收藏请求"]');
+      await enter('.api-drawer [aria-label="收藏名称"]', name);
+      return JSON.parse(get(".api-drawer pre").textContent);
+    };
+    const key = "ubench.api.favorites.v1";
+    const form = await save("password=secret-one&id=42", "form");
+    assert.equal(form.text, "password=&id=42");
+    await click(".api-drawer", "保存收藏");
+    assert.deepEqual(JSON.parse(localStorage.getItem(key))[0].draft, form);
+    const opaque = await save("unstructured data", "plain");
+    assert.equal(get(".api-drawer .primary").disabled, true);
+    await click(".api-drawer input[type=checkbox]");
+    await click(".api-drawer", "保存收藏");
+    assert.deepEqual(JSON.parse(localStorage.getItem(key))[0].draft, opaque);
+    await click('.api-target [aria-label="收藏请求"]');
+    assert.equal(get(".api-drawer .primary").disabled, true);
+    assert.equal(requests("api_send").length, 0);
+  });
+});
+
 test("developer tools keep requests explicit, group launches scoped and log exports filtered", async () => {
   await withTools(
     async ({ enter, click, get, pick, requests, web, slowScript, address, tasks }) => {

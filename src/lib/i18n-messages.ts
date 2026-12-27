@@ -431,6 +431,7 @@ export const messages: Record<string, string> = {
   "调整 Key 导航宽度": "Resize key browser",
   扫描未完成: "Scan incomplete",
   扫描完成: "Scan complete",
+  "已跳过 {count} 个超过 4096 字节的 Key": "Skipped {count} keys longer than 4096 bytes",
   本批次无匹配: "No matches in this batch",
   "已加载 {count}": "{count} loaded",
   "刷新 Key": "Refresh keys",
@@ -800,6 +801,8 @@ export const messages: Record<string, string> = {
   "密码（可选）": "Password (optional)",
   留空使用已保存密码: "Leave blank to use the saved password",
   "记住密码（系统凭据库）": "Remember password (system credential store)",
+  "保存后将删除原密码。测试和连接仅使用当前输入的密码。":
+    "Saving removes the stored password. Testing and connecting use only the password entered here.",
   "SSH 隧道": "SSH tunnel",
   直连: "Direct",
   "Redis 地址由 SSH 服务器访问；隧道需要密钥或 ssh-agent 及 TCP 转发权限。":
@@ -1303,6 +1306,8 @@ export const messages: Record<string, string> = {
   已断开: "Disconnected",
   重新连接: "Reconnect",
   重新启动: "Restart",
+  "原会话已不存在或已被替换，请关闭标签并检查后台会话。":
+    "The original session is missing or has been replaced. Close the tab and check background sessions.",
   搜索终端: "Search terminal",
   区分大小写: "Match case",
   上一个匹配: "Previous match",
@@ -1818,6 +1823,8 @@ export const messages: Record<string, string> = {
   "未能导入部分拖入的文件：{p0}": "Could not import these dropped files: {p0}",
   "文件超过编辑或预览上限，请使用下载功能。":
     "The file exceeds the editing or preview limit. Download it instead.",
+  "下载正在写入目标文件，已无法取消。":
+    "The download is being saved and can no longer be cancelled.",
   "传输已取消。": "Transfer cancelled.",
   "文件仍在传输。请等待完成或取消传输。":
     "Files are still transferring. Wait for completion or cancel the transfers.",

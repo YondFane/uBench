@@ -147,6 +147,8 @@ function SentImages({ pictures }: { pictures?: Picture[] }) {
   );
 }
 const Exchange = memo(function Exchange({
+  threadId,
+  checkBlocked,
   index,
   turn,
   continued,
@@ -154,6 +156,8 @@ const Exchange = memo(function Exchange({
   agent,
   store,
 }: {
+  threadId: string;
+  checkBlocked: boolean;
   index: number;
   turn: Turn;
   continued: boolean;
@@ -275,8 +279,11 @@ const Exchange = memo(function Exchange({
       {turn.status === "unconfirmed" && (
         <div className="tw-hint" role="status">
           {turn.checking ? tx("正在核对上次结果") : tx("结果待确认")}
-          {latest && !turn.checking && (
-            <button onClick={() => void store.checkResult(store.get().active)}>
+          {!turn.checking && (
+            <button
+              disabled={checkBlocked}
+              onClick={() => void store.checkResult(threadId, turn.id)}
+            >
               <Icon name="refresh" size={13} />
               {tx("重新核对")}
             </button>
@@ -369,6 +376,7 @@ export function ThreadTranscript({
   useEffect(() => {
     if (log.current && !paused) log.current.scrollTop = log.current.scrollHeight;
   }, [paused, content, terminal, output.id]);
+  const checkBlocked = busy(thread) || thread.turns.some((m) => m.checking);
   const unloaded = thread.turns.reduce((last, m, i) => (m.archived ? i + 1 : last), 0);
   const first = Math.max(unloaded, thread.turns.length - limit);
   const [loading, setLoading] = useState(false);
@@ -378,19 +386,19 @@ export function ThreadTranscript({
   const needle = find ? query.trim().toLowerCase() : "";
   useEffect(() => {
     if (!needle) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       void store
-        .searchHistory(needle, thread.id)
+        .searchHistory(needle, thread.id, controller.signal)
         .then((ids) => {
-          if (!cancelled) setArchived(new Set(ids));
+          if (!controller.signal.aborted) setArchived(new Set(ids));
         })
         .catch((err) => {
-          if (!cancelled) store.error(err);
+          if (!controller.signal.aborted) store.error(err);
         });
     }, 200);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [store, needle, thread.id, unloaded]);
@@ -537,6 +545,8 @@ export function ThreadTranscript({
             {showing.map((turn, j) => (
               <Exchange
                 key={turn.id}
+                threadId={thread.id}
+                checkBlocked={checkBlocked}
                 index={j + start}
                 turn={turn}
                 continued={!!thread.turns[j + start + 1]?.continuation}

@@ -2,6 +2,29 @@ import { parse, stringify } from "lossless-json";
 import { tx } from "../i18n.ts";
 import type { Attachment, Incident, LogSample } from "./types.ts";
 
+const graphemes =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+
+// Respect UTF-16 budgets without sending half a character through JSON. Negative limits keep the tail.
+// 按 UTF-16 长度限制裁剪，避免经 JSON 传输半个字符。负数表示保留末尾。
+export function clipText(text: string, limit: number) {
+  if (text.length <= Math.abs(limit)) return text;
+  const boundary = limit < 0 ? text.length + limit : limit;
+  const part = graphemes?.segment(text).containing(boundary);
+  let start = boundary,
+    end = boundary;
+  if (part && part.index < boundary) {
+    start = part.index;
+    end = start + part.segment.length;
+  } else if (!part && (text.codePointAt(boundary - 1) ?? 0) > 0xffff) {
+    start--;
+    end++;
+  }
+  return limit < 0 ? text.slice(end) : text.slice(0, start);
+}
+
 const hidden = "[…]";
 const credential =
   /^(?:proxy[-_]?authorization|authorization|(?:set[-_]?)?cookie|x[-_]?(?:access[-_]?)?(?:token|api[-_]?key|auth)|.*(?:password|passwd|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|client[-_]?secret)|pwd|credentials?|session(?:[-_]?id)?|signature|sig|auth|key)$/i;
@@ -101,8 +124,8 @@ export function safeAttachment(a: Attachment, limit = 16000): Attachment {
   const clean = blocked ? tx("敏感文件内容已排除。") : redact(a.text);
   return {
     ...a,
-    title: redact(a.title).slice(0, 320),
-    text: clean.length > limit ? clean.slice(0, limit) + "\n…" : clean,
+    title: clipText(redact(a.title), 320),
+    text: clean.length > limit ? clipText(clean, limit) + "\n…" : clean,
   };
 }
 

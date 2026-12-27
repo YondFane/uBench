@@ -116,6 +116,8 @@ test("Java panel recovers detection, protects pending drafts and ignores stale t
   let releaseStart, releaseTasks;
   let tasks = [];
   const writes = [];
+  const checks = [],
+    stops = [];
   mockIPC((command, args) => {
     if (command === "java_configuration") return structuredClone(state);
     if (command === "java_project") {
@@ -151,7 +153,14 @@ test("Java panel recovers detection, protects pending drafts and ignores stale t
         });
       return task;
     }
-    if (command === "java_stop") throw new Error("STOP_DENIED");
+    if (command === "java_check_launch") {
+      checks.push(structuredClone(args));
+      throw new Error("JAVA_JAR_INVALID");
+    }
+    if (command === "java_stop") {
+      stops.push(args);
+      throw new Error("STOP_DENIED");
+    }
     throw new Error(command);
   });
   const { createRoot } = await import("react-dom/client");
@@ -312,6 +321,13 @@ test("Java panel recovers detection, protects pending drafts and ignores stale t
     await render(true);
     assert.equal(field("JVM arguments").value, '"-Dname=unsaved value"');
     assert.equal(field("Environment variables").value, "TOKEN=temporary");
+    await click("Rerun");
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0].action, "run");
+    assert.equal(checks[0].config.jar, "target/app.jar");
+    assert.equal(checks[0].environment.TOKEN, "temporary");
+    assert.deepEqual(stops, []);
+    assert.match(document.querySelector(".java-task-state").textContent, /Process running/);
     await click("Stop");
     assert.ok(button("Force stop"));
     assert.match(document.querySelector('[role="alert"]').textContent, /STOP_DENIED/);
@@ -325,7 +341,7 @@ test("Java panel recovers detection, protects pending drafts and ignores stale t
     const close = document.querySelector('dialog [aria-label="Close"]');
     await act(async () => close.click());
     await click("Rerun");
-    assert.equal(writes.at(-1).revision, "r2");
+    assert.equal(writes.at(-1).revision, "r3");
     assert.match(document.querySelector('[role="alert"]').textContent, /Another window changed/);
     assert.equal(field("JVM arguments").value, '"-Dname=unsaved value"');
     await click("Reload saved configuration");

@@ -15,6 +15,7 @@ pub(super) struct Page {
 
 pub(super) enum StatusScope {
     Page(usize),
+    All,
     Paths(HashSet<String>),
 }
 
@@ -91,6 +92,7 @@ fn parse_filtered(
                 current <= *requested
             }
             StatusScope::Paths(paths) => paths.contains(path),
+            StatusScope::All => true,
         };
         if keep {
             result.changes.push(Change {
@@ -129,7 +131,7 @@ pub(super) fn working_changes(
     selected_only: bool,
     scope: StatusScope,
 ) -> Result<WorkingChanges, String> {
-    read_status(directory, selected_only, scope, HashSet::new())
+    read_status(directory, selected_only, scope, HashSet::new(), None)
 }
 
 pub(super) fn changes_page(
@@ -161,7 +163,7 @@ pub(super) fn changes_page(
         }
         Ok(paths)
     })?;
-    read_status(directory, true, StatusScope::Page(page), ignored)
+    read_status(directory, true, StatusScope::Page(page), ignored, head)
 }
 
 fn read_status(
@@ -169,18 +171,116 @@ fn read_status(
     selected_only: bool,
     scope: StatusScope,
     ignored: HashSet<String>,
+    head: Option<&str>,
 ) -> Result<WorkingChanges, String> {
     let mut args = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
     if selected_only {
         args.extend(["--", "."]);
     }
+    let key = (
+        directory.to_string(),
+        head.map(str::to_owned),
+        selected_only,
+    );
     run_reading(git_command(directory, &args), None, move |stdout| {
-        parse_filtered(BufReader::new(stdout), scope, &ignored)
+        let StatusScope::Page(page) = scope else {
+            return parse_filtered(BufReader::new(stdout), scope, &ignored);
+        };
+        let mut raw = Vec::new();
+        stdout
+            .take((LIMIT + 1) as u64)
+            .read_to_end(&mut raw)
+            .map_err(|e| e.to_string())?;
+        if raw.len() > LIMIT {
+            return parse_filtered(
+                BufReader::new(raw.as_slice().chain(stdout)),
+                StatusScope::Page(page),
+                &ignored,
+            );
+        }
+        let records = raw.iter().filter(|&&b| b == 0).count();
+        if records <= PAGE_SIZE
+            || records > PAGE_SIZE * 8
+            || ignored.len() > PAGE_SIZE * 2
+            || ignored.iter().map(String::len).sum::<usize>() > LIMIT
+        {
+            return parse_filtered(raw.as_slice(), StatusScope::Page(page), &ignored);
+        }
+        cached_page(PageInput { key, raw, ignored }, page)
     })
+}
+
+#[derive(PartialEq)]
+struct PageInput {
+    key: (String, Option<String>, bool),
+    raw: Vec<u8>,
+    ignored: HashSet<String>,
+}
+
+impl WorkingChanges {
+    fn page(&self, requested: usize) -> Self {
+        let total = self.changes.len();
+        let count = total.div_ceil(PAGE_SIZE);
+        let index = requested.min(count.saturating_sub(1));
+        let start = index * PAGE_SIZE;
+        Self {
+            changes: self.changes[start..total.min(start + PAGE_SIZE)].to_vec(),
+            conflicts: self.conflicts,
+            hidden: self.hidden,
+            page: (count > 1).then_some(Page {
+                index,
+                count,
+                total,
+                conflicts: self.conflicts,
+            }),
+        }
+    }
+}
+
+// Only cache the parsed list, never file contents, diff statistics or write preconditions.
+// 只缓存解析后的列表，文件内容、差异统计和写入前置条件始终重新读取。
+fn cached_page(input: PageInput, page: usize) -> Result<WorkingChanges, String> {
+    static LAST: std::sync::Mutex<Option<(PageInput, WorkingChanges)>> =
+        std::sync::Mutex::new(None);
+    if let Some((key, list)) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if key == &input {
+            return Ok(list.page(page));
+        }
+    }
+    let list = parse_filtered(input.raw.as_slice(), StatusScope::All, &input.ignored)?;
+    let result = list.page(page);
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((input, list));
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn page_cache_checks_ignore_set_and_live_status_including_conflicts() {
+        let input = |prefix: &str, hide: bool| PageInput {
+            key: ("repo".into(), Some("head".into()), true),
+            raw: (0..=PAGE_SIZE)
+                .map(|i| format!("{} f{i}\0", if i == PAGE_SIZE { prefix } else { " M" }))
+                .collect::<String>()
+                .into_bytes(),
+            ignored: if hide {
+                HashSet::from(["f0".into()])
+            } else {
+                HashSet::new()
+            },
+        };
+        assert_eq!(cached_page(input(" M", false), 1).unwrap().changes.len(), 1);
+        assert_eq!(
+            cached_page(input(" M", false), 0).unwrap().changes.len(),
+            PAGE_SIZE
+        );
+        assert_eq!(cached_page(input("UU", false), 0).unwrap().conflicts, 1);
+        let filtered = cached_page(input("UU", true), 1).unwrap();
+        assert!(filtered.page.is_none());
+        assert_eq!(filtered.hidden, 1);
+        assert_eq!(filtered.changes[0].path, "f1");
+    }
+
     use super::*;
 
     #[test]

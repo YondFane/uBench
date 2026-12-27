@@ -721,6 +721,40 @@ export function selectProject(
   };
 }
 
+export function replaceExitedSession(
+  workspace: Workspace,
+  id: string,
+  replacement: string,
+): Workspace {
+  const rosters = sessionRosters(workspace);
+  const roster = rosters.find((item) => item.sessions.some((session) => session.id === id));
+  if (
+    !roster ||
+    roster.connection ||
+    !replacement ||
+    rosters.some((item) => item.sessions.some((session) => session.id === replacement))
+  )
+    return workspace;
+  function replace(node: SplitNode): SplitNode {
+    if (node.kind === "leaf") return node.session === id ? { ...node, session: replacement } : node;
+    return { ...node, first: replace(node.first), second: replace(node.second) };
+  }
+  const next = updateRoster(workspace, roster.id, (item) => ({
+    ...item,
+    sessions: item.sessions.map((session) =>
+      session.id === id ? { ...session, id: replacement } : session,
+    ),
+    splitGroups: item.splitGroups?.map(replace),
+  }));
+  return {
+    ...next,
+    selectedSession: next.selectedSession === id ? replacement : next.selectedSession,
+    groups: next.groups?.map((group) =>
+      group.selectedSession === id ? { ...group, selectedSession: replacement } : group,
+    ),
+  };
+}
+
 export function removeSession(workspace: Workspace, id: string): Workspace {
   const roster = sessionRosters(workspace).find((roster) =>
     roster.sessions.some((session) => session.id === id),

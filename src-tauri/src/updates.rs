@@ -239,8 +239,15 @@ pub async fn update_check(
     if let Some(update) = &mut update {
         update.timeout = Some(std::time::Duration::from_secs(600));
     }
+    let same_package = pending
+        .update
+        .as_ref()
+        .zip(update.as_ref())
+        .is_some_and(|(old, new)| old.version == new.version && old.signature == new.signature);
+    if !same_package {
+        pending.downloaded = None;
+    }
     pending.update = update;
-    pending.downloaded = None;
     Ok(availability(&app, &pending))
 }
 #[tauri::command]

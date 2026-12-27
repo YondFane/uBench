@@ -80,3 +80,36 @@ test("failed pages can retry and responses after leaving history cannot publish"
   assert.equal(changes.length, count);
   assert.equal(pager.state.error, "");
 });
+
+test("changing Git filters and closing the panel abort only outstanding requests", async () => {
+  const pager = new HistoryPager();
+  const slow = deferred();
+  const signals = [];
+  function read(_, signal) {
+    signals.push(signal);
+    return slow.promise;
+  }
+  const first = pager.loadPage(read, () => {}, true);
+  const second = pager.loadPage(read, () => {}, true);
+  assert.deepEqual(
+    signals.map((s) => s.aborted),
+    [true, false],
+  );
+  pager.invalidate();
+  assert.equal(signals[1].aborted, true);
+  slow.reject(new Error("cancelled"));
+  await Promise.all([first, second]);
+  assert.equal(pager.state.error, "");
+  assert.equal(pager.state.loading, false);
+  let completed;
+  await pager.loadPage(
+    async (_, signal) => {
+      completed = signal;
+      return { items: [], next: null };
+    },
+    () => {},
+    true,
+  );
+  pager.invalidate();
+  assert.equal(completed.aborted, false);
+});

@@ -101,6 +101,7 @@ export function sshError(value: unknown): string {
     SSH_DESTINATION_EXISTS: tx("同名文件或目录已存在。上传覆盖需要明确勾选覆盖选项。"),
     SSH_REGULAR_FILE_REQUIRED: tx("仅支持普通文件，不支持目录传输或链接。"),
     SSH_FILE_TOO_LARGE: tx("文件超过编辑或预览上限，请使用下载功能。"),
+    SSH_TRANSFER_COMMITTING: tx("下载正在写入目标文件，已无法取消。"),
     SSH_TRANSFER_CANCELLED: tx("传输已取消。"),
     SSH_TRANSFER_BUSY: tx("文件仍在传输。请等待完成或取消传输。"),
     SSH_SOURCE_CHANGED: tx("源文件在传输期间发生变化，请重新传输。"),

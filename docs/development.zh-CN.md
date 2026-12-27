@@ -3,7 +3,7 @@ title: uBench 开发指南
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # uBench 开发指南
@@ -59,7 +59,7 @@ Vite 和 TypeScript 监听模式会跳过 `src-tauri/`、`crates/` 和本地 `.q
 验证。检查覆盖前端源码、测试、脚本、官网、根目录 JSON／TypeScript／HTML、桌面 JSON 配置及两个 Cargo 清单对应的源码。修改的 Markdown 按[文档编写规范](writing-rules.md)单独格式化。
 
 针对 `release`
-的拉取请求和该分支的推送统一在 Linux 检查文档、类型、格式及国际化。Windows 和 macOS 仍执行 JavaScript、Rust 测试并构建桌面应用。同一拉取请求的新推送会取消旧任务，分支构建和稳定版发布独立运行。稳定版流程也在 Linux 上按锁文件安装依赖后检查格式。
+的拉取请求和该分支的推送统一在 Linux 检查文档、类型、格式、国际化和 Clippy 警告，并运行延迟保存、回滚和分页的回归测试，报告各窗口加载的 JavaScript 体积。Windows 和 macOS 仍执行 JavaScript、Rust 测试并构建桌面应用。同一拉取请求的新推送会取消旧任务，分支构建和稳定版发布独立运行。稳定版流程也在 Linux 上按锁文件安装依赖后检查格式。
 
 ### CI 依赖缓存
 
@@ -259,7 +259,12 @@ ARM64 使用生成的 Git 仓库，覆盖 80 行及 2,000 行 TypeScript 修改�
 `summary.md`。帧间隔只统计移动阶段，松手耗时计算至第二个动画帧。启动耗时从创建进程算到 Git 按钮可见、可用并经过两帧，使用一个全新配置目录并重启四次。探针还检查缩小视口后的末行、跨 1,967 行的选区和字号变化后的联动位置。Windows 主机任务分别独立和并行重复执行响应测试。
 
 运行 `pnpm report:bundle`
-查看入口包字节数、gzip 大小、导入关系和压缩前的模块长度。原生计时之外仍需人工检查选区、滚动、焦点和高分屏。
+查看启动入口、主窗口与独立阅读器的体积。每条路径对入口和静态 JavaScript 依赖去重，按文件计算 gzip 大小，不含 CSS 和后续按需加载的模块。独立阅读器若引入主窗口 App 组件，检查会失败。报告也列出入口包的导入关系和压缩前的模块长度。
+
+`qa/workbench/check.mjs` 负责分派桌面场景。同目录的 `thread-panels.mjs`
+维护跨窗口检查，`services.mjs` 维护终端检查，`database.mjs` 维护数据库检查。
+
+原生计时之外仍需人工检查选区、滚动、焦点和高分屏。
 
 ## 打包与发布
 

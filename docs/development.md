@@ -3,7 +3,7 @@ title: uBench development guide
 status: active
 type: reference
 created: 2026-10-17
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # uBench development guide
@@ -64,10 +64,11 @@ JSON/TypeScript/HTML, desktop JSON configuration and Rust sources under both Car
 changed Markdown separately as described in the [documentation writing rules](writing-rules.md).
 
 Pull requests to `release` and pushes to that branch run shared Linux checks for documentation,
-types, formatting and localization. Windows and macOS still run the JavaScript and Rust suites and
-build the desktop app. A new push to the same pull request cancels its older run. Branch builds and
-stable releases run independently. The stable-release workflow also checks formatting on Linux after
-installing locked dependencies.
+types, formatting, localization and Clippy. The checks also run focused regressions for delayed
+writes, rollback and pagination, and report the JavaScript loaded by each window. Windows and macOS
+run the JavaScript and Rust suites and build the desktop app. A new push to the same pull request
+cancels its older run. Branch builds and stable releases run independently. The stable-release
+workflow also checks formatting on Linux after installing locked dependencies.
 
 ### CI dependency caches
 
@@ -315,8 +316,17 @@ restarts. The probe also checks the final row after narrowing the viewport, the 
 1,967 lines and the linked position after resizing the font. The Windows host job repeats the
 response check in isolation and in the parallel suite.
 
-Run `pnpm report:bundle` for the entry chunk's bytes, gzip size, imports and pre-minification module
-lengths. Use native measurements alongside manual checks of selection, scrolling, focus and high-DPI
+Run `pnpm report:bundle` to inspect the bootstrap, main window and detached reader. Each route
+includes the entry and its static JavaScript dependencies once, with gzip computed separately for
+each file. CSS and subsequent lazy imports are excluded. The report fails if the detached reader
+imports the main App component. The report also lists the entry chunk's imports and module lengths
+before minification.
+
+`qa/workbench/check.mjs` dispatches desktop scenarios. Keep cross-window checks in
+`thread-panels.mjs`, terminal checks in `services.mjs` and database checks in `database.mjs` under
+the same directory.
+
+Use native measurements alongside manual checks of selection, scrolling, focus and high-DPI
 displays.
 
 ## Packaging and releases

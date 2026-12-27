@@ -104,21 +104,4 @@ export function readDraft(
   };
 }
 
-export class DocumentSaveQueue {
-  private active: Promise<boolean> | null = null;
-
-  async run(write: () => Promise<boolean>): Promise<boolean> {
-    // Every waiter must recheck: another save may have acquired the slot first.
-    // 每个等待者都必须重新检查，其他保存请求可能已先占用写入位置。
-    while (this.active) {
-      if (!(await this.active)) return false;
-    }
-    const operation = Promise.resolve().then(write);
-    this.active = operation;
-    try {
-      return await operation;
-    } finally {
-      if (this.active === operation) this.active = null;
-    }
-  }
-}
+export { DocumentSaveQueue } from "./document-save.ts";

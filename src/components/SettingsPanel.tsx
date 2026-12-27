@@ -1130,7 +1130,7 @@ export function SettingsPanel({
                       )}
                     </>
                   )}
-                  {["idle", "current", "available"].includes(updates.phase) && (
+                  {["idle", "current", "available", "ready"].includes(updates.phase) && (
                     <button onClick={() => void updates.check()}>{tx("检查更新")}</button>
                   )}
                   {updates.phase === "available" && (

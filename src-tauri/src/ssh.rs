@@ -1,4 +1,7 @@
+mod pool;
+mod transfer;
 use anyhow::{anyhow, bail, Context, Result};
+use pool::{open_remote, remote, RootPool};
 use russh_sftp::{
     client::{error::Error as SftpError, rawsession::RawSftpSession},
     protocol::{FileAttributes, OpenFlags, Packet, StatusCode},
@@ -9,10 +12,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tauri::ipc::Channel;
@@ -20,6 +20,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     sync::Mutex as AsyncMutex,
 };
+use transfer::{cancelled, commit_download, local_version, TransferCancel};
 use utermd_local::{
     ssh::{validate_host, SshTarget},
     BackgroundChild,
@@ -31,8 +32,8 @@ const TEXT_LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct SshFiles {
-    roots: AsyncMutex<HashMap<String, Arc<RemoteFs>>>,
-    transfers: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    roots: AsyncMutex<RootPool>,
+    transfers: Mutex<HashMap<String, TransferCancel>>,
 }
 impl SshFiles {
     pub fn busy(&self) -> bool {
@@ -43,7 +44,7 @@ impl SshFiles {
     pub fn cancel_all(&self) {
         if let Ok(tasks) = self.transfers.lock() {
             for task in tasks.values() {
-                task.store(true, Ordering::Release);
+                task.cancel();
             }
         }
     }
@@ -93,13 +94,6 @@ fn is_missing(error: &SftpError) -> bool {
 fn is_eof(error: &SftpError) -> bool {
     matches!(error, SftpError::Status(status) if status.status_code == StatusCode::Eof)
 }
-fn cancelled(cancel: &AtomicBool) -> Result<()> {
-    if cancel.load(Ordering::Acquire) {
-        bail!("SSH_TRANSFER_CANCELLED");
-    }
-    Ok(())
-}
-
 #[cfg(unix)]
 pub(crate) fn pipe_file<T: Into<std::os::fd::OwnedFd>>(pipe: T) -> tokio::fs::File {
     tokio::fs::File::from_std(std::fs::File::from(pipe.into()))
@@ -611,27 +605,6 @@ impl RemoteFs {
         result
     }
 }
-async fn remote(
-    app: &tauri::AppHandle,
-    state: &SshFiles,
-    root: &RemoteRoot,
-) -> Result<Arc<RemoteFs>> {
-    root.validate()?;
-    let key = root.key()?;
-    let mut roots = state.roots.lock().await;
-    if let Some(remote) = roots.get(&key) {
-        remote.alive()?;
-        return Ok(remote.clone());
-    }
-    if roots.len() >= 16 {
-        bail!("SSH_CONNECTION_LIMIT");
-    }
-    let prepared = crate::ssh_auth::prepare(app, &root.connection).await?;
-    let remote = RemoteFs::connect(root.connection.clone(), Some(root), prepared).await?;
-    roots.insert(key, remote.clone());
-    Ok(remote)
-}
-
 #[derive(Serialize)]
 pub struct SshInfo {
     available: bool,
@@ -730,19 +703,10 @@ pub async fn ssh_files_open(
     connection: SshTarget,
     expected: Option<RemoteRoot>,
 ) -> Result<RemoteRoot, String> {
-    let prepared = crate::ssh_auth::prepare(&app, &connection)
+    open_remote(&app, &state, connection, expected.as_ref())
         .await
-        .map_err(failure)?;
-    let mut roots = state.roots.lock().await;
-    if roots.len() >= 16 {
-        return Err("SSH_CONNECTION_LIMIT".into());
-    }
-    let remote = RemoteFs::connect(connection, expected.as_ref(), prepared)
-        .await
-        .map_err(failure)?;
-    let root = remote.root.clone();
-    roots.insert(root.key().map_err(failure)?, remote);
-    Ok(root)
+        .map(|remote| remote.root.clone())
+        .map_err(failure)
 }
 #[tauri::command]
 pub async fn ssh_files_disconnect(
@@ -752,11 +716,7 @@ pub async fn ssh_files_disconnect(
     if state.busy() {
         return Err("SSH_TRANSFER_BUSY".into());
     }
-    state
-        .roots
-        .lock()
-        .await
-        .retain(|_, remote| remote.root.connection.connection_id != connection_id);
+    state.roots.lock().await.disconnect(&connection_id);
     Ok(())
 }
 #[derive(Serialize)]
@@ -1039,7 +999,7 @@ fn progress(
         .map_err(|error| anyhow!("{error}"))
 }
 impl RemoteFs {
-    async fn remote_digest(&self, path: &str, cancel: &AtomicBool) -> Result<String> {
+    async fn remote_digest(&self, path: &str, cancel: &TransferCancel) -> Result<String> {
         let handle = self
             .sftp
             .open(path, OpenFlags::READ, FileAttributes::default())
@@ -1076,7 +1036,7 @@ impl RemoteFs {
         local: &Path,
         folder: &str,
         overwrite: bool,
-        cancel: &AtomicBool,
+        cancel: &TransferCancel,
         events: &Channel<TransferProgress>,
         id: &str,
         completed: &mut u64,
@@ -1147,7 +1107,7 @@ impl RemoteFs {
             if offset != before.len()
                 || before.len() != after.len()
                 || before.modified()? != after.modified()?
-                || local_version(local.to_owned()).await?
+                || local_version(local.to_owned(), cancel).await?
                     != Some(format!("{:x}", source_hash.finalize()))
             {
                 bail!("SSH_SOURCE_CHANGED");
@@ -1191,12 +1151,14 @@ impl RemoteFs {
                     {
                         bail!("SSH_TARGET_CHANGED");
                     }
+                    cancelled(cancel)?;
                     self.replace_temp(&temporary, &destination).await?;
                 }
                 None => {
                     if self.exists(&destination).await?.is_some() {
                         bail!("SSH_DESTINATION_EXISTS");
                     }
+                    cancelled(cancel)?;
                     self.sftp.rename(&temporary, &destination).await?;
                 }
             }
@@ -1213,12 +1175,12 @@ impl RemoteFs {
         &self,
         path: &str,
         local: PathBuf,
-        cancel: &AtomicBool,
+        cancel: &TransferCancel,
         events: &Channel<TransferProgress>,
         id: &str,
     ) -> Result<()> {
         let source = self.resolve(path, true).await?;
-        let old_local = local_version(local.clone()).await?;
+        let old_local = local_version(local.clone(), cancel).await?;
         let parent = local.parent().context("SSH_INVALID_ROOT")?.canonicalize()?;
         let name = local.file_name().context("SSH_INVALID_NAME")?;
         let destination = parent.join(name);
@@ -1267,24 +1229,7 @@ impl RemoteFs {
             file.sync_all().await?;
             drop(file);
             cancelled(cancel)?;
-            let before = local_version(destination.clone()).await?;
-            if before != old_local {
-                bail!("SSH_TARGET_CHANGED");
-            }
-            tauri::async_runtime::spawn_blocking(move || {
-                if old_local.is_some() {
-                    temporary
-                        .persist(destination)
-                        .map_err(|error| error.error)?;
-                } else {
-                    temporary
-                        .persist_noclobber(destination)
-                        .map_err(|error| error.error)?;
-                }
-                Ok::<_, anyhow::Error>(())
-            })
-            .await??;
-            Ok(())
+            commit_download(temporary, destination, old_local, cancel).await
         }
         .await;
         let close = self.sftp.close(handle).await;
@@ -1292,31 +1237,6 @@ impl RemoteFs {
         close?;
         Ok(())
     }
-}
-async fn local_version(path: PathBuf) -> Result<Option<String>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Read;
-        let metadata = match std::fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
-            bail!("SSH_REGULAR_FILE_REQUIRED");
-        }
-        let mut file = std::fs::File::open(path)?;
-        let mut hash = Sha256::new();
-        let mut bytes = vec![0; CHUNK];
-        loop {
-            let count = file.read(&mut bytes)?;
-            if count == 0 {
-                break;
-            }
-            hash.update(&bytes[..count]);
-        }
-        Ok(Some(format!("{:x}", hash.finalize())))
-    })
-    .await?
 }
 #[tauri::command]
 pub async fn ssh_transfer(
@@ -1334,7 +1254,7 @@ pub async fn ssh_transfer(
     if uuid::Uuid::parse_str(&id).is_err() {
         return Err("SSH_INVALID_ACTION".into());
     }
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = TransferCancel::default();
     {
         let mut tasks = state.transfers.lock().map_err(failure)?;
         if tasks.contains_key(&id) || tasks.len() >= 4 {
@@ -1425,7 +1345,9 @@ pub async fn ssh_transfer(
 #[tauri::command]
 pub fn ssh_transfer_cancel(state: tauri::State<'_, SshFiles>, id: String) -> Result<(), String> {
     if let Some(cancel) = state.transfers.lock().map_err(failure)?.get(&id) {
-        cancel.store(true, Ordering::Release);
+        if !cancel.cancel() {
+            return Err("SSH_TRANSFER_COMMITTING".into());
+        }
     }
     Ok(())
 }
@@ -1443,7 +1365,7 @@ pub async fn ssh_transfer_cancel_all(
     })
     .await
     .map_err(|_| "SSH_TRANSFER_BUSY")?;
-    state.roots.lock().await.clear();
+    *state.roots.lock().await = RootPool::default();
     if exit {
         app.exit(0);
     }
@@ -1504,6 +1426,52 @@ mod tests {
                 .collect()
         );
     }
+    #[test]
+    fn abandoned_openings_release_capacity_and_disconnect_invalidates_pending() {
+        let mut pool = RootPool::default();
+        let mut slots: Vec<_> = (0..16)
+            .map(|i| pool.reserve(&i.to_string(), "a").unwrap())
+            .collect();
+        assert!(pool.reserve("overflow", "b").is_err());
+        assert!(Arc::ptr_eq(&slots[0], &pool.reserve("0", "a").unwrap()));
+        slots.pop();
+        let _other = pool.reserve("other", "b").unwrap();
+        pool.disconnect("a");
+        assert_eq!(pool.pending(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pending_auth_does_not_block_other_roots_or_duplicate_connections() {
+        let state = SshFiles::default();
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let notify = tokio::sync::Notify::new();
+        let a = state.open_root("a".into(), "one", async {
+            notify.notified().await;
+            Ok(fixture(first.path()).await)
+        });
+        let b = async {
+            let other = state
+                .open_root("b".into(), "two", async {
+                    Ok(fixture(second.path()).await)
+                })
+                .await
+                .unwrap();
+            notify.notify_one();
+            other.alive().unwrap();
+        };
+        let duplicate = state.open_root("a".into(), "one", async {
+            panic!("duplicate authentication")
+        });
+        let (a, _, duplicate) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(biased; a,b,duplicate)
+        })
+        .await
+        .unwrap();
+        assert!(Arc::ptr_eq(&a.unwrap(), &duplicate.unwrap()));
+    }
+
     #[cfg(unix)]
     async fn fixture(path: &Path) -> Arc<RemoteFs> {
         let program = ["/usr/libexec/sftp-server", "/usr/lib/openssh/sftp-server"]
@@ -1595,7 +1563,7 @@ mod tests {
             .map(|index| (index % 256) as u8)
             .collect();
         std::fs::write(&file, &bytes).unwrap();
-        let cancel = AtomicBool::new(false);
+        let cancel = TransferCancel::default();
         let events = Channel::new(|_| Ok(()));
         let mut completed = 0;
         remote
@@ -1637,10 +1605,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(std::fs::read(download).unwrap(), bytes);
-        let flag = Arc::new(AtomicBool::new(false));
+        let flag = TransferCancel::default();
         let trigger = flag.clone();
         let events = Channel::new(move |_| {
-            trigger.store(true, Ordering::Release);
+            trigger.cancel();
             Ok(())
         });
         assert!(remote

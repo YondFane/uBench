@@ -9,6 +9,8 @@ import {
 } from "./workspace.ts";
 import { sshError } from "./file-target.ts";
 
+export type RedisRequest = <T>(request: Record<string, unknown>, id?: string) => Promise<T>;
+
 export interface RedisConfig {
   id: string;
   name: string;

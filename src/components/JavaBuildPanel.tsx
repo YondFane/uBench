@@ -1,3 +1,4 @@
+import { launchPanelTask, matchesTask, stopTaskProcess, taskIdentity } from "../lib/task-control";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -388,28 +389,9 @@ export function JavaBuildPanel({
     await runPanelOperation(async () => {
       setStopping(true);
       setNotice("");
-      await invoke("java_stop", {
-        id: runningTask.spec.id,
-        generation: runningTask.generation,
-        force,
-      });
+      await stopTaskProcess("java", taskIdentity(runningTask), force);
       await refreshTasks();
     });
-  }
-  async function stopBeforeRerun(task: JavaTask) {
-    setStopping(true);
-    await invoke("java_stop", {
-      id: task.spec.id,
-      generation: task.generation,
-      force: false,
-    });
-    const deadline = Date.now() + 8000;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const snapshot = await invoke<JavaTask[]>("java_tasks", { directory });
-      if (!snapshot.some((current) => current.spec.id === task.spec.id && current.running)) return;
-    }
-    throw new Error(tx("任务尚未退出，请先强制停止后再运行。"));
   }
   async function startTask(action: string) {
     await runPanelOperation(async () => {
@@ -423,15 +405,19 @@ export function JavaBuildPanel({
       const env = parseJavaEnvironment(environmentText);
       const value = await persistProjectDraft();
       if (!mounted.current) return;
-      if (runningTask) await stopBeforeRerun(runningTask);
-      if (!mounted.current) return;
-      const task = await invoke<JavaTask>("java_start", {
-        directory,
-        config: value,
-        action,
-        environment: env,
+      const launch = { directory, config: value, action, environment: env };
+      const task = await launchPanelTask("java", launch, runningTask, {
+        active: () => mounted.current,
+        stopping: () => setStopping(true),
+        stopped: (previous) => {
+          taskRequestVersion.current++;
+          setTasks((items) =>
+            items.map((item) => (matchesTask(item, previous) ? { ...item, running: false } : item)),
+          );
+          setStopping(false);
+        },
       });
-      if (!mounted.current) return;
+      if (!task || !mounted.current) return;
       taskRequestVersion.current++;
       setTasks((previous) => [task, ...previous.filter((value) => value.spec.id !== task.spec.id)]);
       setSelectedTaskId(task.spec.id);
@@ -489,12 +475,13 @@ export function JavaBuildPanel({
       restarted.current === restartRequest ||
       busy ||
       !projectDraft ||
-      (requestedTask && !selectedTask)
+      (requestedTask &&
+        (selectedTask?.spec.id !== requestedTask || runningTask?.spec.id !== requestedTask))
     )
       return;
     restarted.current = restartRequest;
     void startTask(selectedTask?.task.action ?? "run");
-  }, [restartRequest, busy, projectDraft, selectedTask]);
+  }, [restartRequest, busy, projectDraft, selectedTask, requestedTask, runningTask]);
   const canRun =
     !dock?.projectActionsDisabled &&
     !busy &&

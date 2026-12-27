@@ -104,6 +104,8 @@ export const workflowMessages: Record<string, string> = {
     "Invalid method. GET and HEAD do not support request bodies.",
   "请求模板将明文保存在本机。环境变量、Bearer Token 和上传路径不会保存。请将正文和地址中的私密信息改用变量。":
     "Templates are stored in plain text on this device. Environment values, bearer tokens and upload paths are excluded. Replace sensitive data in the body and URL with variables.",
+  "无法自动检查正文。我已核对预览，确认将正文原样保存在本机。":
+    "The body could not be checked automatically. I reviewed the preview and agree to save the body as shown on this device.",
   "请求超时。请检查服务端状态后再重试。":
     "Request timed out. Check the server status before retrying.",
   "请移除由客户端管理的请求头，例如 Host、Content-Length、Accept-Encoding 或上传时的 Content-Type。":

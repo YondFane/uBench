@@ -152,6 +152,7 @@ struct CodexFork {
 pub struct StartRequest {
     #[serde(default)]
     existing_only: bool,
+    resume_generation: Option<String>,
     id: String,
     attachment: String,
     directory: String,
@@ -163,6 +164,21 @@ pub struct StartRequest {
     create: bool,
     rows: u16,
     cols: u16,
+}
+
+#[derive(Deserialize)]
+pub struct SessionTarget {
+    id: String,
+    generation: String,
+}
+
+fn resumed_generation(status: HostStatus, id: &str, generation: &str) -> Result<String, String> {
+    status
+        .sessions
+        .into_iter()
+        .find(|session| session.spec.id == id && session.generation == generation)
+        .map(|session| session.generation)
+        .ok_or_else(|| "原会话已不存在或已被替换，请关闭标签并检查后台会话。".into())
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -300,9 +316,10 @@ pub async fn start_session(
     state: tauri::State<'_, Arc<Sessions>>,
     request: StartRequest,
     events: Channel<Response>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let StartRequest {
         existing_only,
+        resume_generation,
         id,
         attachment,
         directory,
@@ -323,7 +340,7 @@ pub async fn start_session(
     {
         return Err("Invalid Codex fork request".into());
     }
-    let prepared = if create {
+    let prepared = if create && resume_generation.is_none() {
         if let Some(target) = &ssh {
             Some(
                 crate::ssh_auth::prepare(&app, target)
@@ -392,7 +409,11 @@ pub async fn start_session(
             agent,
             ssh,
         };
-        let operation = if codex_fork.is_some() {
+        // A reconnect must never launch a replacement process if the original host disappeared.
+        // 重连时若原宿主已消失，不能重新启动进程来替代原会话。
+        let operation = if resume_generation.is_some() {
+            Operation::HostStatus
+        } else if codex_fork.is_some() {
             Operation::OpenCodexFork {
                 spec,
                 rows,
@@ -429,16 +450,19 @@ pub async fn start_session(
         } else {
             Operation::Open { spec, rows, cols }
         };
-        let generation = match client
+        let response = client
             .request(operation)
-            .map_err(|error| format!("{error:#}"))?
-        {
-            Reply::Opened { generation } => generation,
+            .map_err(|error| format!("{error:#}"))?;
+        let generation = match (response, resume_generation) {
+            (Reply::Opened { generation }, None) => generation,
+            (Reply::HostStatus(status), Some(expected)) => {
+                resumed_generation(status, &id, &expected)?
+            }
             _ => return Err("Invalid session response".into()),
         };
         let link = Arc::new(Link {
             session: id,
-            generation,
+            generation: generation.clone(),
             client,
             stopped: AtomicBool::new(false),
             suspended: AtomicBool::new(false),
@@ -481,7 +505,7 @@ pub async fn start_session(
                 eprintln!("Could not remove disconnected link: {error}");
             }
         });
-        Ok(())
+        Ok(generation)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -574,6 +598,47 @@ fn stream(link: &Link, events: &Channel<Response>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn close_session_process(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<Sessions>>,
+    attachment: String,
+    target: SessionTarget,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // The attachment can disappear before the process. Close only its original generation.
+        // 窗口连接可能先于进程消失。只允许关闭原进程的对应代次。
+        let link = state
+            .links
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(&attachment)
+            .cloned();
+        let operation = Operation::Close {
+            id: target.id.clone(),
+            generation: target.generation.clone(),
+        };
+        if let Some(link) = link {
+            if link.session != target.id || link.generation != target.generation {
+                return Err("原会话已不存在或已被替换，请关闭标签并检查后台会话。".into());
+            }
+            link.client
+                .request(operation)
+                .map_err(|error| format!("{error:#}"))?;
+            link.stop();
+            state.remove_link(&attachment, &link)?;
+        } else {
+            local_client(&app, &state)?
+                .request(operation)
+                .map_err(|error| format!("{error:#}"))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -799,6 +864,33 @@ fn stage_host(
 #[cfg(test)]
 mod update_tests {
     use super::*;
+    #[test]
+    fn reconnect_requires_the_same_process_even_after_exit() {
+        let snapshot = |running| HostStatus {
+            pid: 1,
+            executable: "host".into(),
+            sessions: vec![utermd_local::daemon::HostedSession {
+                spec: SessionSpec {
+                    id: "current".into(),
+                    directory: ".".into(),
+                    shell: "default".into(),
+                    agent: None,
+                    ssh: None,
+                },
+                generation: "gen-42".into(),
+                running,
+            }],
+        };
+        for running in [true, false] {
+            assert_eq!(
+                resumed_generation(snapshot(running), "current", "gen-42").unwrap(),
+                "gen-42"
+            );
+            assert!(resumed_generation(snapshot(running), "old", "gen-42").is_err());
+            assert!(resumed_generation(snapshot(running), "current", "gen-41").is_err());
+        }
+    }
+
     #[test]
     fn project_runs_count_live_language_roots_and_exclude_builds_and_history() {
         let task = |root: &str, action: &str, running: bool| TaskSession {

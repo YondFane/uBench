@@ -6,6 +6,7 @@ import {
   encodeThreads,
   steerBlocked,
   ThreadStore,
+  ThreadLibrary,
 } from "../src/lib/workbench/threads.ts";
 
 const loc = { directory: "/order service", branch: "release" };
@@ -2051,4 +2052,199 @@ test("agent handoff starts a separate read-only conversation, without sending a 
   assert.equal(store.active.draft, "not yet sent");
   assert.equal(store.active.turns.length, 1);
   await store.flush();
+});
+
+test("desktop titles, page headers and renamed conversations never split grapheme clusters", async () => {
+  for (const prefix of ["A", "文"])
+    for (const glyph of ["😀", "e\u0301", "👩‍💻"])
+      for (const boundary of [58, 70, 100])
+        for (const gap of [0, 1, glyph.length]) {
+          const client = io();
+          const message = prefix.repeat(boundary - gap) + glyph + "tail";
+          const expected = prefix.repeat(boundary - gap) + (gap === glyph.length ? glyph : "");
+          const saved = new Map();
+          const save = client.save;
+          client.save = async (root, revision, data, pages) => {
+            assert.doesNotMatch(data, /\\u[dD][89a-fA-F][0-9a-fA-F]{2}/);
+            for (const turn of pages) saved.set(turn.id, structuredClone(turn));
+            return save(root, revision, data);
+          };
+          client.page = async (_, keys) => keys.map((key) => saved.get(key));
+          const store = await open(client);
+          const { run } = await ask(store, message);
+          assert.equal(client.calls.length, 1);
+          client.calls[0].resolve(answer("done"));
+          await run;
+          if (boundary === 100) {
+            store.rename(store.active.id, message);
+            await store.flush();
+          }
+          assert.equal(store.get().saveError, "");
+          const stored = JSON.parse(client.books.get(loc.directory).data).threads[0];
+          assert.equal(boundary === 70 ? stored.turns[0].prompt : stored.title, expected);
+          const restored = await open(client);
+          assert.equal(restored.active.turns[0].prompt, message);
+          assert.equal(restored.active.turns[0].answer, "done");
+        }
+});
+
+test("confirmed reload cannot discard edits, pending pictures or tab choices made after confirmation", async () => {
+  const client = io(),
+    store = await open(client);
+  store.edit({ draft: "saved" });
+  await store.flush();
+  const disk = client.books.get(loc.directory);
+  const read = Promise.withResolvers(),
+    picture = Promise.withResolvers();
+  client.read = () => read.promise;
+  const loading = store.load(loc, "codex", true);
+  await new Promise((done) => setImmediate(done));
+  store.edit({ draft: "new text" });
+  const first = store.active.id;
+  const paste = store.pasteImages([clipboardImage()], () => picture.promise);
+  store.create(tree, "codex", true);
+  store.edit({ draft: "second tab" });
+  const second = store.active.id;
+  read.resolve(disk);
+  await loading;
+  picture.resolve(inlineImage);
+  await paste;
+  assert.equal(store.active.id, second);
+  assert.equal(store.active.draft, "second tab");
+  assert.ok(store.get().error);
+  store.select(first);
+  assert.equal(store.active.draft, "new text");
+  assert.equal(store.active.attachments[0].image, inlineImage);
+  await store.flush();
+  assert.match(client.books.get(loc.directory).data, /new text/);
+  client.read = async () => {
+    throw Error("disk unavailable");
+  };
+  await store.load(loc, "codex", true);
+  assert.match(store.get().error, /disk unavailable/);
+  assert.equal(store.active.draft, "new text");
+  assert.equal(store.active.attachments[0].image, inlineImage);
+});
+
+test("rechecking an old unconfirmed turn after a follow-up and restart keeps the new resume ID", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = await ask(store, "old");
+  const { report, job, resolve } = client.calls[0];
+  report({ signal: { kind: "unconfirmed" } });
+  resolve({ ...answer("partial"), success: false });
+  await first.run;
+  const second = await ask(store, "follow up");
+  client.calls[1].resolve(answer("confirmed"));
+  await second.run;
+  const resume = client.calls[1].job.id;
+  const restored = await open(client);
+  const check = Promise.withResolvers(),
+    calls = [];
+  client.check = (...args) => {
+    calls.push(args);
+    return check.promise;
+  };
+  const pending = restored.checkResult(job.thread, job.id);
+  await restored.checkResult(job.thread, job.id);
+  restored.create(tree, "codex", true);
+  restored.edit({ draft: "other conversation" });
+  check.resolve({ status: "complete", answer: "recovered", error: "" });
+  await pending;
+  assert.equal(restored.active.draft, "other conversation");
+  assert.deepEqual(calls, [[job.thread, job.id, job.directory]]);
+  const old = restored.get().threads.find((t) => t.id === job.thread);
+  assert.equal(old.resume, resume);
+  assert.deepEqual(
+    old.turns.map((t) => t.answer),
+    ["recovered", "confirmed"],
+  );
+  const reopened = await open(client);
+  reopened.select(job.thread);
+  assert.equal(reopened.active.resume, resume);
+  assert.deepEqual(
+    reopened.active.turns.map((t) => t.status),
+    ["complete", "complete"],
+  );
+  assert.equal(client.calls.length, 2);
+  await reopened.flush();
+});
+
+test("reentering a project revalidates revisions without replacing running work or unsaved attachments", async () => {
+  const client = io(),
+    store = await open(client);
+  store.edit({ draft: "before" });
+  await store.flush();
+  const read = client.read;
+  const seen = [];
+  client.read = async (root, known) => {
+    const snapshot = await read(root);
+    seen.push(known);
+    return snapshot.revision === known ? { ...snapshot, data: null } : snapshot;
+  };
+  const saved = store.active;
+  await store.load(loc, "codex");
+  assert.equal(store.active, saved);
+  assert.equal(seen.at(-1), client.books.get(loc.directory).revision);
+  const other = await open(client);
+  other.edit({ draft: "new disk draft" });
+  await other.flush();
+  await store.load(loc, "codex");
+  assert.equal(store.active.draft, "new disk draft");
+  const { run } = await ask(store, "run");
+  const reads = seen.length;
+  await store.load(loc, "codex");
+  assert.equal(seen.length, reads);
+  client.calls[0].resolve(answer("reply"));
+  await run;
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  await store.flush();
+  const external = await open(client);
+  external.edit({ draft: "external change" });
+  await external.flush();
+  await store.load(loc, "codex");
+  assert.ok(store.get().saveError);
+  assert.equal(store.active.attachments[0].image, inlineImage);
+  assert.match(client.books.get(loc.directory).data, /external change/);
+});
+
+test("project LRU only evicts clean idle sessions, preserving running, saving, dirty and failed projects", async () => {
+  const client = io(),
+    library = new ThreadLibrary(client, 2);
+  async function project(name) {
+    const where = { ...loc, directory: "/" + name };
+    const store = library.open(where.directory);
+    store.configure([where], agents);
+    await store.load(where, "codex");
+    return store;
+  }
+  const live = await project("live");
+  const { run } = await ask(live, "continue");
+  const dirty = await project("dirty");
+  dirty.edit({ draft: "local" });
+  const failed = await project("failed");
+  client.books.set("/failed", { data: null, revision: "conflict" });
+  failed.edit({ draft: "blocked" });
+  await failed.flush();
+  const save = client.save,
+    gate = Promise.withResolvers();
+  client.save = (root, ...args) => (root === "/pending" ? gate.promise : save(root, ...args));
+  const pending = await project("pending");
+  pending.edit({ draft: "writing" });
+  const writing = pending.flush();
+  await project("one");
+  await project("two");
+  library.open("/one");
+  await project("three");
+  assert.equal(library.has("/two"), false);
+  assert.deepEqual(
+    [...library.keys()],
+    ["/live", "/dirty", "/failed", "/pending", "/one", "/three"],
+  );
+  gate.resolve("saved");
+  await writing;
+  client.calls[0].resolve(answer("done"));
+  await run;
+  await dirty.flush();
+  assert.deepEqual([...library.keys()], ["/failed", "/one", "/three"]);
 });

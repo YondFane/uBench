@@ -6,8 +6,8 @@ import { tx } from "../i18n.ts";
 
 const key = (directory: string) => "ubench-threads:" + directory;
 export const threadIO: ThreadIO = {
-  async read(directory) {
-    if (isTauri()) return invoke<Snapshot>("workbench_threads_read", { directory });
+  async read(directory, knownRevision) {
+    if (isTauri()) return invoke<Snapshot>("workbench_threads_read", { directory, knownRevision });
     const raw = localStorage.getItem(key(directory));
     return raw ? JSON.parse(raw) : { revision: "", data: null };
   },
@@ -34,8 +34,29 @@ export const threadIO: ThreadIO = {
     ? (directoryPath, keys) => invoke<Turn[]>("workbench_thread_page", { directoryPath, keys })
     : undefined,
   search: isTauri()
-    ? (directoryPath, keys, query) =>
-        invoke<string[]>("workbench_thread_page", { directoryPath, keys, query })
+    ? async (directoryPath, keys, query, signal) => {
+        if (signal?.aborted) return [];
+        const searchId = crypto.randomUUID();
+        const stop = () => {
+          // Cancellation may race with a completed lookup. Its result is discarded in either case.
+          // 取消可能与检索完成同时发生，两种情况下都丢弃原检索的结果。
+          void invoke("workbench_thread_page", { directoryPath, keys: [], cancel: searchId }).catch(
+            () => {},
+          );
+        };
+        signal?.addEventListener("abort", stop, { once: true });
+        try {
+          const hits = await invoke<string[]>("workbench_thread_page", {
+            directoryPath,
+            keys,
+            query,
+            searchId,
+          });
+          return signal?.aborted ? [] : hits;
+        } finally {
+          signal?.removeEventListener("abort", stop);
+        }
+      }
     : undefined,
   cancel: transport.cancel,
 };

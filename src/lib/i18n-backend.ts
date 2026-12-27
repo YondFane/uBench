@@ -1,4 +1,5 @@
 export const backendMessages: Record<string, string> = {
+  "查询已取消。": "Query cancelled.",
   "请先在目标窗口打开同一工作目录的会话。":
     "Open a conversation in the same working directory in the destination window first.",
   "文件窗口未接收标签，原标签已保留。":

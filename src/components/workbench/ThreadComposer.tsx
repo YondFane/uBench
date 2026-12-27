@@ -348,6 +348,7 @@ export function ThreadComposer({
   const enabled = host.agents.some((a) => a.id === t.agent);
   const running = busy(t);
   const latest = t.turns.at(-1);
+  const checking = t.turns.some((m) => m.checking);
   const prompt = latest?.prompts?.[0];
   const reason = steerBlocked(t);
   const [steering, setSteering] = useState(false);
@@ -425,7 +426,7 @@ export function ThreadComposer({
   const branch = location?.branch || t.branch;
   const changed = !running && !!t.branch && !!branch && t.branch !== branch;
   function send() {
-    if (ready && !blocked && !changed && enabled && !stopped && !latest?.checking) {
+    if (ready && !blocked && !changed && enabled && !stopped && !checking) {
       set(undefined);
       void store.send();
       input.current?.focus();
@@ -438,7 +439,7 @@ export function ThreadComposer({
         <div className="tw-hint tw-branch-change" role="status">
           <span>{tx("分支已切换：{from} → {to}", { from: t.branch, to: branch })}</span>
           <button
-            disabled={blocked || latest?.checking}
+            disabled={blocked || checking}
             onClick={() => {
               store.continueOnBranch(t.id, branch);
               input.current?.focus();
@@ -656,7 +657,7 @@ export function ThreadComposer({
             <button
               className="tw-send"
               title={tx("发送")}
-              disabled={!enabled || !ready || blocked || changed || latest?.checking}
+              disabled={!enabled || !ready || blocked || changed || checking}
               onClick={send}
             >
               <Icon name="up" size={20} />

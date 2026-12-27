@@ -5,16 +5,10 @@ import { maskDatabaseResult } from "../lib/database-protection";
 import { DocumentWorkspace } from "./DocumentWorkspace";
 import { ToolbarIcon } from "./SidebarIcon";
 import { DatabaseObjects } from "./DatabaseObjects";
-import { EditorView, keymap } from "@codemirror/view";
-import { EditorState, Prec } from "@codemirror/state";
-import { history as editorHistory, isolateHistory } from "@codemirror/commands";
-import {
-  sql as sqlLanguage,
-  MySQL,
-  PostgreSQL,
-  PLSQL,
-  type SQLNamespace,
-} from "@codemirror/lang-sql";
+import type { EditorView } from "@codemirror/view";
+import { useDatabaseSession, type ActiveQuery } from "../lib/useDatabaseSession";
+import { useDatabaseDrafts } from "../lib/useDatabaseDrafts";
+import { useSqlEditor } from "../lib/useSqlEditor";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
@@ -23,22 +17,15 @@ import {
   isDocumentDatabase,
   databaseNames,
   databaseObjectKey,
-  databaseStatus,
   databaseSelect,
   type DatabaseObject,
   type DatabaseConfig,
   type DatabaseResult,
-  type DatabaseChange,
   type DatabaseFilter,
 } from "../lib/database";
 import { useResource } from "./workbench/Bridge";
-import { sqlExecution, formatDatabaseSql, type SqlStatement } from "../lib/database-sql";
-import {
-  databaseChangeCell,
-  databaseDraftRows,
-  databaseExport,
-  databasePreview,
-} from "../lib/database-data";
+import { sqlExecution, type SqlStatement } from "../lib/database-sql";
+import { databaseExport, databasePreview } from "../lib/database-data";
 import type { OpenFile } from "../lib/file-document";
 
 interface QueryResult {
@@ -60,13 +47,6 @@ interface QueryTab {
   resultIndex: number;
   errorAt?: number;
   error?: string;
-}
-interface ActiveQuery {
-  tab: number;
-  command: string;
-  index: number;
-  count: number;
-  start: number;
 }
 function queryCommand(sql: string) {
   return (
@@ -190,10 +170,6 @@ function SqlDatabaseWorkspace({
   password: string;
 }) {
   useUiLanguage();
-  const [handle, setHandle] = useState<string | null>(null);
-  const current = useRef<string | null>(null);
-  const mounted = useRef(true);
-  const [password, setPassword] = useState(initialPassword);
   const initialSql = config.kind === "oracle" ? "SELECT 1 FROM DUAL" : "SELECT 1";
   const [queries, setQueries] = useState<QueryTab[]>(() => [emptyQuery(1, initialSql)]);
   const [queryId, setQueryId] = useState(1);
@@ -214,14 +190,6 @@ function SqlDatabaseWorkspace({
     return term ? history.filter((item) => item.sql.toLowerCase().includes(term)) : history;
   }, [history, historySearch]);
   const historyDialog = useRef<HTMLDialogElement>(null);
-  const [completion, setCompletion] = useState<SQLNamespace>(Object.create(null));
-  const [busy, setBusy] = useState(false);
-  const working = useRef(false);
-  const cancelled = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [writable, setWritable] = useState(false);
-  const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [metadata, setMetadata] = useState<DatabaseResult | null>(null);
   const [object, setObject] = useState<DatabaseObject | null>(null);
   const [tab, setTab] = useState<"query" | "object">("query");
@@ -235,23 +203,8 @@ function SqlDatabaseWorkspace({
   const [filterColumn, setFilterColumn] = useState("");
   const [filterOperator, setFilterOperator] = useState<DatabaseFilter["operator"]>("eq");
   const [filterValue, setFilterValue] = useState("");
-  const [changes, setChanges] = useState<DatabaseChange[]>([]);
-  const changesRef = useRef(changes);
-  changesRef.current = changes;
-  const changeId = useRef(1);
-  const [transactionView, setTransactionView] = useState(false);
-  const [querying, setQuerying] = useState<ActiveQuery | null>(null);
+  const { changes, readChanges, clearChanges, gridActions } = useDatabaseDrafts();
   const [activity, setActivity] = useState(false);
-  function cancelQuery() {
-    if (!querying || cancelled.current || !current.current) return;
-    cancelled.current = true;
-    void disconnect(true)
-      .then(() => setError(databaseError("DB_CANCELLED")))
-      .catch((reason) => {
-        cancelled.current = false;
-        setError(databaseError(reason));
-      });
-  }
   const [browserWidth, setBrowserWidth] = useState(220);
   const [editorRatio, setEditorRatio] = useState(35);
   const [browserOpen, setBrowserOpen] = useState(true);
@@ -266,6 +219,36 @@ function SqlDatabaseWorkspace({
   const [challenge, setChallenge] = useState("");
   const [typed, setTyped] = useState("");
   const [requiresReveal, setRequiresReveal] = useState(false);
+  const hasDrafts = queries.some((query) => query.sql !== query.saved) || changes.length > 0;
+  const {
+    handle,
+    password,
+    setPassword,
+    busy,
+    pending,
+    writable,
+    error,
+    setError,
+    info,
+    querying,
+    setQuerying,
+    transactionView,
+    setTransactionView,
+    run,
+    request,
+    connect,
+    disconnect,
+    cancelQuery,
+    setMode,
+    isCancelled,
+  } = useDatabaseSession({
+    config,
+    initialPassword,
+    hasDrafts,
+    onExpired: (): void => protection.expire(),
+    onCatalog: setMetadata,
+    onClear: resetResults,
+  });
   const protection = useDatabaseProtection({
     config,
     handle,
@@ -274,11 +257,7 @@ function SqlDatabaseWorkspace({
     pending,
     writable,
     run,
-    setMode: async (enabled, confirmation, purpose) => {
-      const value = await request({ op: "writable", enabled, confirmation, purpose });
-      setWritable(enabled);
-      return value;
-    },
+    setMode,
   });
   const gridWritable = writable && !protection.expired && !protection.masked;
   useEffect(() => {
@@ -287,87 +266,18 @@ function SqlDatabaseWorkspace({
       setConfirmationSql("");
     }
   }, [requiresReveal, gridWritable]);
-  const [editor, setEditor] = useState<typeof import("./FileEditor") | null>(null);
   const controls = queryControls.current.get(queryId)!;
   const dialog = useRef<HTMLDialogElement>(null);
   const dirty = sql !== saved;
-  const executeKey = useRef((_all: boolean) => {});
-  executeKey.current = (all) => {
-    if (handle && !busy && tab === "query" && !expandedResults) executeScope(all ? "all" : "auto");
-  };
-  const hasDrafts = queries.some((query) => query.sql !== query.saved) || changes.length > 0;
-  const syntax = useMemo(
-    () => [
-      sqlLanguage({
-        dialect:
-          config.kind === "mysql" ? MySQL : config.kind === "postgresql" ? PostgreSQL : PLSQL,
-        schema: completion,
-        defaultSchema: config.database,
-        upperCaseKeywords: true,
-      }),
-      editorHistory({ minDepth: 20 }),
-      Prec.highest(
-        keymap.of([
-          {
-            key: "Mod-Enter",
-            run: () => {
-              executeKey.current(false);
-              return true;
-            },
-          },
-          {
-            key: "Mod-Shift-Enter",
-            run: () => {
-              executeKey.current(true);
-              return true;
-            },
-          },
-        ]),
-      ),
-      EditorState.transactionFilter.of((transaction) => {
-        if (transaction.newDoc.length <= 262144) return transaction;
-        queueMicrotask(() => setError(tx("SQL 超过 262,144 字符限制。")));
-        return [];
-      }),
-    ],
-    [config.kind, config.database, completion],
-  );
-  useEffect(() => {
-    if (initialPassword) setPassword(initialPassword);
-  }, [initialPassword]);
-  useEffect(() => {
-    let disposed = false;
-    void import("./FileEditor")
-      .then((module) => {
-        if (!disposed) setEditor(module);
-      })
-      .catch(() => setError(tx("编辑器加载失败，请重新打开工作台。")));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-  useEffect(() => {
-    databaseStatus(config.id, { connected: !!handle, busy, dirty: hasDrafts || pending });
-    void invoke("database_guard", { id: config.id, dirty: hasDrafts }).catch((reason) =>
-      setError(databaseError(reason)),
-    );
-  }, [config.id, handle, busy, hasDrafts, pending]);
+  const { editor, syntax, updateCompletion, clearCompletion, formatSql, revealError } =
+    useSqlEditor(config, controls, setError, (all) => {
+      if (handle && !busy && tab === "query" && !expandedResults)
+        executeScope(all ? "all" : "auto");
+    });
   useEffect(() => {
     if (confirm) dialog.current?.showModal();
     else dialog.current?.close();
   }, [confirm]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      if (current.current)
-        void invoke("database_disconnect", { handle: current.current, discard: true }).catch(
-          () => {},
-        );
-      void invoke("database_guard", { id: config.id, dirty: false }).catch(() => {});
-      databaseStatus(config.id, { connected: false, busy: false, dirty: false });
-    };
-  }, []);
   function confirmAction(
     action: () => Promise<void>,
     message?: string,
@@ -389,55 +299,8 @@ function SqlDatabaseWorkspace({
     );
     setConfirm(() => action);
   }
-  async function run(action: () => Promise<void>) {
-    if (working.current) return;
-    working.current = true;
-    cancelled.current = false;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (reason) {
-      if (mounted.current) setError(databaseError(cancelled.current ? "DB_CANCELLED" : reason));
-    } finally {
-      working.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
-  async function request(value: Record<string, unknown>): Promise<DatabaseResult> {
-    if (!current.current) throw new Error("DB_DISCONNECTED");
-    const requestedHandle = current.current;
-    const transaction =
-      writable && ["query", "table", "preview", "apply", "explain"].includes(String(value.op));
-    try {
-      const result = await invoke<DatabaseResult>("database_request", {
-        handle: requestedHandle,
-        request: value,
-      });
-      if (!mounted.current || current.current !== requestedHandle) throw new Error("DB_CANCELLED");
-      if (transaction) setPending(result.pending ?? true);
-      return result;
-    } catch (reason) {
-      if (String(reason).includes("DB_PRODUCTION_EXPIRED")) protection.expire();
-      if (transaction && !String(reason).includes("DB_PRODUCTION_")) setPending(true);
-      if (/DB_(TIMEOUT|DISCONNECTED|WRITE_UNKNOWN)/.test(String(reason))) {
-        try {
-          await invoke("database_disconnect", { handle: requestedHandle, discard: true });
-        } finally {
-          if (mounted.current && current.current === requestedHandle) {
-            clearConnection();
-          }
-        }
-      }
-      throw reason;
-    }
-  }
-  function clearConnection() {
+  function resetResults() {
     setExpandedResults(false);
-    current.current = null;
-    setHandle(null);
-    setPending(false);
-    setWritable(false);
     setQueries((previous) =>
       previous.map((query) => ({
         ...query,
@@ -449,33 +312,12 @@ function SqlDatabaseWorkspace({
       })),
     );
     setMetadata(null);
-    setCompletion(Object.create(null));
-    if (!changesRef.current.length) {
+    clearCompletion();
+    if (!readChanges().length) {
       setObject(null);
       setObjectResults({ data: null, columns: null });
       setTab("query");
     }
-  }
-  async function connect() {
-    const result = await invoke<{ handle: string; info: { version: string } }>("database_connect", {
-      config,
-      password: password || null,
-    });
-    if (!mounted.current) {
-      await invoke("database_disconnect", { handle: result.handle, discard: true });
-      return;
-    }
-    current.current = result.handle;
-    setHandle(result.handle);
-    setInfo(result.info.version);
-    setPassword("");
-    setWritable(false);
-    setPending(false);
-    setMetadata(await request({ op: "browse", view: "catalogs" }));
-  }
-  async function disconnect(discard: boolean) {
-    if (current.current) await invoke("database_disconnect", { handle: current.current, discard });
-    clearConnection();
   }
   async function exportSql() {
     const copied = sql;
@@ -564,29 +406,6 @@ function SqlDatabaseWorkspace({
       errorAt: undefined,
     });
   }
-  function updateCompletion(
-    namespace: string,
-    objects: (DatabaseObject & { fields?: string[] })[],
-  ) {
-    setCompletion((previous) => {
-      const root = previous as Record<string, Record<string, string[]>>;
-      const group: Record<string, string[]> = Object.assign(
-        Object.create(null),
-        objects.some((target) => target.fields !== undefined) ? (root[namespace] ?? {}) : {},
-      );
-      for (const target of objects.slice(0, 500))
-        group[target.name] = target.fields ?? root[namespace]?.[target.name] ?? [];
-      return Object.assign(
-        Object.create(null),
-        Object.fromEntries(
-          Object.entries(root)
-            .filter(([name]) => name !== namespace)
-            .slice(-7),
-        ),
-        { [namespace]: group },
-      );
-    });
-  }
   function addQuery(text?: string) {
     if (queries.length >= 8) {
       setError(tx("最多打开八个查询标签，请先关闭一个标签。"));
@@ -633,7 +452,7 @@ function SqlDatabaseWorkspace({
     setShowMessages(false);
     try {
       for (const [index, statement] of statements.entries()) {
-        if (cancelled.current) throw Error("DB_CANCELLED");
+        if (isCancelled()) throw Error("DB_CANCELLED");
         const executionSql: string = JSON.parse(JSON.stringify(statement.sql));
         const start = performance.now();
         setQuerying({
@@ -765,95 +584,18 @@ function SqlDatabaseWorkspace({
       setError(databaseError(reason));
     }
   }
-  function formatSql() {
-    try {
-      const view = controls.current;
-      if (!view) return;
-      const selection = view.state.selection.main;
-      const from = selection.empty ? 0 : selection.from,
-        to = selection.empty ? view.state.doc.length : selection.to;
-      view.dispatch({
-        changes: {
-          from,
-          to,
-          insert: formatDatabaseSql(view.state.doc.sliceString(from, to), config.kind),
-        },
-        annotations: isolateHistory.of("full"),
-      });
-    } catch (reason) {
-      setError(databaseError(reason));
-    }
-  }
   function jumpToError() {
     setExpandedResults(false);
-    const view = controls.current;
-    if (!view || activeQuery.errorAt === undefined) return;
-    const at = Math.min(view.state.doc.length, activeQuery.errorAt);
-    view.dispatch({
-      selection: { anchor: at },
-      effects: EditorView.scrollIntoView(at, { y: "center" }),
-    });
-    view.focus();
-  }
-  function acceptChanges(next: DatabaseChange[]) {
-    if (next.length > 100 || new TextEncoder().encode(JSON.stringify(next)).length > 786432)
-      throw new Error("DB_INPUT_LIMIT");
-    changesRef.current = next;
-    setChanges(next);
-  }
-  function changeCell(row: number, column: number, value: string | null) {
-    if (!objectResults.data || !gridWritable || busy) return;
-    acceptChanges(
-      databaseChangeCell(
-        objectResults.data,
-        changesRef.current,
-        row,
-        column,
-        value,
-        changeId.current++,
-      ),
-    );
-  }
-  function removeRow(row: number) {
-    const result = objectResults.data;
-    if (!result || !gridWritable || busy) return;
-    const entry = databaseDraftRows(result, changesRef.current)[row];
-    if (!entry) return;
-    if (entry.change?.kind === "insert")
-      acceptChanges(changesRef.current.filter((change) => change.id !== entry.change!.id));
-    else if (entry.change?.kind === "delete")
-      acceptChanges(
-        Object.keys(entry.change.values).length
-          ? changesRef.current.map((change) =>
-              change.id === entry.change!.id ? { ...change, kind: "update" } : change,
-            )
-          : changesRef.current.filter((change) => change.id !== entry.change!.id),
-      );
-    else {
-      if (result.partial?.some((cell) => cell[0] === row)) {
-        setError(tx("此行包含截断值，无法安全编辑或删除。"));
-        return;
-      }
-      acceptChanges([
-        ...changesRef.current.filter((change) => change.row !== row),
-        {
-          id: entry.change?.id ?? changeId.current++,
-          kind: "delete",
-          row,
-          original: result.rows?.[row],
-          values: entry.change?.values ?? {},
-        },
-      ]);
-    }
+    revealError(activeQuery.errorAt);
   }
   function openObject(target: DatabaseObject, view: "data" | "columns") {
     const action = async () => {
       await browseTable(target, view, 0, []);
-      acceptChanges([]);
+      clearChanges();
       if (view === "data" || !object || databaseObjectKey(object) !== databaseObjectKey(target))
         resetFilterInputs();
     };
-    if (changesRef.current.length)
+    if (readChanges().length)
       confirmAction(action, tx("切换表将放弃尚未应用的表格修改，是否继续？"));
     else void run(action);
   }
@@ -863,14 +605,13 @@ function SqlDatabaseWorkspace({
     setFilterValue("");
   }
   async function previewChanges() {
-    if (!object || !objectResults.data?.table || !changesRef.current.length || !gridWritable)
-      return;
+    if (!object || !objectResults.data?.table || !readChanges().length || !gridWritable) return;
     const payload = {
       catalog: object.catalog,
       schema: object.schema,
       table: object.name,
       signature: objectResults.data.table.signature,
-      changes: changesRef.current,
+      changes: readChanges(),
       offset: objectOffset,
       filters,
     };
@@ -879,9 +620,8 @@ function SqlDatabaseWorkspace({
       async () => {
         const value = await request({ op: "apply", ...payload });
         setObjectResults((previous) => ({ ...previous, data: value }));
-        acceptChanges([]);
+        clearChanges();
         setTransactionView(true);
-        setPending(true);
       },
       tx("将这些修改应用到当前事务？应用后仍需显式提交；冲突会保留草稿，不会自动重试。"),
       databasePreview(preview),
@@ -891,7 +631,7 @@ function SqlDatabaseWorkspace({
     );
   }
   async function exportResults(format: "csv" | "json") {
-    if (!visibleResult || (changesRef.current.length && tab === "object")) return;
+    if (!visibleResult || (readChanges().length && tab === "object")) return;
     await invoke("database_export_result", { format, data: databaseExport(visibleResult, format) });
   }
   async function explain() {
@@ -917,8 +657,7 @@ function SqlDatabaseWorkspace({
   }
   async function settleTransaction(operation: "commit" | "rollback") {
     await request({ op: operation });
-    setPending(false);
-    if (transactionView && object && !changesRef.current.length)
+    if (transactionView && object && !readChanges().length)
       await browseTable(object, "data", objectOffset, filters, false);
   }
   const latestObjects = useRef({ request, run, openObject, generate, updateCompletion });
@@ -934,7 +673,7 @@ function SqlDatabaseWorkspace({
         latestObjects.current.updateCompletion(namespace, objects),
       refresh: () =>
         void latestObjects.current.run(async () => {
-          setCompletion(Object.create(null));
+          clearCompletion();
           setMetadata(await latestObjects.current.request({ op: "browse", view: "catalogs" }));
         }),
     }),
@@ -1142,8 +881,7 @@ function SqlDatabaseWorkspace({
                   onChange={(event) => {
                     const enabled = event.target.checked;
                     void run(async () => {
-                      await request({ op: "writable", enabled });
-                      setWritable(enabled);
+                      await setMode(enabled);
                     });
                   }}
                 />
@@ -1176,7 +914,7 @@ function SqlDatabaseWorkspace({
               onClick={() =>
                 changes.length
                   ? confirmAction(async () => {
-                      acceptChanges([]);
+                      clearChanges();
                       await disconnect(true);
                     }, tx("断开连接并放弃尚未应用的表格修改？未提交的事务将尝试回滚。"))
                   : pending
@@ -1487,7 +1225,7 @@ function SqlDatabaseWorkspace({
                     disabled={busy || !changes.length}
                     onClick={() =>
                       confirmAction(
-                        async () => acceptChanges([]),
+                        async () => clearChanges(),
                         tx("放弃尚未应用的表格修改？已应用到事务的写入需使用回滚事务。"),
                       )
                     }
@@ -1653,32 +1391,9 @@ function SqlDatabaseWorkspace({
                 !!objectResults.data?.table?.editable
               }
               busy={busy}
-              change={tab === "object" ? changeCell : undefined}
-              remove={
-                tab === "object"
-                  ? (row) => {
-                      try {
-                        removeRow(row);
-                      } catch (reason) {
-                        setError(databaseError(reason));
-                      }
-                    }
-                  : undefined
-              }
-              add={
-                tab === "object"
-                  ? () => {
-                      try {
-                        acceptChanges([
-                          ...changesRef.current,
-                          { id: changeId.current++, kind: "insert", values: {} },
-                        ]);
-                      } catch (reason) {
-                        setError(databaseError(reason));
-                      }
-                    }
-                  : undefined
-              }
+              {...(tab === "object"
+                ? gridActions(objectResults.data, gridWritable && !busy, setError)
+                : {})}
             />
           </div>
           <div className="database-output-message" hidden={!showMessages} role="status">

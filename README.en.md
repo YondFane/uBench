@@ -275,6 +275,9 @@ The development guide covers `pnpm test:services java`, `pnpm test:services mysq
 `pnpm test:services redis`, `pnpm check:clippy` and `pnpm report:bundle`. The native startup and
 resize workflow uses the probes in `qa/native/` on disposable Windows and macOS runners.
 
+The main window and detached reader load separately. Run `pnpm report:bundle` to inspect the static
+JavaScript dependencies for each window.
+
 An isolated Linux desktop check is available with `python3 qa/workbench/run.py navigation --build`.
 See [dependencies and scenarios](docs/development.md#workbench-desktop-checks).
 

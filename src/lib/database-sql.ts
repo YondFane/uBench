@@ -188,8 +188,18 @@ export function sqlExecution(
   ].filter((statement): statement is SqlStatement => !!statement);
 }
 
-export function formatDatabaseSql(text: string, kind: DatabaseKind): string {
-  const tokens = sqlTokens(text, kind);
+export function formatDatabaseSql(
+  text: string,
+  kind: DatabaseKind,
+  from = 0,
+  to = text.length,
+): string {
+  const original = text.slice(from, to);
+  const all = sqlTokens(text, kind);
+  const tokens = all.filter((token) => token.to > from && token.from < to);
+  const first = tokens[0],
+    last = tokens.at(-1);
+  if (!first || !last || first.from < from || last.to > to) return original;
   let output = "";
   let depth = 0;
   let previous: SqlToken | undefined;
@@ -200,18 +210,21 @@ export function formatDatabaseSql(text: string, kind: DatabaseKind): string {
       /^(SELECT|FROM|WHERE|GROUP|ORDER|HAVING|LIMIT|OFFSET|JOIN|LEFT|RIGHT|INNER|OUTER|UNION|VALUES|SET|RETURNING)$/.test(
         upper,
       );
-    const line =
+    const requiredBreak =
       (previous?.kind === "comment" && !previous.text.startsWith("/*")) ||
-      previous?.text === ";" ||
-      clause ||
-      (depth === 0 && previous?.text === ",");
+      (kind === "postgresql" &&
+        previous?.kind === "quoted" &&
+        token.kind === "quoted" &&
+        /[\r\n]/.test(text.slice(previous.to, token.from)));
+    const line = previous?.text === ";" || clause || (depth === 0 && previous?.text === ",");
     const adjacent =
       previous &&
       previous.to === token.from &&
       !(previous.text === "-" && token.text === "-") &&
       ![",", ";"].includes(previous.text);
-    const gap =
-      !output || adjacent || [",", ";", ")", "."].includes(token.text) || previous?.text === "("
+    const gap = requiredBreak
+      ? "\n"
+      : !output || adjacent || [",", ";", ")", "."].includes(token.text) || previous?.text === "("
         ? ""
         : line
           ? "\n"
@@ -221,5 +234,20 @@ export function formatDatabaseSql(text: string, kind: DatabaseKind): string {
     if (token.text === ")") depth--;
     previous = token;
   }
-  return output.trim();
+  // Keep whitespace at selection boundaries and check tokens in the entire document.
+  // 保留选区边界的空白，核对全文词元，防止行注释吞掉选区外的标点。
+  output = text.slice(from, first.from) + output + text.slice(last.to, to);
+  const candidate = text.slice(0, from) + output + text.slice(to);
+  if (candidate.length > 262144) return original;
+  try {
+    const checked = sqlTokens(candidate, kind);
+    if (
+      checked.length !== all.length ||
+      checked.some((token, i) => token.kind !== all[i].kind || token.text !== all[i].text)
+    )
+      return original;
+  } catch {
+    return original;
+  }
+  return output;
 }

@@ -2,7 +2,7 @@ import { useDraftBuffer, recoverText, removeRecovery, type DocumentEdit } from "
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { DocumentSaveQueue } from "./file-document";
+import { DocumentSaveQueue } from "./document-save";
 import { localizeMessage, tx } from "./i18n";
 
 export type NoteFormat = "txt" | "md";
@@ -180,45 +180,44 @@ export function useNotes() {
   }
 
   function save() {
-    return writer.current.run(async () => {
-      buffer.flush();
-      const snapshot = current.current;
-      if (!snapshot || !dirty(snapshot) || trashed) return true;
-      setSaving(true);
-      try {
-        const result = await invoke<Note>("note_save", {
-          id: snapshot.id,
-          content: snapshot.content,
-          expected: snapshot.revision,
-        });
-        buffer.flush();
-        const value = current.current;
-        if (value?.generation === snapshot.generation) {
-          const next = { ...value, revision: result.revision, saved: snapshot.content };
-          setDocument(next);
-          keepDraft(next);
-          setRecovered(false);
-          setSaveError("");
-          setConflict(false);
-        }
-        refresh();
-        return true;
-      } catch (reason) {
-        const error = message(reason);
-        setConflict(error.startsWith("CONFLICT:"));
-        setSaveError(error.replace(/^CONFLICT:/, ""));
-        return false;
-      } finally {
-        setSaving(false);
-      }
-    });
+    return writer.current.run(write);
   }
 
-  async function flush() {
-    while (dirty(current.current)) {
-      if (!(await save())) return false;
+  function flush() {
+    return writer.current.flush(write, () => dirty(current.current));
+  }
+
+  async function write() {
+    buffer.flush();
+    const snapshot = current.current;
+    if (!snapshot || !dirty(snapshot) || trashed) return true;
+    setSaving(true);
+    try {
+      const result = await invoke<Note>("note_save", {
+        id: snapshot.id,
+        content: snapshot.content,
+        expected: snapshot.revision,
+      });
+      buffer.flush();
+      const value = current.current;
+      if (value?.generation === snapshot.generation) {
+        const next = { ...value, revision: result.revision, saved: snapshot.content };
+        setDocument(next);
+        keepDraft(next);
+        setRecovered(false);
+        setSaveError("");
+        setConflict(false);
+      }
+      refresh();
+      return true;
+    } catch (reason) {
+      const error = message(reason);
+      setConflict(error.startsWith("CONFLICT:"));
+      setSaveError(error.replace(/^CONFLICT:/, ""));
+      return false;
+    } finally {
+      setSaving(false);
     }
-    return true;
   }
 
   async function run(action: () => Promise<void>, saveFirst = true) {

@@ -477,13 +477,21 @@ export function GitHistoryDock({
   const needsFetch = scopeOid === null && scope !== "HEAD";
   const canLoadEarlier = history.more && !history.loading && !history.error && !needsFetch;
 
-  function requestPage(cursor: HistoryCursor | null) {
-    return invoke<HistoryPage<GitCommit, HistoryCursor>>("git_history_query", {
-      directory,
-      reference: scope,
-      filter,
-      cursor,
-    });
+  async function requestPage(cursor: HistoryCursor | null, signal: AbortSignal) {
+    const requestId = crypto.randomUUID();
+    const cancel = () => void invoke("git_history_cancel", { requestId }).catch(() => {});
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await invoke<HistoryPage<GitCommit, HistoryCursor>>("git_history_query", {
+        requestId,
+        directory,
+        reference: scope,
+        filter,
+        cursor,
+      });
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
   }
 
   useEffect(() => {
@@ -636,7 +644,7 @@ export function GitHistoryDock({
     selection.ids.size === 1 &&
     !!currentBranch?.oid &&
     currentBranch.oid !== menu.commit.id &&
-    !menu.commit.in_current_branch &&
+    menu.commit.in_current_branch === false &&
     menu.commit.parents.length < 2;
   function pick(preview: PickPreview) {
     if (!guardReset || !onPick || disabled || resetting.current) return;
@@ -920,7 +928,9 @@ export function GitHistoryDock({
                       </span>
                     )}
                     <span className="git-dock-commit-subject">{item.subject}</span>
-                    <GitCommitBranchStatus included={item.in_current_branch} />
+                    {comparisonBranch && scope !== comparisonBranch.full_name && (
+                      <GitCommitBranchStatus included={item.in_current_branch} />
+                    )}
                     <code>{item.id.slice(0, 8)}</code>
                     <span className="git-dock-commit-author">{item.author}</span>
                     <time dateTime={item.timestamp}>
@@ -943,12 +953,18 @@ export function GitHistoryDock({
               {!history.loading &&
                 !needsFetch &&
                 !error &&
+                !history.truncated &&
                 !commits.length &&
                 (!history.more || !!history.error) && (
                   <p className="inspector-message">
                     {tx(filtered ? "没有匹配的提交。" : "还没有提交。")}
                   </p>
                 )}
+              {history.truncated && !history.loading && !needsFetch && !error && (
+                <p className="inspector-message" role="status">
+                  {tx("结果超过显示限制，请缩小查询范围。")}
+                </p>
+              )}
               {canLoadEarlier && <div ref={historyEnd} className="git-history-end" aria-hidden />}
               {history.more && !needsFetch && !searchError && !history.loading && error && (
                 <button

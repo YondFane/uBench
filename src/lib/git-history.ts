@@ -2,6 +2,7 @@ export interface HistoryState<T> {
   items: T[];
   loading: boolean;
   more: boolean;
+  truncated?: boolean;
   error: string;
 }
 
@@ -17,16 +18,20 @@ export function formatCommitTimestamp(timestamp: string, locale?: string): strin
 export interface HistoryPage<T, Cursor> {
   items: T[];
   next: Cursor | null;
+  truncated?: boolean;
 }
 
 export class HistoryPager<T extends { id: string }, Cursor = number> {
   state: HistoryState<T> = { items: [], loading: false, more: true, error: "" };
   private generation = 0;
+  private pending?: AbortController;
   private seen = new Set<string>();
   private cursor: Cursor | null = null;
 
   invalidate() {
     this.generation++;
+    this.pending?.abort();
+    this.pending = undefined;
     this.state = { ...this.state, loading: false };
   }
 
@@ -48,12 +53,15 @@ export class HistoryPager<T extends { id: string }, Cursor = number> {
   }
 
   async loadPage(
-    fetchPage: (cursor: Cursor | null) => Promise<HistoryPage<T, Cursor>>,
+    fetchPage: (cursor: Cursor | null, signal: AbortSignal) => Promise<HistoryPage<T, Cursor>>,
     publish: (state: HistoryState<T>) => void,
     reset = false,
   ): Promise<void> {
     if (!reset && (this.state.loading || !this.state.more)) return;
     const generation = ++this.generation;
+    this.pending?.abort();
+    const controller = new AbortController();
+    this.pending = controller;
     if (reset) {
       this.cursor = null;
       this.seen.clear();
@@ -62,7 +70,7 @@ export class HistoryPager<T extends { id: string }, Cursor = number> {
     this.state = { ...this.state, loading: true, error: "" };
     publish(this.state);
     try {
-      const page = await fetchPage(this.cursor);
+      const page = await fetchPage(this.cursor, controller.signal);
       if (generation !== this.generation) return;
       // New commits can shift page boundaries between requests; keep each commit once.
       const items = [...this.state.items];
@@ -71,12 +79,19 @@ export class HistoryPager<T extends { id: string }, Cursor = number> {
         this.seen.add(item.id);
       }
       this.cursor = page.next;
-      this.state = { items, more: page.next !== null, loading: false, error: "" };
+      this.state = {
+        items,
+        more: page.next !== null,
+        loading: false,
+        error: "",
+        ...(page.truncated ? { truncated: true } : {}),
+      };
     } catch (reason) {
       if (generation !== this.generation) return;
       this.state = { ...this.state, error: String(reason) };
     } finally {
       if (generation === this.generation) {
+        this.pending = undefined;
         this.state = { ...this.state, loading: false };
         publish(this.state);
       }

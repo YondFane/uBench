@@ -79,6 +79,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
       if (savedFails) throw new Error("CONFLICT:File changed externally");
       return "b".repeat(64);
     }
+    if (command === "git_rollback_preview") return "preview-version";
     if (command === "git_rollback_file" || command === "git_rollback_files") {
       if (rollbackFails) throw new Error("rollback failed");
       return new Promise((resolve) => {
@@ -277,6 +278,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
     assert.deepEqual(rollbacks()[0].args, {
       directory: "/repo",
       expected: tracked,
+      fingerprint: "preview-version",
       head: "a".repeat(40),
     });
     assert.equal(
@@ -422,6 +424,7 @@ test("Git file actions open the editor, preserve click diffs and protect rollbac
         {
           directory: "/batch",
           expected: [tracked, added],
+          fingerprint: "preview-version",
           head: "a".repeat(40),
         },
       ],

@@ -26,18 +26,19 @@ export function useUpdates(
   const busy = useRef(false);
   const checked = useRef(false);
   const check = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current || pendingInstall.current) return;
     busy.current = true;
     setError("");
     checked.current = true;
+    const wasReady = actions.current.phase === "ready";
     setPhase("checking");
     try {
       const result = await invoke<Availability>("update_check");
       setAvailable(result);
-      setPhase(result.version ? "available" : "current");
+      setPhase(result.version ? (result.downloaded ? "ready" : "available") : "current");
     } catch (reason) {
       setError(downloadError(reason) ?? String(reason));
-      setPhase("idle");
+      setPhase(wasReady ? "ready" : "idle");
     } finally {
       busy.current = false;
     }
@@ -136,12 +137,19 @@ export function useUpdates(
   useEffect(() => {
     if (!automatic && autoPrompt.current && pendingInstall.current) cancelInstall();
   }, [automatic]);
-  const actions = useRef({ check, download, install, phase });
-  actions.current = { check, download, install, phase };
+  const actions = useRef({ check, download, install, phase, available });
+  actions.current = { check, download, install, phase, available };
   useEffect(() => {
     if (!automatic || !available?.enabled) return;
     const checkWhenIdle = () => {
-      if (["idle", "current"].includes(actions.current.phase)) void actions.current.check();
+      const current = actions.current;
+      if (
+        ["idle", "current"].includes(current.phase) ||
+        (current.phase === "ready" &&
+          current.available &&
+          cancelledVersions.current.has(current.available.version))
+      )
+        void current.check();
     };
     checkWhenIdle();
     const timer = setInterval(checkWhenIdle, 60 * 60 * 1000);

@@ -1,12 +1,8 @@
+import { useSidebarProjects } from "../lib/useSidebarProjects";
 import { NotesList } from "./NotesList";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
-import {
-  isProjectLaunch,
-  taskLanguage,
-  runLabel as languageLabel,
-  type RunLanguage,
-} from "../lib/run-tabs";
+import { runLabel as languageLabel } from "../lib/run-tabs";
 import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
 import {
@@ -24,11 +20,7 @@ import { matchesSsh } from "../lib/ssh";
 import { displayLocalPath } from "../lib/file-target";
 import { projectColorLabel, projectColors, type ProjectColor } from "../lib/project-colors";
 import { useProjectGitChanges } from "../lib/useProjectGitChanges";
-import {
-  projectRunRootKey,
-  runningProjectRoots,
-  runTaskDirectory,
-} from "../lib/useProjectRunSummary";
+import { projectRunRootKey } from "../lib/useProjectRunSummary";
 import type { ProjectRunStatus } from "../lib/useProjectRunSummary";
 import { useSettings } from "../lib/SettingsContext";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from "react";
@@ -242,55 +234,11 @@ export function Sidebar({
 }) {
   const [sshQuery, setSshQuery] = useState("");
   const english = useUiLanguage() === "en";
-  const { runningTasksByRoot, launchedRoots } = useMemo(() => {
-    const roots = new Map<string, JavaTask[]>();
-    const launchedRoots = new Set<string>();
-    for (const task of runTasks) {
-      if (!task.running) continue;
-      const root = projectRunRootKey(runTaskDirectory(workspace, task));
-      if (isProjectLaunch(task)) {
-        launchedRoots.add(root);
-        continue;
-      }
-      const tasks = roots.get(root);
-      if (tasks) tasks.push(task);
-      else roots.set(root, [task]);
-    }
-    return { runningTasksByRoot: roots, launchedRoots };
-  }, [runTasks, workspace]);
-  const activeProjectIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const project of workspace?.projects ?? []) {
-      if (
-        project.sessions.length ||
-        runningTasksByRoot.has(projectRunRootKey(project.directory)) ||
-        project.worktrees?.some((worktree) =>
-          runningTasksByRoot.has(projectRunRootKey(worktree.path)),
-        )
-      )
-        ids.add(project.id);
-    }
-    return ids;
-  }, [workspace?.projects, runningTasksByRoot]);
-  const runningProjectIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const project of workspace?.projects ?? []) {
-      if (
-        launchedRoots.has(projectRunRootKey(project.directory)) ||
-        project.worktrees?.some((worktree) => launchedRoots.has(projectRunRootKey(worktree.path)))
-      )
-        ids.add(project.id);
-    }
-    return ids;
-  }, [workspace?.projects, launchedRoots]);
-  const runRoots = useMemo(() => {
-    const roots = new Map<string, RunLanguage>(runningProjectRoots(projectRuns?.summary));
-    for (const task of runTasks)
-      if (task.running && taskLanguage(task) === "frontend")
-        roots.set(projectRunRootKey(runTaskDirectory(workspace, task)), "frontend");
-    return roots;
-  }, [projectRuns?.summary, runTasks, workspace]);
-
+  const { runningTasksByRoot, activeProjectIds, runningProjectIds, runRoots } = useSidebarProjects(
+    workspace,
+    runTasks,
+    projectRuns?.summary,
+  );
   const { settings, save } = useSettings();
   const [localView, setLocalView] = useState<SidebarView>("all");
   const sidebarView = view ?? localView;

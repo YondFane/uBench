@@ -1,3 +1,4 @@
+import { launchPanelTask, matchesTask, stopTaskProcess, taskIdentity } from "../lib/task-control";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { tx } from "../lib/i18n";
@@ -208,7 +209,9 @@ function FrontendPackagePanel({
       )
       .sort((a, b) => b.task.created - a.task.created);
     setTasks(list);
-    setSelectedId((id) => id ?? list[0]?.spec.id ?? null);
+    setSelectedId((id) =>
+      id && list.some((task) => task.spec.id === id) ? id : (list[0]?.spec.id ?? null),
+    );
   }, [cwd, runTasks.ready, runTasks.tasks]);
   const taskStatusError = runTasks.error
     ? isConnectionTimeout(runTasks.error)
@@ -221,7 +224,7 @@ function FrontendPackagePanel({
     running = tasks.find(
       (t) => t.running && t.task.name === script && t.task.action !== "frontend:install",
     ),
-    controlled = running ?? installing;
+    controlled = selected?.running ? selected : undefined;
   useEffect(() => {
     setUrls([]);
     logBuffer.current = "";
@@ -241,42 +244,30 @@ function FrontendPackagePanel({
     }
   }
   async function stop(task: JavaTask) {
-    await invoke("python_stop", { id: task.spec.id, generation: task.generation, force: true });
+    await stopTaskProcess("frontend", taskIdentity(task), true);
   }
-  async function start(install = false, restart = false, scriptOverride?: string) {
+  async function start(install = false, target?: JavaTask) {
     await operation(async () => {
-      const target = tasks.find(
-        (t) =>
-          t.running &&
-          (install
-            ? t.task.action === "frontend:install"
-            : t.task.name === (scriptOverride ?? script)),
-      );
-      const params = {
+      const launch = {
         directory,
         workingDirectory: folder,
         node: runDefaults(directory).node || null,
         manager,
-        script: install ? null : (scriptOverride ?? script),
+        script: install ? null : (target?.task.name ?? script),
         arguments: install ? [] : parseJavaArguments(args),
         environment: install ? {} : parseJavaEnvironment(environment),
       };
-      if (restart && target) {
-        await invoke("frontend_check_launch", params);
-        await stop(target);
-        let exited = false;
-        for (let i = 0; i < 40; i++) {
-          await new Promise((r) => setTimeout(r, 250));
-          const list = await invoke<JavaTask[]>("project_task_list");
-          if (!list.some((t) => t.spec.id === target.spec.id && t.running)) {
-            exited = true;
-            break;
-          }
-        }
-        if (!exited) throw new Error(tx("任务尚未退出，请先强制停止后再运行。"));
-      }
-      const task = await invoke<JavaTask>("frontend_start", params);
-      if (!mounted.current) return;
+      const task = await launchPanelTask("frontend", launch, target, {
+        active: () => mounted.current,
+
+        stopped: (previous) => {
+          setTasks((items) =>
+            items.map((item) => (matchesTask(item, previous) ? { ...item, running: false } : item)),
+          );
+          runTasks.refresh();
+        },
+      });
+      if (!task || !mounted.current) return;
       setTasks((previous) => [task, ...previous]);
       setSelectedId(task.spec.id);
       if (configurationOpen) runConfiguration.setOpen(false);
@@ -314,7 +305,7 @@ function FrontendPackagePanel({
     )
       return;
     restarted.current = restartRequest;
-    void start(selected.task.action === "frontend:install", true, selected.task.name);
+    void start(selected.task.action === "frontend:install", selected);
   }, [restartRequest, requestedTask, busy, info, script, selected]);
   const projectPath = displayLocalPath(cwd);
   async function chooseFolder() {
@@ -336,7 +327,7 @@ function FrontendPackagePanel({
       className={dock ? `java-task-state${controlled ? " running" : ""}` : undefined}
       role="status"
     >
-      {controlled || selected?.running
+      {controlled
         ? tx("运行中")
         : selected
           ? tx("已退出，退出码 {code}", { code: selected.code ?? tx("未知") })
@@ -417,7 +408,7 @@ function FrontendPackagePanel({
     <button
       className={dock ? "primary" : undefined}
       disabled={busy || scanning || !info || !running || !script}
-      onClick={() => void start(false, true)}
+      onClick={() => void start(false, running)}
     >
       {dock && <ToolbarIcon name="restart" />}
       {tx("重启")}
@@ -573,7 +564,7 @@ function FrontendPackagePanel({
       <div className="java-task-output">
         {selected ? (
           <TerminalView
-            key={selected.spec.id}
+            key={JSON.stringify([selected.spec.id, selected.generation])}
             existingOnly
             logView
             taskLogLanguage="frontend"

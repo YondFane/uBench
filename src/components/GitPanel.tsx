@@ -45,7 +45,7 @@ import {
   linkedDiffLayout,
   parseGitDiff,
 } from "../lib/git-diff";
-import { gitFilePath, gitReadError, sameGitSnapshot } from "../lib/git-snapshot";
+import { gitFilePath, gitReadError, sameGitSnapshot, requestSnapshot } from "../lib/git-snapshot";
 import type { GitChange, GitSelectionChange, GitSnapshot } from "../lib/git-snapshot";
 import { GitHistoryRows, HistoryDisplayButton, useHistoryDisplay } from "./GitHistoryGraph";
 import { GitCommitBranchStatus, type GitCommit as Commit } from "./GitHistoryDock";
@@ -505,6 +505,12 @@ function GitPanelContent({
         ? openFilePath({ directory, path: menuLocalPath })
         : null;
   const [confirmation, setConfirmation] = useState<RollbackConfirmation | null>(null);
+  const [rollbackPreview, setRollbackPreview] = useState<{
+    target: RollbackConfirmation;
+    fingerprint: string;
+  }>();
+  const fingerprint =
+    rollbackPreview?.target === confirmation ? rollbackPreview?.fingerprint : undefined;
   const batchRollbackDisabled =
     !snapshot ||
     !draft.choices.size ||
@@ -636,7 +642,22 @@ function GitPanelContent({
     const current = dialog.current;
     current?.showModal();
     cancel.current?.focus();
+    let active = true;
+    void invoke<string>("git_rollback_preview", {
+      directory,
+      head: confirmation.head,
+      expected: confirmation.batch ? confirmation.changes : [confirmation.change],
+    })
+      .then((value) => {
+        if (active) setRollbackPreview({ target: confirmation, fingerprint: value });
+      })
+      .catch((reason) => {
+        if (!active) return;
+        closeConfirmation();
+        setActionError(String(reason));
+      });
     return () => {
+      active = false;
       current?.close();
     };
   }, [confirmation]);
@@ -661,7 +682,7 @@ function GitPanelContent({
     trigger.current?.focus();
   }
   function rollback() {
-    if (!confirmation || disabled || changing.current || branchBusy) return;
+    if (!confirmation || !fingerprint || disabled || changing.current || branchBusy) return;
     const target = confirmation;
     const changes = target.batch ? target.changes : [target.change];
     closeConfirmation();
@@ -678,6 +699,7 @@ function GitPanelContent({
           directory,
           expected: target.batch ? target.changes : target.change,
           head: target.head,
+          fingerprint,
         });
         if (alive.current) {
           if (
@@ -743,11 +765,14 @@ function GitPanelContent({
         // 切换页签或刷新时，上一次 Git 读取可能尚未结束。
         if (reading.current) await reading.current.catch(() => null);
         if (disposed || changing.current || document.hidden) return;
-        reading.current = invoke<Snapshot>("git_snapshot", {
-          directory,
-          ...(changesOnly ? { selectedOnly: true, filterIgnored: !showIgnored } : {}),
-          ...(pageIndex.current ? { page: pageIndex.current } : {}),
-        });
+        reading.current = requestSnapshot(
+          {
+            directory,
+            ...(changesOnly ? { selectedOnly: true, filterIgnored: !showIgnored } : {}),
+            ...(pageIndex.current ? { page: pageIndex.current } : {}),
+          },
+          (args) => invoke<Snapshot>("git_snapshot", args),
+        );
         const next = await reading.current;
         if (!disposed) {
           pageIndex.current = next.page?.index ?? 0;
@@ -2434,7 +2459,7 @@ function GitPanelContent({
               </button>
               <button
                 className="danger"
-                disabled={disabled || mutating || branchBusy}
+                disabled={!fingerprint || disabled || mutating || branchBusy}
                 onClick={rollback}
               >
                 {tx("确认回滚")}

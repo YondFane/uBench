@@ -92,3 +92,28 @@ export function gitReadError(reason: unknown): string {
     ? ""
     : message;
 }
+
+type SnapshotRequest = {
+  directory: string;
+  selectedOnly?: boolean;
+  filterIgnored?: boolean;
+  page?: number;
+};
+const pendingSnapshots = new Map<string, Promise<GitSnapshot>>();
+
+export function requestSnapshot(
+  request: SnapshotRequest,
+  read: (args: SnapshotRequest) => Promise<GitSnapshot>,
+) {
+  const key = JSON.stringify([
+    request.directory,
+    !!request.selectedOnly,
+    !!request.filterIgnored,
+    request.page ?? 0,
+  ]);
+  const pending = pendingSnapshots.get(key);
+  if (pending) return pending;
+  const current = read(request).finally(() => pendingSnapshots.delete(key));
+  pendingSnapshots.set(key, current);
+  return current;
+}
