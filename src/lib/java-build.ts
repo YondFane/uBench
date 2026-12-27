@@ -55,10 +55,12 @@ export interface JavaComponent {
   size: number;
   source: string;
   installed: boolean;
+  home?: string;
   downloaded: number;
 }
 export interface JavaComponentsStatus {
   items: JavaComponent[];
+  picker_cancelled?: boolean;
   busy: boolean;
 }
 

@@ -25,12 +25,15 @@ pub struct Item {
     size: u64,
     source: String,
     installed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    home: Option<String>,
     downloaded: u64,
 }
 #[derive(Serialize)]
 pub struct Status {
     items: Vec<Item>,
     busy: bool,
+    picker_cancelled: bool,
 }
 fn catalog(navigation: bool) -> Result<HashMap<String, Artifact>> {
     if navigation {
@@ -66,7 +69,7 @@ fn status(app: &tauri::AppHandle, navigation: bool) -> Result<Status> {
     let mut items: Vec<_> = catalog(navigation)?
         .into_iter()
         .map(|(id, artifact)| {
-            let installed = tool_installed(&root, &id);
+            let home = installed_home(&root, &id);
             let downloaded = fs::metadata(
                 root.join("downloads")
                     .join(format!("{}.part", artifact.sha256)),
@@ -78,7 +81,8 @@ fn status(app: &tauri::AppHandle, navigation: bool) -> Result<Status> {
                 version: artifact.version,
                 size: artifact.size,
                 source: artifact.url,
-                installed,
+                installed: home.is_some(),
+                home,
                 downloaded,
             }
         })
@@ -86,6 +90,7 @@ fn status(app: &tauri::AppHandle, navigation: bool) -> Result<Status> {
     items.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(Status {
         items,
+        picker_cancelled: false,
         busy: app.state::<Components>().busy.load(Ordering::SeqCst),
     })
 }
@@ -125,10 +130,10 @@ pub(crate) fn navigation_home(app: &tauri::AppHandle, id: &str) -> Result<PathBu
     }
     Ok(home)
 }
-fn tool_installed(root: &Path, id: &str) -> bool {
-    fs::read_to_string(root.join(id).join("home.txt"))
-        .ok()
-        .is_some_and(|home| tool_present(Path::new(home.trim()), id))
+pub(crate) fn installed_home(root: &Path, id: &str) -> Option<String> {
+    let pointer = fs::read_to_string(root.join(id).join("home.txt")).ok()?;
+    let home = pointer.trim();
+    (Path::new(home).is_absolute() && tool_present(Path::new(home), id)).then(|| home.to_owned())
 }
 fn find_tool_home(root: &Path, id: &str, depth: usize) -> Option<PathBuf> {
     if depth > MAX_TOOL_HOME_DEPTH {
@@ -325,7 +330,10 @@ async fn component_action(
     }
     let source = if action == "import" {
         let Some(path) = app.dialog().file().blocking_pick_file() else {
-            return status(&app, navigation).map_err(|error| error.to_string());
+            return Ok(Status {
+                picker_cancelled: true,
+                ..status(&app, navigation).map_err(|error| error.to_string())?
+            });
         };
         Some(path.into_path().map_err(|_| "JAVA_PROJECT_INVALID")?)
     } else {
@@ -352,6 +360,27 @@ async fn component_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn managed_maven_home_requires_an_installed_launcher() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let home = root.join("maven/version/apache-maven");
+        fs::create_dir_all(home.join("bin")).unwrap();
+        assert_eq!(installed_home(root, "maven"), None);
+        fs::write(root.join("maven/home.txt"), home.to_str().unwrap()).unwrap();
+        assert_eq!(installed_home(root, "maven"), None);
+        fs::write(
+            home.join(if cfg!(windows) {
+                "bin/mvn.cmd"
+            } else {
+                "bin/mvn"
+            }),
+            "",
+        )
+        .unwrap();
+        assert_eq!(installed_home(root, "maven").as_deref(), home.to_str());
+    }
+
     #[test]
     fn failed_installation_keeps_verified_download_and_cleans_import_staging() {
         use sha2::{Digest, Sha256};

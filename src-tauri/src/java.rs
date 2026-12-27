@@ -516,7 +516,13 @@ pub(crate) fn navigation_configuration(
     directory: &str,
 ) -> Result<(ProjectConfig, MavenConfig, Vec<JavaHome>)> {
     let configuration = configuration(app, Some(directory), true)?;
-    let maven = project_maven(app, &configuration.project)?;
+    let mut maven = project_maven(app, &configuration.project)?;
+    // The saved home belongs to local Maven, even when the managed distribution is selected.
+    // 保存的主目录属于本机 Maven，选择托管版本后也需保留。
+    if maven.distribution == "managed" {
+        maven.home = crate::java_components::installed_home(&managed_root(app)?, "maven")
+            .unwrap_or_default();
+    }
     Ok((configuration.project, maven, configuration.jdks))
 }
 
@@ -953,9 +959,9 @@ fn resolve_maven_home(
         return wrapper_home(app, root, environment, offline);
     }
     if maven.distribution == "managed" {
-        let home = fs::read_to_string(managed_root(app)?.join("maven").join("home.txt"))
-            .context("JAVA_MAVEN_REQUIRED")?;
-        Ok(PathBuf::from(home.trim()))
+        crate::java_components::installed_home(&managed_root(app)?, "maven")
+            .map(PathBuf::from)
+            .context("JAVA_MAVEN_REQUIRED")
     } else if !maven.home.is_empty() {
         Ok(PathBuf::from(&maven.home))
     } else {

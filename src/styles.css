@@ -464,10 +464,33 @@
   padding: 0;
 }
 .maven-settings[data-autosave] .maven-setting-fields :is(select, input:not([type="checkbox"])),
-.maven-settings[data-autosave] .java-path-input button {
+.maven-settings[data-autosave] .java-path-input button,
+.maven-settings[data-autosave] .maven-package button {
   height: 28px;
   min-height: 28px;
   padding-block: 3px;
+}
+.maven-package {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 10px;
+  color: var(--ui-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.maven-settings[data-autosave] .maven-package {
+  margin-inline-start: calc(max(120px, 30%) + 10px);
+}
+.maven-package progress {
+  flex: 1 1 72px;
+  min-width: 0;
+  max-width: 100%;
+}
+.maven-package [role="alert"] {
+  flex: 1 1 180px;
+  color: var(--ui-text);
 }
 .maven-autosave-status {
   display: flex;
@@ -477,6 +500,11 @@
   margin-top: 8px;
   color: var(--ui-muted);
   font-size: 11px;
+}
+@container (max-width: 600px) {
+  .maven-settings[data-autosave] .maven-package {
+    margin-inline-start: 0;
+  }
 }
 @container (max-width: 350px) {
   .settings-content .maven-settings[data-autosave] .maven-setting-fields label:not(.java-checkbox) {

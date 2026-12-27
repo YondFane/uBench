@@ -4659,8 +4659,8 @@ The component list starts below the current Java path or detection status. Expan
 notes** for database driver requirements, local Java selection, and download resumption.
 
 Switching between these tabs keeps the Maven draft and any component progress visible when you
-return. Saving Maven settings, selecting native paths and detecting or saving Node.js and Python
-settings temporarily block tab changes.
+return. Installing Maven from its settings form, saving Maven settings, selecting native paths and
+detecting or saving Node.js and Python settings temporarily block tab changes.
 
 #### Validation
 
@@ -4682,6 +4682,19 @@ settings temporarily block tab changes.
 between system-wide and project configuration, open **Maven configuration → Settings** in the run
 panel. Both forms configure local/managed Maven, Maven home, `settings.xml`, the local repository
 and preference for the project's Wrapper.
+
+To install the managed version, check the version and size under **Maven source** and choose
+**Download and use**. You can cancel and resume the download. For offline installation, use
+**Download manually** to get the matching ZIP, then select it with **Offline install**.
+
+After verification and installation, the form selects **Managed Maven** and shows its read-only
+home. If Maven is already installed, select it directly in **Maven source**. Switching back to
+**Local Maven** restores the previous local path. A canceled or failed installation leaves the
+source unchanged.
+
+The settings file, repository and Wrapper preference stay in place. If you prefer the project's
+Wrapper, it still takes precedence when present. Java code navigation uses the selected Maven
+installation's global settings when available.
 
 Choose opens a native folder picker for Maven home and the local repository, or an XML file picker
 for `settings.xml`. Canceling retains the previous value.
@@ -4713,6 +4726,14 @@ It reads `.mvn/jvm.config`, Maven's `.mvn/maven.config` and `MAVEN_OPTS`; it doe
 `distributionSha256Sum` when provided. Initial Wrapper use requires network access; downloaded
 distributions are cached separately. Wrapper configuration and discovery never trigger a download
 before the user starts a build/run.
+
+#### Validation
+
+Linux tests with simulated desktop commands cover cancellation, resumption, failed verification,
+global autosave, project-only saves and restoring the local path. Chromium checks covered both
+languages at 640 and 1,100 pixels. The Rust installer verified and extracted the Maven 3.10.0 ZIP
+from Maven Central through the cache and offline import paths. The installed Maven reported its
+version with JDK 21. The settings flow still needs native Windows and macOS checks.
 
 ### Optional JDK and Maven tools
 
