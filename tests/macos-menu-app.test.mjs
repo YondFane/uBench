@@ -284,7 +284,7 @@ test("native App actions retain session identity, guard dialogs and synchronize 
     await save({ language: "en" });
     const click = (node) => act(async () => node.click());
     const q = (selector) => document.querySelector(selector);
-    await click(q(".wb-switch button:nth-child(2)"));
+    await click(q("button.wb-switch"));
     await waitForPanel(act, () => q(".tw-settings"));
     await click(q(".tw-settings"));
     await waitForPanel(act, () => q(".settings-dialog[open]"));

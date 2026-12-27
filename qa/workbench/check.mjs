@@ -1952,7 +1952,7 @@ async function fresh() {
 async function empty() {
   check(!visible(".local-session").length, "A saved empty workspace must stay empty");
   await shot("120-no-project");
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   await wait(".wb-ai .wb-empty");
   await shot("121-start");
   await press("返回开发工作台", ".tw-empty");
@@ -2053,19 +2053,15 @@ async function routes() {
   await shot("route-return");
 }
 function checkModeSwitch() {
-  const group = document.querySelector(".wb-switch");
-  const [dev, assistant] = group.querySelectorAll("button");
-  const shortcut = group.closest(".dual-workbench").dataset.os === "macos" ? "⌥ A" : "Alt+A";
-  check(group.offsetWidth === 70 && group.offsetHeight === 32, "Workbenches changed size");
-  check(!group.textContent.trim(), "Unexpected workbench switch text");
-  for (const [button, label, active] of [
-    [dev, tx("开发工作台"), true],
-    [assistant, tx("AI 工作台"), false],
-  ]) {
-    check(button.getAttribute("aria-pressed") === String(active), "Wrong workbench selected");
-    check(button.getAttribute("aria-label") === label, "Missing workbench label");
-    check(button.title === `${label} (${shortcut})`, "Wrong workbench tooltip");
-  }
+  const button = document.querySelector(".wb-top > button.wb-switch");
+  const shortcut = button.closest(".dual-workbench").dataset.os === "macos" ? "⌥ A" : "Alt+A";
+  check(button.offsetWidth === 32 && button.offsetHeight === 32, "AI button changed size");
+  check(
+    !button.textContent.trim() && button.querySelectorAll("svg").length === 1,
+    "Expected one AI icon",
+  );
+  check(button.getAttribute("aria-label") === tx("AI 工作台"), "Missing AI workbench label");
+  check(button.title === `${tx("AI 工作台")} (${shortcut})`, "Wrong AI workbench tooltip");
 }
 
 async function toolbar() {
@@ -2258,7 +2254,7 @@ async function titlebar(options) {
 }
 
 async function threadCodex(options) {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   const editor = ".tw-box textarea";
   await click(".tw-model");
   await wait(".tw-model-search button", (e) => !e.disabled, 18000);
@@ -2343,7 +2339,7 @@ async function threads(options) {
   });
   await guide("api");
   await input(".api-target input", options.url);
-  const toggle = ".wb-switch button:nth-child(2)";
+  const toggle = "button.wb-switch";
   await click(toggle);
   const editor = ".tw-box textarea";
   await wait(editor);
@@ -2691,7 +2687,7 @@ async function threadLayout(options) {
     data: JSON.stringify({ version: 2, active: threads[0].id, threads }),
     pages,
   });
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   await wait(".tw-files");
   check(visible(".tw-thread").length === 8, "Unexpected conversation count");
   await shot("01-history");
@@ -2784,7 +2780,7 @@ async function threadLayout(options) {
       .join(",");
   const saved = order();
   await click(".tw-back");
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   await wait(() => order() === saved);
   await wait(() => visible(".tw-turn").length === 2);
   await click(".tw-toolbar button[aria-expanded]");
@@ -2815,7 +2811,7 @@ async function checkContextTip(percent) {
 }
 
 async function threadImages(options) {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   const editor = ".tw-box textarea";
   const field = await wait(editor);
   const canvas = document.createElement("canvas");
@@ -2943,7 +2939,7 @@ async function threadImages(options) {
   await wait(() => !visible(".tw-pty").length);
 }
 async function threadQueue() {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   const editor = ".tw-box textarea";
   await input(editor, "review");
   await click(".tw-send:not(.tw-stop)");
@@ -2993,7 +2989,7 @@ async function threadQueue() {
 }
 
 async function threadControls() {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   const editor = ".tw-box textarea";
   const send = async (text) => {
     await input(editor, text);
@@ -3088,7 +3084,7 @@ async function toggleThreadPanel(name) {
 }
 
 async function threadSpaces(options) {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   const editor = ".tw-box textarea";
   const side = async () => {
     if (!visible(".tw aside").length) await click(".tw-mini .tw-fold");
@@ -3406,7 +3402,7 @@ async function threadSpaces(options) {
 }
 
 async function threadReview() {
-  await click(".wb-switch button:nth-child(2)");
+  await click("button.wb-switch");
   await click(".tw-access");
   await click(await wait(".tw-compose-pop button", (b) => b.textContent.includes(tx("替我批准"))));
   await input(".tw-box textarea", "inspect");

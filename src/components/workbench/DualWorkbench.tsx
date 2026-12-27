@@ -225,7 +225,7 @@ function Loading() {
   );
 }
 function TopBar({ enterThreads }: { enterThreads: () => void }) {
-  const { host, go, back, guide, edit } = useDesk();
+  const { host, go, guide, edit } = useDesk();
   const shortcut = host.mac ? "⌥ A" : "Alt+A";
   const aiLabel = tx("AI 工作台");
   const search = () => edit({ kind: "search" });
@@ -246,26 +246,16 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
         <b>uBench</b>
         <Icon name="workspace" size={15} />
       </button>
-      <div className="wb-switch" role="group" aria-label={tx("工作台模式")}>
-        <button
-          type="button"
-          aria-pressed={!host.active}
-          aria-label={tx("开发工作台")}
-          title={`${tx("开发工作台")} (${shortcut})`}
-          onClick={back}
-        >
-          <Icon name="terminal" />
-        </button>
-        <button
-          type="button"
-          aria-pressed={host.active}
-          aria-label={aiLabel}
-          title={`${aiLabel} (${shortcut})`}
-          onClick={enterThreads}
-        >
-          <Icon name="sparkle" />
-        </button>
-      </div>
+      <button
+        type="button"
+        className="wb-switch"
+        aria-label={aiLabel}
+        aria-keyshortcuts="Alt+A"
+        title={`${aiLabel} (${shortcut})`}
+        onClick={enterThreads}
+      >
+        <Icon name="sparkle" />
+      </button>
       <span className="wb-sep" />
       {!host.active && host.workspacePicker}
       <button

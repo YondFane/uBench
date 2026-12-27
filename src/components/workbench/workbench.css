@@ -166,33 +166,14 @@
   margin-left: 11px;
   color: var(--wb-muted);
 }
-.wb-switch {
-  display: flex;
-  flex: none;
-  align-items: stretch;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-line);
-}
-.wb-switch > button {
-  position: relative;
+.wb-top.wb-panel > button.wb-switch {
   width: 32px;
-  height: 26px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 5px;
 }
-.wb-switch > button:first-child[aria-pressed="true"],
 .wb-launch > button[aria-pressed="true"] {
   color: var(--wb-blue);
   background: var(--wb-blue-bg);
   border-color: color-mix(in srgb, var(--wb-blue) 22%, var(--wb-line));
-}
-.wb-switch > button:last-child[aria-pressed="true"] {
-  background: var(--wb-active);
-  color: var(--wb-purple);
-  border-color: var(--wb-active-line);
 }
 .wb-launch b {
   padding: 1px 6px;

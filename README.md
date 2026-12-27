@@ -52,9 +52,10 @@ If the Dock icon stays red after an update,
 3. **Run and review.** Choose **Run project** in the bottom bar, then select Java, Python or
    Frontend. Review output below the editor and inspect changes in **Git** on the right.
 
-4. **Switch workbenches.** Click **AI workbench** or press Alt+A on Windows or Option+A on macOS.
-   Press the shortcut again to return to your terminal or editor with drafts intact. Use the
-   **uBench** logo for all features, or Ctrl+K / Command+K to search tools and files.
+4. **Switch workbenches.** Click the **AI workbench** sparkle next to the uBench logo or press Alt+A
+   on Windows or Option+A on macOS. Press the shortcut again to return to your terminal or editor
+   with drafts intact. Use the **uBench** logo for all features, or Ctrl+K / Command+K to search
+   tools and files.
 
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
 definitions and usages in local Maven and Python projects. **Find usages** keeps the results open

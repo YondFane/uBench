@@ -762,12 +762,19 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     const windowButton = (name) => controls.querySelector(`button[aria-label="${name}"]`);
     assert.ok(controls.previousElementSibling.classList.contains("wb-avatar"));
     assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
-    await click(shellBar.querySelector(".wb-switch button:nth-child(2)"));
+    const aiButton = shellBar.querySelector("button.wb-switch");
+    assert.equal(shellBar.querySelectorAll(".wb-brand + button.wb-switch + .wb-sep").length, 1);
+    assert.equal(aiButton.getAttribute("aria-label"), "AI workbench");
+    assert.equal(aiButton.title, "AI workbench (Alt+A)");
+    assert.equal(aiButton.hasAttribute("aria-pressed"), false);
+    await click(aiButton);
     assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
     assert.equal(document.querySelector(".windows-window-controls"), controls);
     assert.equal(document.querySelector(".wb-launch"), null);
     assert.ok(document.querySelector(".wb-foot .wb-switch-back"));
-    await click(shellBar.querySelector(".wb-switch button:first-child"));
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "KeyA", altKey: true }));
+    });
     assert.ok(shellBar.querySelector(".wb-drag[data-tauri-drag-region]"));
     assert.ok(shellBar.querySelector(".workspace-switcher"));
     assert.ok(document.querySelector(".wb-foot .wb-launch"));

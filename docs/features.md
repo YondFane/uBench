@@ -53,7 +53,8 @@ workbench. In Development, the project list shows projects, worktrees and sessio
 databases, Redis, notes, global settings and Agent management from the left rail or **All
 features**. Use the right rail for files, search and source control.
 
-Click the sparkle in the top bar to open project conversations.
+In Development, click the **AI workbench** sparkle next to the uBench logo to open project
+conversations. Hover over the icon to see the keyboard shortcut.
 
 In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
@@ -6376,7 +6377,7 @@ settings and restored defaults use the same navigation layout.
 
 ### Workspace header and sidebar width
 
-The 42 px top bar combines the workbench switch, workspace menu, Add button, project and branch
+The 42 px top bar combines the AI workbench button, workspace menu, Add button, project and branch
 selectors, search and settings. Drag the blank space between the project controls and search to move
 the window.
 
@@ -6430,9 +6431,9 @@ the window.
   production frontend and Linux debug desktop builds passed.
 
 - Interaction tests cover sidebar resizing and collapse, path copying, file drops and switching
-  modes. In Chromium with simulated desktop commands, the switch stayed at 70 × 32 px in both modes
-  across 11 window widths from 640 to 1920 px. Checks covered English and Simplified Chinese, light
-  and dark themes, long names, click targets, keyboard switching and tooltip text.
+  modes. An isolated Linux desktop run verified the single 32 × 32 px AI workbench button, its click
+  target and its shortcut tooltip in simulated macOS and Windows title bars. Checks used Chinese
+  dark windows at 1200 and 1540 px and an English light window at 760 px.
 
 - An isolated Linux desktop run in a 1100 px window verified that the rail stays 42 px wide and that
   navigation and run buttons retain their size during drag previews, collapse, reopening and
