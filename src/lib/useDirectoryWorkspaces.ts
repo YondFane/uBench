@@ -7,6 +7,7 @@ import {
   type DirectoryProject,
   type Project,
   type Workspace,
+  type WorkspaceGroup,
 } from "./workspace";
 
 export interface DirectoryScan {
@@ -91,10 +92,34 @@ export function useDirectoryWorkspaces(
     return () => window.removeEventListener("focus", focus);
   }, [activeId, enabled, refresh, taskSnapshotReady]);
 
-  async function refreshAfterCopy(id: string) {
+  async function refreshAfterWrite(id: string) {
     await pending.current.get(id);
     return refresh(id);
   }
 
-  return { statuses, refresh, refreshAfterCopy };
+  async function registerClone(group: WorkspaceGroup, project: DirectoryProject) {
+    const registered = () =>
+      current.current?.groups?.some(
+        (entry) => entry.id === group.id && entry.directoryRoot === group.directoryRoot,
+      );
+    const matches = (entry: Project) =>
+      (entry.workspaceId ?? "local") === group.id &&
+      localPathKey(entry.directory) === localPathKey(project.directory);
+    if (!registered()) return;
+    if (group.directoryRoot) {
+      // A scan started before Git finished may have missed the new folder.
+      // Git 完成前启动的扫描可能没有包含新目录。
+      if (!(await refreshAfterWrite(group.id)) || !registered()) return;
+    } else {
+      const saved = latest.current.update((state) => {
+        if (state.projects.some(matches)) return state;
+        const entry = { ...project, workspaceId: group.id, id: crypto.randomUUID(), sessions: [] };
+        return { ...state, projects: [...state.projects, entry] };
+      });
+      if (!saved) return;
+    }
+    return current.current?.projects.find((entry) => matches(entry) && !entry.directoryMissing)?.id;
+  }
+
+  return { statuses, refresh, refreshAfterWrite, registerClone };
 }

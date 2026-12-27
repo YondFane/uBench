@@ -140,6 +140,9 @@ background sessions when you reopen the app.
 
 Use the workspace menu to add a directory workspace that discovers projects from a root folder.
 Right-click a project to copy it to another directory workspace.
+
+Select **+** beside the workspace name, then **Clone Git repository…**. A directory workspace saves
+the project under its root. In a logical workspace, choose the parent folder before cloning.
 [Directory workspace guide](docs/features.md#directory-workspaces)
 
 Launch an installed coding agent alongside your shells. Open **Global configuration** to browse

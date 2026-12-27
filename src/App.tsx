@@ -103,6 +103,7 @@ import type { GitCommitDraft } from "./lib/git-commit";
 import { BranchSelector } from "./components/BranchSelector";
 import { ProjectColorMenu, ProjectMenuActions } from "./components/ProjectMenuActions";
 import { FilePanel } from "./components/FilePanel";
+import { GitCloneDialog } from "./components/GitCloneDialog";
 import type { FileMode } from "./components/FilePanel";
 import { RunningTasks } from "./components/TaskUsage";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
@@ -168,6 +169,7 @@ import type {
   SplitAxis,
   Worktree,
   Workspace,
+  WorkspaceGroup,
   LocalSessionSnapshot,
   SshConnection,
   SshTarget,
@@ -542,6 +544,7 @@ export function App() {
   const [projectDirectoriesToAdd, setProjectDirectoriesToAdd] = useState<string[]>([]);
   const [showProjectDialog, setShowProjectDialog] = useState(false);
   const directoryPicker = useRef(false);
+  const [cloneTarget, setCloneTarget] = useState<WorkspaceGroup>();
   const [directoryScan, setDirectoryScan] = useState<DirectoryScan>();
   const [directoryCopy, setDirectoryCopy] = useState<{
     source: string;
@@ -639,9 +642,10 @@ export function App() {
     directoryProtectedPaths,
     runTasks.ready,
   );
-  const activeDirectoryRoot = workspace?.groups?.find(
+  const activeWorkspace = workspace?.groups?.find(
     (group) => group.id === workspace.selectedWorkspace,
-  )?.directoryRoot;
+  );
+  const activeDirectoryRoot = activeWorkspace?.directoryRoot;
 
   function revealDirectoryRoot(root: string) {
     void invoke("directory_open", { directory: root, target: "reveal" }).catch((reason) =>
@@ -2277,6 +2281,7 @@ export function App() {
     editing ||
     menu ||
     showProjectDialog ||
+    cloneTarget ||
     unlockRequest ||
     databaseDialog ||
     redisDialog ||
@@ -3585,6 +3590,7 @@ export function App() {
         }}
         addProject={openProjectDialog}
         addProjects={() => showProjects(true)}
+        cloneProject={activeWorkspace ? () => setCloneTarget(activeWorkspace) : undefined}
         newWorkspace={() => setEditing({ kind: "new", id: "", name: "" })}
         addDirectoryWorkspace={() => void chooseDirectoryWorkspace()}
         manageWorkspaces={() => {
@@ -5220,13 +5226,27 @@ export function App() {
           </form>
         )}
       </dialog>
+      {cloneTarget && (
+        <GitCloneDialog
+          workspace={cloneTarget}
+          close={() => setCloneTarget(undefined)}
+          register={async (project) => {
+            const id = await directoryWorkspaces.registerClone(cloneTarget, project);
+            if (!id) return false;
+            setCloneTarget(undefined);
+            if (currentWorkspace.current?.selectedWorkspace === cloneTarget.id)
+              selectSidebarProject(id);
+            return true;
+          }}
+        />
+      )}
       {directoryCopy && (
         <DirectoryCopyDialog
           {...directoryCopy}
           targets={(workspace?.groups ?? []).filter(
             (group) => group.directoryRoot && group.id !== directoryCopy.workspaceId,
           )}
-          refresh={directoryWorkspaces.refreshAfterCopy}
+          refresh={directoryWorkspaces.refreshAfterWrite}
           open={(id, directory) => {
             const project = currentWorkspace.current?.projects.find(
               (item) =>

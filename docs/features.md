@@ -1221,6 +1221,22 @@ Use **Manage workspaces** to rename or remove a directory workspace. Removing it
 leaves the root and its files on disk. Close its files, sessions and tasks and remove its
 connections before removing it.
 
+#### Clone a Git repository into the current workspace
+
+1. Select **+** beside the workspace name, then **Clone Git repository…**.
+2. Paste an HTTPS, HTTP or SSH address, or an absolute path to a local Git repository. You can
+   include the `git clone` prefix. uBench suggests a project folder name that you can edit.
+3. In a **directory workspace**, the new folder goes directly under the workspace root. In a
+   **logical workspace**, use **Choose folder…** or enter the absolute path to an existing parent
+   folder. Only the cloned project joins the logical workspace.
+4. Check the destination path and select **Clone and add**. uBench selects the new project when
+   the clone finishes. Existing folders are preserved. If the name is taken, choose another name.
+
+Use an installed Git client and configure a credential manager or SSH key for private repositories.
+Keep passwords and tokens out of the address. You can cancel a running clone. A clone times out
+after 30 minutes. If the clone succeeds but the workspace cannot be saved, **Retry adding** uses
+the completed checkout.
+
 #### Copy to a directory workspace
 
 Right-click a project or a Worktree and choose **Copy to directory workspace…**. Select another
@@ -1247,6 +1263,12 @@ an independent project at the destination and keeps the source directory and ses
   intact. On success, uBench refreshes the destination workspace and offers **Open a project**.
 
 #### Directory workspace validation
+
+- An isolated Linux desktop run in Chinese and English verified cloning from a local HTTP server
+  and a local Git path. Checks covered both workspace types, destination paths, project selection,
+  commit IDs, the HTTP remote, cancellation cleanup and name collisions. A frontend test covers
+  retrying registration after a save failure and refreshing after an earlier scan. Private HTTPS
+  and SSH authentication and native Windows and macOS cloning remain unverified.
 
 - Frontend tests verify that refresh and reload preserve project identifiers, settings and sessions.
   They cover missing directories and independent destination projects. Backend tests with temporary

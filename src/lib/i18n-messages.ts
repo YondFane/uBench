@@ -41,6 +41,18 @@ export const messages: Record<string, string> = {
   选择工作区根目录: "Choose workspace root folder",
   刷新目录: "Refresh directory",
   打开根目录: "Open root folder",
+  "克隆 Git 仓库…": "Clone Git repository…",
+  "克隆 Git 仓库": "Clone Git repository",
+  仓库地址: "Repository URL",
+  "HTTPS、SSH 或本地仓库绝对路径": "HTTPS, SSH or an absolute local repository path",
+  选择克隆位置: "Choose where to clone",
+  保存到: "Save in",
+  输入父目录绝对路径: "Enter the absolute path to the parent folder",
+  正在克隆: "Cloning",
+  克隆并添加: "Clone and add",
+  重试添加: "Retry adding",
+  "仓库已克隆，未能加入工作区。请重试添加。":
+    "The repository was cloned but could not be added to the workspace. Try adding it again.",
   "工作区根目录已更改。": "The workspace root folder has changed.",
   "目录已扫描，工作区无法保存。":
     "The directory was scanned, but the workspace could not be saved.",

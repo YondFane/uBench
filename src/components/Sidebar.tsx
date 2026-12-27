@@ -105,6 +105,7 @@ export function Sidebar({
   menu,
   addProject,
   addProjects,
+  cloneProject,
   newWorkspace,
   renameWorkspace,
   addDirectoryWorkspace,
@@ -218,6 +219,7 @@ export function Sidebar({
   menu: (menu: SidebarMenu) => void;
   addProject: () => void;
   addProjects?: () => void;
+  cloneProject?: () => void;
   newWorkspace: () => void;
   renameWorkspace: () => void;
   addDirectoryWorkspace?: () => void;
@@ -2220,6 +2222,12 @@ export function Sidebar({
                   <SidebarIcon name="folder" />
                   {group?.directoryRoot ? tx("打开根目录") : tx("添加项目…")}
                 </button>
+                {cloneProject && (
+                  <button role="menuitem" onClick={() => act(cloneProject)}>
+                    <SidebarIcon name="branch" />
+                    {tx("克隆 Git 仓库…")}
+                  </button>
+                )}
                 {addProjects && !group?.directoryRoot && (
                   <button role="menuitem" onClick={() => act(addProjects)}>
                     <SidebarIcon name="folder" />

@@ -13,7 +13,8 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
@@ -295,6 +296,15 @@ export function OrderCard({ order }: Props) {
     return str(path)
 
 
+class CloneRemote(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/clone-hold.git/"):
+            self.server.holding_clone = True
+            time.sleep(8)
+            return
+        super().do_GET()
+
+
 class Echo(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/qa-tunnel":
@@ -526,7 +536,8 @@ def run(args):
             "pathlib.Path(__file__).resolve().parents[1].joinpath('ide.txt').write_text(sys.argv[1])\n"
         )
         code.chmod(0o700)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    handler = partial(CloneRemote, directory=folder / "git-http") if args.suite == "clone_projects" else Echo
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.calls = 0
     Thread(target=server.serve_forever, daemon=True).start()
     settings = {
@@ -556,6 +567,14 @@ def run(args):
             project(folder, "web", False),
         ],
     }
+    if args.suite == "clone_projects":
+        remote = folder / "git-http" / "order-service.git"
+        subprocess.run(["git", "clone", "--bare", settings["projects"][0], remote], check=True)
+        subprocess.run(["git", "update-server-info"], cwd=remote, check=True)
+        for key, name in (("logicalRoot", "logical root"), ("cloneRoot", "directory root")):
+            parent = folder / name
+            parent.mkdir()
+            settings[key] = str(parent.resolve())
     if args.suite == "services":
         settings["ports"] = [
             int((Path(p) / "probe.port").read_text()) for p in settings["projects"]
@@ -661,6 +680,19 @@ def run(args):
     if not log.exists() or json.loads(log.read_text().splitlines()[-1]).get("result") != "passed":
         raise RuntimeError("Desktop scenario failed")
     project_root = Path(settings["projects"][0])
+    if args.suite == "clone_projects":
+        assert server.holding_clone
+        head = ["git", "rev-parse", "HEAD"]
+        expected = subprocess.check_output(head, cwd=project_root)
+        for key, name in (("logicalRoot", "order-service"), ("cloneRoot", "custom name")):
+            parent = Path(settings[key])
+            assert list(parent.iterdir()) == [parent / name]
+            assert subprocess.check_output(head, cwd=parent / name) == expected
+        origin = subprocess.check_output(
+            ["git", "remote", "get-url", "origin"], cwd=Path(settings["logicalRoot"]) / "order-service",
+            text=True,
+        )
+        assert origin.strip() == f"http://127.0.0.1:{settings['target']}/order-service.git"
     if args.suite == "services":
         sequence = (folder / "launched.txt").read_text().splitlines()
         assert sorted(sequence[:2]) == ["order-service", "web"], sequence

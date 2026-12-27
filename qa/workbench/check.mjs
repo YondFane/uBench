@@ -19,7 +19,7 @@ import {
   titlebar,
   toolbar,
 } from "./navigation.mjs";
-import { imports, picker, projects } from "./projects.mjs";
+import { cloneProjects, imports, picker, projects } from "./projects.mjs";
 import { runner, services, terminalLinks } from "./services.mjs";
 import {
   threadCodex,
@@ -44,6 +44,7 @@ async function main(options) {
     await pause(1100);
     await record({ startup: document.body.innerText.slice(0, 440), w: innerWidth, h: innerHeight });
     const scenarios = {
+      clone_projects: cloneProjects,
       threads_codex: threadCodex,
       threads_controls: threadControls,
       threads_queue: threadQueue,
@@ -191,6 +192,9 @@ export async function launch() {
         sessions: [],
       },
     ];
+  }
+  if (options.suite === "clone_projects") {
+    workspace.groups.push(createWorkspaceGroup("clones", "Directory QA", options.cloneRoot));
   }
   if (options.suite === "sidebar_dock") {
     for (let i = 1; i <= 32; i++) {

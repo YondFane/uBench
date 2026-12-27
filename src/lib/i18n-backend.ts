@@ -10,10 +10,25 @@ export const backendMessages: Record<string, string> = {
     "The destination folder already exists. Choose a different name.",
   "无法独立复制此仓库的 Git 元数据，可选择仅复制当前文件。":
     "This repository's Git data cannot be copied independently. You can copy its current files instead.",
-  "复制任务标识无效。": "Invalid project copy ID.",
-  "此项目复制任务正在运行。": "This project copy is already running.",
+  "项目任务标识无效。": "Invalid project task ID.",
+  "此项目任务正在运行。": "This project task is already running.",
   "请输入有效的项目目录名。": "Enter a valid project folder name.",
-  "复制目标目录已更改。": "The destination folder changed during the copy.",
+  "请输入 HTTP、HTTPS、SSH 仓库地址或本地仓库绝对路径。":
+    "Enter an HTTP, HTTPS or SSH URL or an absolute path to a local repository.",
+  "请移除地址中的凭据，使用 Git 凭据管理器或 SSH 密钥。":
+    "Remove credentials from the URL and use a Git credential manager or SSH key.",
+  "克隆已取消。": "Clone cancelled.",
+  "克隆失败，请检查仓库地址、访问权限和本地可用空间。":
+    "Clone failed. Check the repository URL, access and available disk space.",
+  "SSH 主机密钥验证失败，请先在终端核对并信任该主机。":
+    "SSH host key verification failed. Verify and trust the host in a terminal first.",
+  "Git 认证失败，请检查凭据管理器、SSH 密钥和仓库权限。":
+    "Git authentication failed. Check your credential manager, SSH keys and repository access.",
+  "无法连接 Git 服务器，请检查地址和网络。":
+    "Cannot connect to the Git server. Check the URL and network.",
+  "无法启动 Git，请检查 Git 安装和 PATH。":
+    "Cannot start Git. Check your Git installation and PATH.",
+  "克隆超时，请检查网络后重试。": "Clone timed out. Check the network and try again.",
   "复制期间项目路径已更改。": "The project path changed during the copy.",
   "Git 正在修改仓库，请稍后重试。": "Git is modifying the repository. Try again shortly.",
   "复制期间源文件已更改，请保存后重试。":

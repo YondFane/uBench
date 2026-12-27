@@ -442,7 +442,7 @@ fn main() {
         .manage(global_agent_config::AgentConfigState::default())
         .manage(files::DroppedFiles::default())
         .manage(file_windows::FileWindows::default())
-        .manage(directory_workspaces::ProjectCopies::default())
+        .manage(directory_workspaces::ProjectJobs::default())
         .manage(project_search::ProjectSearch::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Focused(true) = event {
@@ -599,6 +599,7 @@ fn main() {
             files::file_copy,
             directory_workspaces::directory_workspace_scan,
             directory_workspaces::directory_project_copy,
+            directory_workspaces::directory_project_clone,
             directory_workspaces::directory_project_cancel,
             files::file_open_dropped,
             files::file_import_dropped,

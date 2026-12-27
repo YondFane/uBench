@@ -151,7 +151,7 @@ export async function projects(options) {
   await shot("76-detached");
   await press("重新连接", ".local-session.active");
   await wait(".local-session.active .terminal-status.running");
-  await pause(550);
+  await wait(".local-session.active", (node) => node.innerText.includes("141820"));
   await press("AI 排障", ".local-session.active");
   await wait(".wb-sheet textarea.wb-mono", (el) => el.value.includes("141820"));
   await shot("77-resumed");
@@ -166,7 +166,8 @@ export async function projects(options) {
   await press("发现会话", ".wb-overview-sessions");
   await wait(".wb-overview-sessions [role=status]");
   await wait(
-    () => visible(".wb-resources b").filter((el) => el.innerText.includes("%")).length === 3,
+    ".wb-readings",
+    (node) => node.textContent.includes("%") && node.textContent.match(/GB/g)?.length === 2,
   );
   await shot("78-workspace");
   await send("node -e 'setTimeout(()=>console.log(19271*9),1100)'");
@@ -177,6 +178,7 @@ export async function projects(options) {
   await wait(".wb-overview-sessions [data-session-state=running]");
   await click('.wb-overview-sessions button[title="' + tx("打开会话") + '"]');
   await wait(".local-session.active .terminal-status.running");
+  await wait(".local-session.active", (node) => node.innerText.includes("173439"));
   await press("AI 排障", ".local-session.active");
   await wait(".wb-sheet textarea.wb-mono", (el) => el.value.includes("173439"));
   await press("关闭");
@@ -192,4 +194,66 @@ export async function projects(options) {
       !(await invoke("local_session_list")).sessions.some((s) => s.id === id)
     );
   });
+}
+
+export async function cloneProjects(options) {
+  const dialog = ".git-clone-dialog[open]";
+  const open = async (capture = false) => {
+    await click(".sidebar-add");
+    if (capture) await shot("00-menu");
+    await press("克隆 Git 仓库…", '[role="menu"]');
+    return wait(dialog + " input");
+  };
+  const folder = () => visible(dialog + " input").at(-1);
+  const submit = () => press("克隆并添加", dialog);
+  const selected = (workspace, path) => {
+    const state = savedWorkspace();
+    return state.projects.some(
+      (project) =>
+        project.workspaceId === workspace &&
+        project.directory === path &&
+        project.id === state.selectedProject &&
+        state.selectedWorkspace === workspace,
+    );
+  };
+
+  const address = await open(true);
+  await input(address, "git clone git@example.org:team/repo.git");
+  check(folder().value === "repo", "SSH name inference");
+  await input(dialog + " .clone-parent input", options.logicalRoot);
+  await input(address, "http://127.0.0.1:" + options.target + "/clone-hold.git");
+  await submit();
+  await wait(dialog + " progress");
+  await pause(500);
+  await press("取消", dialog);
+  await wait(dialog + ' [role="alert"]', (e) => e.textContent === tx("克隆已取消。"));
+  check(savedWorkspace().projects.length === 2, "Cancelled clone was registered");
+  await input(address, "http://127.0.0.1:" + options.target + "/order-service.git");
+  check(folder().value === "order-service", "HTTP name inference");
+  await shot("01-logical");
+  await submit();
+  await wait(() => selected("local", options.logicalRoot + "/order-service"));
+  check(savedWorkspace().projects.length === 3, "Lost existing projects");
+  await click(".workspace-switcher");
+  await click(await wait(".sidebar-popover button", (e) => e.title === options.cloneRoot));
+  await wait(() => savedWorkspace().selectedWorkspace === "clones");
+  await input(await open(), options.projects[0]);
+  check(folder().value === "order-service", "Local name inference");
+  check(!visible(dialog + " .clone-parent").length, "Directory root should be fixed");
+  await input(folder(), "../escape");
+  check(visible(dialog + " button[type=submit]")[0].disabled, "Unsafe folder enabled");
+  await input(folder(), "custom name");
+  await shot("02-directory");
+  await submit();
+  await wait(() => selected("clones", options.cloneRoot + "/custom name"));
+  await shot("03-opened");
+  await input(await open(), options.projects[0]);
+  await input(folder(), "custom name");
+  await submit();
+  await wait(
+    dialog + ' [role="alert"]',
+    (e) => e.textContent === tx("目标目录已存在，请改用其他名称。"),
+  );
+  await press("取消", dialog);
+  check(savedWorkspace().projects.length === 4, "Duplicate project after collision");
 }

@@ -23,7 +23,7 @@ pub(crate) fn run(directory: &str, arguments: &[&str]) -> Result<Vec<u8>, String
     run_command(git_command(directory, arguments))
 }
 
-fn git_command(directory: &str, arguments: &[&str]) -> Command {
+pub(crate) fn git_command(directory: &str, arguments: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .args([

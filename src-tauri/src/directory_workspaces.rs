@@ -10,6 +10,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 
+mod clone;
+
 const RUNNING: u8 = 0;
 const CANCELLED: u8 = 1;
 const COMMITTING: u8 = 2;
@@ -18,7 +20,7 @@ const COLLISION: &str = "目标目录已存在，请改用其他名称。";
 const LINKED_GIT: &str = "无法独立复制此仓库的 Git 元数据，可选择仅复制当前文件。";
 
 #[derive(Serialize)]
-struct DirectoryProject {
+pub struct DirectoryProject {
     directory: String,
     name: String,
 }
@@ -87,7 +89,7 @@ pub async fn directory_workspace_scan(root: String) -> Result<DirectoryScan, Str
 }
 
 #[derive(Default)]
-pub struct ProjectCopies(Mutex<HashMap<String, Arc<AtomicU8>>>);
+pub struct ProjectJobs(Mutex<HashMap<String, Arc<AtomicU8>>>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,29 +116,51 @@ pub struct CopyProjectResult {
 }
 
 #[tauri::command]
+pub async fn directory_project_clone(
+    state: tauri::State<'_, ProjectJobs>,
+    id: String,
+    source: String,
+    target_root: String,
+    name: String,
+) -> Result<DirectoryProject, String> {
+    project_job(&state, id, move |control| {
+        clone::clone_project(&source, Path::new(&target_root), &name, control)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn directory_project_copy(
-    state: tauri::State<'_, ProjectCopies>,
+    state: tauri::State<'_, ProjectJobs>,
     id: String,
     request: CopyProjectRequest,
     progress: Channel<CopyProgress>,
 ) -> Result<CopyProjectResult, String> {
+    project_job(&state, id, move |control| {
+        copy_project(&request, control, |value| {
+            let _ = progress.send(value.clone());
+        })
+    })
+    .await
+}
+
+async fn project_job<T: Send + 'static>(
+    state: &ProjectJobs,
+    id: String,
+    run: impl FnOnce(&AtomicU8) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     if id.is_empty() || id.len() > 100 {
-        return Err("复制任务标识无效。".into());
+        return Err("项目任务标识无效。".into());
     }
     let control = Arc::new(AtomicU8::new(RUNNING));
     {
         let mut jobs = state.0.lock().map_err(|error| error.to_string())?;
         if jobs.contains_key(&id) {
-            return Err("此项目复制任务正在运行。".into());
+            return Err("此项目任务正在运行。".into());
         }
         jobs.insert(id.clone(), control.clone());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        copy_project(&request, &control, |value| {
-            let _ = progress.send(value.clone());
-        })
-    })
-    .await;
+    let result = tauri::async_runtime::spawn_blocking(move || run(&control)).await;
     state
         .0
         .lock()
@@ -146,7 +170,7 @@ pub async fn directory_project_copy(
 }
 
 #[tauri::command]
-pub fn directory_project_cancel(state: tauri::State<'_, ProjectCopies>, id: String) -> bool {
+pub fn directory_project_cancel(state: tauri::State<'_, ProjectJobs>, id: String) -> bool {
     state.0.lock().ok().is_some_and(|jobs| {
         jobs.get(&id).is_some_and(|control| {
             control
@@ -308,20 +332,12 @@ fn copy_project(
     control: &AtomicU8,
     mut emit: impl FnMut(&CopyProgress),
 ) -> Result<CopyProjectResult, String> {
-    if !valid_name(&request.name) {
-        return Err("请输入有效的项目目录名。".into());
-    }
     let source = workspace_root(Path::new(&request.source))?;
     let root = workspace_root(Path::new(&request.target_root))?;
     if root != Path::new(&request.target_root) || root.starts_with(&source) {
         return Err("复制目标无效，不能复制到自身或子目录。".into());
     }
-    let target = root.join(&request.name);
-    if target.try_exists().map_err(|error| error.to_string())?
-        || fs::symlink_metadata(&target).is_ok()
-    {
-        return Err(COLLISION.into());
-    }
+    let target = project_destination(&root, &request.name)?;
     let progress = CopyProgress::default();
     emit(&progress);
     let git_directories = if request.files_only {
@@ -374,27 +390,52 @@ fn copy_project(
     }
     let progress = tree.progress;
     emit(&progress);
-    if workspace_root(&root)? != root {
-        return Err("复制目标目录已更改。".into());
+    let project = publish_project(&root, &staged, &target, control, CANCEL_MESSAGE)?;
+    Ok(CopyProjectResult { project, progress })
+}
+
+fn project_destination(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) {
+        return Err("请输入有效的项目目录名。".into());
+    }
+    let target = root.join(name);
+    if target.try_exists().map_err(|error| error.to_string())?
+        || fs::symlink_metadata(&target).is_ok()
+    {
+        return Err(COLLISION.into());
+    }
+    Ok(target)
+}
+
+fn publish_project(
+    root: &Path,
+    staged: &Path,
+    target: &Path,
+    control: &AtomicU8,
+    cancelled: &str,
+) -> Result<DirectoryProject, String> {
+    if workspace_root(root)? != root {
+        return Err("工作区根目录已更改。".into());
     }
     control
         .compare_exchange(RUNNING, COMMITTING, Ordering::AcqRel, Ordering::Acquire)
-        .map_err(|_| CANCEL_MESSAGE)?;
+        .map_err(|_| cancelled)?;
     // A same-volume no-replace rename publishes the completed directory in one operation.
     // 在同一卷内以禁止覆盖的重命名一次性发布完整目录。
-    publish_directory(&staged, &target).map_err(|error| {
-        if error.kind() == io::ErrorKind::AlreadyExists || fs::symlink_metadata(&target).is_ok() {
+    publish_directory(staged, target).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists || fs::symlink_metadata(target).is_ok() {
             COLLISION.into()
         } else {
             error.to_string()
         }
     })?;
-    Ok(CopyProjectResult {
-        project: DirectoryProject {
-            directory: path_string(&target)?,
-            name: request.name.clone(),
-        },
-        progress,
+    Ok(DirectoryProject {
+        directory: path_string(target)?,
+        name: target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned(),
     })
 }
 
