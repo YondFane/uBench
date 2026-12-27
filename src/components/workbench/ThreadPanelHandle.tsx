@@ -20,31 +20,49 @@ export function useLayoutFlag(name: "fold" | "files" | "changes" | "explorerLeft
 
 type Edge = "bottom" | "right" | "left";
 const range = { bottom: [140, 240, 720], left: [206, 252, 440], right: [220, 286, 520] };
-export function PanelHandle({ edge, reverse = false }: { edge: Edge; reverse?: boolean }) {
+type HandleProps = { edge: Edge; reverse?: boolean } | { edge: "preview"; paneWidth: number };
+export function PanelHandle(props: HandleProps) {
+  const { edge } = props;
+  const preview = props.edge === "preview";
+  const paneWidth = preview ? props.paneWidth : 0;
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ origin: number; size: number } | null>(null);
   const key = "ubench.ai.panel." + edge;
   const horizontal = edge === "bottom";
-  const side = edge === "left" || reverse ? -1 : 1;
-  const [min, initial, max] = range[edge];
-  const [value, setValue] = useState(() => {
+  const side = edge === "left" || (!preview && props.reverse) ? -1 : 1;
+  const [min, initial, max] =
+    edge === "preview" ? [400, Math.round(paneWidth / 2), paneWidth - 420] : range[edge];
+  // A preview shares the conversation pane, whose width can change with splits and sidebars.
+  // 文件预览与会话共用窗格，分屏和侧栏都会改变窗格的可用宽度。
+  const [preferred, setPreferred] = useState(() => {
     try {
-      return Math.min(max, Math.max(min, Number(localStorage.getItem(key)) || initial));
+      const saved = Number(localStorage.getItem(key));
+      if (preview) return saved > 0 && saved < 1 ? saved : 0.5;
+      return Math.min(max, Math.max(min, saved || initial));
     } catch {
-      return initial;
+      return preview ? 0.5 : initial;
     }
   });
+  const value = preview
+    ? Math.min(max, Math.max(min, Math.round(preferred * paneWidth)))
+    : preferred;
   const size = useRef(value);
   function resize(n: number) {
-    size.current = Math.round(
-      Math.max(min, Math.min(n, max, (horizontal ? innerHeight : innerWidth) * 0.55)),
-    );
+    const limit = preview ? max : Math.min(max, (horizontal ? innerHeight : innerWidth) * 0.55);
+    size.current = Math.round(Math.max(min, Math.min(n, limit)));
     ref.current?.parentElement?.style.setProperty("--tw-size", size.current + "px");
+    if (preview)
+      ref.current?.closest("main")?.style.setProperty("--tw-preview-width", size.current + "px");
   }
   function save() {
-    setValue(size.current);
+    const next = preview
+      ? size.current === initial
+        ? 0.5
+        : size.current / paneWidth
+      : size.current;
+    setPreferred(next);
     try {
-      localStorage.setItem(key, String(size.current));
+      localStorage.setItem(key, String(next));
     } catch {}
   }
   useLayoutEffect(() => {
@@ -56,7 +74,10 @@ export function PanelHandle({ edge, reverse = false }: { edge: Edge; reverse?: b
       role="separator"
       ref={ref}
       className={"tw-grip tw-grip-" + edge}
-      aria-label={horizontal ? tx("调整终端高度") : tx("调整侧栏宽度")}
+      aria-label={
+        preview ? tx("调整文件预览宽度") : horizontal ? tx("调整终端高度") : tx("调整侧栏宽度")
+      }
+      title={preview ? tx("拖动调整宽度，双击恢复等宽") : undefined}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -93,7 +114,12 @@ export function PanelHandle({ edge, reverse = false }: { edge: Edge; reverse?: b
           drag.current.size + (drag.current.origin - (horizontal ? e.clientY : e.clientX)) * side,
         );
       }}
+      onPointerCancel={() => {
+        drag.current = null;
+        resize(value);
+      }}
       onLostPointerCapture={() => {
+        if (!drag.current) return;
         drag.current = null;
         save();
       }}

@@ -387,7 +387,7 @@ export function ThreadComposer({
   }, [open, focused]);
   useLayoutEffect(() => {
     if (input.current) fitDraft(input.current);
-  }, [t.draft, input]);
+  }, [t.draft, input, host.aiChatFontSize]);
   useLayoutEffect(() => {
     const field = input.current;
     const box = field?.parentElement;

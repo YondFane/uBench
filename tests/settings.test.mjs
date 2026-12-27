@@ -356,16 +356,19 @@ test("project search scope defaults to standard and only accepts supported prese
   assert.throws(() => readSettings(JSON.stringify({ ...old, projectSearchScope: "unlimited" })));
 });
 
-test("file and diff font sizes upgrade old settings and validate independently", () => {
+test("AI chat, file and diff font sizes upgrade old settings and validate independently", () => {
+  const keys = ["aiChatFontSize", "fileFontSize", "gitDiffFontSize"];
   const old = { ...defaults };
-  delete old.fileFontSize;
-  delete old.gitDiffFontSize;
+  for (const key of keys) delete old[key];
+  assert.equal(readSettings(null).aiChatFontSize, 14);
+  const customized = { ...defaults, fileFontSize: 22, gitDiffFontSize: 10, fontSize: 19 };
+  delete customized.aiChatFontSize;
+  assert.deepEqual(readSettings(JSON.stringify(customized)), { ...customized, aiChatFontSize: 14 });
   assert.deepEqual(readSettings(JSON.stringify(old)), defaults);
-  for (const key of ["fileFontSize", "gitDiffFontSize"]) {
+  for (const key of keys) {
     for (const value of [10, 14, 20, 32]) {
       const settings = readSettings(JSON.stringify({ ...defaults, [key]: value }));
-      assert.equal(settings[key], value);
-      assert.equal(settings[key === "fileFontSize" ? "gitDiffFontSize" : "fileFontSize"], 14);
+      for (const other of keys) assert.equal(settings[other], key === other ? value : 14);
       assert.equal(settings.fontSize, defaults.fontSize);
       assert.equal(settings.interfaceSize, defaults.interfaceSize);
     }

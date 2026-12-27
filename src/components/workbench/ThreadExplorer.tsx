@@ -172,6 +172,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   recent = [],
   clearRecent,
   hidden: covered,
+  picking,
   showLog,
   toggleShell,
   diffTarget,
@@ -184,11 +185,18 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   store: ThreadStore;
   recent?: string[];
   clearRecent: () => void;
+  picking?: boolean;
   hidden: boolean;
   showLog?: () => void;
   toggleShell?: () => void;
 }) {
   const [changes, showChanges] = useLayoutFlag("changes");
+  const filesTab = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!picking) return;
+    showChanges(false);
+    filesTab.current?.focus({ preventScroll: true });
+  }, [picking, showChanges]);
   const [left, setLeft] = useLayoutFlag("explorerLeft");
   const [searching, setSearching] = useState(false);
   const hidden = covered || changes;
@@ -341,6 +349,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
           >
             <button
               role="tab"
+              ref={filesTab}
               aria-controls={filesPanel}
               title={tx("资源管理器")}
               aria-selected={!changes}

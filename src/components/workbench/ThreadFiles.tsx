@@ -1,5 +1,7 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -18,23 +20,30 @@ import {
   markdownFile,
   systemDocument,
   threadLink,
-  type FileTarget,
 } from "../../lib/workbench/thread-links";
 import { sensitivePath } from "../../lib/workbench/context";
 import { gitFileKey } from "../../lib/git-file-status";
+import { createPortal } from "react-dom";
+import { FileBar, FileTabs, useFileTabs, type Page, type Transfer } from "./ThreadFileTabs";
 import { useDesk } from "./Bridge";
 import { useActions } from "./Common";
 import { Icon } from "./Icons";
 import type { GitPanelHandle } from "../GitPanel";
 import type { ThreadDiff } from "./ThreadChanges";
 import { ThreadExplorer } from "./ThreadExplorer";
+import { PanelHandle } from "./ThreadPanelHandle";
 import type { ThreadStore } from "../../lib/workbench/threads";
+import "./chat.css";
+import "./threads.css";
+import "./thread-layout.css";
+import "./thread-tabs.css";
 
 // Keep only paths of successful previews in memory, scoped to their worktree.
 // 仅在内存中按工作目录保存成功预览的文件路径。
 const recentFiles = new Map<string, string[]>();
 
 type Props = {
+  scope?: string;
   onPreview?: ThreadDiff["onPreview"];
   directory: string;
   available: boolean;
@@ -48,7 +57,48 @@ type Props = {
   error: (reason: unknown) => void;
 };
 
-export function ThreadFiles({
+type Controls = {
+  mac: boolean;
+  copy?: (text: string) => Promise<void>;
+  openFile?: (path: string, line: number | undefined, directory: string) => void;
+};
+export function ThreadFiles(props: Props) {
+  const { host } = useDesk();
+  const { copy } = useActions();
+  return <FileWorkspace {...props} mac={host.mac} openFile={host.openFile} copy={copy} />;
+}
+export function DetachedReader({ directory, page }: Transfer) {
+  const [warning, setWarning] = useState("");
+  return (
+    <div className="dual-workbench tw-reader">
+      <div className="tw">
+        <main>
+          {warning && (
+            <div role="alert" className="tw-warning">
+              {warning}
+              <button onClick={() => setWarning("")}>{tx("关闭")}</button>
+            </div>
+          )}
+          <FileWorkspace
+            directory={directory}
+            available
+            explorer={false}
+            closeExplorer={() => {}}
+            mac={navigator.platform.includes("Mac")}
+            initial={page}
+            error={(reason) => setWarning(localizeMessage(reason))}
+          />
+        </main>
+      </div>
+    </div>
+  );
+}
+function FileWorkspace({
+  scope,
+  initial,
+  mac,
+  copy,
+  openFile,
   onPreview,
   directory,
   available,
@@ -60,7 +110,24 @@ export function ThreadFiles({
   showLog,
   toggleShell,
   store,
-}: Props) {
+}: Omit<Props, "store" | "children"> &
+  Partial<Pick<Props, "store" | "children">> &
+  Controls & { initial?: Page }) {
+  const bar = useContext(FileBar);
+  const reader = useFileTabs(
+    directory,
+    available && (!!initial || !!onPreview),
+    error,
+    initial,
+    bar?.memory,
+    scope,
+  );
+  const { picking, setPicking, hide, close } = reader;
+  const choosing = picking && explorer && available;
+  const target = choosing ? undefined : reader.target;
+  useLayoutEffect(() => {
+    if (!choosing) setPicking(false);
+  }, [choosing, setPicking]);
   const [recent, setRecent] = useState(() => recentFiles.get(directory) ?? []);
   const remember = useCallback(
     (path: string) => {
@@ -79,27 +146,47 @@ export function ThreadFiles({
     },
     [directory],
   );
-  const [stack, setStack] = useState<FileTarget[]>([]);
-  const target = stack.at(-1);
+
+  const reading = !!target;
+  const frame = useRef<HTMLDivElement>(null);
+  const [paneWidth, setPaneWidth] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const compact = !!initial || paneWidth < 900;
+  const fullWidth = reading && (expanded || compact);
   const [diffTarget, setDiffTarget] = useState<HTMLDivElement | null>(null);
   const git = useRef<GitPanelHandle>(null);
   const origin = useRef<HTMLElement | null>(null);
-  function close() {
-    setStack([]);
-    if (origin.current?.isConnected) origin.current.focus({ preventScroll: true });
-    origin.current = null;
-  }
+  useEffect(() => {
+    if (initial && !reading) void getCurrentWindow().close().catch(error);
+  }, [initial, reading, error]);
   useLayoutEffect(() => {
-    if (!target || !onPreview) return;
+    const pane = frame.current;
+    if (!reading) {
+      if (choosing) return;
+      setExpanded(false);
+      if (origin.current?.isConnected) origin.current.focus({ preventScroll: true });
+      origin.current = null;
+      return;
+    }
+    if (!pane) return;
+    const measure = () => setPaneWidth(pane.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [reading, choosing]);
+  useLayoutEffect(() => {
+    if (!reading || !onPreview) return;
     onPreview({
-      covers: "files",
+      covers: fullWidth ? "both" : "files",
       close: () => {
         origin.current = null;
-        setStack([]);
+        hide();
       },
     });
     return () => onPreview();
-  }, [target, onPreview]);
+  }, [reading, fullWidth, onPreview, hide]);
   function activate(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     const link = event.target.closest<HTMLElement>("[data-thread-link],[data-thread-path]");
@@ -110,7 +197,8 @@ export function ThreadFiles({
     )
       return;
     event.preventDefault();
-    const from = link.closest<HTMLElement>("[data-thread-base]")?.dataset.threadBase;
+    const doc = link.closest<HTMLElement>("[data-thread-base]");
+    const from = doc?.dataset.threadBase;
     try {
       const next =
         link.dataset.threadPath !== undefined
@@ -127,21 +215,31 @@ export function ThreadFiles({
       }
       if (!available) throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
       if (!from) origin.current = link;
-      setStack((list) =>
-        from && next.path !== from
-          ? [...list.slice(-15), next]
-          : from
-            ? [...list.slice(0, -1), next]
-            : [next],
-      );
+      reader.open(next, !!from);
     } catch (reason) {
       error(reason);
     }
   }
+  const fileTabs = (
+    <FileTabs
+      reader={reader}
+      browse={
+        bar
+          ? () => {
+              reader.savePosition();
+              setPicking(true);
+              bar.browse();
+            }
+          : undefined
+      }
+    />
+  );
   return (
     <div
+      ref={frame}
       className="tw-body"
-      data-preview={!!target || undefined}
+      data-preview={reading || undefined}
+      data-reading={fullWidth || undefined}
       data-tree={(explorer && !target) || undefined}
       onClick={activate}
       onKeyDown={(e) => {
@@ -166,9 +264,11 @@ export function ThreadFiles({
         } else activate(e);
       }}
     >
-      <div className="tw-conversation">{children}</div>
+      <div className="tw-conversation" inert={fullWidth}>
+        {children}
+      </div>
       <div className="tw-git-preview" ref={setDiffTarget} />
-      {explorer && available && (
+      {explorer && available && store && (
         <ThreadExplorer
           onPreview={onPreview}
           diffTarget={diffTarget}
@@ -177,6 +277,7 @@ export function ThreadFiles({
           store={store}
           revision={revision}
           hidden={!!target}
+          picking={choosing}
           recent={recent}
           clearRecent={() => {
             recentFiles.delete(directory);
@@ -189,14 +290,22 @@ export function ThreadFiles({
       )}
       {target && (
         <DocumentPane
-          key={JSON.stringify([target, available])}
+          key={JSON.stringify([reader.tab?.id, target, available])}
+          reader={reader}
+          mac={mac}
+          copy={copy}
+          openFile={openFile}
+          tabs={!fullWidth && bar?.slot ? createPortal(fileTabs, bar.slot) : fileTabs}
           target={target}
+          paneWidth={paneWidth}
+          expanded={expanded}
+          toggleWidth={compact ? undefined : () => setExpanded(!expanded)}
           onRead={remember}
           directory={directory}
           available={available}
           revision={revision}
           close={close}
-          back={stack.length > 1 ? () => setStack((s) => s.slice(0, -1)) : undefined}
+          back={reader.back}
         />
       )}
     </div>
@@ -205,6 +314,14 @@ export function ThreadFiles({
 
 function DocumentPane({
   target,
+  reader,
+  mac,
+  openFile,
+  copy,
+  tabs,
+  paneWidth,
+  expanded,
+  toggleWidth,
   onRead,
   directory,
   available,
@@ -212,20 +329,23 @@ function DocumentPane({
   close,
   back,
 }: Pick<Props, "directory" | "available" | "revision"> & {
-  target: FileTarget;
+  reader: ReturnType<typeof useFileTabs>;
+  tabs: ReactNode;
+  target: Page;
+  paneWidth: number;
+  expanded: boolean;
+  toggleWidth?: () => void;
   onRead: (path: string) => void;
   close: () => void;
   back?: () => void;
-}) {
-  const { host } = useDesk();
-  const { copy } = useActions();
+} & Controls) {
   const { path, line, anchor } = target;
   const [data, setData] = useState<FileData>();
   const [error, setError] = useState("");
   const [refresh, reload] = useState(0);
-  const [source, setSource] = useState(!!line);
+  const [source, setSource] = useState(target.source ?? !!line);
   const [loading, setLoading] = useState(true);
-  const body = useRef<HTMLDivElement>(null);
+  const body = reader.body;
   const title = useRef<HTMLButtonElement>(null);
   const full = openFilePath({ directory, path });
   const markdown = markdownFile.test(path) && data?.kind === "text";
@@ -248,8 +368,9 @@ function DocumentPane({
     return { start, end: end < 0 ? text.length : end };
   }, [source, line, text]);
   useLayoutEffect(() => {
-    title.current?.focus({ preventScroll: true });
-  }, []);
+    if (!reader.focusTab.current) title.current?.focus({ preventScroll: true });
+    reader.focusTab.current = false;
+  }, [reader.focusTab]);
   useEffect(() => {
     if (!available) {
       setError(tx("工作目录已失效，请选择其他目录新建会话。"));
@@ -281,6 +402,11 @@ function DocumentPane({
   useLayoutEffect(() => {
     const container = body.current;
     if (!container) return;
+    if (target.scrollTop != null && data && source === (target.source ?? !!line)) {
+      container.scrollTop = target.scrollTop;
+      container.scrollLeft = target.scrollLeft ?? 0;
+      return;
+    }
     const slug = (v: string) =>
       v
         .trim()
@@ -296,7 +422,10 @@ function DocumentPane({
     }
     if (focus) container.scrollTop = Math.max(0, focus.offsetTop - container.clientHeight * 0.25);
     else container.scrollTop = 0;
-  }, [source, at, anchor, rendered]);
+  }, [source, at, anchor, rendered, target.scrollTop, !!data]);
+  useLayoutEffect(() => {
+    if (!loading && target.receipt != null) reader.finish(target.receipt, !!data && available);
+  }, [loading, target.receipt, data, available, reader.finish]);
   useEffect(() => {
     const el = body.current;
     if (!el || !rendered) return;
@@ -328,15 +457,35 @@ function DocumentPane({
     void invoke(command, { directory, path }).catch((e) => setError(localizeMessage(e)));
   }
   return (
-    <section className="tw-doc" aria-label={tx("文件预览")}>
+    <section
+      className="tw-doc"
+      aria-label={tx("文件预览")}
+      onKeyDown={(e) => {
+        if (
+          e.code === "KeyW" &&
+          (mac ? e.metaKey : e.ctrlKey) &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !e.defaultPrevented &&
+          !e.nativeEvent.isComposing
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) close();
+        }
+      }}
+    >
+      {toggleWidth && !expanded && <PanelHandle edge="preview" paneWidth={paneWidth} />}
+      {tabs}
       <div className="tw-doc-title">
         {back && (
           <button title={tx("上一页")} onClick={back}>
             <Icon name="back" />
           </button>
         )}
-        <Icon name="file" />
-        <strong title={full}>{path.split("/").at(-1)}</strong>
+        <strong title={full}>
+          {directory.split(/[\\/]/).filter(Boolean).at(-1)} / {path}
+        </strong>
         {line && <small>{`L${line}`}</small>}
         <button
           title={tx("刷新")}
@@ -346,10 +495,41 @@ function DocumentPane({
           <Icon name="refresh" />
         </button>
         <button
+          className="tw-detach"
+          title={tx("移到新窗口")}
+          aria-label={tx("移到新窗口")}
+          disabled={!available || !data || reader.moving != null}
+          onClick={() => void reader.move(reader.tab!.id, "new")}
+        >
+          <Icon name="newWindow" />
+        </button>
+        {!openFile && (
+          <button
+            className="tw-return-file"
+            title={tx("移回会话")}
+            disabled={reader.moving != null}
+            onClick={() => void reader.move(reader.tab!.id, "main")}
+          >
+            <Icon name="back" />
+            {tx("移回会话")}
+          </button>
+        )}
+        {toggleWidth && (
+          <button
+            className="tw-doc-width"
+            title={expanded ? tx("返回并排视图") : tx("全宽阅读")}
+            aria-label={expanded ? tx("返回并排视图") : tx("全宽阅读")}
+            onClick={toggleWidth}
+          >
+            <Icon name={expanded ? "restorePreview" : "expandPreview"} />
+          </button>
+        )}
+        <button
           ref={title}
+          disabled={reader.moving === reader.tab?.id}
           aria-label={tx("关闭文件预览")}
           title={tx("关闭文件预览")}
-          onClick={close}
+          onClick={() => close()}
         >
           <Icon name="close" />
         </button>
@@ -365,16 +545,25 @@ function DocumentPane({
             </button>
           </div>
         )}
+        {openFile && (
+          <button
+            className="tw-doc-edit"
+            title={tx("在编辑器中打开")}
+            disabled={!data || !available}
+            onClick={() => openFile(path, line, directory)}
+          >
+            <Icon name="edit" />
+            {tx("在编辑器中打开")}
+          </button>
+        )}
         <button
-          className="tw-doc-edit"
-          title={tx("在编辑器中打开")}
-          disabled={!data || !available}
-          onClick={() => host.openFile(path, line, directory)}
+          title={tx("复制路径")}
+          onClick={() =>
+            void (copy
+              ? copy(full)
+              : navigator.clipboard.writeText(full).catch((e) => setError(localizeMessage(e))))
+          }
         >
-          <Icon name="edit" />
-          {tx("在编辑器中打开")}
-        </button>
-        <button title={tx("复制路径")} onClick={() => void copy(full)}>
           <Icon name="copy" />
         </button>
         <button
@@ -405,6 +594,7 @@ function DocumentPane({
       <div
         className="tw-doc-body"
         data-thread-base={path}
+        data-source={source}
         ref={body}
         aria-busy={loading}
         tabIndex={0}
@@ -415,7 +605,7 @@ function DocumentPane({
         ) : data?.kind === "image" ? (
           <img alt={path} src={data.text} />
         ) : data?.kind === "pdf" ? (
-          <p>{tx("在编辑器中打开以阅读 PDF。")}</p>
+          <p>{openFile ? tx("在编辑器中打开以阅读 PDF。") : tx("用系统应用打开")}</p>
         ) : (
           data?.kind === "text" && (
             <pre className="tw-source">
@@ -431,10 +621,6 @@ function DocumentPane({
             </pre>
           )
         )}
-      </div>
-      <div className="tw-doc-path" title={full}>
-        <Icon name="files" size={13} />
-        <span>{path}</span>
       </div>
     </section>
   );

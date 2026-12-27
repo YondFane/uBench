@@ -298,6 +298,10 @@ if Path.cwd().parent.name.startswith("threads-") and ".qa-workbench.local" in Pa
             ("# 服务端口配置\n\n设置环境变量 `PORT` 可修改启动端口。默认端口为 **3000**。\n\n## 临时启动\n\n" if chinese
              else "# Server port\n\nSet `PORT` to override the default port of **3000**.\n\n## Run locally\n\n")
             + "```sh\nPORT=8080 node server.js\n```\n\n[server.js](server.js#L1)\n"
+            + ("\n| 业务模块 | 实例 | 端口 | 环境变量 | 协议 | 网络范围 | 检查路径 | 超时 | 重试次数 |\n" if chinese
+               else "\n| Service | Instance | Port | Variable | Protocol | Scope | Health check | Timeout | Retries |\n")
+            + "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            + "".join(f"| {'订阅刷新' if chinese else 'Refresh'} | api-{i} | {3000+i} | `PORT` | HTTP | localhost | /health | 10s | 3 |\n" for i in range(24))
         )
         answer = "已修改 `server.js`，启动时读取 **PORT**，未设置时仍使用 `3000`。\n\n[查看《服务端口配置.md》](./PORT.md)" if chinese else "The server now reads **PORT** and falls back to `3000`. [View PORT.md](./PORT.md)"
     else:

@@ -15,7 +15,7 @@ const Context = createContext<{
   resizeFont: (key: FontSizeSetting, delta: number, mac: boolean) => void;
   reset: () => void;
 } | null>(null);
-export function SettingsProvider({ children }: { children: ReactNode }) {
+export function SettingsProvider({ children, reader }: { children: ReactNode; reader?: boolean }) {
   const [initial] = useState(() => {
     try {
       return { settings: readSettings(localStorage.getItem(settingsKey)), error: "" };
@@ -72,11 +72,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     root.style.setProperty("--window-padding", `${settings.windowPadding}px`);
   }, [settings, light]);
   useEffect(() => {
-    if (isTauri())
+    if (!reader && isTauri())
       void invoke("window_appearance", { blur: settings.blur })
         .then(() => setAppearanceError(""))
         .catch((reason) => setAppearanceError(tx("背景效果未应用：{p0}", { p0: String(reason) })));
-  }, [settings.blur]);
+  }, [settings.blur, reader]);
   function save(value: Settings, mac: boolean) {
     if (error) throw new Error(error);
     const checked = readSettings(JSON.stringify(value));

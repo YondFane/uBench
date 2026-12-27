@@ -106,17 +106,24 @@ Drag conversation tabs to reorder them. Right-click a tab or chat to search mess
 or close the tab. Reopen a conversation from the left sidebar. Closing its tab keeps drafts and
 running turns.
 
-At the top right, use **Panels** to toggle **Files and changes** and **Terminal** independently. The
-gear opens **Settings** without leaving the conversation.
+Click **Panels** at the top right to open the sidebar on its last tab. Click again to hide it. The
+gear opens **Settings** without leaving the conversation. Choose **Appearance → Fonts and layout →
+AI chat font size** to adjust messages and the composer.
 
 Use **More actions** to move the sidebar to either side. In the **File explorer**, browse the
 project or reopen up to five recent previews from the conversation directory. Under **Changed
 files**, choose a view and click a file to compare versions. Check files to show **Roll back** and
 **Commit** at the bottom.
 
+Open files from replies or the file tree in tabs beside the conversation. Drag a file tab to reorder
+it, drag it outside the window to read separately or drag it back to a conversation in the same
+working directory. Drag the divider to resize the preview or choose **Read at full width**. Narrow
+panes use the full width automatically. Press Esc to close the current file tab.
+
 Both workbenches filter changes using the project's `.gitignore`. Click the hidden count to inspect
-matching tracked changes. A diff below a reply covers that turn. Use **Panels → Terminal** to open a
-shell below the composer. Commands you enter there run with your local user permissions.
+matching tracked changes. A diff below a reply covers that turn. Click **Terminal** at the top of
+the sidebar to open a shell below the composer. Commands you enter there run with your local user
+permissions.
 
 Select **AI workbench** in the top bar to return to project conversations. In Development, use
 **Recent activity** to reopen tools and read saved suggestions. Before sending anything to a CLI,

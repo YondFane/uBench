@@ -728,6 +728,7 @@ export function SettingsPanel({
                 {(
                   [
                     ["interfaceSize", tx("界面字号"), 10, 20],
+                    ["aiChatFontSize", tx("AI 对话字号"), 10, 32],
                     ["rowPadding", tx("侧栏行间距"), 0, 8],
                     ["windowPadding", tx("终端内边距"), 0, 40],
                   ] as const
@@ -740,6 +741,9 @@ export function SettingsPanel({
                       max={max}
                       key={settings[key]}
                       defaultValue={settings[key]}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
                       onBlur={(event) => change({ [key]: Number(event.target.value) })}
                     />
                   </label>

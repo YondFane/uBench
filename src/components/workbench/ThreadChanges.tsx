@@ -47,7 +47,7 @@ export const ThreadChanges = memo(function ThreadChanges({
     const panel = changes.current;
     if (!visible || !expanded || !diffTarget || !gitRef || !onPreview || !panel) return;
     // In narrow panes a full diff also hides the sidebar. Follow the actual container layout.
-    // 窄窗格中的完整差异还会遮住侧栏，按容器的实际布局同步菜单。
+    // 窄窗格中的完整差异还会遮住侧栏，按容器的实际布局同步侧栏状态。
     let covered: boolean | undefined;
     const sync = () => {
       const hidden = !panel.getClientRects().length;
