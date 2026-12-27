@@ -26,6 +26,7 @@ import { useDesk } from "./Bridge";
 import { useActions } from "./Common";
 import { Icon } from "./Icons";
 import type { GitPanelHandle } from "../GitPanel";
+import type { ThreadDiff } from "./ThreadChanges";
 import { ThreadExplorer } from "./ThreadExplorer";
 import type { ThreadStore } from "../../lib/workbench/threads";
 
@@ -34,6 +35,7 @@ import type { ThreadStore } from "../../lib/workbench/threads";
 const recentFiles = new Map<string, string[]>();
 
 type Props = {
+  onPreview?: ThreadDiff["onPreview"];
   directory: string;
   available: boolean;
   revision?: string;
@@ -47,6 +49,7 @@ type Props = {
 };
 
 export function ThreadFiles({
+  onPreview,
   directory,
   available,
   revision,
@@ -86,6 +89,17 @@ export function ThreadFiles({
     if (origin.current?.isConnected) origin.current.focus({ preventScroll: true });
     origin.current = null;
   }
+  useLayoutEffect(() => {
+    if (!target || !onPreview) return;
+    onPreview({
+      covers: "files",
+      close: () => {
+        origin.current = null;
+        setStack([]);
+      },
+    });
+    return () => onPreview();
+  }, [target, onPreview]);
   function activate(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     const link = event.target.closest<HTMLElement>("[data-thread-link],[data-thread-path]");
@@ -156,6 +170,7 @@ export function ThreadFiles({
       <div className="tw-git-preview" ref={setDiffTarget} />
       {explorer && available && (
         <ThreadExplorer
+          onPreview={onPreview}
           diffTarget={diffTarget}
           gitRef={git}
           directory={directory}

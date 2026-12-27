@@ -144,11 +144,19 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
 
 #### Inspect changes, files and terminals
 
-Click the folder icon at the top right or press Ctrl+E or Command+E. Use **More actions** to move
-the sidebar to either side. The icons at the top switch between **File explorer** and **Changed
-files**. Use the row below to search, collapse folders or refresh. When a tab has focus, use the
-left and right arrow keys to switch. Reopening the sidebar restores the last tab. Only the visible
-tab refreshes automatically.
+Open **Panels** at the top right to toggle **Files and changes** and **Terminal** independently. A
+check mark shows which panels are visible. From a document preview, choose **Files and changes** to
+return to the file tree. From a Git diff, choose **Terminal** to reveal an existing shell or open
+one. These actions apply to the focused pane.
+
+The gear next to **Panels** opens **Settings** without leaving the conversation or losing the draft.
+You can confirm or cancel a directory workspace import or an update from the AI workbench.
+
+Choose **Files and changes** or press Ctrl+E or Command+E to toggle the sidebar. Use **More
+actions** to move the sidebar to either side. The icons at the top switch between **File explorer**
+and **Changed files**. Use the row below to search, collapse folders or refresh. When a tab has
+focus, use the left and right arrow keys to switch. Reopening the sidebar restores the last tab.
+Only the visible tab refreshes automatically.
 
 - **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
   to conversation** in the context menu to attach text. Switching tabs preserves the search and
@@ -167,7 +175,7 @@ tab refreshes automatically.
   affected paths before confirming. Switching tabs preserves the page. Sensitive files and renames
   outside the conversation directory are unavailable. You can still chat and browse files outside a
   Git repository.
-- Open **Terminal** at the top right for an interactive shell below the input in the conversation
+- Choose **Panels → Terminal** for an interactive shell below the input in the conversation
   directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
   **End terminal process** closes the selected shell. Commands you type in the shell run with your
   local permissions, independently of chat approval settings.
@@ -393,6 +401,11 @@ window, export the draft before reloading.
 
 ### Workbench validation
 
+- On an isolated Linux x64 desktop, a wide Chinese window and a narrow English window verified
+  **Panels** menu alignment, returning to files from previews and restoring the same terminal from a
+  diff. Closing **Settings** restored keyboard focus and preserved the draft. Automated tests used
+  simulated workspace scans and updates to check both confirmation dialogs and cancellation. Native
+  Windows and macOS checks for these controls are pending.
 - Automated checks cover split focus, delayed acknowledgements, cancelled menu requests and shared
   image previews. In a 145-turn conversation, finding an early follow-up loaded one additional page
   of 12 turns. Closing search restored the recent page. On Linux x64, workspace search and **Find in

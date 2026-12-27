@@ -18,6 +18,9 @@ test("highlight settings follow palettes, persist custom colors and retain them 
   dom.window.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
+  dom.window.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   const server = await createTestServer();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));

@@ -72,7 +72,8 @@
   flex-direction: column;
   gap: 14px;
 }
-.tw :where(aside, main, .tw-pop) :where(button:not(.wb-btn, .git-panel *, .git-diff *)) {
+.tw :where(aside, main, .tw-pop) :where(button:not(.wb-btn, .git-panel *, .git-diff *)),
+.tw.tw-empty > .tw-settings {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -88,7 +89,8 @@
   text-align: start;
 }
 .tw :where(aside, main, .tw-pop) button:where(:not(.git-panel *, .git-diff *)):not(:disabled):hover,
-.tw main > header button[aria-pressed="true"] {
+.tw.tw-empty > .tw-settings:hover,
+.tw-panels > button:is([data-active], [aria-expanded="true"]) {
   background: var(--tw-hover);
   color: var(--ui-text);
 }
@@ -329,6 +331,35 @@
 }
 [data-os="windows"] .tw main > header {
   padding-right: 150px;
+}
+.tw.tw-empty > .tw-settings {
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  color: var(--wb-muted);
+}
+[data-os="windows"] .tw.tw-empty > .tw-settings {
+  right: 150px;
+}
+.tw-panels {
+  position: relative;
+  display: flex;
+}
+.tw-panels .tw-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: max-content;
+  min-width: 204px;
+  color: var(--tw-sub);
+}
+.tw .tw-panels [role="menuitemcheckbox"] {
+  display: grid;
+  grid-template-columns: 16px 1fr auto 16px;
+}
+.tw-panels [role="menuitemcheckbox"] svg:not(:first-child) {
+  grid-column: 4;
+  color: var(--tw-accent);
 }
 .tw-activity,
 .tw-refs,

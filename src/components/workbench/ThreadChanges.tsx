@@ -1,12 +1,22 @@
-import { memo, useEffect, useState, type ReactNode, type Ref } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { tx } from "../../lib/i18n";
 import { GitPanel } from "../DeferredPanels";
 import type { GitPanelHandle } from "../GitPanel";
 import { ResourceContext, useOptionalDesk } from "./Bridge";
 
+export type PanelPreview = { covers: "files" | "terminal" | "both"; close: () => void };
 export type ThreadDiff = {
   diffTarget?: HTMLElement | null;
-  gitRef?: Ref<GitPanelHandle>;
+  gitRef?: RefObject<GitPanelHandle | null>;
+  onPreview?: (preview?: PanelPreview) => void;
 };
 
 export const ThreadChanges = memo(function ThreadChanges({
@@ -16,6 +26,7 @@ export const ThreadChanges = memo(function ThreadChanges({
   id,
   diffTarget,
   gitRef,
+  onPreview,
   empty,
   onCount,
 }: ThreadDiff & {
@@ -31,11 +42,33 @@ export const ThreadChanges = memo(function ThreadChanges({
   const git = host?.threadGit;
   const [visited, setVisited] = useState(visible);
   const [expanded, setExpanded] = useState(false);
+  const changes = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = changes.current;
+    if (!visible || !expanded || !diffTarget || !gitRef || !onPreview || !panel) return;
+    // In narrow panes a full diff also hides the sidebar. Follow the actual container layout.
+    // 窄窗格中的完整差异还会遮住侧栏，按容器的实际布局同步菜单。
+    let covered: boolean | undefined;
+    const sync = () => {
+      const hidden = !panel.getClientRects().length;
+      if (hidden === covered) return;
+      covered = hidden;
+      onPreview({ covers: hidden ? "both" : "terminal", close: () => gitRef.current?.closeDiff() });
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      onPreview();
+    };
+  }, [visible, expanded, diffTarget, gitRef, onPreview]);
   useEffect(() => {
     if (visible) setVisited(true);
   }, [visible]);
   return (
     <div
+      ref={changes}
       className={directory ? "tw-git" : "tw-history"}
       id={id}
       hidden={!visible}

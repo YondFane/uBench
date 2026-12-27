@@ -3297,7 +3297,7 @@ export function App() {
       setPaletteOpen(true);
     },
     open: (page) => {
-      setAiActive(false);
+      if (page !== "settings") setAiActive(false);
       void openDeveloper(page).catch((reason) => setError(localizeMessage(reason)));
     },
     openFile: (path, line, directory = benchDirectory) => {
@@ -4007,7 +4007,9 @@ export function App() {
             <button onClick={() => setSettingsOpen(true)}>{tx("前往设置更新")}</button>
           </div>
         )}
-        {workspaceError && <TransientError key={workspaceError} message={workspaceError} />}
+        {workspaceError && (
+          <TransientError key={workspaceError} message={workspaceError} overlay={aiActive} />
+        )}
         {!workspace && error && <button onClick={() => void load()}>{tx("重试读取")}</button>}
         {agentConfig.active && (
           <Suspense
@@ -4968,7 +4970,6 @@ export function App() {
           />
         </Suspense>
       )}
-      {updates.confirmation !== null && <UpdateInstallDialog updates={updates} />}
       {unlockRequest && (
         <WorktreeUnlockDialog
           project={unlockRequest.project.name}
@@ -4982,32 +4983,6 @@ export function App() {
               unlockRequest.prompt.token,
             )
           }
-        />
-      )}
-      {settingsOpen && runtime && (
-        <SettingsPanel
-          runtime={runtime}
-          updates={updates}
-          close={() => {
-            setSettingsOpen(false);
-            setSettingsFromWorkspace(false);
-          }}
-          initialTab={settingsFromWorkspace ? "workspace" : undefined}
-          allowDirectoryRemoval={(state, id) =>
-            runTasks.ready &&
-            !state.projects.some(
-              (project) =>
-                project.workspaceId === id && ownsProtectedPath(project, directoryProtectedPaths),
-            )
-          }
-          addDirectoryWorkspace={() => {
-            setSettingsOpen(false);
-            setSettingsFromWorkspace(false);
-            void chooseDirectoryWorkspace();
-          }}
-          reloadAgents={async () => setRuntime(await getRuntimeInfo())}
-          workspace={workspace}
-          updateWorkspace={update}
         />
       )}
       {inspectorVisible && gitOpen && workspace && !activeSsh && (
@@ -5374,13 +5349,6 @@ export function App() {
           </form>
         )}
       </dialog>
-      {directoryScan && (
-        <DirectoryWorkspaceDialog
-          scan={directoryScan}
-          confirm={addDirectoryWorkspace}
-          close={() => setDirectoryScan(undefined)}
-        />
-      )}
       {directoryCopy && (
         <DirectoryCopyDialog
           {...directoryCopy}
@@ -5437,6 +5405,44 @@ export function App() {
       </dialog>
     </div>
   );
-  return <DualWorkbench host={host}>{development}</DualWorkbench>;
+  return (
+    <>
+      <DualWorkbench host={host}>{development}</DualWorkbench>
+      {settingsOpen && runtime && (
+        <SettingsPanel
+          runtime={runtime}
+          updates={updates}
+          close={() => {
+            setSettingsOpen(false);
+            setSettingsFromWorkspace(false);
+          }}
+          initialTab={settingsFromWorkspace ? "workspace" : undefined}
+          allowDirectoryRemoval={(state, id) =>
+            runTasks.ready &&
+            !state.projects.some(
+              (project) =>
+                project.workspaceId === id && ownsProtectedPath(project, directoryProtectedPaths),
+            )
+          }
+          addDirectoryWorkspace={() => {
+            setSettingsOpen(false);
+            setSettingsFromWorkspace(false);
+            void chooseDirectoryWorkspace();
+          }}
+          reloadAgents={async () => setRuntime(await getRuntimeInfo())}
+          workspace={workspace}
+          updateWorkspace={update}
+        />
+      )}
+      {directoryScan && (
+        <DirectoryWorkspaceDialog
+          scan={directoryScan}
+          confirm={addDirectoryWorkspace}
+          close={() => setDirectoryScan(undefined)}
+        />
+      )}
+      {updates.confirmation !== null && <UpdateInstallDialog updates={updates} />}
+    </>
+  );
 }
 import { TransientError } from "./components/TransientError";

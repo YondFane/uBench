@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 
-export function TransientError({ message }: { message: string }) {
+export function TransientError({ message, overlay }: { message: string; overlay?: boolean }) {
   useUiLanguage();
   const [visible, setVisible] = useState(true);
   useEffect(() => {
@@ -11,9 +12,11 @@ export function TransientError({ message }: { message: string }) {
     const timer = setTimeout(() => setVisible(false), 1500);
     return () => clearTimeout(timer);
   }, []);
-  return visible ? (
+  if (!visible) return null;
+  const alert = (
     <div className="workspace-error" role="alert">
       {localizeMessage(message)}
     </div>
-  ) : null;
+  );
+  return overlay ? createPortal(alert, document.body) : alert;
 }

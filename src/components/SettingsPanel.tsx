@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import { localizeMessage } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { interfacePalette, interfaceThemes } from "../lib/interface-themes";
 import { invoke } from "@tauri-apps/api/core";
@@ -285,9 +285,13 @@ export function SettingsPanel({
       unlisten?.();
     };
   }, []);
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
     title.current?.focus();
+    return () => modal.close();
+  }, []);
+  useEffect(() => {
     void invoke<ControlStatus>("control_status")
       .then(setControl)
       .catch((reason) => setMessage(String(reason)));

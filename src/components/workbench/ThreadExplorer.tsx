@@ -176,6 +176,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   toggleShell,
   diffTarget,
   gitRef,
+  onPreview,
 }: ThreadDiff & {
   directory: string;
   revision?: string;
@@ -565,6 +566,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
         onCount={setCount}
         diffTarget={diffTarget}
         gitRef={gitRef}
+        onPreview={onPreview}
         directory={directory}
         revision={version}
         visible={!covered && changes}

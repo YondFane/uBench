@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { Updates } from "../lib/useUpdates";
@@ -7,10 +7,11 @@ export function UpdateInstallDialog({ updates }: { updates: Updates }) {
   useUiLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    modal.showModal();
     cancel.current?.focus();
-    return () => dialog.current?.close();
+    return () => modal.close();
   }, []);
   return (
     <dialog

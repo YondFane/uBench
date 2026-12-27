@@ -2351,7 +2351,7 @@ async function threads(options) {
   const side = async () => {
     if (small && !visible(".tw aside").length) await click(".tw-mini .tw-fold");
   };
-  const menu = ".tw main>header button[aria-pressed]+button:not([aria-pressed])";
+  const menu = ".tw main>header .tw-thread-actions";
   const message = async (text) => {
     await input(editor, text);
     const field = await wait(editor);
@@ -2675,7 +2675,15 @@ async function threadLayout(options) {
     additions: i === 1 ? ["补充项目分页示例"] : [],
   }));
   threads[3].turns = pages.map(({ id, prompt, status }) => ({
-    id, prompt, status, archived: true, answer: "", events: [], files: [], log: "", references: [],
+    id,
+    prompt,
+    status,
+    archived: true,
+    answer: "",
+    events: [],
+    files: [],
+    log: "",
+    references: [],
   }));
   await invoke("workbench_threads_save", {
     directory,
@@ -2927,7 +2935,7 @@ async function threadImages(options) {
   const expected = "10210110-1111-4921-b812-123456789012\n";
   await wait(async () => (await readFork()) === expected);
   await click(".tw-tabs>button:last-child");
-  await click(".tw main>header button[aria-pressed]");
+  await toggleThreadPanel("终端");
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
   await pause(600);
   check((await readFork()) === expected, "Replayed terminal command");
@@ -3073,14 +3081,18 @@ async function threadControls() {
   await shot("07-editor");
 }
 
+async function toggleThreadPanel(name) {
+  await click(".tw-panels > button");
+  await press(name, ".tw-panels [role=menu]");
+  await wait(() => !visible(".tw-panels [role=menu]").length);
+}
+
 async function threadSpaces(options) {
   await click(".wb-switch button:nth-child(2)");
   const editor = ".tw-box textarea";
   const side = async () => {
     if (!visible(".tw aside").length) await click(".tw-mini .tw-fold");
   };
-  const action = async (name) =>
-    click(await wait(".tw main>header button", (e) => e.title === tx(name)));
   const workspace = async (name) => {
     await side();
     await click(".tw aside .tw-project");
@@ -3093,6 +3105,16 @@ async function threadSpaces(options) {
   const initial = options.projects[0];
   await wait(".tw-where", (e) => e.textContent.includes("release"));
   await input(editor, "test draft 77");
+  const gear = await wait(".tw-settings");
+  gear.focus();
+  await click(gear);
+  const settings = await wait(".settings-dialog[open]");
+  check(settings.contains(document.activeElement), "Settings did not receive focus");
+  await shot("00-settings");
+  await click(".settings-close");
+  await wait(editor, (el) => el.value === "test draft 77");
+  check(!visible(".settings-dialog").length, "Settings did not close");
+  check(document.activeElement === gear, "Settings did not restore keyboard focus");
   await wait(".tw-access", (b) => b.textContent.includes(tx("请我批准")));
   await click(".tw-access");
   await shot("01-access");
@@ -3119,23 +3141,43 @@ async function threadSpaces(options) {
   await wait(".tw-where", (e) => e.title === options.projects[1]);
   check(!(await wait(editor)).value, "Draft crossed workspaces");
   if (visible(".tw-mask").length) await click(".tw-mask");
-  await action("文件和变更文件");
+  await toggleThreadPanel("文件和变更文件");
   await click(".tw-explorer [role=tab]:last-child");
   await wait(".tw-empty-changes[data-centered]");
+  await click(".tw-panels > button");
+  const files = await wait(".tw-panels [aria-checked=true]");
+  check(files.getAttribute("aria-label") === tx("文件和变更文件"), "Wrong panel marked open");
+  const terminal = await wait(".tw-panels [aria-checked=false]");
+  check(
+    files.clientHeight === terminal.clientHeight &&
+      files.querySelector("svg").getBoundingClientRect().left ===
+        terminal.querySelector("svg").getBoundingClientRect().left,
+    "Panel rows are misaligned",
+  );
+  await shot("02-panels");
+  check(key(files, "Escape"), "Panel menu did not close");
+  await wait(".tw-panels > button", (b) => b === document.activeElement);
   check(!visible(".tw-git .inspector-header,.tw-selection-bar").length, "Empty Git actions");
   await shot("02-empty");
   await click(".tw-empty-changes button");
   await click(await wait(".tw-node button", (el) => el.title === "src"));
   await click(await wait(".tw-node button", (el) => el.title === "src/order.ts"));
   await wait(".tw-doc-body", (el) => el.textContent.includes("calculate"));
-  await click(".tw-doc-title button:last-child");
+  await click(".tw-panels > button");
+  check(!visible(".tw-panels [aria-checked=true]").length, "Covered file tree marked open");
+  await press("文件和变更文件", ".tw-panels [role=menu]");
+  check(!visible(".tw-doc").length, "Files action left the document over the tree");
   await wait(".tw-file-panel .tw-recent");
   await click(".tw-explorer [role=tab]:last-child");
   await wait(".tw-empty-changes .tw-recent", (el) => el.title === "src/order.ts");
   await shot("02-recent");
   await click(".tw-explorer [role=tab]:first-child");
-  await action("文件和变更文件");
+  await toggleThreadPanel("文件和变更文件");
   await workspace("Empty");
+  await wait(".tw-empty .tw-project");
+  await click(".tw-empty .tw-settings");
+  await wait(".settings-dialog[open]");
+  await click(".settings-close");
   await wait(".tw-empty .tw-project");
   check(
     !visible(".tw-box,.tw-pty,.tw-git").length,
@@ -3160,7 +3202,7 @@ async function threadSpaces(options) {
   await click(".tw-hit");
   await wait(editor, (e) => e.value === "test draft 77");
   if (visible(".tw-mask").length) await click(".tw-mask");
-  await action("文件和变更文件");
+  await toggleThreadPanel("文件和变更文件");
   const tabs = visible(".tw-explorer [role=tab]");
   check(
     tabs.length === 2 &&
@@ -3262,6 +3304,30 @@ async function threadSpaces(options) {
   await press("切换统一 Diff", ".tw-git-preview .git-diff-actions");
   await press("关闭差异", ".tw-git-preview .git-diff-actions");
   await wait(".tw-conversation");
+  await click(row);
+  await wait(".tw-git-preview .git-diff");
+  if (!visible(".tw-explorer").length) {
+    await click(".tw-panels > button");
+    check(
+      !visible(".tw-panels [aria-checked=true]").length,
+      "Full diff marked a hidden panel open",
+    );
+    await shot("03-covered");
+    await press("文件和变更文件", ".tw-panels [role=menu]");
+    await click(row);
+    await wait(".tw-git-preview .git-diff");
+  }
+  await toggleThreadPanel("终端");
+  const shellId = (await wait(".tw-pty .session-panel")).dataset.sessionId;
+  await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  await click(row);
+  await wait(".tw-git-preview .git-diff");
+  await click(".tw-panels > button");
+  await wait(".tw-panels [aria-checked=false]", (b) => b.getAttribute("aria-label") === tx("终端"));
+  await press("终端", ".tw-panels [role=menu]");
+  await wait(".tw-pty .session-panel", (el) => el.dataset.sessionId === shellId);
+  await toggleThreadPanel("终端");
+  await wait(() => !visible(".tw-pty").length);
   key(tabs[1], "ArrowLeft");
   await wait(() => document.activeElement === tabs[0]);
   await click(".tw-explorer-tools > button");
@@ -3289,14 +3355,14 @@ async function threadSpaces(options) {
   await shot("04-files");
   await click(tabs[1]);
   await wait(".tw-git .git-file");
-  await action("文件和变更文件");
+  await toggleThreadPanel("文件和变更文件");
   await wait(() => !visible(".tw-explorer").length);
-  await action("文件和变更文件");
+  await toggleThreadPanel("文件和变更文件");
   await wait(".tw-git .git-file");
   await click(".tw-explorer [role=tab]:first-child");
   await wait(".tw-file-panel input", (e) => e.value === "server");
-  await action("文件和变更文件");
-  await action("终端");
+  await toggleThreadPanel("文件和变更文件");
+  await toggleThreadPanel("终端");
   const first = await wait(".tw-pty .session-panel");
   const id = first.dataset.sessionId;
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
@@ -3314,7 +3380,7 @@ async function threadSpaces(options) {
   await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
   await click(".tw-tabs>button:last-child");
   await wait(() => !visible(".tw-pty").length);
-  await action("终端");
+  await toggleThreadPanel("终端");
   await wait(".tw-pty .session-panel", (e) => e.dataset.sessionId === id);
   await wait(".tw-pty .terminal-status.running", () => true, 45000);
   await send('printf "%s" "$UBENCH_DOCK_TEST" > qa-shell.txt');

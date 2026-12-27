@@ -528,6 +528,7 @@ export const workbenchMessages = {
   验证: "Verify",
   连线: "Linked",
   "{n} 个文件": "{n} files",
+  面板: "Panels",
   文件和变更文件: "Files and changes",
   变更文件: "Changed files",
   最近打开: "Recently opened",

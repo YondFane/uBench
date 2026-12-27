@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { createTestServer } from "./vite-server.mjs";
+import { createTestServer, waitForPanel } from "./vite-server.mjs";
 import React, { act } from "react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
@@ -51,6 +51,7 @@ test("native App actions retain session identity, guard dialogs and synchronize 
             return "\0native-menu:" + id.split("/").at(-1);
         },
         load(id) {
+          if (id.endsWith("/TerminalView.tsx")) return "export const TerminalView = () => null;";
           if (id === "\0native-menu:TerminalWorkspace")
             return "export function TerminalWorkspace(props) { globalThis.nativeMenuTerminal = props; return null; }";
           if (id === "\0native-menu:DeferredFileEditor")
@@ -110,7 +111,9 @@ test("native App actions retain session identity, guard dialogs and synchronize 
       if (["local_session_list", "ssh_session_list"].includes(command))
         return { sessions: [], closed: [] };
       if (command === "control_wait") return new Promise(() => {});
-      if (command === "update_status") return { enabled: false, version: "", downloaded: false };
+      if (command === "update_status") return { enabled: true, version: "2.0.0", downloaded: true };
+      if (command === "select_project_directory") return ["/qa/projects"];
+      if (command === "directory_workspace_scan") return { root: args.root, projects: [] };
       if (command === "files_list") return { entries: [], partial: false, skipped: 0 };
       if (["project_worktrees", "ssh_tunnel_list"].includes(command)) return [];
       if (command === "ssh_info") return { available: true, aliases: [] };
@@ -278,6 +281,38 @@ test("native App actions retain session identity, guard dialogs and synchronize 
     assert.equal(item("app-menu:command:toggleSidebar").accelerator, undefined);
     await action("guide");
     assert.match(external.at(-1), /features\.zh-CN\.md$/);
+    await save({ language: "en" });
+    const click = (node) => act(async () => node.click());
+    const q = (selector) => document.querySelector(selector);
+    await click(q(".wb-switch button:nth-child(2)"));
+    await waitForPanel(act, () => q(".tw-settings"));
+    await click(q(".tw-settings"));
+    await waitForPanel(act, () => q(".settings-dialog[open]"));
+    assert.ok(q(".wb-develop[inert]"));
+    await click(q(".settings-layout nav button:last-child"));
+    await click(
+      [...document.querySelectorAll(".settings-content button")].find(
+        (b) => b.textContent === "Install and restart",
+      ),
+    );
+    const cancelInstall = q(".update-install-dialog[open] button");
+    assert.ok(cancelInstall && document.activeElement === cancelInstall);
+    assert.equal(!!cancelInstall.closest("[inert]"), false);
+    await click(cancelInstall);
+    assert.equal(q(".update-install-dialog"), null);
+    await click(q(".settings-layout nav button:nth-child(3)"));
+    await click(
+      [...document.querySelectorAll(".workspace-manager > button")].find(
+        (b) => b.textContent === "Add directory workspace…",
+      ),
+    );
+    const scan = q(".directory-workspace-dialog[open]");
+    assert.ok(scan);
+    assert.equal(!!scan.closest("[inert]"), false);
+    await click(scan.querySelector('button[type="button"]'));
+    assert.ok(q(".dual-workbench[data-threads]"));
+    await click(q(".tw-empty .wb-btn:last-child"));
+    await save({ language: "zh-Hans" });
     delayNext = true;
     await save({ language: "en" });
     const delayed = snapshots.at(-1).rid;

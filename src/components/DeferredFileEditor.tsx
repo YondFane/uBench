@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { localizeMessage, tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import type { CodeNavigation } from "../lib/code-navigation";
@@ -62,7 +63,7 @@ export function DeferredFileEditor({
         onCaretChange={onCaretChange}
         copied={copied}
       />
-      <module.UnsavedDialog editor={editor} />
+      {createPortal(<module.UnsavedDialog editor={editor} />, document.body)}
     </>
   );
 }

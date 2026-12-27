@@ -174,6 +174,7 @@ function fixture(t, total = 0) {
       )
       .map((turn) => turn.id);
   return {
+    host,
     mount,
     editor,
     key,
@@ -190,6 +191,84 @@ function fixture(t, total = 0) {
     unmount: () => act(async () => root.render(null)),
   };
 }
+test("the header menu switches the file sidebar and terminal independently and keeps the draft", async (t) => {
+  const { host, mount, q, all, click, key, input, editor } = fixture(t);
+  const opened = [];
+  host.open = (page) => opened.push(page);
+  await mount();
+  await input(q(editor), "unfinished");
+  const trigger = q(".tw-panels > button");
+  const choices = () => all(".tw-panels [role=menuitemcheckbox]");
+  const checkMenu = async (files, terminal) => {
+    await click(trigger);
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.deepEqual(
+      choices().map((el) => el.getAttribute("aria-checked")),
+      [String(files), String(terminal)],
+    );
+    assert.equal(document.activeElement, choices()[0]);
+  };
+  await checkMenu(false, false);
+  await key(document.activeElement, "ArrowDown");
+  assert.equal(document.activeElement, choices()[1]);
+  await key(document.activeElement, "Escape");
+  assert.equal(document.activeElement, trigger);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  await checkMenu(false, false);
+  await click(choices()[0]);
+  assert.ok(q(".tw-explorer"));
+  assert.equal(q(".tw-dock"), null);
+  await checkMenu(true, false);
+  await click(choices()[1]);
+  assert.ok(q(".tw-explorer"));
+  assert.ok(q(".tw-pty"));
+  await key(trigger, "KeyE", { ctrlKey: true });
+  assert.equal(q(".tw-explorer"), null);
+  await checkMenu(false, true);
+  await click(choices()[1]);
+  assert.equal(q(".tw-dock"), null);
+  await checkMenu(false, false);
+  await act(async () =>
+    q(".tw-settings").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+  );
+  assert.equal(choices().length, 0);
+  await click(".tw-settings");
+  assert.deepEqual(opened, ["settings"]);
+  assert.equal(q(editor).value, "unfinished");
+});
+
+test("the files shortcut restores the tree only in the focused preview pane", async (t) => {
+  const { host, mount, q, click, key, panes, focus } = fixture(t);
+  host.mac = true;
+  mockIPC(async (command) => {
+    if (command === "files_list")
+      return {
+        entries: [{ name: "demo.txt", path: "demo.txt", directory: false }],
+        partial: false,
+      };
+    if (command === "file_read") return { kind: "text", text: "preview" };
+    if (command === "git_file_status") return null;
+  });
+  await mount();
+  const toggle = () => key(document.activeElement, "KeyE", { metaKey: true });
+  await toggle();
+  const file = '[data-thread-path="demo.txt"]';
+  await waitForPanel(act, () => q(file));
+  await click(file);
+  assert.ok(q(".tw-doc"));
+  await key(document.activeElement, "KeyD", { metaKey: true });
+  assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
+  await toggle();
+  assert.ok(q(".tw-doc"), "toggling the other pane dismissed the first preview");
+  await focus(panes()[0]);
+  await click(".tw-panels > button");
+  assert.equal(q(".tw-panels [role=menuitemcheckbox]").getAttribute("aria-checked"), "false");
+  await toggle();
+  assert.equal(q(".tw-doc"), null);
+  assert.equal(q(".tw-panels [role=menu]"), null);
+  assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
+});
+
 for (const shiftKey of [false, true]) {
   test(`split focuses the new pane and Enter cannot submit the old draft (shift=${shiftKey})`, async (t) => {
     const { mount, key, panes, state, focus, input } = fixture(t);

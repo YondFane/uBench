@@ -26,6 +26,7 @@ import { Icon } from "./Icons";
 import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
 import { ThreadFiles } from "./ThreadFiles";
+import type { PanelPreview } from "./ThreadChanges";
 import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
 import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
 import { useShellDock } from "./ThreadDock";
@@ -72,6 +73,120 @@ function relative(at: number, now: number) {
             : { month: "short", day: "numeric" },
         );
 }
+function SettingsButton() {
+  const { host } = useDesk();
+  return (
+    <button
+      className="tw-settings"
+      title={tx("设置")}
+      aria-label={tx("设置")}
+      onClick={() => host.open("settings")}
+    >
+      <Icon name="settings" size={18} />
+    </button>
+  );
+}
+
+function PanelMenu({
+  available,
+  explorer,
+  toggleExplorer,
+  terminal,
+  toggleShell,
+}: {
+  available: boolean;
+  explorer: boolean;
+  toggleExplorer: () => void;
+  terminal: boolean;
+  toggleShell: () => void;
+}) {
+  const { host } = useDesk();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = [
+    { icon: "files", title: tx("文件和变更文件"), checked: explorer, toggle: toggleExplorer },
+    { icon: "terminal", title: tx("终端"), checked: terminal, toggle: toggleShell },
+  ] as const;
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (!available) {
+      setOpen(false);
+      return;
+    }
+    const outside = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [available, open]);
+  return (
+    <div className="tw-panels" ref={root}>
+      <button
+        ref={trigger}
+        title={tx("面板")}
+        aria-label={tx("面板")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-active={(available && (explorer || terminal)) || undefined}
+        disabled={!available}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="panels" size={18} />
+      </button>
+      {open && (
+        <div
+          className="tw-pop"
+          role="menu"
+          aria-label={tx("面板")}
+          onKeyDown={(e) => {
+            if (e.key === "Tab" || ((host.mac ? e.metaKey : e.ctrlKey) && e.code === "KeyE")) {
+              close();
+              return;
+            }
+            if (e.key === "Escape") close();
+            else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              const rows = Array.from(e.currentTarget.querySelectorAll("button"));
+              const index = rows.indexOf(e.target as HTMLButtonElement);
+              rows[(index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
+            } else return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          {items.map(({ icon, title, checked, toggle }, index) => (
+            <button
+              key={icon}
+              role="menuitemcheckbox"
+              aria-checked={checked}
+              aria-label={title}
+              tabIndex={-1}
+              autoFocus={index === 0}
+              onClick={() => {
+                close();
+                toggle();
+              }}
+            >
+              <Icon name={icon} />
+              {title}
+              {icon === "files" && <small>{host.mac ? "⌘E" : "Ctrl+E"}</small>}
+              {checked && <Icon name="check" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const selectedThreads = new Map<string, string>();
 export default function ThreadWorkbench() {
   const { host, edit, back } = useDesk();
@@ -84,6 +199,7 @@ export default function ThreadWorkbench() {
   if (!root || !host.directory)
     return (
       <div className="tw tw-empty wb-empty" data-tauri-drag-region>
+        <SettingsButton />
         <WorkspacePicker />
         {projects.map((p) => (
           <Btn
@@ -148,6 +264,20 @@ function ProjectThreads({
   const revision = active?.turns.at(busy(active) ? -2 : -1)?.id;
   const directory = available ? active.directory : "";
   const shell = useShellDock(host.workspaceId, directory, state.active, store.error);
+  const [preview, setPreview] = useState<PanelPreview>();
+  const filesVisible = explorer && (!preview || preview.covers === "terminal");
+  const shellVisible = shell.opened && (!preview || preview.covers === "files");
+  function toggleExplorer() {
+    if (!filesVisible) preview?.close();
+    showExplorer(!filesVisible);
+  }
+  function toggleShell() {
+    if (preview && preview.covers !== "files") {
+      preview.close();
+      if (shell.opened) return;
+    }
+    shell.toggle();
+  }
   const [head, setHead] = useState<Location>();
   const locations =
     head && head.directory === directory
@@ -363,7 +493,7 @@ function ProjectThreads({
       } else if ((host.mac ? e.metaKey : e.ctrlKey) && !e.altKey && active && !e.repeat) {
         if (e.code === "KeyD") split(e.shiftKey ? "down" : "right");
         else if (e.shiftKey) return;
-        else if (e.code === "KeyE" && available) showExplorer(!explorer);
+        else if (e.code === "KeyE" && available) toggleExplorer();
         else if (e.code === "KeyW") tabs.close(active.id);
         else if (e.code === "KeyF") find();
         else if (e.code === "KeyN" || e.code === "KeyT") create();
@@ -625,28 +755,20 @@ function ProjectThreads({
             />
           )}
           {active && (
-            <>
-              <button
-                title={tx("终端")}
-                disabled={!available}
-                aria-pressed={shell.opened}
-                onClick={shell.toggle}
-              >
-                <Icon name="terminal" size={18} />
-              </button>
-              <button
-                title={tx("文件和变更文件")}
-                disabled={!available}
-                aria-pressed={explorer && available}
-                onClick={() => showExplorer(!explorer)}
-              >
-                <Icon name="files" size={17} />
-              </button>
-            </>
+            <PanelMenu
+              key={active.id}
+              available={available}
+              explorer={filesVisible}
+              toggleExplorer={toggleExplorer}
+              terminal={shellVisible}
+              toggleShell={toggleShell}
+            />
           )}
+          <SettingsButton />
           {active && active.turns.length > 0 && (
             <>
               <button
+                className="tw-thread-actions"
                 title={tx("会话操作")}
                 onClick={(e) =>
                   setMenu({
@@ -702,6 +824,7 @@ function ProjectThreads({
                 split={!!tabs.axis}
                 select={select}
                 explorer={thread === active && explorer}
+                onPreview={thread === active ? setPreview : undefined}
                 closeExplorer={() => showExplorer(false)}
                 terminal={thread === active && terminal}
                 closeLog={() => showOutput(false)}
@@ -710,7 +833,7 @@ function ProjectThreads({
                 menu={chatMenu}
                 close={() => tabs.close(thread.id)}
                 showLog={thread.turns.length ? () => showOutput(true) : undefined}
-                toggleShell={shell.toggle}
+                toggleShell={toggleShell}
                 shell={thread === active ? shell.panel : null}
               />
             ))}
@@ -866,6 +989,7 @@ function ProjectThreads({
 }
 
 function ChatPane({
+  onPreview,
   store,
   thread,
   loc,
@@ -887,6 +1011,7 @@ function ChatPane({
 }: {
   store: ThreadStore;
   thread: Thread;
+  onPreview?: (preview?: PanelPreview) => void;
   loc: Location;
   locations: Location[];
   focused: boolean;
@@ -953,6 +1078,7 @@ function ChatPane({
         </div>
       )}
       <ThreadFiles
+        onPreview={onPreview}
         key={thread.directory}
         directory={thread.directory}
         available={available}
