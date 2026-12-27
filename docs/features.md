@@ -1102,6 +1102,26 @@ Right Arrow to expand it. Use Up or Down to select a destination and Left Arrow 
 - Create terminals through the toolbar, welcome page or shortcuts. Logical workspaces load Worktrees
   with their projects. Clipboard failures remain visible.
 
+### Delete a logical workspace
+
+In **Settings → Workspace**, click **Delete** next to a logical workspace. If it has linked
+projects, check the count and choose how to handle them before clicking **Delete workspace**.
+
+- **Move to another workspace** keeps project settings and Worktrees. Choose another logical
+  workspace. If you delete the current workspace, uBench switches to the destination.
+- **Remove project links only** removes the projects from the list. You can add them again from
+  their original folders. Both choices leave all files on disk.
+
+Keep at least one workspace. If deletion is disabled, the reason appears below the workspace name.
+Close its sessions and open files, stop running tasks and remove saved connections as indicated.
+
+#### Logical workspace deletion validation
+
+Automated tests cover invalid destinations, changes during confirmation, session and connection
+checks, and retrying a failed save. In Linux Chromium with simulated desktop services, the Chinese
+and English settings screens were checked for moving two projects, removing their links and
+cancelling with Escape. Native desktop acceptance is pending.
+
 ### Directory workspaces
 
 Use the workspace menu to create a **logical workspace** and add projects individually, or choose

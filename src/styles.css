@@ -3063,6 +3063,40 @@ select:focus-visible {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.workspace-manager-name > .workspace-block {
+  white-space: normal;
+}
+.workspace-removal {
+  width: min(420px, 90vw);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.workspace-removal fieldset {
+  min-width: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  padding: 6px 14px 14px;
+}
+.workspace-removal fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.workspace-removal fieldset input {
+  width: auto;
+  margin: 0;
+}
+.workspace-removal fieldset :is(select, small) {
+  display: block;
+  width: calc(100% - 22px);
+  margin-left: 22px;
+}
+.workspace-removal small {
+  color: var(--ui-muted);
+}
 .settings-content label {
   display: flex;
   gap: 12px;

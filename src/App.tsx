@@ -700,15 +700,16 @@ export function App() {
     }
   }
 
-  const directoryProtectedPaths = new Set([
-    ...editor.documents.map((file) => localPathKey(file.directory)),
-    ...runTasks.tasks
+  const openFilePaths = new Set(editor.documents.map((file) => localPathKey(file.directory)));
+  const runningTaskPaths = new Set(
+    runTasks.tasks
       .filter((task) => task.running)
       .flatMap((task) => [
         localPathKey(task.task.root),
         localPathKey(runTaskDirectory(workspace, task)),
       ]),
-  ]);
+  );
+  const directoryProtectedPaths = new Set([...openFilePaths, ...runningTaskPaths]);
   const directoryWorkspaces = useDirectoryWorkspaces(
     !!runtime,
     workspace?.selectedWorkspace,
@@ -5417,13 +5418,16 @@ export function App() {
             setSettingsFromWorkspace(false);
           }}
           initialTab={settingsFromWorkspace ? "workspace" : undefined}
-          allowDirectoryRemoval={(state, id) =>
-            runTasks.ready &&
-            !state.projects.some(
-              (project) =>
-                project.workspaceId === id && ownsProtectedPath(project, directoryProtectedPaths),
-            )
-          }
+          workspaceActivityBlock={(state, id) => {
+            const projects = state.projects.filter((project) => project.workspaceId === id);
+            if (!projects.length && !state.groups?.find((group) => group.id === id)?.directoryRoot)
+              return;
+            if (!runTasks.ready) return tx("尚未确认运行任务状态，请稍后重试。");
+            if (projects.some((project) => ownsProtectedPath(project, runningTaskPaths)))
+              return tx("请先停止工作区中运行的任务。");
+            if (projects.some((project) => ownsProtectedPath(project, openFilePaths)))
+              return tx("请先关闭工作区中打开的文件。");
+          }}
           addDirectoryWorkspace={() => {
             setSettingsOpen(false);
             setSettingsFromWorkspace(false);
