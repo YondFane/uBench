@@ -86,6 +86,14 @@ pub(super) fn prepare(
         .collect())
 }
 
+fn matches_turn(row: &Value, query: &str) -> bool {
+    [&row["prompt"], &row["answer"]]
+        .into_iter()
+        .chain(row["additions"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .any(|text| text.to_lowercase().contains(query))
+}
+
 #[tauri::command]
 pub(crate) async fn workbench_thread_page(
     app: tauri::AppHandle,
@@ -108,11 +116,7 @@ pub(crate) async fn workbench_thread_page(
             }
             let row = read(&dir, &key)?;
             if let Some(q) = &query {
-                if ["prompt", "answer"].iter().any(|k| {
-                    row[*k]
-                        .as_str()
-                        .is_some_and(|s| s.to_lowercase().contains(q))
-                }) {
+                if matches_turn(&row, q) {
                     rows.push(Value::String(key))
                 }
             } else {
@@ -128,6 +132,16 @@ pub(crate) async fn workbench_thread_page(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn search_includes_steering_but_excludes_private_logs() {
+        let row =
+            json!({"prompt":"Ask","answer":"Done","additions":["补充","Check-IT"],"log":"hidden"});
+        for text in ["ask", "done", "补充", "check-it"] {
+            assert!(matches_turn(&row, text));
+        }
+        assert!(!matches_turn(&row, "hidden"));
+        assert!(!matches_turn(&json!({"answer":"other"}), "check-it"));
+    }
     #[test]
     fn append_share_and_retire_only_unreferenced_turns() {
         let tmp = tempfile::tempdir().unwrap();

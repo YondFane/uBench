@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { busy, decodeThreads, encodeThreads, ThreadStore } from "../src/lib/workbench/threads.ts";
+import {
+  busy,
+  decodeThreads,
+  encodeThreads,
+  steerBlocked,
+  ThreadStore,
+} from "../src/lib/workbench/threads.ts";
 
 const loc = { directory: "/order service", branch: "release" };
 const tree = { directory: "/order service-fix", branch: "fix" };
@@ -1498,8 +1504,7 @@ test("an unacknowledged steer survives a restart as an unsent draft, never a que
   assert.equal(client.calls.length, 1);
 });
 
-test("only text can steer a connected turn, queued attachments and the ninth message stay recoverable", async () => {
-  const { steerBlocked } = await import("../src/lib/workbench/threads.ts");
+test("file context stays queued and the ninth message stays recoverable", async () => {
   const client = io(),
     store = await open(client);
   client.control = async () => assert.fail("Unexpected steering request");
@@ -1562,6 +1567,38 @@ const clipboardImage = (name = "capture.png", type = "image/png") =>
   new File(["pixel"], name, { type });
 const inlineImage =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+
+test("original and steered image previews survive until the last fork or handoff is removed", async () => {
+  for (const removeOriginal of [true, false]) {
+    const client = io();
+    client.control = async () => {};
+    const store = await open(client);
+    const paste = () => store.pasteImages([clipboardImage()], async () => inlineImage);
+    await paste();
+    const { run } = await ask(store, "image");
+    const call = client.calls[0];
+    call.report({ signal: { kind: "live", model: "test", reused: false } });
+    await paste();
+    await store.steer();
+    call.resolve(answer("ok"));
+    await run;
+    const original = store.active.id;
+    const turn = store.active.turns[0].id;
+    store.fork(0);
+    const fork = store.active.id;
+    store.handoff(original, "claude");
+    const copy = store.active.id;
+    for (const id of removeOriginal ? [original, fork] : [copy, fork]) {
+      store.remove(id, loc, "codex");
+      assert.equal(store.sentPictures(turn)[0].image, inlineImage);
+      assert.equal(store.sentPictures(turn, 0)[0].image, inlineImage);
+    }
+    store.remove(removeOriginal ? copy : original, loc, "codex");
+    assert.equal(store.sentPictures(turn), undefined);
+    assert.equal(store.sentPictures(turn, 0), undefined);
+    await store.flush();
+  }
+});
 
 function checkoutReply(title, exitCode = 0) {
   return {
@@ -1728,10 +1765,130 @@ test("restoring a failed image-only turn preserves the draft and does not duplic
   assert.equal(store.canRetry(store.active.turns[0]), false);
 });
 
-test("images and text queue together, cannot steer and survive withdrawal and explicit retry", async () => {
+test("image-only and queued mixed steers belong to the active turn and stay out of the next request", async () => {
+  const client = io(),
+    store = await open(client),
+    actions = [];
+  client.control = async (id, action) => actions.push({ id, action });
+  const { run } = await ask(store, "start");
+  const { job, report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "sample", reused: false } });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  assert.equal(steerBlocked(store.active), "");
+  await store.steer();
+  assert.deepEqual(store.active.attachments, []);
+  assert.equal(store.sentPictures(job.id), undefined);
+  assert.equal(store.sentPictures(job.id, 0)[0].image, inlineImage);
+  store.edit({ draft: "explain" });
+  await store.pasteImages([clipboardImage(), clipboardImage()], async () => inlineImage);
+  await store.send();
+  const [item] = store.active.queue;
+  await ask(store, "next");
+  store.edit({ draft: "keep" });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  const draft = store.active.attachments;
+  await store.steer(item);
+  await store.steer(item);
+  assert.deepEqual(actions, [
+    { id: job.id, action: { kind: "steer", text: "", images: [inlineImage] } },
+    { id: job.id, action: { kind: "steer", text: "explain", images: [inlineImage, inlineImage] } },
+  ]);
+  assert.equal(store.active.draft, "keep");
+  assert.equal(store.active.attachments, draft);
+  assert.deepEqual(
+    store.active.queue.map((q) => q.text),
+    ["next"],
+  );
+  resolve(answer("done"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.calls[1].job.images, undefined);
+  assert.doesNotMatch(client.calls[1].job.prompt, /base64/);
+  client.calls[1].resolve(answer("next done"));
+  await run;
+  assert.equal(store.sentPictures(job.id, 1).length, 2);
+  const saved = encodeThreads(store.get());
+  assert.doesNotMatch(saved, /base64/);
+  const { additions } = decodeThreads(saved).threads[0].turns[0];
+  assert.match(additions[0], /图片 1/);
+  assert.match(additions[1], /图片 2.*explain/);
+  store.remove(store.active.id, loc, "codex");
+  assert.equal(store.sentPictures(job.id, 1), undefined);
+});
+
+test("pending image-only steers block duplicates and restore the picture alongside newer edits", async () => {
   const client = io(),
     store = await open(client);
-  client.control = async () => assert.fail("Images cannot steer");
+  const { run } = await ask(store, "initial");
+  const { report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "demo", reused: false } });
+  let fail,
+    finishRead,
+    calls = 0;
+  client.control = () =>
+    new Promise((_, reject) => {
+      calls++;
+      fail = reject;
+    });
+  const paste = store.pasteImages(
+    [clipboardImage()],
+    () =>
+      new Promise((done) => {
+        finishRead = done;
+      }),
+  );
+  await store.steer();
+  assert.equal(calls, 0);
+  finishRead(inlineImage);
+  await paste;
+  const [first] = store.active.attachments;
+  const pending = store.steer();
+  store.edit({ draft: "more" });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  const [second] = store.active.attachments;
+  assert.match(steerBlocked(store.active), /回执/);
+  await store.steer();
+  store.setAccess("full");
+  assert.notEqual(store.active.access, "full");
+  const saved = encodeThreads(store.get());
+  assert.doesNotMatch(saved, /base64/);
+  assert.equal(decodeThreads(saved).threads[0].turns[0].steerUnconfirmed, true);
+  fail(Error("lost"));
+  await pending;
+  resolve(answer("done"));
+  await run;
+  assert.equal(calls, 1);
+  assert.equal(store.active.draft, "more");
+  assert.deepEqual(store.active.attachments, [first, second]);
+  assert.equal(store.active.turns[0].additions, undefined);
+});
+
+test("an unconfirmed queued image returns to the draft once without automatic replay", async () => {
+  const client = io(),
+    store = await open(client);
+  const { run } = await ask(store, "start");
+  const { report, resolve } = client.calls[0];
+  report({ signal: { kind: "live", model: "demo", reused: false } });
+  await store.pasteImages([clipboardImage()], async () => inlineImage);
+  await ask(store, "chart");
+  const [item] = store.active.queue;
+  store.edit({ draft: "new draft" });
+  client.control = async () => {
+    throw Error("no ack");
+  };
+  await store.steer(item);
+  await store.steer(item);
+  resolve(answer("done"));
+  await run;
+  assert.equal(store.active.draft, "chart\nnew draft");
+  assert.deepEqual(store.active.attachments, item.attachments);
+  assert.equal(store.active.queue.length, 0);
+  assert.equal(client.calls.length, 1);
+});
+
+test("images with file context stay queued and survive withdrawal and explicit retry", async () => {
+  const client = io(),
+    store = await open(client);
+  client.control = async () => assert.fail("File context cannot steer");
   const { run } = await ask(store, "start");
   client.calls[0].report({ signal: { kind: "live", model: "sample", reused: false } });
   store.edit({ draft: "Explain chart" });
@@ -1825,4 +1982,73 @@ test("paste reads image files once and leaves text or an HTML image URL to norma
     pastedPictures({ items: [{ kind: "string", type: "text/html" }], files: [] }),
     [],
   );
+});
+
+test("retaining split views keeps blank tabs and closing a tab never cancels background work", async () => {
+  const client = io(),
+    store = await open(client);
+  const first = store.active.id;
+  store.setPanels([first], [first]);
+  store.create(loc, "codex", true);
+  const second = store.active.id;
+  assert.notEqual(first, second);
+  store.setPanels([first, second], [first, second]);
+  const { run } = await ask(store, "inspect files");
+  store.select(first);
+  store.setPanels([first], [first]);
+  store.edit({ draft: "draft in first tab" });
+  client.calls[0].resolve(answer("ok"));
+  await run;
+  assert.equal(store.active.id, first);
+  assert.equal(store.active.draft, "draft in first tab");
+  const completed = store.get().threads.find((t) => t.id === second);
+  assert.equal(completed.turns[0].answer, "ok");
+  assert.ok(completed.unread);
+  store.select(second);
+  assert.equal(store.active.unread, false);
+  await store.flush();
+});
+
+test("agent handoff starts a separate read-only conversation, without sending a draft or resuming the provider", async () => {
+  const client = io(),
+    store = await open(client);
+  store.edit({ readOnly: true });
+  const { run } = await ask(store, "review");
+  client.calls[0].resolve(answer("finished review"));
+  await run;
+  const first = store.active.id;
+  store.edit({ draft: "not yet sent" });
+  store.handoff(first, "codex");
+  store.handoff(first, "unknown");
+  assert.equal(store.active.id, first);
+  store.handoff(first, "claude");
+  assert.equal(client.calls.length, 1);
+  assert.equal(store.active.agent, "claude");
+  assert.notEqual(store.active.id, first);
+  assert.equal(store.active.draft, "");
+  assert.equal(store.active.resume, undefined);
+  assert.equal(store.active.readOnly, true);
+  assert.equal(store.active.turns[0].answer, "finished review");
+  assert.equal(store.active.turns[0].author, "codex");
+  const book = encodeThreads(store.get(), {
+    known: new Set([store.active.turns[0].id]),
+    pending: new Map(),
+  });
+  const original = store.get().threads.find((t) => t.id === first).turns[0];
+  const restored = await open({
+    ...io(),
+    read: async () => ({ data: book, revision: "" }),
+    page: async () => [original],
+  });
+  assert.equal(restored.active.turns[0].author, "codex");
+  assert.equal(restored.active.turns[0].answer, "finished review");
+  const next = await ask(store, "explain");
+  assert.match(client.calls[1].job.prompt, /finished review/);
+  assert.doesNotMatch(client.calls[1].job.prompt, /not yet sent/);
+  client.calls[1].resolve(answer("ok"));
+  await next.run;
+  store.select(first);
+  assert.equal(store.active.draft, "not yet sent");
+  assert.equal(store.active.turns.length, 1);
+  await store.flush();
 });

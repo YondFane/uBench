@@ -462,6 +462,7 @@ fn main() {
             workbench::jobs::workbench_run,
             workbench::jobs::workbench_thread_run,
             workbench::jobs::workbench_thread_check,
+            workbench::jobs::workbench_thread_provider_id,
             workbench::jobs::interaction::workbench_thread_control,
             workbench::data::workbench_threads_read,
             workbench::data::pages::workbench_thread_page,

@@ -1,4 +1,30 @@
 export const workbenchMessages = {
+  "后台服务不支持会话副本，请在结束现有会话后重启应用。":
+    "The session host does not support conversation copies. Restart the app after closing existing sessions.",
+  "未找到当前目录下可用的 Codex 会话副本。":
+    "No verified Codex conversation is available in this directory.",
+  "此会话暂无可复制的上下文。": "There is no conversation context to copy yet.",
+  在聊天中查找: "Find in chat",
+  快捷命令: "Quick commands",
+  "总结当前进展和下一步。": "Summarize progress and next steps.",
+  "检查本次变更，列出潜在问题。": "Review these changes and list potential issues.",
+  "运行相关测试并报告结果。": "Run the relevant tests and report the results.",
+  交接给智能体: "Hand off to agent",
+  复制上下文: "Copy context",
+  在终端中打开副本: "Open a copy in terminal",
+  向右拆分: "Split right",
+  向下拆分: "Split down",
+  合并窗格: "Join panes",
+  "复制 ID": "Copy ID",
+  "会话 ID": "Conversation ID",
+  "轮次 ID": "Turn ID",
+  "Codex 会话 ID": "Codex thread ID",
+  关闭选项卡: "Close tab",
+  "终端数量已达上限，请先关闭一个终端。": "Terminal limit reached. Close a terminal first.",
+  资源管理器: "File explorer",
+  移到右侧: "Move to right",
+  移到左侧: "Move to left",
+  已打开的会话: "Open conversations",
   "图片 {n}": "Image {n}",
   "输入消息、粘贴图片或输入 @ 引用文件":
     "Write a message, paste an image or type @ to attach a file",
@@ -83,7 +109,8 @@ export const workbenchMessages = {
   以完全访问继续当前任务: "Continue this task with full access",
   拖动排序: "Drag to reorder",
   引导: "Steer",
-  "带附件的消息只能排队发送。": "Messages with attachments can only be queued.",
+  "含文件、选区或终端输出的消息只能排队发送。":
+    "Messages with files, selections or terminal output can only be queued.",
   调整终端高度: "Resize terminal",
   调整侧栏宽度: "Resize sidebar",
   结束终端进程: "End terminal process",
@@ -137,7 +164,7 @@ export const workbenchMessages = {
   "会话详情不完整，未覆盖原记录。":
     "Conversation details are incomplete. The original records were kept.",
   "模型列表暂不可用，请输入完整模型名称。": "Model list unavailable. Enter the exact model ID.",
-  "附有文件的消息请按 Enter 排队。": "Press Enter to queue messages with attachments.",
+  "正在读取图片，请稍候。": "Reading images. Please wait.",
   "本轮引用了本地近期对话，较长内容可能已截断。":
     "Using recent local conversation history. Long messages may be shortened.",
   本轮追加: "Added to this turn",

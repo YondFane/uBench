@@ -102,20 +102,21 @@ fn open(job: &ThreadRequest, cwd: &Path, resume: Option<&str>) -> Value {
 }
 
 pub(super) fn validate_images(job: &ThreadRequest) -> Result<()> {
+    if !job.images.is_empty() && job.agent != "codex" {
+        return Err("此 Agent 暂不支持图片，请切换到 Codex。".into());
+    }
+    validate_inline_images(&job.images)
+}
+
+pub(super) fn validate_inline_images(images: &[String]) -> Result<()> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     const INVALID: &str = "图片无效，请粘贴 PNG、JPEG、WebP 或 GIF 图片。";
     const LIMIT_ERROR: &str = "每条消息的图片合计不能超过 8 MiB。";
-    if job.images.is_empty() {
-        return Ok(());
-    }
-    if job.agent != "codex" {
-        return Err("此 Agent 暂不支持图片，请切换到 Codex。".into());
-    }
-    if job.images.len() > 8 {
+    if images.len() > 8 {
         return Err("每条消息最多附加 8 项。".into());
     }
     let mut remaining = MAX_IMAGE_BYTES;
-    for image in &job.images {
+    for image in images {
         let (prefix, data) = image.split_once(',').ok_or(INVALID)?;
         if data.len() > remaining.div_ceil(3) * 4 {
             return Err(LIMIT_ERROR.into());
@@ -140,15 +141,18 @@ pub(super) fn validate_images(job: &ThreadRequest) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn user_input(text: &str, images: &[String]) -> Value {
+    let mut input = Vec::with_capacity(1 + images.len());
+    if !text.trim().is_empty() {
+        input.push(json!({"type":"text","text":text,"text_elements":[]}));
+    }
+    input.extend(images.iter().map(|url| json!({"type":"image","url":url})));
+    Value::Array(input)
+}
+
 fn start(job: &ThreadRequest, thread: &str) -> Value {
-    let mut input = vec![json!({"type":"text","text":job.prompt,"text_elements":[]})];
-    input.extend(
-        job.images
-            .iter()
-            .map(|url| json!({"type":"image","url":url})),
-    );
     let mut params = json!({"threadId":thread});
-    params["input"] = Value::Array(input);
+    params["input"] = user_input(&job.prompt, &job.images);
     if let Some(settings) = &job.codex {
         if !settings.effort.is_empty() {
             params["effort"] = json!(settings.effort);
@@ -1306,6 +1310,68 @@ mod tests {
         }
         assert!(early.events.is_empty());
         assert_eq!(early.bytes, 0);
+    }
+
+    #[test]
+    fn steer_accepts_inline_images_and_waits_for_the_current_turn() {
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+        let turn = Turn {
+            thread: "chat".into(),
+            id: "active".into(),
+            ..Default::default()
+        };
+        let mut ctrl = interaction::Controls::default();
+        let command = |action| {
+            let (ack, rx) = std::sync::mpsc::channel();
+            (
+                interaction::Command {
+                    action: serde_json::from_value(action).unwrap(),
+                    ack,
+                },
+                rx,
+            )
+        };
+        for action in [
+            json!({"kind":"steer","text":" "}),
+            json!({"kind":"steer","text":"see","images":["file:///tmp/private.png"]}),
+            json!({"kind":"steer","text":"","images":[png,"data:image/png;base64,AA=="]}),
+            json!({"kind":"steer","text":"see","images":vec![png; 9]}),
+        ] {
+            let (cmd, rx) = command(action);
+            ctrl.handle(cmd, &turn, |_| panic!("invalid input sent"));
+            assert!(rx.try_recv().unwrap().is_err());
+            assert!(ctrl.clear());
+        }
+        let image = json!({"type":"image","url":png});
+        let text = json!({"type":"text","text":"see","text_elements":[]});
+        for (action, expected) in [
+            (
+                json!({"kind":"steer","text":"" ,"images":[png]}),
+                json!([image]),
+            ),
+            (
+                json!({"kind":"steer","text":"see","images":[png,png]}),
+                json!([text, image, image]),
+            ),
+            (json!({"kind":"steer","text":"see"}), json!([text])),
+        ] {
+            let (cmd, rx) = command(action);
+            let (sent, wire) = std::sync::mpsc::channel();
+            ctrl.handle(cmd, &turn, |v| {
+                sent.send(v).unwrap();
+                Ok(())
+            });
+            let row = wire.try_recv().unwrap();
+            assert_eq!(row["method"], "turn/steer");
+            assert_eq!(row["params"]["threadId"], "chat");
+            assert_eq!(row["params"]["expectedTurnId"], "active");
+            assert_eq!(row["params"]["input"], expected);
+            assert!(!ctrl.clear());
+            assert!(rx.try_recv().is_err());
+            ctrl.ack(&json!({"id":row["id"],"result":{"turnId":"active"}}), &turn);
+            rx.try_recv().unwrap().unwrap();
+            assert!(ctrl.clear());
+        }
     }
 
     #[test]

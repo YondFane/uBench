@@ -88,7 +88,8 @@ development shortcuts take precedence.
 3. Choose a trusted CLI, model and access level. Type `@` or click **+** to attach a text file,
    selection or terminal output. For a Codex model that accepts images, copy a screenshot or image
    and paste it into the message with Ctrl+V or Command+V. Click a thumbnail to preview it or **×**
-   to remove it. Send images alone or with text. During a reply, images queue for the next turn.
+   to remove it. Send images alone or with text. During a reply, click **Add to this turn** to send
+   them now or press Enter to queue them.
 4. Press Enter to send or Shift+Enter for a line break. During a reply, Enter queues up to eight
    more messages. Edit or remove them before they run. Stop ends the current turn and returns
    pending text to the draft. Writes in one directory run in order in this window. When a turn ends,
@@ -112,11 +113,42 @@ check both branch names above the input and select **Continue on current branch*
 draft and pasted images stay in place. Send the message when ready. If the branch changes while a
 message waits for the directory, the message and attachments return to the draft.
 
+#### Manage conversation tabs
+
+Expand or collapse the conversation and project lists separately on the left. Select a conversation
+to open its tab, or use **+** on the tab bar to start another. Drag tabs to reorder them. Tabs and
+split positions are saved for each workspace and project. Closing a tab with **×** or Ctrl+W keeps
+the conversation, its draft and any running turn. Select it in the sidebar to reopen it.
+
+Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
+
+- **Find in chat** (Ctrl+F) and workspace search include follow-up instructions added to a turn. An
+  older match opens a temporary page of up to 12 turns. Close search to return to the previous page,
+  or choose **Jump to bottom** to follow new replies.
+- **Quick commands** inserts a prompt for you to review and send.
+- **Split right** (Ctrl+D) or **Split down** (Ctrl+Shift+D) puts the cursor in the new conversation.
+  Each pane keeps its draft. An acknowledgement for **Add to this turn** leaves the cursor where you
+  are typing. Click a pane and select a tab to change its conversation. Narrow views stack the
+  panes. **Join panes** keeps both tabs.
+- **Copy context** copies redacted messages from up to 12 recent turns, limited to 24,000
+  characters. Check the text before sharing it. **Copy ID** offers conversation and turn
+  identifiers.
+- **Hand off to agent** opens a new conversation and keeps the author of each completed reply. Check
+  the agent and permissions before sending. Deleting one conversation keeps recent image previews
+  for turns still shared with another conversation.
+- **Open a copy in terminal** and **Codex thread ID** appear when the conversation is idle and
+  uBench verifies the latest turn and working directory. The terminal uses the configured Codex
+  program and arguments. It requires a CLI with `fork` support. Reopening the terminal reconnects to
+  that process. If the process has ended, open a new copy from the conversation. If an older session
+  host lacks fork support, finish your running sessions and restart the app.
+
 #### Inspect changes, files and terminals
 
-Click the folder icon at the top right to open the sidebar. Select **Files** or **Changed files**.
-When a tab has focus, use the left and right arrow keys to switch. Reopening the sidebar restores
-the last tab. Only the visible tab refreshes automatically.
+Click the folder icon at the top right or press Ctrl+E or Command+E. Use **More actions** to move
+the sidebar to either side. The icons at the top switch between **File explorer** and **Changed
+files**. Use the row below to search, collapse folders or refresh. When a tab has focus, use the
+left and right arrow keys to switch. Reopening the sidebar restores the last tab. Only the visible
+tab refreshes automatically.
 
 - **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
   to conversation** in the context menu to attach text. Switching tabs preserves the search and
@@ -198,11 +230,12 @@ use their own supported controls.
   messages run in order after each preceding turn succeeds. Drag the handle on the left or use the
   up and down arrows to reorder messages with their attachments. You can also edit or remove a
   queued message. Stopping or a branch change returns unsent messages to the draft.
-- Click **Steer** on a queued text message to send it directly to the current Codex turn. This
-  removes only that message from the queue and leaves your draft alone. **Add to this turn** sends
-  the draft instead. Both actions require a connected turn with no pending requests. Messages with
-  attachments stay in the queue. If delivery is unconfirmed, the text returns to the draft. Check
-  the execution log before sending it again.
+- Click **Add to this turn** to send the draft to the active Codex turn. Click **Steer** on a queued
+  message to send just that message and keep your draft. Both actions accept text, pasted images or
+  both. Click a thumbnail in the conversation to preview the image.
+- Wait for the turn to connect and resolve any pending requests first. Messages with attached files,
+  selections or terminal output still need to queue. If delivery is unconfirmed, the text and images
+  return to the draft alongside any newer edits. Check the execution log before resending.
 - Permission requests appear above the input. Check the command, target or permissions before
   allowing it once or for this turn. Decline to keep the current scope. Read-only sessions decline
   permission increases. Requests without a clear command or file target and requests to allow writes
@@ -360,6 +393,17 @@ window, export the draft before reloading.
 
 ### Workbench validation
 
+- Automated checks cover split focus, delayed acknowledgements, cancelled menu requests and shared
+  image previews. In a 145-turn conversation, finding an early follow-up loaded one additional page
+  of 12 turns. Closing search restored the recent page. On Linux x64, workspace search and **Find in
+  chat** both found the same instruction in the second turn in Chinese and English windows.
+- Isolated Linux x64 desktop checks covered right-click menus, chat search, two independent drafts,
+  split directions, quick commands, closing and reopening tabs, and switching the file sidebar
+  between sides. Chinese dark and English light windows covered wide and narrow layouts. A pointer
+  drag reordered tabs and the order survived switching workbenches. An agent handoff kept the
+  completed replies without sending another message. A simulated Codex CLI received the configured
+  profile and one fork command even after the terminal was reopened. Live provider sessions and
+  native Windows and macOS behavior for these actions remain unverified.
 - In Chromium on Linux, a sample project verified the return button, search and keyboard switching
   in Chinese and English. Checks covered an open sidebar, a collapsed sidebar and a narrow window.
   Returning to Development preserved the input value and focus.
@@ -371,17 +415,20 @@ window, export the draft before reloading.
   saves and cancellation. These UI paths still need native Windows and macOS verification.
 - On an isolated Linux x64 desktop, Ctrl+V pasted a PNG from the system clipboard. Chinese and
   English windows verified image preview and removal. A simulated Codex App Server received
-  image-only and mixed messages, then a text message with no image attached. The saved index and
-  turn files contained no image data.
+  image-only and mixed messages, then a text message with no image attached. Both windows also
+  verified adding an image to the active turn and steering a queued image with text while keeping a
+  separate draft. The saved index and turn files contained no image data.
 - An isolated Linux x64 desktop used a temporary Git repository and a simulated Codex App Server to
   verify automatic branch updates, confirmation of external switches and sending text with an image
   in the same conversation in Chinese and English. Automated tests check that queued messages return
   to the draft on a branch change. Native macOS and Windows checks are pending.
 - The desktop app used Codex CLI 0.172.0-alpha.2 to send a pasted PNG with Enter. A local test
   endpoint confirmed the image dimensions and verified that a later text-only message had no new
-  image. A separate CLI request delivered eight PNG images totaling 8,361,680 bytes. Automated tests
-  cover the echoed message size, queued images, retries and restoring failed messages. Native
-  Windows and macOS clipboard behavior and live model recognition remain unverified.
+  image. The CLI also acknowledged two additions to the same active turn. The local endpoint
+  received both images and the accompanying text. A separate CLI request delivered eight PNG images
+  totaling 8,361,680 bytes. Automated tests cover the echoed message size, queued images, retries
+  and restoring failed messages. Native Windows and macOS clipboard behavior and live model
+  recognition remain unverified.
 
 - An isolated Linux x64 desktop replayed 13 commands and four retry notices from a simulated Codex
   App Server in Chinese at 1280 × 1050 and English at 840 × 740. Both windows showed one running

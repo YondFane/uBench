@@ -510,6 +510,15 @@ def run(args):
         source = "hosting.py" if name in ("gh", "glab") else "agent.py"
         shutil.copyfile(ROOT / "qa/workbench" / source, target)
         target.chmod(0o700)
+    if args.suite == "threads_images":
+        program = folder / "bin" / "QA Codex"
+        shutil.copy2(folder / "bin/codex", program)
+        config = folder / "data" / IDENTIFIER
+        config.mkdir(exist_ok=True)
+        (config / "agents.json").write_text(json.dumps([{
+            "id": "codex", "name": "Codex", "program": str(program),
+            "arguments": ["--profile", "QA local"],
+        }]))
     if args.suite == "editor":
         code = folder / "bin" / "code"
         code.write_text(

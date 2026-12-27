@@ -320,6 +320,7 @@ function FollowupQueue({
 export function ThreadComposer({
   store,
   thread: t,
+  focused = true,
   input,
   locations,
   loc,
@@ -327,6 +328,7 @@ export function ThreadComposer({
 }: {
   store: ThreadStore;
   thread: Thread;
+  focused?: boolean;
   input: RefObject<HTMLTextAreaElement | null>;
   locations: Location[];
   loc: Location;
@@ -354,10 +356,14 @@ export function ThreadComposer({
   const toggle = (name: Popup) => set(open === name ? undefined : name);
   const close = () => {
     set(undefined);
-    requestAnimationFrame(() => input.current?.focus());
+    if (store.active?.id === t.id) input.current?.focus();
   };
   useEffect(() => {
     if (!open) return;
+    if (!focused) {
+      set(undefined);
+      return;
+    }
     function click(e: PointerEvent) {
       if (
         !popup.current?.contains(e.target as Node) &&
@@ -378,7 +384,7 @@ export function ThreadComposer({
       document.removeEventListener("pointerdown", click, true);
       document.removeEventListener("keydown", key, true);
     };
-  }, [open]);
+  }, [open, focused]);
   useLayoutEffect(() => {
     if (input.current) fitDraft(input.current);
   }, [t.draft, input]);
@@ -395,10 +401,11 @@ export function ThreadComposer({
       const menu = popup.current;
       if (!menu) return;
       const bottom = box.getBoundingClientRect().bottom;
-      const space = Math.floor(window.innerHeight - bottom - 20);
+      const pane = box.closest(".tw-pane")?.getBoundingClientRect();
+      const space = Math.floor((pane?.bottom ?? window.innerHeight) - bottom - 20);
       const below = fresh && space >= 186;
       menu.toggleAttribute("data-below", below);
-      menu.style.maxHeight = Math.min(372, below ? space : bottom - 60) + "px";
+      menu.style.maxHeight = Math.min(372, below ? space : bottom - (pane?.top ?? 0) - 40) + "px";
     };
     layout();
     const observer = new ResizeObserver(layout);
@@ -410,8 +417,9 @@ export function ThreadComposer({
     };
   }, [input, fresh, open]);
   useEffect(() => {
-    if (fresh) input.current?.focus({ preventScroll: true });
-  }, [fresh, input]);
+    if (fresh && focused && document.activeElement === document.body)
+      input.current?.focus({ preventScroll: true });
+  }, [fresh, input, focused]);
   const path = t.directory;
   const location = locations.find((l) => l.directory === path);
   const branch = location?.branch || t.branch;
@@ -564,14 +572,12 @@ export function ThreadComposer({
             {t.agent === "codex" && (
               <button
                 className="tw-steer"
-                title={tx("追加到本轮")}
+                title={reason || tx("追加到本轮")}
                 disabled={blocked || !enabled || steering || !!reason}
                 onClick={() => {
                   setSteering(true);
-                  void store.steer().finally(() => {
-                    setSteering(false);
-                    input.current?.focus();
-                  });
+                  input.current?.focus();
+                  void store.steer().finally(() => setSteering(false));
                 }}
               >
                 <Icon name="up" size={15} />

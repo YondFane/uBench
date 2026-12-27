@@ -751,6 +751,35 @@ impl Drop for RunningHost {
 }
 
 #[test]
+fn codex_fork_rejects_invalid_sources_and_never_creates_on_reattach() {
+    let host = RunningHost::new();
+    host.client.require_codex_fork_support().unwrap();
+    let request = |agent: &str, source| Operation::OpenCodexFork {
+        spec: SessionSpec {
+            id: "fork-test".into(),
+            directory: host.directory.clone(),
+            shell: "default".into(),
+            agent: Some(agent.into()),
+            ssh: None,
+        },
+        rows: 24,
+        cols: 80,
+        source,
+    };
+    for operation in [
+        request("codex", None),
+        request("codex", Some("--invalid".into())),
+        request("claude", Some(uuid::Uuid::new_v4().to_string())),
+    ] {
+        assert!(host.client.request(operation).is_err());
+    }
+    let Reply::Sessions(sessions) = host.client.request(Operation::ListSessions).unwrap() else {
+        panic!("session list reply");
+    };
+    assert!(sessions.is_empty());
+}
+
+#[test]
 fn local_discovery_does_not_keep_closed_sessions() {
     let mut host = RunningHost::new();
     let generation = host.open("discovered");

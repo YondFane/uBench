@@ -879,6 +879,29 @@ fn thread_run(
     })
 }
 
+pub(crate) fn provider_id(
+    app: &tauri::AppHandle,
+    thread: &str,
+    run: &str,
+    directory: &str,
+) -> Result<Option<String>> {
+    let cwd = project(directory)?;
+    let record = Run::acquire(&storage(app)?.join("threads"), id(thread)?)?;
+    Ok(record
+        .original(id(run)?, &cwd)
+        .map(|(native, _)| native.to_owned()))
+}
+
+#[tauri::command]
+pub(crate) async fn workbench_thread_provider_id(
+    app: tauri::AppHandle,
+    thread: String,
+    run: String,
+    directory: String,
+) -> Result<Option<String>> {
+    background(move || provider_id(&app, &thread, &run, &directory)).await
+}
+
 #[tauri::command]
 pub(crate) async fn workbench_thread_check(
     app: tauri::AppHandle,

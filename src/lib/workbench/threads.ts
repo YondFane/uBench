@@ -79,11 +79,12 @@ export type Signal =
   | { kind: "unconfirmed" }
   | { kind: "recovering" };
 type Control =
-  | { kind: "steer"; text: string }
+  | { kind: "steer"; text: string; images?: string[] }
   | { kind: "reply"; token: number; answers: string[]; allow: boolean };
 export const pageSize = 12;
 export type Turn = {
   archived?: boolean;
+  author?: string;
   requestedModel?: string;
   runningAccess?: Access;
   switchingAccess?: boolean;
@@ -188,10 +189,14 @@ export function steerBlocked(t: Thread, item?: Input) {
   const turn = t.turns.at(-1);
   if (t.agent !== "codex") return tx("此 Agent 仅支持排队。");
   if (turn?.switchingAccess) return tx("正在切换为完全访问…");
-  if (item?.attachments.length) return tx("带附件的消息只能排队发送。");
-  if (!item && t.attachments.length) return tx("附有文件的消息请按 Enter 排队。");
+  const attachments = item?.attachments ?? t.attachments;
+  if (attachments.some((a) => !isPicture(a)))
+    return tx("含文件、选区或终端输出的消息只能排队发送。");
+  if (attachments.some((a) => isPicture(a) && !a.image)) return tx("正在读取图片，请稍候。");
+  if (attachments.length > 8) return tx("每条消息最多附加 8 项。");
+  if (imageBytes(attachments) > maxImageBytes) return tx("每条消息的图片合计不能超过 8 MiB。");
   if (turn?.prompts?.length) return tx("请先处理本轮请求，再追加消息。");
-  if (turn?.pendingSteer) return tx("正在等待追加回执。");
+  if (turn?.pendingSteer !== undefined) return tx("正在等待追加回执。");
   if (turn?.reconnecting !== undefined) return tx("重连期间无法追加。");
   if (turn?.status !== "running" || !turn.live || turn.recovering)
     return tx("本轮尚未连接，暂时无法追加。");
@@ -239,6 +244,7 @@ function validate(t: Thread) {
         (m.denials === undefined ||
           (Array.isArray(m.denials) && m.denials.every((d) => typeof d === "string"))) &&
         (m.model === undefined || typeof m.model === "string") &&
+        (m.author === undefined || typeof m.author === "string") &&
         (m.additions === undefined || (Array.isArray(m.additions) && strings(...m.additions))) &&
         strings(m.prompt, m.answer, m.log, m.error ?? "") &&
         Array.isArray(m.references) &&
@@ -267,6 +273,7 @@ function validate(t: Thread) {
 function header(turn: Turn): Turn {
   return {
     id: turn.id,
+    author: turn.author,
     status: turn.status,
     continuation: turn.continuation,
     prompt: turn.prompt.slice(0, 70),
@@ -386,7 +393,7 @@ export function decodeThreads(raw: string): Book {
       delete turn.runningAccess;
       delete turn.switchingAccess;
       delete turn.writerWait;
-      if (turn.pendingSteer) {
+      if (turn.pendingSteer !== undefined) {
         t.draft = [turn.pendingSteer, t.draft].filter(Boolean).join("\n");
         turn.steerUnconfirmed = true;
         delete turn.pendingSteer;
@@ -527,8 +534,21 @@ export class ThreadStore {
   // Keep recent previews outside the serialized book and its archived pages.
   // 最近的图片预览只在内存中保留，不进入会话索引或历史分页。
   private pictures = new Map<string, Picture[]>();
-  sentPictures(run: string) {
-    return this.pictures.get(run);
+  private openTabs = new Set<string>();
+  private panels = new Set<string>();
+  setPanels(tabs: string[], visible: string[]) {
+    this.openTabs = new Set(tabs);
+    const previous = this.panels;
+    this.panels = new Set(visible);
+    for (const id of previous) {
+      if (!this.panels.has(id)) this.expanded.delete(id);
+    }
+    for (const id of visible) {
+      if (!previous.has(id) && id !== this.state.active) void this.hydrate(id);
+    }
+  }
+  sentPictures(run: string, addition?: number) {
+    return this.pictures.get(addition === undefined ? run : `${run}:${addition}`);
   }
   private rememberPictures(run: string, pictures: Picture[]) {
     if (!pictures.length) return;
@@ -659,33 +679,58 @@ export class ThreadStore {
     this.replace(id, { resume: turn.id, turns: [...current.turns.slice(0, -1), restored] });
     await this.flush();
   }
+  private async pageBodies(t: Thread, headers: Turn[]) {
+    const bodies = new Map<string, Turn>();
+    if (!headers.length || !this.io.page) return bodies;
+    const rows = await this.io.page(
+      this.root,
+      headers.map((m) => m.id),
+    );
+    if (
+      rows.length !== headers.length ||
+      !validate({ ...t, turns: rows }) ||
+      rows.some(
+        (m, i) =>
+          m.id !== headers[i].id ||
+          m.archived ||
+          !["complete", "failed", "stopped"].includes(m.status),
+      )
+    )
+      throw Error(tx("会话详情不完整，未覆盖原记录。"));
+    rows.forEach((body, i) => {
+      // A shared page may predate a handoff. Retain the author from this conversation's index.
+      // 共享分页可能早于交接，保留本会话索引中记录的原回复者。
+      const author = headers[i].author;
+      bodies.set(body.id, author ? { ...body, author } : body);
+    });
+    return bodies;
+  }
+  async searchPage(id: string, start: number) {
+    const t = this.thread(id);
+    if (!t || start < 0 || start >= t.turns.length) return;
+    const generation = this.generation;
+    const headers = t.turns.slice(start, start + pageSize).filter((turn) => turn.archived);
+    const bodies = await this.pageBodies(t, headers);
+    if (generation === this.generation && this.thread(id)) return bodies;
+  }
   async hydrate(id: string, older = false): Promise<boolean> {
     const t = this.thread(id);
     const generation = this.generation;
     if (!t || !this.io.page) return true;
-    const keys = (older ? t.turns : t.turns.slice(-pageSize))
+    const headers = (older ? t.turns : t.turns.slice(-pageSize))
       .filter((m) => m.archived)
-      .slice(-pageSize)
-      .map((m) => m.id);
-    if (!keys.length) return true;
+      .slice(-pageSize);
+    if (!headers.length) return true;
     try {
-      const rows = await this.io.page(this.root, keys);
-      if (
-        rows.length !== keys.length ||
-        !validate({ ...t, turns: rows }) ||
-        rows.some(
-          (m, i) =>
-            m.id !== keys[i] || m.archived || !["complete", "failed", "stopped"].includes(m.status),
-        )
-      )
-        throw Error(tx("会话详情不完整，未覆盖原记录。"));
+      const loaded = await this.pageBodies(t, headers);
       const now = this.thread(id);
       if (!now || generation !== this.generation) return false;
       if (older) this.expanded.add(id);
-      const loaded = new Map(rows.map((m) => [m.id, m]));
       this.replace(
         id,
-        { turns: now.turns.map((m) => (m.archived ? (loaded.get(m.id) ?? m) : m)) },
+        {
+          turns: now.turns.map((m) => (m.archived ? (loaded.get(m.id) ?? m) : m)),
+        },
         true,
       );
       return true;
@@ -694,11 +739,13 @@ export class ThreadStore {
       return false;
     }
   }
-  async searchHistory(needle: string) {
+  async searchHistory(needle: string, thread?: string) {
     if (!needle || !this.io.search) return [];
     const keys = [
       ...new Set(
-        this.state.threads.flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id)),
+        this.state.threads
+          .filter((t) => !thread || thread === t.id)
+          .flatMap((t) => t.turns.filter((m) => m.archived).map((m) => m.id)),
       ),
     ];
     return keys.length ? this.io.search(this.root, keys, needle) : [];
@@ -708,7 +755,7 @@ export class ThreadStore {
     let changed = false;
     const threads = this.state.threads.map((t) => {
       if (this.expanded.has(t.id)) return t;
-      const keep = t.id === this.state.active || busy(t) ? pageSize : 0;
+      const keep = t.id === this.state.active || this.panels.has(t.id) || busy(t) ? pageSize : 0;
       const turns = t.turns.map((m, i) => {
         if (m.archived || i >= t.turns.length - keep || !this.savedTurns.has(m.id)) return m;
         changed = true;
@@ -805,7 +852,7 @@ export class ThreadStore {
       if (
         this.state.saveError ||
         turn.recovering ||
-        turn.pendingSteer ||
+        turn.pendingSteer !== undefined ||
         turn.prompts?.some((p) => p.submitting)
       )
         return this.error(tx("请等待当前请求处理完毕，再启用完全访问。"));
@@ -852,7 +899,7 @@ export class ThreadStore {
   select(id: string) {
     if (!this.thread(id)) return;
     this.set({ error: "" });
-    this.expanded.delete(this.state.active);
+    if (!this.panels.has(this.state.active)) this.expanded.delete(this.state.active);
     this.update({
       active: id,
       threads: this.state.threads.map((t) => (t.id === id ? { ...t, unread: false } : t)),
@@ -887,12 +934,33 @@ export class ThreadStore {
     this.add(blank(loc, agent));
   }
   private add(t: Thread) {
-    this.expanded.delete(this.state.active);
+    if (!this.panels.has(this.state.active)) this.expanded.delete(this.state.active);
     const threads = this.state.threads.filter(
-      (x) => x.turns.length || x.draft || x.attachments.length,
+      (x) => this.openTabs.has(x.id) || x.turns.length || x.draft || x.attachments.length,
     );
     this.set({ error: "" });
     this.update({ active: t.id, threads: [t, ...threads] });
+  }
+  handoff(source: string, agent: string) {
+    const t = this.thread(source);
+    if (
+      !t ||
+      t.agent === agent ||
+      (t.readOnly && !readAgents.has(agent)) ||
+      !this.agents.includes(agent) ||
+      !t.turns.some((turn) => turn.status === "complete")
+    )
+      return;
+    this.add({
+      ...blank({ directory: t.directory, branch: t.branch }, agent),
+      readOnly: t.readOnly,
+      access: agent === "codex" && !t.readOnly ? "ask" : undefined,
+      title: tx("继续 · {name}", { name: t.title }),
+      turns: t.turns
+        .filter((turn) => turn.status === "complete")
+        .map((turn) => ({ ...turn, author: turn.author ?? t.agent })),
+    });
+    void this.hydrate(this.state.active);
   }
   choose(agent: string, loc: Location) {
     const t = this.active;
@@ -941,10 +1009,13 @@ export class ThreadStore {
     if (!old || busy(old)) return;
     const threads = this.state.threads.filter((t) => t.id !== id);
     if (!threads.length) threads.push(blank(loc, agent));
-    for (const turn of old.turns) {
-      this.retries.delete(turn.id);
-      this.pictures.delete(turn.id);
-    }
+    const removed = new Set(old.turns.map((turn) => turn.id));
+    // Forks and handoffs share immutable turns, including their transient image previews.
+    // 分支和交接会话共享不可变的轮次及其临时图片预览。
+    for (const thread of threads) for (const turn of thread.turns) removed.delete(turn.id);
+    for (const run of removed) this.retries.delete(run);
+    for (const key of this.pictures.keys())
+      if (removed.has(key.split(":")[0])) this.pictures.delete(key);
     this.expanded.delete(id);
     this.positions.delete(id);
     const switchThread = this.state.active === id;
@@ -1092,7 +1163,7 @@ export class ThreadStore {
       !t ||
       turn?.status !== "running" ||
       this.state.saveError ||
-      (item ? !t.queue.includes(item) : !t.draft.trim()) ||
+      (item ? !t.queue.includes(item) : !draftReady(t)) ||
       !this.io.control ||
       this.steering.has(turn.id) ||
       turn.prompts?.length
@@ -1101,6 +1172,8 @@ export class ThreadStore {
     const reason = steerBlocked(t, item);
     if (reason) return this.error(reason);
     const text = item ? item.text : redact(t.draft.trim());
+    const pictures = (item?.attachments ?? t.attachments).filter(isPicture);
+    if (!text && !pictures.length) return;
     if (text.length > 16000) return this.error(tx("消息或附件过长，请拆分后发送。"));
     let settled!: () => void;
     this.steering.set(
@@ -1110,18 +1183,26 @@ export class ThreadStore {
       }),
     );
     this.replace(t.id, {
-      ...(item ? { queue: t.queue.filter((q) => q !== item) } : { draft: "" }),
+      ...(item ? { queue: t.queue.filter((q) => q !== item) } : { draft: "", attachments: [] }),
       turns: [...t.turns.slice(0, -1), { ...turn, pendingSteer: text }],
     });
     try {
       void this.flush();
-      await this.io.control(turn.id, { kind: "steer", text });
+      await this.io.control(turn.id, {
+        kind: "steer",
+        text,
+        ...(pictures.length ? { images: pictures.map((p) => p.image) } : {}),
+      });
       const current = this.thread(t.id)?.turns.at(-1);
-      if (current?.id === turn.id)
+      if (current?.id === turn.id) {
+        const additions = current.additions ?? [];
+        this.rememberPictures(`${turn.id}:${additions.length}`, pictures);
+        const label = pictures.map((p) => `[${p.title}]`).join(" ");
         this.turn(t.id, turn.id, {
           pendingSteer: undefined,
-          additions: [...(current.additions ?? []), text],
+          additions: [...additions, [label, text].filter(Boolean).join(" ")],
         });
+      }
     } catch (e) {
       const current = this.thread(t.id);
       // An unacknowledged steer must never return to the auto-sending queue.
@@ -1129,6 +1210,7 @@ export class ThreadStore {
       if (current)
         this.replace(t.id, {
           draft: [item?.text ?? t.draft, current.draft].filter(Boolean).join("\n"),
+          attachments: [...pictures, ...current.attachments],
         });
       this.turn(t.id, turn.id, { pendingSteer: undefined, steerUnconfirmed: true });
       this.error(e);

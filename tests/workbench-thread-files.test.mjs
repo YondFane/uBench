@@ -326,12 +326,13 @@ test("a late shell close refreshes the remounted dock and leaves the other works
   const root = createRoot(document.getElementById("root"));
   try {
     const { useShellDock } = await server.ssrLoadModule("/src/components/workbench/ThreadDock.tsx");
-    function Dock({ workspace }) {
-      const dock = useShellDock(workspace, "/repo", assert.fail);
+    let dock;
+    function Dock({ workspace, thread }) {
+      dock = useShellDock(workspace, "/repo", thread, assert.fail);
       return h("div", null, h("button", { id: "toggle", onClick: dock.toggle }), dock.panel);
     }
-    const render = (workspace) =>
-      act(async () => root.render(h(Dock, { key: workspace, workspace })));
+    const render = (workspace, thread = "chat") =>
+      act(async () => root.render(h(Dock, { key: workspace, workspace, thread })));
     const toggle = () => act(async () => document.getElementById("toggle").click());
     await render("a");
     await toggle();
@@ -347,6 +348,24 @@ test("a late shell close refreshes the remounted dock and leaves the other works
     assert.ok(!document.querySelector(".tw-pty"));
     await render("b");
     assert.equal(globalThis.threadShell.session.id, second.session.id);
+    const source = { thread: "chat", run: crypto.randomUUID() };
+    await act(async () => dock.fork(source));
+    const fork = globalThis.threadShell;
+    assert.deepEqual(fork.takeCodexFork(), source);
+    assert.equal(fork.takeCodexFork(), undefined);
+    assert.ok(!JSON.stringify(localStorage).includes(source.run));
+    await toggle();
+    await toggle();
+    assert.equal(globalThis.threadShell.session.id, fork.session.id);
+    assert.equal(globalThis.threadShell.takeCodexFork(), undefined);
+    await act(async () => dock.fork(source));
+    await render("b", "another");
+    await render("b");
+    assert.equal(globalThis.threadShell.takeCodexFork(), undefined);
+    await act(async () => dock.fork(source));
+    await render("a");
+    await render("b");
+    assert.equal(globalThis.threadShell.takeCodexFork(), undefined);
   } finally {
     await act(async () => root.unmount());
     delete globalThis.threadShell;

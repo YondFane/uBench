@@ -1,10 +1,11 @@
-import { memo, useState, useSyncExternalStore, useCallback } from "react";
+import { memo, useState, useSyncExternalStore, useCallback, useLayoutEffect, useRef } from "react";
 import { tx } from "../../lib/i18n";
 import { TerminalView } from "../TerminalView";
 import { Icon } from "./Icons";
 
 import { PanelHandle } from "./ThreadPanelHandle";
-type Tab = { id: string; number: number };
+type Tab = { id: string; number: number; fork?: true };
+type Fork = { thread: string; run: string };
 type Shells = { tabs: Tab[]; selected: string; open: boolean };
 const cache = new Map<string, Shells>();
 const empty: Shells = { tabs: [], selected: "", open: false };
@@ -44,18 +45,26 @@ const Shell = memo(function Shell({
   directory,
   active,
   closed,
+  takeFork,
 }: {
   tab: Tab;
   directory: string;
   active: boolean;
   closed: (tab: Tab) => void;
+  takeFork: (tab: Tab) => Fork | undefined;
 }) {
   const [close, setClose] = useState(0);
   const name = tx("终端") + " " + tab.number;
   return (
     <div className="tw-pty" hidden={!active}>
       <TerminalView
-        session={{ id: tab.id, name, shell: "default" }}
+        takeCodexFork={tab.fork ? () => takeFork(tab) : undefined}
+        session={{
+          id: tab.id,
+          name,
+          shell: "default",
+          ...(tab.fork && { agent: "codex", agentTerminal: true as const }),
+        }}
         directory={directory}
         active={active}
         visible={active}
@@ -82,10 +91,29 @@ const Shell = memo(function Shell({
 export function useShellDock(
   workspace: string,
   directory: string,
+  conversation: string,
   error: (reason: unknown) => void,
 ) {
   const scope = "ubench.ai.shell." + JSON.stringify([workspace, directory]);
   const current = useSyncExternalStore(subscribe, () => read(scope));
+  // Only the initiating pane may start a fork. Saved tabs can only reattach.
+  // 只有发起操作的窗格可以创建副本，保存的标签只能重新连接。
+  const pending = useRef<{ tab: Tab; source: Fork } | null>(null);
+  useLayoutEffect(
+    () => () => {
+      pending.current = null;
+    },
+    [scope, conversation],
+  );
+  const takeFork = useCallback(
+    (tab: Tab) => {
+      const request = pending.current;
+      if (!request || request.tab !== tab || request.source.thread !== conversation) return;
+      pending.current = null;
+      return request.source;
+    },
+    [conversation],
+  );
   const update = useCallback(
     (next: Shells) => {
       cache.set(scope, next);
@@ -103,12 +131,21 @@ export function useShellDock(
     },
     [scope, error],
   );
-  function add() {
-    const tab = { id: crypto.randomUUID(), number: (current.tabs.at(-1)?.number ?? 0) + 1 };
+  function add(fork?: Fork) {
+    const current = read(scope);
+    if (!directory) return;
+    if (current.tabs.length >= 12) return error(tx("终端数量已达上限，请先关闭一个终端。"));
+    const tab: Tab = { id: crypto.randomUUID(), number: (current.tabs.at(-1)?.number ?? 0) + 1 };
+    if (fork) {
+      if (fork.thread !== conversation) return;
+      tab.fork = true;
+      pending.current = { tab, source: fork };
+    }
     update({ tabs: [...current.tabs, tab], selected: tab.id, open: true });
   }
   const remove = useCallback(
     (tab: Tab) => {
+      if (pending.current?.tab === tab) pending.current = null;
       const state = read(scope);
       const tabs = state.tabs.filter((t) => t.id !== tab.id);
       if (tabs.length === state.tabs.length) return;
@@ -126,6 +163,7 @@ export function useShellDock(
   return {
     opened,
     toggle,
+    fork: add,
     panel: opened && (
       <section className="tw-dock" aria-label={tx("终端")} key={scope}>
         <PanelHandle edge="bottom" />
@@ -142,7 +180,7 @@ export function useShellDock(
               </button>
             ))}
           </div>
-          <button title={tx("新建终端")} disabled={current.tabs.length >= 12} onClick={add}>
+          <button title={tx("新建终端")} disabled={current.tabs.length >= 12} onClick={() => add()}>
             <Icon name="plus" size={16} />
           </button>
           <button title={tx("收起终端")} onClick={toggle}>
@@ -153,7 +191,14 @@ export function useShellDock(
           {current.tabs
             .filter((t) => t.id === current.selected)
             .map((t) => (
-              <Shell key={t.id} tab={t} directory={directory} active closed={remove} />
+              <Shell
+                key={t.id}
+                tab={t}
+                directory={directory}
+                active
+                closed={remove}
+                takeFork={takeFork}
+              />
             ))}
         </div>
       </section>

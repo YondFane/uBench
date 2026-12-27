@@ -99,12 +99,6 @@
 .tw-project-row small {
   flex: none;
 }
-.tw-group .tw-row {
-  margin-left: 15px;
-}
-.tw-group .tw-row .tw-thread {
-  padding-left: 9px;
-}
 .tw .tw-project-row span,
 .tw-groups button span,
 .tw-hit span,

@@ -86,6 +86,7 @@ export type SessionControls = Map<string, (suspend: boolean) => Promise<string |
 
 export function TerminalView({
   existingOnly = false,
+  takeCodexFork,
   logView = false,
   taskLogLanguage,
   onLogData,
@@ -110,6 +111,7 @@ export function TerminalView({
   onPaneDragStart,
 }: {
   existingOnly?: boolean;
+  takeCodexFork?: () => { thread: string; run: string } | undefined;
   logView?: boolean;
   taskLogLanguage?: RunLanguage;
   onLogData?: (text: string) => void;
@@ -630,6 +632,7 @@ export function TerminalView({
         directory,
         shell,
         agent: session.agent ?? null,
+        ...(takeCodexFork && { codex_fork: { source: takeCodexFork() ?? null } }),
         ssh: session.ssh ?? null,
         create: allowSshCreate,
         existing_only: existingOnly,
@@ -898,7 +901,7 @@ export function TerminalView({
             <ToolbarIcon name="link" />
           </button>
         )}
-        {session.agent && status === "running" ? (
+        {session.agent && !takeCodexFork && status === "running" ? (
           <span className="terminal-status">
             <AgentStatusIndicator state={agentState} />
           </span>
@@ -954,7 +957,7 @@ export function TerminalView({
             <ToolbarIcon name="restart" />
           </button>
         )}
-        {!existingOnly && (status === "idle" || status === "exited") && (
+        {!existingOnly && !takeCodexFork && (status === "idle" || status === "exited") && (
           <button
             className="toolbar-icon-button"
             aria-label={tx("重新启动")}

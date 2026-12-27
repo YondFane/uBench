@@ -138,6 +138,17 @@ impl Sessions {
 }
 
 #[derive(Deserialize)]
+struct ForkSource {
+    thread: String,
+    run: String,
+}
+
+#[derive(Deserialize)]
+struct CodexFork {
+    source: Option<ForkSource>,
+}
+
+#[derive(Deserialize)]
 pub struct StartRequest {
     #[serde(default)]
     existing_only: bool,
@@ -146,6 +157,7 @@ pub struct StartRequest {
     directory: String,
     shell: String,
     agent: Option<String>,
+    codex_fork: Option<CodexFork>,
     ssh: Option<utermd_local::ssh::SshTarget>,
     #[serde(default)]
     create: bool,
@@ -296,11 +308,21 @@ pub async fn start_session(
         directory,
         shell,
         agent,
+        codex_fork,
         ssh,
         create,
         rows,
         cols,
     } = request;
+    if codex_fork.is_some()
+        && (existing_only
+            || create
+            || ssh.is_some()
+            || agent.as_deref() != Some("codex")
+            || shell != "default")
+    {
+        return Err("Invalid Codex fork request".into());
+    }
     let prepared = if create {
         if let Some(target) = &ssh {
             Some(
@@ -341,6 +363,28 @@ pub async fn start_session(
                     .map_err(|error| error.to_string())?;
             }
         }
+        // Recheck the checkout and acknowledged turn at launch. Never accept a provider ID from the view.
+        // 启动时重新核验工作目录和已确认的轮次，不接受界面传入的原生会话标识。
+        let source = match &codex_fork {
+            Some(fork) => {
+                client
+                    .require_codex_fork_support()
+                    .map_err(|e| e.to_string())?;
+                match &fork.source {
+                    Some(source) => Some(
+                        crate::workbench::jobs::provider_id(
+                            &app,
+                            &source.thread,
+                            &source.run,
+                            &directory,
+                        )?
+                        .ok_or("未找到当前目录下可用的 Codex 会话副本。")?,
+                    ),
+                    None => None,
+                }
+            }
+            None => None,
+        };
         let spec = SessionSpec {
             id: id.clone(),
             directory: directory.into(),
@@ -348,7 +392,14 @@ pub async fn start_session(
             agent,
             ssh,
         };
-        let operation = if existing_only {
+        let operation = if codex_fork.is_some() {
+            Operation::OpenCodexFork {
+                spec,
+                rows,
+                cols,
+                source,
+            }
+        } else if existing_only {
             client
                 .require_task_support()
                 .map_err(|error| error.to_string())?;

@@ -2,6 +2,10 @@ import { tx } from "../../lib/i18n";
 import type { Page } from "../../lib/workbench/types";
 
 const icons = {
+  collapse: "M3 5l3 3 3-3m-6 10 3-3 3 3m3-9h9M12 12h9M3 19h18",
+  splitRight: "M3 4h18v16H3zM12 4v16",
+  splitDown: "M3 4h18v16H3zM3 12h18",
+  handoff: "M4 4h16v12H9l-5 4z M8 10h8m-3-3 3 3-3 3",
   compose:
     "M19 13v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h5m6.8-1.8a2.1 2.1 0 0 1 3 3l-9.2 9.2-4.2 1.2 1.2-4.2z",
   latest: "M12 4v16m-7-7 7 7 7-7",

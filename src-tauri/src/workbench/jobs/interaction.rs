@@ -10,6 +10,8 @@ const INVALID: &str = "请检查本轮的提问和回答。";
 pub(crate) enum Action {
     Steer {
         text: String,
+        #[serde(default)]
+        images: Vec<String>,
     },
     Reply {
         token: u64,
@@ -325,20 +327,23 @@ impl Controls {
         send: impl Fn(Value) -> Result<()>,
     ) {
         let result = match cmd.action {
-            Action::Steer { text } => {
+            Action::Steer { text, images } => {
                 if turn.timeline.retry_group.is_some()
                     || self.steering.is_some()
                     || !self.pending.is_empty()
-                    || text.trim().is_empty()
+                    || (text.trim().is_empty() && images.is_empty())
                     || text.len() > 32768
                 {
                     Err(INVALID.to_owned())
+                } else if let Err(reason) = server::validate_inline_images(&images) {
+                    Err(reason)
                 } else {
                     self.seq += 1;
                     let key = 100 + self.seq;
-                    match send(
-                        json!({"id":key,"method":"turn/steer","params":{"threadId":turn.thread,"expectedTurnId":turn.id,"input":[{"type":"text","text":text,"text_elements":[]}]}}),
-                    ) {
+                    match send(json!({"id":key,"method":"turn/steer","params":{
+                        "threadId":turn.thread,"expectedTurnId":turn.id,
+                        "input":server::user_input(&text, &images)
+                    }})) {
                         Ok(()) => {
                             self.steering = Some((key, cmd.ack, Instant::now()));
                             return;

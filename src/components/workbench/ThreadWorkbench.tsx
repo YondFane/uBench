@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -28,8 +29,12 @@ import { ThreadFiles } from "./ThreadFiles";
 import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
 import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
 import { useShellDock } from "./ThreadDock";
+import { ThreadContextMenu, type ChatPoint } from "./ThreadContextMenu";
+import { ThreadTabs, useThreadTabs } from "./ThreadTabs";
+import { tabName as name, type Direction } from "../../lib/workbench/thread-tabs";
 import "./threads.css";
 import "./thread-layout.css";
+import "./thread-tabs.css";
 
 const library = new Map<string, ThreadStore>();
 function libraryFor(root: string) {
@@ -66,9 +71,6 @@ function relative(at: number, now: number) {
             ? { hour: "2-digit", minute: "2-digit" }
             : { month: "short", day: "numeric" },
         );
-}
-function name(t: Thread) {
-  return t.title || t.draft.slice(0, 42) || tx("新建会话");
 }
 const selectedThreads = new Map<string, string>();
 export default function ThreadWorkbench() {
@@ -145,7 +147,7 @@ function ProjectThreads({
   const available = !!active && configured.some((l) => l.directory === active.directory);
   const revision = active?.turns.at(busy(active) ? -2 : -1)?.id;
   const directory = available ? active.directory : "";
-  const shell = useShellDock(host.workspaceId, directory, store.error);
+  const shell = useShellDock(host.workspaceId, directory, state.active, store.error);
   const [head, setHead] = useState<Location>();
   const locations =
     head && head.directory === directory
@@ -224,7 +226,30 @@ function ProjectThreads({
   const [menu, setMenu] = useState<{ id?: string; x: number; y: number } | null>(null);
   const [now, tick] = useState(Date.now);
   const popup = useRef<HTMLDivElement>(null);
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const [point, setPoint] = useState<ChatPoint>();
+  const dismiss = useCallback(() => setPoint(undefined), []);
+  const [finding, setFinding] = useState("");
+  const tabs = useThreadTabs(
+    store,
+    JSON.stringify([host.workspaceId, host.projectId, store.root]),
+    create,
+  );
+  const [focusTarget, requestFocus] = useState("");
+  const focusInput = () => requestFocus(store.get().active);
+  useLayoutEffect(() => {
+    if (!focusTarget) return;
+    requestFocus("");
+    if (focusTarget !== state.active || focusTarget !== store.get().active) return;
+    main.current
+      ?.querySelector<HTMLTextAreaElement>(".tw-pane[data-current] .tw-box textarea")
+      ?.focus({ preventScroll: true });
+  }, [focusTarget, state.active, store]);
+  function split(axis: Direction) {
+    if (!active) return;
+    tabs.split(active.id, axis);
+    focusInput();
+  }
   const defaultAgent = agent || host.agents[0]?.id || "";
   const menuThread = state.threads.find((t) => t.id === menu?.id);
   const target = state.threads.find((t) => t.id === dialog?.id);
@@ -282,11 +307,34 @@ function ProjectThreads({
     setQuery("");
     setMobile(false);
     setMenu(null);
+    dismiss();
   }
   function create() {
     clear();
-    store.create(locations.find((l) => l.directory === directory) ?? loc, defaultAgent);
-    requestAnimationFrame(() => editor.current?.focus());
+    store.create(locations.find((l) => l.directory === directory) ?? loc, defaultAgent, true);
+    focusInput();
+  }
+  function select(id: string) {
+    clear();
+    if (store.active?.id !== id) {
+      showOutput(false);
+      store.select(id);
+    }
+  }
+  function chatMenu(id: string, x: number, y: number, selection?: string) {
+    select(id);
+    setPoint({ id, x, y, selection });
+  }
+  function find() {
+    if (!active) return;
+    if (!active.turns.length) {
+      focusInput();
+      return;
+    }
+    setFinding(active.id);
+    main.current
+      ?.querySelector<HTMLInputElement>(".tw-pane[data-current] .tw-find input")
+      ?.select();
   }
   function toggle() {
     if (narrow) setMobile((v) => !v);
@@ -303,15 +351,22 @@ function ProjectThreads({
       )
         return;
       if (e.key === "Escape") {
-        if (menu) setMenu(null);
+        if (point) dismiss();
+        else if (menu) setMenu(null);
+        else if (finding && finding === state.active) setFinding("");
         else if (search) {
           setSearch(false);
           setQuery("");
         } else if (mobile) setMobile(false);
         else if (terminal) showOutput(false);
         else return;
-      } else if ((host.mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && active) {
-        if (e.code === "KeyN") create();
+      } else if ((host.mac ? e.metaKey : e.ctrlKey) && !e.altKey && active && !e.repeat) {
+        if (e.code === "KeyD") split(e.shiftKey ? "down" : "right");
+        else if (e.shiftKey) return;
+        else if (e.code === "KeyE" && available) showExplorer(!explorer);
+        else if (e.code === "KeyW") tabs.close(active.id);
+        else if (e.code === "KeyF") find();
+        else if (e.code === "KeyN" || e.code === "KeyT") create();
         else if (e.code === "KeyK") {
           setFold(false);
           setMobile(narrow);
@@ -377,6 +432,11 @@ function ProjectThreads({
         data-active={active === t || undefined}
         data-unread={t.unread || undefined}
         key={t.id}
+        onMouseDown={(e) => {
+          if (e.button !== 2) return;
+          e.preventDefault();
+          setMenu({ id: t.id, x: e.clientX, y: e.clientY });
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           setMenu({ id: t.id, x: e.clientX, y: e.clientY });
@@ -521,6 +581,7 @@ function ProjectThreads({
             current={host.projectId}
             library={library}
             empty={!visible.length}
+            create={create}
             query={query}
             select={(p, id) => {
               if (id) selectedThreads.set(JSON.stringify([host.workspaceId, p.id]), id);
@@ -548,18 +609,21 @@ function ProjectThreads({
       {mobile && (
         <button className="tw-mask" aria-label={tx("收起侧栏")} onClick={() => setMobile(false)} />
       )}
-      <main>
+      <main ref={main}>
         <header data-tauri-drag-region>
           <span className="tw-mini">
             {switcher}
             {picker}
-            <button title={tx("新建会话")} disabled={!active} onClick={create}>
-              <Icon name="compose" size={17} />
-            </button>
           </span>
-          <strong data-tauri-drag-region title={active?.title}>
-            {active?.title}
-          </strong>
+          {active && (
+            <ThreadTabs
+              tabs={tabs}
+              active={active.id}
+              select={select}
+              create={create}
+              menu={chatMenu}
+            />
+          )}
           {active && (
             <>
               <button
@@ -626,40 +690,53 @@ function ProjectThreads({
           </div>
         )}
         {active ? (
-          <ThreadFiles
-            key={JSON.stringify([active.id, active.directory])}
-            directory={active.directory}
-            available={available}
-            revision={revision}
-            explorer={explorer}
-            closeExplorer={() => showExplorer(false)}
-            store={store}
-            error={(reason) => store.error(reason)}
-          >
-            {active.turns.length > 0 && (
-              <ThreadTranscript
-                key={active.id}
+          <div className="tw-panes" data-split={tabs.axis}>
+            {tabs.visible.map((thread) => (
+              <ChatPane
+                key={thread.id}
+                thread={thread}
                 store={store}
-                thread={active}
-                terminal={terminal}
-                close={() => showOutput(false)}
+                loc={loc}
+                locations={locations}
+                focused={thread === active}
+                split={!!tabs.axis}
+                select={select}
+                explorer={thread === active && explorer}
+                closeExplorer={() => showExplorer(false)}
+                terminal={thread === active && terminal}
+                closeLog={() => showOutput(false)}
+                find={thread === active && finding === thread.id}
+                closeFind={() => setFinding("")}
+                menu={chatMenu}
+                close={() => tabs.close(thread.id)}
+                showLog={thread.turns.length ? () => showOutput(true) : undefined}
+                toggleShell={shell.toggle}
+                shell={thread === active ? shell.panel : null}
               />
-            )}
-            <ThreadComposer
-              key={"draft" + active.id}
-              store={store}
-              thread={active}
-              input={editor}
-              locations={locations}
-              loc={loc}
-              blocked={!!state.saveError || !available}
-            />
-            {shell.panel}
-          </ThreadFiles>
+            ))}
+          </div>
         ) : (
           !state.error && <div className="tw-empty">{tx("正在加载…")}</div>
         )}
       </main>
+      {point && active && point.id === active.id && (
+        <ThreadContextMenu
+          point={point}
+          thread={active}
+          store={store}
+          close={dismiss}
+          closeTab={() => tabs.close(active.id)}
+          split={split}
+          join={tabs.axis ? tabs.join : undefined}
+          find={find}
+          terminal={available ? shell.fork : undefined}
+          manage={() => setMenu(point)}
+          insert={(text) => {
+            store.edit({ draft: [active.draft, text].filter(Boolean).join("\n") });
+            focusInput();
+          }}
+        />
+      )}
       {menu && (
         <div className="tw-pop" ref={popup}>
           {menuThread ? (
@@ -785,5 +862,129 @@ function ProjectThreads({
         </Sheet>
       )}
     </div>
+  );
+}
+
+function ChatPane({
+  store,
+  thread,
+  loc,
+  locations,
+  focused,
+  split,
+  select,
+  explorer,
+  closeExplorer,
+  terminal,
+  closeLog,
+  find,
+  closeFind,
+  menu,
+  close,
+  shell,
+  showLog,
+  toggleShell,
+}: {
+  store: ThreadStore;
+  thread: Thread;
+  loc: Location;
+  locations: Location[];
+  focused: boolean;
+  split: boolean;
+  select: (id: string) => void;
+  explorer: boolean;
+  closeExplorer: () => void;
+  terminal: boolean;
+  closeLog: () => void;
+  find: boolean;
+  closeFind: () => void;
+  menu: (id: string, x: number, y: number, selection?: string) => void;
+  close: () => void;
+  shell: ReactNode;
+  showLog?: () => void;
+  toggleShell: () => void;
+}) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const available = locations.some((l) => l.directory === thread.directory);
+  const activate = () => {
+    if (store.active?.id !== thread.id) select(thread.id);
+  };
+  function context(e: React.MouseEvent<HTMLElement>) {
+    if (
+      !(e.target instanceof Element) ||
+      e.target.closest(
+        "input,textarea,[contenteditable=true],.tw-explorer,.tw-doc,.tw-git-preview,.tw-dock,.tw-compose-pop,dialog",
+      )
+    )
+      return;
+    e.preventDefault();
+    const selected = window.getSelection();
+    const text =
+      selected?.anchorNode && e.currentTarget.contains(selected.anchorNode)
+        ? selected.toString()
+        : "";
+    menu(thread.id, e.clientX, e.clientY, text);
+  }
+  return (
+    <section
+      className="tw-pane"
+      data-current={focused || undefined}
+      aria-label={name(thread)}
+      onPointerDownCapture={activate}
+      onFocusCapture={activate}
+      onClickCapture={activate}
+      onInputCapture={activate}
+      onPasteCapture={activate}
+      onKeyDownCapture={activate}
+      onMouseDown={(e) => {
+        if (e.button === 2) context(e);
+      }}
+      onContextMenu={context}
+    >
+      {split && (
+        <div className="tw-pane-title">
+          <button onClick={activate}>
+            <SessionIcon agent={thread.agent} />
+            <span>{name(thread)}</span>
+          </button>
+          <button title={tx("关闭选项卡")} onClick={close}>
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
+      <ThreadFiles
+        key={thread.directory}
+        directory={thread.directory}
+        available={available}
+        revision={thread.turns.at(busy(thread) ? -2 : -1)?.id}
+        explorer={explorer}
+        closeExplorer={closeExplorer}
+        store={store}
+        error={store.error}
+        showLog={showLog}
+        toggleShell={toggleShell}
+      >
+        {thread.turns.length > 0 && (
+          <ThreadTranscript
+            store={store}
+            thread={thread}
+            terminal={terminal}
+            close={closeLog}
+            find={find}
+            closeFind={closeFind}
+          />
+        )}
+        <ThreadComposer
+          store={store}
+          thread={thread}
+          focused={focused}
+          input={editor}
+          loc={loc}
+          locations={locations}
+          blocked={!!store.get().saveError || !available}
+        />
+        {shell}
+      </ThreadFiles>
+    </section>
   );
 }

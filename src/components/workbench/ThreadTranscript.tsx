@@ -5,6 +5,7 @@ import { parseGitDiff, isDiffCodeLine } from "../../lib/git-diff";
 import { activityLabel } from "../../lib/workbench/lifecycle";
 import {
   busy,
+  pageSize,
   type Turn,
   type Patch,
   type Thread,
@@ -14,6 +15,7 @@ import { Agent, Sheet, useActions } from "./Common";
 import { Icon } from "./Icons";
 import { Elapsed, TurnActivity, liveLabel } from "./TurnActivity";
 import { executionLog } from "../../lib/workbench/timeline";
+import type { Picture } from "../../lib/workbench/thread-images";
 import "./chat.css";
 
 const Answer = memo(function Answer({ value }: { value: string }) {
@@ -123,6 +125,27 @@ function Changes({ files }: { files: Patch[] }) {
     </div>
   );
 }
+function SentImages({ pictures }: { pictures?: Picture[] }) {
+  const [selected, select] = useState<number>();
+  if (!pictures?.length) return null;
+  const preview = selected === undefined ? undefined : pictures[selected];
+  return (
+    <>
+      <div className="tw-sent-images">
+        {pictures.map((picture, i) => (
+          <button key={i} title={tx("预览")} onClick={() => select(i)}>
+            <img src={picture.image} alt={picture.title} />
+          </button>
+        ))}
+      </div>
+      {preview && (
+        <Sheet wide title={preview.title} close={() => select(undefined)}>
+          <img className="tw-picture-preview" src={preview.image} alt={preview.title} />
+        </Sheet>
+      )}
+    </>
+  );
+}
 const Exchange = memo(function Exchange({
   index,
   turn,
@@ -143,8 +166,6 @@ const Exchange = memo(function Exchange({
   const references = pictures
     ? turn.references.filter((name) => !pictures.some((image) => image.title === name))
     : turn.references;
-  const [selectedImage, selectImage] = useState<number>();
-  const preview = selectedImage === undefined ? undefined : pictures?.[selectedImage];
   const running =
     turn.status === "waiting" || turn.status === "running" || turn.status === "stopping";
   const showingOperation =
@@ -158,21 +179,8 @@ const Exchange = memo(function Exchange({
   );
 
   return (
-    <section className="tw-turn">
-      {pictures && (
-        <div className="tw-sent-images">
-          {pictures.map((picture, i) => (
-            <button key={i} title={tx("预览")} onClick={() => selectImage(i)}>
-              <img src={picture.image} alt={picture.title} />
-            </button>
-          ))}
-        </div>
-      )}
-      {preview && (
-        <Sheet wide title={preview.title} close={() => selectImage(undefined)}>
-          <img className="tw-picture-preview" src={preview.image} alt={preview.title} />
-        </Sheet>
-      )}
+    <section className="tw-turn" data-turn={turn.id}>
+      <SentImages pictures={pictures} />
       {turn.continuation ? (
         <div className="tw-hint" title={turn.prompt}>
           <Icon name="shield" /> {tx("以完全访问继续当前任务")}
@@ -193,6 +201,7 @@ const Exchange = memo(function Exchange({
       {turn.additions?.map((text, i) => (
         <div className="tw-prompt tw-addition" key={i}>
           <div>
+            <SentImages pictures={store.sentPictures(turn.id, i)} />
             <small>{tx("本轮追加")}</small>
             {text}
           </div>
@@ -310,11 +319,15 @@ const Exchange = memo(function Exchange({
 export function ThreadTranscript({
   store,
   thread,
+  find,
+  closeFind,
   terminal,
   close,
 }: {
   store: ThreadStore;
   thread: Thread;
+  find?: boolean;
+  closeFind?: () => void;
   terminal: boolean;
   close: () => void;
 }) {
@@ -359,13 +372,138 @@ export function ThreadTranscript({
   const unloaded = thread.turns.reduce((last, m, i) => (m.archived ? i + 1 : last), 0);
   const first = Math.max(unloaded, thread.turns.length - limit);
   const [loading, setLoading] = useState(false);
+  const [query, search] = useState("");
+  const [index, move] = useState(0);
+  const [archived, setArchived] = useState(() => new Set<string>());
+  const needle = find ? query.trim().toLowerCase() : "";
+  useEffect(() => {
+    if (!needle) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void store
+        .searchHistory(needle, thread.id)
+        .then((ids) => {
+          if (!cancelled) setArchived(new Set(ids));
+        })
+        .catch((err) => {
+          if (!cancelled) store.error(err);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [store, needle, thread.id, unloaded]);
+  const hits = useMemo(
+    () =>
+      needle
+        ? thread.turns
+            .filter((m) =>
+              m.archived
+                ? archived.has(m.id)
+                : [m.prompt, m.answer, ...(m.additions ?? [])].some((text) =>
+                    text.toLowerCase().includes(needle),
+                  ),
+            )
+            .reverse()
+        : [],
+    [thread.turns, archived, needle],
+  );
+  const hit = hits[index % hits.length]?.id;
+  const row = hit ? thread.turns.findIndex((m) => m.id === hit) : -1;
+  const offset = row >= 0 && row < first ? Math.floor(row / pageSize) * pageSize : -1;
+  const [page, setPage] = useState<{ start: number; bodies: Map<string, Turn> }>();
+  // Search uses a temporary page so jumping far back does not expand the scroll history.
+  // 搜索使用临时分页，跳到很早的消息时不展开中间的滚动历史。
+  useEffect(() => {
+    setPage(undefined);
+    if (offset < 0) return;
+    let cancelled = false;
+    void store
+      .searchPage(thread.id, offset)
+      .then((bodies) => {
+        if (!cancelled && bodies) setPage({ start: offset, bodies });
+      })
+      .catch((err) => {
+        if (!cancelled) store.error(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [store, thread.id, offset, unloaded]);
+  const preview = page?.start === offset;
+  const start = preview ? offset : first;
+  const showing = preview
+    ? thread.turns.slice(start, start + pageSize).map((m) => page.bodies.get(m.id) ?? m)
+    : thread.turns.slice(first);
+  const wasPreview = useRef(false);
+  useLayoutEffect(() => {
+    if (wasPreview.current && !preview && stream.current) {
+      const saved = store.positions.get(thread.id);
+      follow.current = !saved;
+      setShowJump(!!saved);
+      stream.current.scrollTop = saved?.top ?? stream.current.scrollHeight;
+    }
+    wasPreview.current = preview;
+  }, [preview, store, thread.id]);
+  useLayoutEffect(() => {
+    if (!hit || (offset >= 0 && !preview)) return;
+    const el = stream.current?.querySelector<HTMLElement>(`[data-turn="${hit}"]`);
+    if (!el) return;
+    follow.current = false;
+    el.dataset.match = "true";
+    el.scrollIntoView({ block: "center" });
+    return () => {
+      delete el.dataset.match;
+    };
+  }, [hit, offset, preview]);
+  function next(delta: number) {
+    if (hits.length) move((i) => (i + delta + hits.length) % hits.length);
+  }
   return (
     <>
+      {find && (
+        <div className="tw-find" role="search">
+          <Icon name="search" size={14} />
+          <input
+            autoFocus
+            placeholder={tx("在聊天中查找")}
+            aria-label={tx("在聊天中查找")}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              move(0);
+              setArchived(new Set());
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter") next(e.shiftKey ? 1 : -1);
+              else if (e.key === "Escape") closeFind?.();
+              else return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          />
+          <small aria-live="polite">
+            {hits.length ? (index % hits.length) + 1 : 0}/{hits.length}
+          </small>
+          <button title={tx("上一个匹配")} disabled={!hits.length} onClick={() => next(1)}>
+            <Icon name="up" />
+          </button>
+          <button title={tx("下一个匹配")} disabled={!hits.length} onClick={() => next(-1)}>
+            <Icon name="down" />
+          </button>
+          <button title={tx("关闭")} onClick={closeFind}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
       <div className="tw-scroller">
         <div
           className="tw-stream"
           ref={stream}
           onScroll={(e) => {
+            if (preview) return;
             const el = e.currentTarget;
             const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
             if (follow.current !== atEnd) setShowJump(!atEnd);
@@ -375,7 +513,7 @@ export function ThreadTranscript({
           }}
         >
           <article className="tw-wrap">
-            {first > 0 && (
+            {first > 0 && !preview && (
               <button
                 className="tw-older"
                 disabled={loading}
@@ -396,20 +534,20 @@ export function ThreadTranscript({
                 {tx("查看更早的消息")}
               </button>
             )}
-            {thread.turns.slice(first).map((turn, j) => (
+            {showing.map((turn, j) => (
               <Exchange
                 key={turn.id}
-                index={j + first}
+                index={j + start}
                 turn={turn}
-                continued={!!thread.turns[j + first + 1]?.continuation}
+                continued={!!thread.turns[j + start + 1]?.continuation}
                 latest={turn === latest}
                 store={store}
-                agent={thread.agent}
+                agent={turn.author ?? thread.agent}
               />
             ))}
           </article>
         </div>
-        {showJump && (
+        {(preview || showJump) && (
           <button
             className="tw-jump"
             title={tx("回到最新消息")}
@@ -417,6 +555,7 @@ export function ThreadTranscript({
             onClick={() => {
               const el = stream.current;
               if (!el) return;
+              if (find) closeFind?.();
               follow.current = true;
               store.positions.delete(thread.id);
               setShowJump(false);

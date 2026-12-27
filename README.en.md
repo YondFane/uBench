@@ -101,9 +101,14 @@ conversation or start one with Ctrl+N or Command+N. Check the directory and perm
 file with `@` and press Enter. Continue in the same conversation or queue follow-ups. The agent
 works in the selected directory without a separate acceptance or merge step.
 
-Click the folder icon at the top right. Under **Files**, browse the project or reopen up to five
-recent previews from the conversation directory. Under **Changed files**, choose a view and click a
-file to compare versions. Check files to show **Roll back** and **Commit** at the bottom.
+Drag conversation tabs to reorder them. Right-click a tab or chat to search messages, split the view
+or close the tab. Reopen a conversation from the left sidebar. Closing its tab keeps drafts and
+running turns.
+
+Click the folder icon at the top right. Use **More actions** to move the sidebar to either side. In
+the **File explorer**, browse the project or reopen up to five recent previews from the conversation
+directory. Under **Changed files**, choose a view and click a file to compare versions. Check files
+to show **Roll back** and **Commit** at the bottom.
 
 Both workbenches filter changes using the project's `.gitignore`. Click the hidden count to inspect
 matching tracked changes. A diff below a reply covers that turn. Use **Terminal** to open a shell

@@ -106,7 +106,8 @@ def controls_server():
                     message("IMAGE_ONLY" if count == 1 else "WITH_TEXT")
                 else:
                     assert len(params["input"]) == 1 and turn == "continue"
-                    message("TEXT_ONLY")
+                    steers = 0
+                    continue
                 end()
             elif auto:
                 assert params["approvalsReviewer"] == reviewer and params["approvalPolicy"] == "on-request"
@@ -183,6 +184,19 @@ def controls_server():
             notification("item/agentMessage/delta", itemId="next", delta="Connection restored")
             notification("item/completed", item={"id": "next", "type": "agentMessage", "phase": "commentary", "text": "Connection restored"})
         elif method == "turn/steer":
+            if "threads_images-" in __file__:
+                assert params["threadId"] == thread and params["expectedTurnId"] == turn == "continue"
+                parts = params["input"]
+                assert len(parts) == steers + 1
+                if steers:
+                    assert parts[0]["type"] == "text" and parts[0]["text"] == "check the spike"
+                assert parts[-1]["type"] == "image" and parts[-1]["url"].startswith("data:image/png;base64,")
+                emit(id=key, result={"turnId": turn})
+                steers += 1
+                if steers == 2:
+                    message("IMAGES_STEERED")
+                    end()
+                continue
             if queue:
                 assert full
             assert params["expectedTurnId"] == turn and params["input"][0]["text"] == "include tests"
@@ -202,6 +216,14 @@ def controls_server():
                 {"id": "recover", "status": "completed", "items": [
                     {"id": "answer", "type": "agentMessage", "phase": "final_answer", "text": "RESTORED"}]}]}})
 
+
+if "threads_images-" in __file__ and "fork" in sys.argv:
+    assert Path(__file__).name == "QA Codex"
+    assert sys.argv[1:] == ["--profile", "QA local", "fork", "10210110-1111-4921-b812-123456789012"]
+    with Path("qa-fork.txt").open("a") as output:
+        print(sys.argv[-1], file=output)
+    time.sleep(90)
+    sys.exit()
 
 if "app-server" in sys.argv and ("threads_queue-" in __file__ or "threads_images-" in __file__ or "threads_controls-" in __file__ or "threads_review-" in __file__ or
         ("threads-" in __file__ and (Path(__file__).resolve().parent / "structured").exists())):

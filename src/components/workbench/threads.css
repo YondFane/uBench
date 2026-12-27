@@ -24,16 +24,16 @@
   pointer-events: auto;
 }
 .tw {
-  --wb-canvas: #1b1b1c;
-  --wb-nav: #141415;
+  --wb-canvas: #1c1d21;
+  --wb-nav: #14171c;
   --wb-card: #29292a;
   --wb-line: #ffffff13;
   --wb-muted: #a2a2a6;
   --ui-text: #ededee;
   --tw-sub: #cdcdcf;
   --tw-hover: #ffffff0e;
-  --tw-active: #ffffff17;
-  --tw-pill: #303031;
+  --tw-active: #ffffff1a;
+  --tw-pill: #292b31;
   --tw-edge: #ffffff21;
   --tw-accent: #c4b8ff;
   --tw-button: #ededee;
@@ -144,7 +144,6 @@
 }
 .tw-project strong,
 .tw-row-label > *,
-.tw main > header > strong,
 .tw-bar button > span,
 .tw-where span,
 .tw-queue span,
@@ -324,13 +323,9 @@
   position: relative;
 }
 .tw main > header {
-  padding: 0 12px 0 21px;
-}
-.tw main > header > strong {
-  flex: 1;
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--ui-text);
+  padding-inline: 7px;
+  border-bottom: 1px solid var(--tw-edge);
+  background: var(--wb-nav);
 }
 [data-os="windows"] .tw main > header {
   padding-right: 150px;

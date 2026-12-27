@@ -1,7 +1,7 @@
 import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { tx } from "../../lib/i18n";
 
-export function useLayoutFlag(name: "fold" | "files" | "changes") {
+export function useLayoutFlag(name: "fold" | "files" | "changes" | "explorerLeft") {
   const key = "ubench.ai.layout." + name;
   const [value, set] = useState(() => {
     try {
@@ -20,11 +20,12 @@ export function useLayoutFlag(name: "fold" | "files" | "changes") {
 
 type Edge = "bottom" | "right" | "left";
 const range = { bottom: [140, 240, 720], left: [206, 252, 440], right: [220, 286, 520] };
-export function PanelHandle({ edge }: { edge: Edge }) {
+export function PanelHandle({ edge, reverse = false }: { edge: Edge; reverse?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ origin: number; size: number } | null>(null);
   const key = "ubench.ai.panel." + edge;
   const horizontal = edge === "bottom";
+  const side = edge === "left" || reverse ? -1 : 1;
   const [min, initial, max] = range[edge];
   const [value, setValue] = useState(() => {
     try {
@@ -69,7 +70,7 @@ export function PanelHandle({ edge }: { edge: Edge }) {
               : 0;
         if (!delta) return;
         e.preventDefault();
-        resize(value + delta * (edge === "left" ? -16 : 16));
+        resize(value + delta * side * 16);
         save();
       }}
       onDoubleClick={() => {
@@ -89,9 +90,7 @@ export function PanelHandle({ edge }: { edge: Edge }) {
       onPointerMove={(e) => {
         if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
         resize(
-          drag.current.size +
-            (drag.current.origin - (horizontal ? e.clientY : e.clientX)) *
-              (edge === "left" ? -1 : 1),
+          drag.current.size + (drag.current.origin - (horizontal ? e.clientY : e.clientX)) * side,
         );
       }}
       onLostPointerCapture={() => {

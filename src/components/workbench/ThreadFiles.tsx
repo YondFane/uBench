@@ -39,6 +39,8 @@ type Props = {
   revision?: string;
   explorer: boolean;
   closeExplorer: () => void;
+  showLog?: () => void;
+  toggleShell?: () => void;
   store: ThreadStore;
   children: ReactNode;
   error: (reason: unknown) => void;
@@ -52,6 +54,8 @@ export function ThreadFiles({
   error,
   explorer,
   closeExplorer,
+  showLog,
+  toggleShell,
   store,
 }: Props) {
   const [recent, setRecent] = useState(() => recentFiles.get(directory) ?? []);
@@ -164,6 +168,8 @@ export function ThreadFiles({
             setRecent([]);
           }}
           close={closeExplorer}
+          showLog={showLog}
+          toggleShell={toggleShell}
         />
       )}
       {target && (

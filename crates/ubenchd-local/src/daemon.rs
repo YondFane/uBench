@@ -111,6 +111,12 @@ pub enum Operation {
         rows: u16,
         cols: u16,
     },
+    OpenCodexFork {
+        spec: SessionSpec,
+        rows: u16,
+        cols: u16,
+        source: Option<String>,
+    },
     OpenSsh {
         spec: SessionSpec,
         rows: u16,
@@ -337,6 +343,12 @@ impl Client {
             }
             _ => bail!("Invalid response from local session host"),
         }
+    }
+    pub fn require_codex_fork_support(&self) -> Result<()> {
+        if self.supports("codex-fork-v1") {
+            return Ok(());
+        }
+        bail!("后台服务不支持会话副本，请在结束现有会话后重启应用。");
     }
     pub fn require_agent_support(&self) -> Result<()> {
         if self.supports("agent-reports-v1") {
@@ -971,6 +983,7 @@ impl Output {
     }
 }
 struct Entry {
+    codex_fork: bool,
     task: Option<crate::tasks::TaskInfo>,
     spec: SessionSpec,
     generation: String,
@@ -1016,6 +1029,13 @@ struct Host {
 struct ProcessCache {
     refreshed: Option<Instant>,
     entries: HashMap<u32, crate::process::ProcessEntry>,
+}
+
+#[derive(Clone, Copy)]
+enum SessionStart {
+    Standard,
+    ExistingSsh,
+    CodexFork(Option<uuid::Uuid>),
 }
 
 impl Host {
@@ -1071,7 +1091,7 @@ impl Host {
         spec: SessionSpec,
         rows: u16,
         cols: u16,
-        create: bool,
+        start: SessionStart,
         configured: Option<(
             crate::ssh::ResolvedTarget,
             Option<crate::ssh_askpass::Endpoint>,
@@ -1096,9 +1116,15 @@ impl Host {
             if entry.spec != spec {
                 bail!("Session configuration differs from its running process");
             }
+            if matches!(start, SessionStart::CodexFork(_)) && !entry.codex_fork {
+                bail!("Invalid Codex fork session");
+            }
             return Ok(entry.clone());
         }
-        if !create {
+        if matches!(start, SessionStart::CodexFork(None)) {
+            bail!("未找到当前目录下可用的 Codex 会话副本。");
+        }
+        if matches!(start, SessionStart::ExistingSsh) {
             bail!("SSH_SESSION_MISSING");
         }
         if let Some((info, launch)) = &task {
@@ -1170,6 +1196,14 @@ impl Host {
                 configured.as_ref().map(|v| &v.0),
                 configured.as_ref().and_then(|v| v.1.as_ref()),
             )?
+        } else if let SessionStart::CodexFork(Some(source)) = start {
+            let configuration = self
+                .directory
+                .parent()
+                .context("Host directory has no parent")?;
+            let (program, mut arguments) = crate::agents::resolve(configuration, "codex")?;
+            arguments.extend(["fork".to_owned(), source.to_string()]);
+            crate::process::launch_resolved(&program, &arguments)?
         } else if let Some(agent) = spec.agent.as_deref() {
             let configuration = self
                 .directory
@@ -1270,6 +1304,7 @@ impl Host {
             }
         });
         let entry = Arc::new(Entry {
+            codex_fork: matches!(start, SessionStart::CodexFork(_)),
             task: task_info,
             activity_stopped: AtomicBool::new(false),
             activity: Mutex::new(None),
@@ -1359,8 +1394,14 @@ impl Host {
                 cols,
             } => {
                 self.prune_task_history();
-                let entry =
-                    self.open_session(spec, rows, cols, true, None, Some((task, launch)))?;
+                let entry = self.open_session(
+                    spec,
+                    rows,
+                    cols,
+                    SessionStart::Standard,
+                    None,
+                    Some((task, launch)),
+                )?;
                 Ok(Reply::Opened {
                     generation: entry.generation.clone(),
                 })
@@ -1435,6 +1476,7 @@ impl Host {
                     let mut values = vec![
                         "binary-read-v1".into(),
                         "agent-reports-v1".into(),
+                        "codex-fork-v1".into(),
                         "agent-events-v1".into(),
                         "ssh-sessions-v1".into(),
                         "ssh-options-v1".into(),
@@ -1506,11 +1548,37 @@ impl Host {
                     .map(|entry| entry.spec.clone())
                     .collect(),
             )),
+            Operation::OpenCodexFork {
+                spec,
+                rows,
+                cols,
+                source,
+            } => {
+                if spec.agent.as_deref() != Some("codex")
+                    || spec.ssh.is_some()
+                    || spec.shell != "default"
+                {
+                    bail!("Invalid Codex fork session");
+                }
+                let source = source.as_deref().map(uuid::Uuid::parse_str).transpose()?;
+                let entry = self.open_session(
+                    spec,
+                    rows,
+                    cols,
+                    SessionStart::CodexFork(source),
+                    None,
+                    None,
+                )?;
+                Ok(Reply::Opened {
+                    generation: entry.generation.clone(),
+                })
+            }
             Operation::Open { spec, rows, cols } => {
                 if spec.ssh.is_some() {
                     bail!("Use OpenSsh for SSH sessions");
                 }
-                let entry = self.open_session(spec, rows, cols, true, None, None)?;
+                let entry =
+                    self.open_session(spec, rows, cols, SessionStart::Standard, None, None)?;
                 Ok(Reply::Opened {
                     generation: entry.generation.clone(),
                 })
@@ -1525,8 +1593,14 @@ impl Host {
                 if spec.ssh.is_none() {
                     bail!("SSH_INVALID_CONNECTION");
                 }
-                let entry =
-                    self.open_session(spec, rows, cols, true, Some((resolved, askpass)), None)?;
+                let entry = self.open_session(
+                    spec,
+                    rows,
+                    cols,
+                    SessionStart::Standard,
+                    Some((resolved, askpass)),
+                    None,
+                )?;
                 Ok(Reply::Opened {
                     generation: entry.generation.clone(),
                 })
@@ -1548,7 +1622,12 @@ impl Host {
                 if spec.ssh.is_none() {
                     bail!("SSH_INVALID_CONNECTION");
                 }
-                let entry = self.open_session(spec, rows, cols, create, None, None)?;
+                let start = if create {
+                    SessionStart::Standard
+                } else {
+                    SessionStart::ExistingSsh
+                };
+                let entry = self.open_session(spec, rows, cols, start, None, None)?;
                 Ok(Reply::Opened {
                     generation: entry.generation.clone(),
                 })
@@ -2008,7 +2087,7 @@ mod tests {
                 },
                 24,
                 80,
-                true,
+                SessionStart::Standard,
                 None,
                 None,
             )

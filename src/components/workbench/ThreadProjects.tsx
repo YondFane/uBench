@@ -125,6 +125,7 @@ export function ProjectGroups({
   query,
   children,
   empty,
+  create,
 }: {
   projects: Project[];
   current?: string;
@@ -133,8 +134,11 @@ export function ProjectGroups({
   query: string;
   children: ReactNode;
   empty: boolean;
+  create: () => void;
 }) {
+  const { host } = useDesk();
   const [closed, fold] = useState(false);
+  const [collapsed, collapse] = useState(false);
   const [results, set] = useState<Result[]>([]);
   const [pending, wait] = useState(false);
   const needle = query.trim().toLowerCase();
@@ -172,45 +176,64 @@ export function ProjectGroups({
   }, [needle, projects, current, library]);
   return (
     <>
-      {projects.map((project) => {
-        const selected = project.id === current;
-        const result = results.find((r) => r.id === project.id);
-        if (needle && !selected && !result) return null;
-        const open = selected ? !!needle || !closed : !!result;
-        return (
-          <div key={project.id} className="tw-group">
-            <button
-              className="tw-project-row"
-              aria-expanded={open}
-              aria-current={selected}
-              title={project.directory}
-              disabled={project.directoryMissing}
-              onClick={() => {
-                if (selected) fold(!closed);
-                else select(project);
-              }}
-            >
-              <Icon name={open ? "down" : "next"} size={13} />
-              <Icon name="files" size={15} />
-              <span>{project.name}</span>
-              {project.directoryMissing && <small>{tx("目录不可用")}</small>}
-            </button>
-            {selected && open && children}
-            {result?.error && <p role="alert">{result.error}</p>}
-            {result?.hits.map((hit) => (
-              <button
-                className="tw-hit"
-                key={hit.id}
-                title={hit.branch}
-                onClick={() => select(project, hit.id)}
-              >
-                <span>{hit.title}</span>
-              </button>
-            ))}
-          </div>
-        );
-      })}
-      {!projects.some((p) => p.id === current) && children}
+      <div className="tw-group-heading">
+        <button aria-expanded={!closed || !!needle} onClick={() => fold(!closed)}>
+          <Icon name={closed && !needle ? "next" : "down"} size={13} />
+          {tx("会话")}
+        </button>
+        <button title={tx("新建会话")} onClick={create}>
+          <Icon name="plus" size={15} />
+        </button>
+      </div>
+      {(!closed || !!needle) && <div className="tw-thread-list">{children}</div>}
+      <div className="tw-group-heading">
+        <button aria-expanded={!collapsed || !!needle} onClick={() => collapse(!collapsed)}>
+          <Icon name={collapsed && !needle ? "next" : "down"} size={13} />
+          {tx("项目")}
+        </button>
+        <button title={tx("添加项目")} onClick={host.addProject}>
+          <Icon name="plus" size={15} />
+        </button>
+      </div>
+      {(!collapsed || !!needle) && (
+        <div className="tw-project-list">
+          {projects.map((project) => {
+            const selected = project.id === current;
+            const result = results.find((r) => r.id === project.id);
+            if (needle && !selected && !result) return null;
+
+            return (
+              <div key={project.id} className="tw-group">
+                <button
+                  className="tw-project-row"
+                  aria-current={selected}
+                  title={project.directory}
+                  disabled={project.directoryMissing}
+                  onClick={() => {
+                    if (!selected) select(project);
+                    else fold(false);
+                  }}
+                >
+                  <Icon name="files" size={15} />
+                  <span>{project.name}</span>
+                  {project.directoryMissing && <small>{tx("目录不可用")}</small>}
+                </button>
+                {result?.error && <p role="alert">{result.error}</p>}
+                {result?.hits.map((hit) => (
+                  <button
+                    className="tw-hit"
+                    key={hit.id}
+                    title={hit.branch}
+                    onClick={() => select(project, hit.id)}
+                  >
+                    <span>{hit.title}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {pending ? (
         <p>{tx("正在搜索…")}</p>
       ) : (

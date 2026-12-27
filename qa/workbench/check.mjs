@@ -2668,10 +2668,20 @@ async function threadLayout(options) {
     ...steps.slice(0, 2),
     { ...steps[2], title: "git diff --check " + "src/".repeat(100), state: "failed", exitCode: 1 },
   ];
+  const pages = Array.from({ length: 145 }, (_, i) => ({
+    ...threads[3].turns[0],
+    id: crypto.randomUUID(),
+    prompt: "核对接口文档 " + (i + 1),
+    additions: i === 1 ? ["补充项目分页示例"] : [],
+  }));
+  threads[3].turns = pages.map(({ id, prompt, status }) => ({
+    id, prompt, status, archived: true, answer: "", events: [], files: [], log: "", references: [],
+  }));
   await invoke("workbench_threads_save", {
     directory,
     revision: "",
-    data: JSON.stringify({ version: 1, active: threads[0].id, threads }),
+    data: JSON.stringify({ version: 2, active: threads[0].id, threads }),
+    pages,
   });
   await click(".wb-switch button:nth-child(2)");
   await wait(".tw-files");
@@ -2687,6 +2697,101 @@ async function threadLayout(options) {
   await click(".tw-new");
   await wait(".tw-welcome");
   await shot("03-empty");
+  const tab = ".tw-chat-tab [role=tab]";
+  const editor = ".tw-box textarea";
+  check(visible(tab).length === 3, "Expected three open conversations");
+  await input(editor, "Draft in the third tab");
+  await click(visible(tab)[0]);
+  const command = async (label) =>
+    click(
+      await wait(
+        ".tw-chat-menu > button",
+        (el) => el.querySelector("span")?.textContent === tx(label),
+      ),
+    );
+  await rightClickRow(await wait(".tw-turn"));
+  await wait(".tw-chat-menu");
+  await shot("04-chat-menu");
+  await command("在聊天中查找");
+  await input(".tw-find input", "orders");
+  await wait(".tw-turn[data-match]");
+  await wait(".tw-find small", (el) => el.textContent.endsWith("/2"));
+  await shot("05-find");
+  key(await wait(".tw-find input"), "Escape");
+  await rightClickRow(visible(tab)[2]);
+  await command("向右拆分");
+  await wait('.tw-panes[data-split="right"]');
+  check(visible(editor).length === 2, "Missing split editors");
+  check(document.activeElement === visible(editor)[1], "Split did not focus the new conversation");
+  await input(visible(editor)[1], "Separate draft");
+  visible(editor)[0].focus();
+  await input(visible(editor)[0], "Updated draft");
+  check(visible(editor)[1].value === "Separate draft", "Draft crossed panes");
+  await shot("06-split");
+  key(visible(editor)[0], "KeyD", { ctrlKey: true, shiftKey: true });
+  await wait('.tw-panes[data-split="down"]');
+  check(document.activeElement === visible(editor)[0], "Changing direction switched panes");
+  await rightClickRow(visible(tab)[2]);
+  await command("快捷命令");
+  await wait(".tw-submenu");
+  await shot("07-commands");
+  await click(".tw-submenu button");
+  await wait(editor, (el) => el.value.startsWith("Updated draft\n"));
+  key(visible(editor)[0], "KeyW", { ctrlKey: true });
+  await wait(() => visible(editor).length === 1 && visible(editor)[0].value === "Separate draft");
+  await click(await wait(".tw-thread", (el) => el.textContent.includes("Updated draft")));
+  await wait(editor, (el) => el.value.startsWith("Updated draft\n"));
+  await click(".tw-add-tab");
+  await wait(editor, (el) => !el.value);
+  check(visible(tab).length === 5, "Unexpected tab count");
+  const [first, second] = visible(tab);
+  first.scrollIntoView({ inline: "start" });
+  await pause();
+  const a = first.getBoundingClientRect();
+  const b = second.getBoundingClientRect();
+  await invoke("qa_resize", {
+    x: Math.round(a.left + 20),
+    y: Math.round(a.top + a.height / 2 + screen.height - innerHeight),
+    dx: Math.round(b.left - a.left),
+    dy: 0,
+  });
+  await wait(() => visible(tab)[0] === second && visible(tab)[1] === first);
+  check(
+    visible(tab)[4].getAttribute("aria-selected") === "true",
+    "Drag selected a different conversation",
+  );
+  await rightClickRow(first);
+  await command("交接给智能体");
+  await click(await wait(".tw-submenu button", (el) => el.textContent.includes("Claude")));
+  await wait(() => visible(tab).length === 6 && visible(".tw-turn").length === 2);
+  check(!visible(".tw-stop").length, "Hand-off sent a prompt without confirmation");
+  check(
+    visible(".tw-byline").every((el) => el.textContent.includes("Codex")),
+    "Handoff relabeled the original replies",
+  );
+  await shot("08-handoff");
+  const order = () =>
+    visible(".tw-chat-tab")
+      .map((el) => el.dataset.id)
+      .join(",");
+  const saved = order();
+  await click(".tw-back");
+  await click(".wb-switch button:nth-child(2)");
+  await wait(() => order() === saved);
+  await wait(() => visible(".tw-turn").length === 2);
+  await click(".tw-toolbar button[aria-expanded]");
+  await input(".tw-search input", "补充项目分页示例");
+  await wait(() => visible(".tw-thread").length === 1);
+  await click(await wait(".tw-thread", (el) => el.textContent.includes(titles[3])));
+  await wait(`[data-turn="${pages.at(-1).id}"]`);
+  key(await wait(editor), "KeyF", { ctrlKey: true });
+  await input(".tw-find input", "补充项目分页示例");
+  await wait(`[data-turn="${pages[1].id}"][data-match] .tw-addition`);
+  check(visible(".tw-turn").length === 12, "Searching expanded intermediate pages");
+  await shot("09-history-page");
+  await click(".tw-jump");
+  await wait(`[data-turn="${pages.at(-1).id}"]`);
+  check(visible(".tw-turn").length === 12, "Search changed the normal history window");
 }
 
 async function checkContextTip(percent) {
@@ -2778,7 +2883,29 @@ async function threadImages(options) {
   await click(".wb-sheet[open] .wb-modal-heading button");
   await input(editor, "continue");
   await click(".tw-send:not(:disabled)");
-  await wait(".wb-chat-answer", (e) => e.textContent.includes("TEXT_ONLY"), 20000);
+  await wait(".tw-stop");
+  await paste();
+  await wait(".tw-steer:enabled");
+  await shot("04-image-steer");
+  await click(".tw-steer:enabled");
+  await wait(".tw-addition img");
+  check(!visible(".tw-thumb").length, "Steered image left in the draft");
+  await input(editor, "check the spike");
+  await paste();
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(".tw-guide:enabled");
+  await input(editor, "keep this draft");
+  await click(".tw-guide:enabled");
+  await wait(".wb-chat-answer", (e) => e.textContent.includes("IMAGES_STEERED"), 20000);
+  check(
+    field.value === "keep this draft" && !visible(".tw-queue").length,
+    "Changed the draft or queue",
+  );
+  check(visible(".tw-addition img").length === 2, "Missing steered pictures");
+  await shot("05-steered");
+  await click(".tw-addition .tw-sent-images button");
+  await wait(".tw-picture-preview");
+  await click(".wb-sheet[open] .wb-modal-heading button");
   // The answer can be visible before the final turn is saved.
   // 最后一轮写入历史之前，界面可能已显示回复。
   await wait(async () => {
@@ -2786,6 +2913,26 @@ async function threadImages(options) {
     const turns = data && JSON.parse(data).threads[0]?.turns;
     return turns?.length === 3 && turns.every((turn) => turn.status === "complete");
   });
+  await rightClickRow(await wait(".tw-chat-tab [role=tab]"));
+  await wait(".tw-chat-menu button", (el) => el.textContent.includes(tx("在终端中打开副本")));
+  await shot("06-codex-menu");
+  await press("在终端中打开副本", ".tw-chat-menu");
+  await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  const readFork = async () =>
+    (
+      await invoke("file_read", { directory: options.projects[0], path: "qa-fork.txt" }).catch(
+        () => null,
+      )
+    )?.text;
+  const expected = "10210110-1111-4921-b812-123456789012\n";
+  await wait(async () => (await readFork()) === expected);
+  await click(".tw-tabs>button:last-child");
+  await click(".tw main>header button[aria-pressed]");
+  await wait(".tw-pty .terminal-status.running", () => true, 45000);
+  await pause(600);
+  check((await readFork()) === expected, "Replayed terminal command");
+  await click(".tw-end");
+  await wait(() => !visible(".tw-pty").length);
 }
 async function threadQueue() {
   await click(".wb-switch button:nth-child(2)");
@@ -3116,12 +3263,25 @@ async function threadSpaces(options) {
   await press("关闭差异", ".tw-git-preview .git-diff-actions");
   await wait(".tw-conversation");
   key(tabs[1], "ArrowLeft");
-  await wait(() => document.activeElement === tabs[0] && visible(".tw-file-panel input").length);
+  await wait(() => document.activeElement === tabs[0]);
+  await click(".tw-explorer-tools > button");
+  await press("移到左侧", ".tw-explorer-menu");
+  const left = await wait(".tw-explorer[data-left]");
+  check(
+    left.getBoundingClientRect().left <=
+      (await wait(".tw-conversation")).getBoundingClientRect().left,
+    "Explorer did not move to left",
+  );
+  await shot("04-left");
+  await click(".tw-explorer-tools > button");
+  await press("移到右侧", ".tw-explorer-menu");
+  await wait(".tw-explorer:not([data-left])");
   await click(await wait(".tw-node button", (e) => e.title === "server.js"));
   await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
   await click(".tw-doc-title button:last-child");
   await wait(".tw-file-panel .tw-recent", (el) => el.title === "server.js");
   await shot("04-recent-files");
+  await click(".tw-rail-tools button[aria-expanded]");
   await input(".tw-file-panel input", "server");
   await wait(".tw-node button", (e) => e.title === "server.js");
   await click(".tw-node .tw-ref");
