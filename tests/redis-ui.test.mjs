@@ -149,9 +149,21 @@ test("Redis workbench starts read-only, retains hidden drafts and prevents confl
       return null;
     throw new Error(`Unexpected command ${command}`);
   });
-  const props = (active) => ({ config, active, password: "temporary-secret", consumed() {} });
+  const { DeskContext, ResourceContext } = await view.server.ssrLoadModule(
+    "/src/components/workbench/Bridge.tsx",
+  );
+  const resources = new Map();
+  const render = (active) => {
+    const props = { config, active, password: "temporary-secret", consumed() {} };
+    const panel = React.createElement(view.RedisWorkspace, props);
+    const content = React.createElement(ResourceContext.Provider, { value: resources }, panel);
+    return act(async () => {
+      view.root.render(React.createElement(DeskContext.Provider, { value: {} }, content));
+    });
+  };
   try {
-    await act(async () => view.root.render(React.createElement(view.RedisWorkspace, props(true))));
+    await render(true);
+    assert.equal(document.querySelectorAll(".redis-toolbar .wb-assist").length, 0);
     assert.equal(
       calls.filter((call) => call.command === "redis_connect").length,
       0,
@@ -172,6 +184,15 @@ test("Redis workbench starts read-only, retains hidden drafts and prevents confl
     for (let attempt = 0; attempt < 30 && !globalThis.redisEditorProps; attempt++)
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
     assert.equal(globalThis.redisEditorProps.document.readonly, true);
+    assert.equal(document.querySelectorAll(".redis-toolbar .wb-assist").length, 0);
+    assert.deepEqual(JSON.parse(resources.get("redis").attachment().text), {
+      db: 0,
+      connected: true,
+      scanned: 1,
+      kind: "string",
+      ttlMs: 50000,
+      size: 8,
+    });
     assert.equal(button("Save").disabled, true);
     await act(async () => document.querySelector('input[type="checkbox"]').click());
     assert.equal(globalThis.redisEditorProps.document.readonly, false);
@@ -180,9 +201,9 @@ test("Redis workbench starts read-only, retains hidden drafts and prevents confl
     assert.match(document.body.textContent, /Redis data changed/);
     assert.equal(globalThis.redisEditorProps.document.text, "retained edit");
     assert.equal(localStorage.length, 0, "Redis values and passwords never enter local storage");
-    await act(async () => view.root.render(React.createElement(view.RedisWorkspace, props(false))));
+    await render(false);
     assert.equal(document.querySelector(".redis-workspace").hidden, true);
-    await act(async () => view.root.render(React.createElement(view.RedisWorkspace, props(true))));
+    await render(true);
     assert.equal(globalThis.redisEditorProps.document.text, "retained edit");
     await act(async () => button("Disconnect").click());
     const dialog = document.querySelector("dialog[open]");

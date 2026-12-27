@@ -495,9 +495,6 @@ export const workbenchMessages = {
   分析搜索结果: "Analyze search results",
   "根据搜索命中梳理调用关系、影响范围和进一步需要核查的文件。":
     "Use the search matches to outline call relationships, impact and files to inspect next.",
-  分析缓存: "Analyze cache",
-  "依据已选键的类型、大小和 TTL 判断缓存风险。不要访问实例或修改数据。":
-    "Assess cache risks using the selected key type, size and TTL. Do not access the instance or modify data.",
   分析编排: "Analyze services",
   "核对服务依赖、端口冲突和启动顺序。不要执行命令。":
     "Check service dependencies, port conflicts and startup order. Do not run commands.",

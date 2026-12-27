@@ -1748,9 +1748,9 @@ Quit releases Redis connections and tunnels; terminal sessions keep their existi
 
 ### Toolbar and narrow-window layout
 
-The compact workbench keeps the connection name, endpoint, DB and read-only/editing switch in its
-toolbar. Reconnect and Disconnect are always visible side by side in the connected toolbar, without
-an actions menu.
+The toolbar shows connection status, name, endpoint, DB and the read-only/editing switch. Selecting
+a key updates the detail area and leaves the toolbar focused on connection controls. Reconnect and
+Disconnect are always visible side by side while connected.
 
 - The two buttons stay together if a narrow toolbar wraps. Connection information retains its own
   menu.
@@ -1764,6 +1764,10 @@ an actions menu.
 - Controls, menus and dialogs use the current interface theme and language.
 
 #### Redis toolbar checks
+
+- Linux Chromium checks with simulated Redis replies covered key selection, read-only mode,
+  reconnecting and disconnecting at 980 pixels in Chinese and 640 pixels in English. The toolbar
+  stayed free of AI actions in both layouts.
 
 - Connection-toolbar validation: all nine existing Redis UI regressions, formatting, localization
   and TypeScript/production build checks pass. The isolated macOS app
