@@ -114,7 +114,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tw-tree-bar,
 .tw-tabs,
 .tw-tabs > div,
 .tw-node {
@@ -122,9 +121,6 @@
   align-items: center;
   gap: 3px;
   min-width: 0;
-}
-.tw-tree-bar {
-  padding: 5px 4px 5px 10px;
 }
 .tw [data-change] {
   font: 12px var(--wb-mono);
@@ -164,42 +160,6 @@
   min-height: 0;
   width: min(42%, var(--tw-size, 286px));
   font-size: 13px;
-}
-.tw .tw-tree-bar button {
-  padding: 4px;
-}
-.tw-explorer-bar {
-  flex: none;
-  padding: 0 6px 0 9px;
-  border-bottom: 1px solid var(--wb-line);
-  margin-bottom: 6px;
-}
-.tw-explorer-bar > button {
-  flex: none;
-}
-.tw-nav {
-  display: flex;
-  gap: 6px;
-  margin-right: auto;
-}
-.tw .tw-nav button {
-  position: relative;
-  height: 38px;
-  border-radius: 0;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--wb-muted);
-  white-space: nowrap;
-}
-.tw .tw-nav button[aria-selected="true"] {
-  color: var(--ui-text);
-}
-.tw-nav button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 2px -1px;
-  height: 2px;
-  background: var(--tw-accent);
 }
 .tw-file-panel:not([hidden]) {
   display: flex;

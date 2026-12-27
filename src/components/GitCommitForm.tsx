@@ -1,10 +1,11 @@
 import { Assist } from "./workbench/Bridge";
-import { useId, useRef } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { localizeMessage, tx } from "../lib/i18n";
 import type { GitCommitDraft } from "../lib/git-commit";
 
 export function GitCommitForm({
   draft,
+  selectionActions,
   patch,
   branch,
   busy,
@@ -15,6 +16,7 @@ export function GitCommitForm({
   onSync,
 }: {
   draft: GitCommitDraft;
+  selectionActions?: ReactNode;
   patch?: { path: string; text: string };
   branch: string;
   busy: boolean;
@@ -29,25 +31,45 @@ export function GitCommitForm({
   const toggle = useRef<HTMLButtonElement>(null);
   const count = draft.choices.size;
   const indexError = draft.result?.index_error;
+  if (selectionActions && !count && !indexError && !draft.error) {
+    return draft.result ? (
+      <p role="status" className="inspector-message">
+        {tx("已提交 {p0}", { p0: draft.result.oid.slice(0, 8) })}
+      </p>
+    ) : null;
+  }
   const mixed = [...draft.choices.values()].some(
     ({ change, version }) => version === "working" && change.index !== " " && change.index !== "?",
   );
+  const toggleButton = (
+    <button
+      ref={toggle}
+      type="button"
+      className="git-commit-toggle"
+      aria-expanded={draft.expanded}
+      aria-controls={body}
+      onClick={onToggle}
+    >
+      <span className="git-change-chevron" aria-hidden="true">
+        {draft.expanded ? "▾" : "▴"}
+      </span>
+      <strong>{tx("提交")}</strong>
+      {!selectionActions && (
+        <span className="git-commit-count">{tx("已选 {p0} 个文件", { p0: count })}</span>
+      )}
+    </button>
+  );
   return (
     <section className="git-commit-panel" aria-label={tx("本地提交")}>
-      <button
-        ref={toggle}
-        type="button"
-        className="git-commit-toggle"
-        aria-expanded={draft.expanded}
-        aria-controls={body}
-        onClick={onToggle}
-      >
-        <span className="git-change-chevron" aria-hidden="true">
-          {draft.expanded ? "▾" : "▴"}
-        </span>
-        <strong>{tx("提交")}</strong>
-        <span className="git-commit-count">{tx("已选 {p0} 个文件", { p0: count })}</span>
-      </button>
+      {selectionActions ? (
+        <div className="tw-selection-bar">
+          <span>{tx("已选 {p0} 项", { p0: count })}</span>
+          {count > 0 && selectionActions}
+          {toggleButton}
+        </div>
+      ) : (
+        toggleButton
+      )}
       {draft.expanded && (
         <form
           id={body}

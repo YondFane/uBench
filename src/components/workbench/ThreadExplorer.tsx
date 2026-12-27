@@ -10,6 +10,7 @@ import { FileTypeIcon } from "../FileTypeIcon";
 import { Icon } from "./Icons";
 import { ThreadChanges, type ThreadDiff } from "./ThreadChanges";
 import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
+import "./thread-explorer.css";
 
 type Entry = { path: string; name: string; directory: boolean; symlink?: boolean };
 type Listing = { entries: Entry[]; partial: boolean };
@@ -168,6 +169,8 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   revision,
   close,
   store,
+  recent = [],
+  clearRecent,
   hidden: covered,
   diffTarget,
   gitRef,
@@ -176,11 +179,35 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   revision?: string;
   close: () => void;
   store: ThreadStore;
+  recent?: string[];
+  clearRecent: () => void;
   hidden: boolean;
 }) {
   const [changes, showChanges] = useLayoutFlag("changes");
   const hidden = covered || changes;
   const id = useId();
+  const [count, setCount] = useState(0);
+  const [recentOpen, setRecentOpen] = useState(true);
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [more, setMore] = useState(false);
+  const tools = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const browse = () => {
+    showChanges(false);
+    window.requestAnimationFrame(() => input.current?.focus());
+  };
+  useEffect(() => {
+    if (!more) return;
+    const dismiss = (e: Event) => {
+      if (!tools.current?.contains(e.target as Node)) setMore(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [more]);
   const filesPanel = id + "-files";
   const changesPanel = id + "-changes";
   const body = useRef<HTMLDivElement>(null);
@@ -242,10 +269,50 @@ export const ThreadExplorer = memo(function ThreadExplorer({
       if (live.current) fail(localizeMessage(e));
     }
   }
+  const recents = recent.length > 0 && (
+    <div className="tw-recents">
+      <button
+        className="tw-section-title"
+        aria-expanded={recentOpen}
+        onClick={() => setRecentOpen(!recentOpen)}
+      >
+        <Icon name={recentOpen ? "down" : "next"} size={14} />
+        <Icon name="history" size={15} />
+        {tx("最近打开")}
+      </button>
+      {recentOpen &&
+        recent.map((path) => {
+          const name = path.slice(path.lastIndexOf("/") + 1);
+          const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+          return (
+            <button key={path} className="tw-recent" title={path} data-thread-path={path}>
+              <FileTypeIcon filename={name} />
+              <span>{name}</span>
+              {folder && <small>{folder}</small>}
+            </button>
+          );
+        })}
+    </div>
+  );
+  function empty(plain: boolean) {
+    return (
+      <div className="tw-empty-changes" data-centered={!recent.length || undefined}>
+        <div role="status">
+          <Icon name={plain ? "files" : "success"} size={18} />
+          <span>{plain ? tx("当前目录未使用 Git") : tx("暂无变更")}</span>
+          <button onClick={browse}>
+            {tx("浏览文件")}
+            <Icon name="next" size={14} />
+          </button>
+        </div>
+        {recents}
+      </div>
+    );
+  }
   return (
     <section className="tw-explorer" aria-label={tx("文件和变更文件")} hidden={covered}>
       <PanelHandle edge="right" />
-      <div className="tw-tree-bar tw-explorer-bar">
+      <div className="tw-explorer-bar">
         <div
           className="tw-nav"
           role="tablist"
@@ -266,6 +333,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
             tabIndex={changes ? -1 : 0}
             onClick={() => showChanges(false)}
           >
+            <Icon name="files" size={15} />
             {tx("文件")}
           </button>
           <button
@@ -275,19 +343,72 @@ export const ThreadExplorer = memo(function ThreadExplorer({
             tabIndex={changes ? 0 : -1}
             onClick={() => showChanges(true)}
           >
+            <Icon name="git" size={15} />
             {tx("变更文件")}
+            {changes && count > 0 && (
+              <span
+                className="tw-change-badge"
+                title={count === 1 ? tx("1 个文件") : tx("{p0} 个文件", { p0: count })}
+              >
+                {count > 99 ? "99+" : count}
+              </span>
+            )}
           </button>
         </div>
-        {!changes && (
-          <button title={tx("全部折叠")} onClick={() => expand(new Set())}>
-            <Icon name="up" size={15} />
+        <button
+          className={changes ? "git-changes-refresh" : undefined}
+          title={changes ? tx("刷新变更") : tx("刷新")}
+          onClick={() => refresh((n) => n + 1)}
+        >
+          <Icon name="refresh" size={16} />
+        </button>
+        <div
+          ref={tools}
+          className="tw-explorer-tools"
+          onKeyDown={(e) => {
+            if (more && e.key === "Escape") {
+              e.stopPropagation();
+              setMore(false);
+              tools.current?.querySelector("button")?.focus();
+            }
+          }}
+        >
+          <button title={tx("更多操作")} aria-expanded={more} onClick={() => setMore(!more)}>
+            <Icon name="more" />
           </button>
-        )}
-        {!changes && (
-          <button title={tx("刷新")} onClick={() => refresh((n) => n + 1)}>
-            <Icon name="refresh" size={15} />
-          </button>
-        )}
+          {more && (
+            <div
+              className="tw-explorer-menu"
+              onClick={() => {
+                setMore(false);
+                tools.current?.querySelector("button")?.focus();
+              }}
+            >
+              <button onClick={browse}>
+                <Icon name="search" />
+                {tx("搜索文件")}
+              </button>
+              {!changes && (
+                <button
+                  onClick={() => {
+                    expand(new Set());
+                    setRecentOpen(false);
+                    setTreeOpen(false);
+                  }}
+                >
+                  <Icon name="up" />
+                  {tx("全部折叠")}
+                </button>
+              )}
+              {recent.length > 0 && (
+                <button onClick={clearRecent}>
+                  <Icon name="trash" />
+                  {tx("清空最近记录")}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
         <button title={tx("关闭")} onClick={close}>
           <Icon name="close" />
         </button>
@@ -302,6 +423,7 @@ export const ThreadExplorer = memo(function ThreadExplorer({
         <div className="tw-search">
           <Icon name="search" size={15} />
           <input
+            ref={input}
             aria-label={tx("搜索文件")}
             placeholder={tx("搜索文件")}
             value={query}
@@ -321,30 +443,48 @@ export const ThreadExplorer = memo(function ThreadExplorer({
           }}
         >
           <div>
-            <Tree
-              key={query.trim()}
-              path=""
-              query={query.trim()}
-              depth={0}
-              directory={directory}
-              revision={version + focus}
-              hidden={hidden}
-              expanded={expanded}
-              states={git.states}
-              toggle={(path) =>
-                expand((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(path)) next.add(path);
-                  return next;
-                })
-              }
-              attach={(path) => void attach(path)}
-            />
+            {!query.trim() && (
+              <>
+                {recents}
+                <button
+                  className="tw-section-title"
+                  aria-expanded={treeOpen}
+                  onClick={() => setTreeOpen(!treeOpen)}
+                >
+                  <Icon name={treeOpen ? "down" : "next"} size={14} />
+                  <Icon name="files" size={15} />
+                  {tx("项目文件")}
+                </button>
+              </>
+            )}
+            <div hidden={!query.trim() && !treeOpen}>
+              <Tree
+                key={query.trim()}
+                path=""
+                query={query.trim()}
+                depth={0}
+                directory={directory}
+                revision={version + focus}
+                hidden={hidden || (!query.trim() && !treeOpen)}
+                expanded={expanded}
+                states={git.states}
+                toggle={(path) =>
+                  expand((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(path)) next.add(path);
+                    return next;
+                  })
+                }
+                attach={(path) => void attach(path)}
+              />
+            </div>
           </div>
         </div>
       </div>
       <ThreadChanges
         id={changesPanel}
+        empty={empty}
+        onCount={setCount}
         diffTarget={diffTarget}
         gitRef={gitRef}
         directory={directory}

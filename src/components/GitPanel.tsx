@@ -16,7 +16,12 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { ToolbarIcon } from "./SidebarIcon";
 import { FileTypeIcon } from "./FileTypeIcon";
-import { GitFileViewButtons, GitExtensionGroups, GitChangeRows } from "./GitFileViews";
+import {
+  GitFileViewPicker,
+  GitFileViewButtons,
+  GitExtensionGroups,
+  GitChangeRows,
+} from "./GitFileViews";
 import { useResource } from "./workbench/Bridge";
 import { sensitivePath } from "../lib/workbench/context";
 import { fileLanguage } from "../lib/file-code";
@@ -134,6 +139,7 @@ function GitPanelContent({
   onBusyChange,
   onWorktreeCreated,
   changesOnly = false,
+  explorer,
   comparison,
   commitFilesView,
   checkoutRoot,
@@ -163,6 +169,10 @@ function GitPanelContent({
   onBusyChange?: (busy: boolean) => void;
   onWorktreeCreated?: (root: string) => Promise<void>;
   changesOnly?: boolean;
+  explorer?: {
+    empty: (outsideRepository: boolean) => ReactNode;
+    onCount: (count: number) => void;
+  };
   comparison?: GitComparison;
   commitFilesView?: GitChangesView;
   checkoutRoot?: string;
@@ -171,10 +181,11 @@ function GitPanelContent({
 }) {
   useUiLanguage();
 
+  const viewKey = explorer ? "ubench.ai.changesView" : gitChangesViewKey;
   const [changesView, setChangesView] = useState<GitChangesView>(
     reviewFiles || comparison?.mode === "reference-working"
       ? "extension"
-      : () => readChangesView(changesOnly ? "extension" : "list"),
+      : () => readChangesView(changesOnly && !explorer ? "extension" : "list", viewKey),
   );
   const [openDirectories, setOpenDirectories] = useState<Set<string>>(new Set());
   useEffect(() => setOpenDirectories(new Set()), [directory]);
@@ -469,6 +480,11 @@ function GitPanelContent({
   }, [commitComparison, onCloseComparison, onExpandedChange]);
   useImperativeHandle(ref, () => ({ closeDiff }), [closeDiff]);
   const [error, setError] = useState("");
+  const changeCount = page?.total ?? scopedChanges.length;
+  const reportCount = explorer?.onCount;
+  useLayoutEffect(() => {
+    if (active) reportCount?.(error ? 0 : changeCount);
+  }, [active, changeCount, error, reportCount]);
   const [sourceError, setSourceError] = useState("");
   const sourceRequest = useRef(0);
   const [actionError, setActionError] = useState("");
@@ -1501,7 +1517,7 @@ function GitPanelContent({
     closeMenu();
     if (comparison) return;
     try {
-      localStorage.setItem(gitChangesViewKey, next);
+      localStorage.setItem(viewKey, next);
       setViewError("");
     } catch (reason) {
       setViewError(tx("无法保存 Git 视图：{p0}", { p0: String(reason) }));
@@ -1868,6 +1884,27 @@ function GitPanelContent({
       )}
     </section>
   );
+  const rollbackButton = (
+    <button
+      type="button"
+      className="git-changes-rollback"
+      title={tx("批量回滚")}
+      aria-label={tx("批量回滚")}
+      disabled={batchRollbackDisabled}
+      onClick={(event) => {
+        if (!snapshot || changing.current || confirmation) return;
+        trigger.current = event.currentTarget;
+        closeMenu();
+        setConfirmation({
+          changes: [...draft.choices.values()].map(({ change }) => change),
+          head: snapshot.head ?? null,
+          batch: true,
+        });
+      }}
+    >
+      {explorer ? tx("回滚") : <ToolbarIcon name="undo" />}
+    </button>
+  );
   return (
     <aside
       className={comparison ? "git-panel git-comparison-view" : "git-panel"}
@@ -1877,81 +1914,81 @@ function GitPanelContent({
       onKeyDownCapture={diffShortcut}
     >
       {resizeHandle}
-      <header className="inspector-header" data-changes={changesOnly || undefined}>
-        {headerActions}
-        {changesOnly && (
-          <button
-            type="button"
-            className="toolbar-icon-button git-changes-refresh"
-            title={tx("刷新变更")}
-            aria-label={tx("刷新变更")}
-            disabled={committing || mutating}
-            onClick={refresh}
-          >
-            <ToolbarIcon name="restart" />
-          </button>
-        )}
-        {(changesOnly || comparison) && showFileView && (
-          <GitFileViewButtons
-            compact={changesOnly}
-            view={changesView}
-            onChange={switchChangesView}
-          />
-        )}
-        {changesOnly && (
-          <div className="git-batch-actions">
+      {(!explorer || changeCount > 0) && (
+        <header className="inspector-header" data-changes={changesOnly || undefined}>
+          {headerActions}
+          {changesOnly && !explorer && (
             <button
               type="button"
-              className="git-changes-select-all"
-              aria-label={selectionLabel}
-              aria-pressed={allFilesSelected}
-              title={page && !allFilesSelected ? tx("仅选择本页文件") : selectionLabel}
-              disabled={
-                !selectableFiles.size ||
-                disabled ||
-                mutating ||
-                committing ||
-                branchBusy ||
-                !!error ||
-                !!draft.result?.index_error
-              }
-              onClick={() => {
-                if (changing.current || confirmation) return;
-                const choices = allFilesSelected
-                  ? new Map<string, GitCommitChoice>()
-                  : new Map(selectableFiles);
-                if (!allFilesSelected) {
-                  for (const [path, choice] of draft.choices) {
-                    if (choices.has(path)) choices.set(path, choice);
+              className="toolbar-icon-button git-changes-refresh"
+              title={tx("刷新变更")}
+              aria-label={tx("刷新变更")}
+              disabled={committing || mutating}
+              onClick={refresh}
+            >
+              <ToolbarIcon name="restart" />
+            </button>
+          )}
+          {!explorer && (changesOnly || comparison) && showFileView && (
+            <GitFileViewButtons
+              compact={changesOnly}
+              view={changesView}
+              onChange={switchChangesView}
+            />
+          )}
+          {changesOnly && (
+            <>
+              <div className="git-batch-actions">
+                <button
+                  type="button"
+                  className="git-changes-select-all"
+                  aria-label={selectionLabel}
+                  aria-pressed={
+                    explorer && draft.choices.size && !allFilesSelected ? "mixed" : allFilesSelected
                   }
-                }
-                editDraft({ choices, error: undefined, result: undefined });
-              }}
-            >
-              <ToolbarIcon name="selectAll" />
-            </button>
-            <button
-              type="button"
-              className="git-changes-rollback"
-              title={tx("批量回滚")}
-              aria-label={tx("批量回滚")}
-              disabled={batchRollbackDisabled}
-              onClick={(event) => {
-                if (!snapshot || changing.current || confirmation) return;
-                trigger.current = event.currentTarget;
-                closeMenu();
-                setConfirmation({
-                  changes: [...draft.choices.values()].map(({ change }) => change),
-                  head: snapshot.head ?? null,
-                  batch: true,
-                });
-              }}
-            >
-              <ToolbarIcon name="undo" />
-            </button>
-          </div>
-        )}
-      </header>
+                  title={page && !allFilesSelected ? tx("仅选择本页文件") : selectionLabel}
+                  disabled={
+                    !selectableFiles.size ||
+                    disabled ||
+                    mutating ||
+                    committing ||
+                    branchBusy ||
+                    !!error ||
+                    !!draft.result?.index_error
+                  }
+                  onClick={() => {
+                    if (changing.current || confirmation) return;
+                    const choices = allFilesSelected
+                      ? new Map<string, GitCommitChoice>()
+                      : new Map(selectableFiles);
+                    if (!allFilesSelected) {
+                      for (const [path, choice] of draft.choices) {
+                        if (choices.has(path)) choices.set(path, choice);
+                      }
+                    }
+                    editDraft({ choices, error: undefined, result: undefined });
+                  }}
+                >
+                  {explorer ? (
+                    <>
+                      <span aria-hidden="true" className="tw-select-box" />
+                      {page
+                        ? selectionLabel
+                        : changeCount === 1
+                          ? tx("1 个文件")
+                          : tx("{p0} 个文件", { p0: changeCount })}
+                    </>
+                  ) : (
+                    <ToolbarIcon name="selectAll" />
+                  )}
+                </button>
+                {!explorer && rollbackButton}
+              </div>
+              {explorer && <GitFileViewPicker view={changesView} onChange={switchChangesView} />}
+            </>
+          )}
+        </header>
+      )}
       <div className="git-reference-layout">
         {!changesOnly && !comparison && (
           <GitBranchTree
@@ -2063,7 +2100,9 @@ function GitPanelContent({
             >
               {showIgnored
                 ? tx("隐藏 .gitignore 匹配的变更")
-                : tx("显示 .gitignore 隐藏的 {p0} 项变更", { p0: snapshot.hidden_ignored ?? 0 })}
+                : explorer
+                  ? tx(".gitignore 已隐藏 {p0} 项 · 显示", { p0: snapshot.hidden_ignored ?? 0 })
+                  : tx("显示 .gitignore 隐藏的 {p0} 项变更", { p0: snapshot.hidden_ignored ?? 0 })}
             </button>
           )}
           <div className="git-content">
@@ -2121,9 +2160,13 @@ function GitPanelContent({
                   {snapshot.truncated && !page && (
                     <p className="inspector-message">{tx("仅显示前 2,000 个文件。")}</p>
                   )}
-                  {!scopedChanges.length && (
-                    <p className="inspector-message">{tx("没有未提交的变更。")}</p>
-                  )}
+                  {!scopedChanges.length &&
+                    (!explorer || (!error && !changeCount)) &&
+                    (explorer ? (
+                      explorer.empty(false)
+                    ) : (
+                      <p className="inspector-message">{tx("没有未提交的变更。")}</p>
+                    ))}
                   {changeSection("staged", tx("已暂存"), stagedLayout)}
                   {changeSection(
                     "working",
@@ -2133,11 +2176,16 @@ function GitPanelContent({
                   {changeSection("untracked", tx("未跟踪文件"), untrackedLayout)}
                 </>
               )}
-              {changesOnly && !snapshot && !error && (
-                <p className="inspector-message">
-                  {tx(snapshot === undefined ? "正在读取…" : "没有未提交的变更。")}
-                </p>
-              )}
+              {changesOnly &&
+                !snapshot &&
+                !error &&
+                (explorer && snapshot === null ? (
+                  explorer.empty(true)
+                ) : (
+                  <p className="inspector-message">
+                    {tx(snapshot === undefined ? "正在读取…" : "没有未提交的变更。")}
+                  </p>
+                ))}
               {tab === "compare" && (
                 <>
                   {!comparison && (
@@ -2279,6 +2327,7 @@ function GitPanelContent({
           </div>
           {changesOnly && snapshot && (
             <GitCommitForm
+              selectionActions={explorer ? rollbackButton : undefined}
               patch={
                 selection &&
                 patch &&

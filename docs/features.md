@@ -115,15 +115,22 @@ When a tab has focus, use the left and right arrow keys to switch. Reopening the
 the last tab. Only the visible tab refreshes automatically.
 
 - **Files** lets you search, expand folders and preview files. Click the plus button or choose **Add
-  to conversation** in the context menu to attach text. Previewing a file leaves attachments
-  unchanged. Switching tabs preserves the search and expanded folders.
-- **Changed files** uses the same Git panel as **Development → Changes**. It follows the
-  conversation directory, including changes made by other tools. Choose a list, extension groups or
-  a directory tree. Click a file to compare versions side by side. Close the diff to return to the
-  conversation. Right-click for file actions, or check the versions to commit or roll back.
-  Switching tabs keeps the current page. Sensitive files and renames outside the conversation
-  directory are unavailable in this panel. You can still chat and browse files outside a Git
-  repository.
+  to conversation** in the context menu to attach text. Switching tabs preserves the search and
+  expanded folders.
+- **Recently opened** lists up to five successful previews per working directory while the app is
+  running. Sensitive paths are excluded. Click a name to preview it again without attaching it. Use
+  **More actions → Clear recent files** to clear that directory’s history. The list also appears
+  under **Changed files** when there are no changes. Click **Browse files** to return to the file
+  tree.
+- **Changed files** includes edits by other tools in the conversation directory. Select **List**,
+  **Tree** or **Extension**. This choice is independent of the Development workbench. Click a file
+  for a side-by-side diff. Close the diff to return to the conversation. Right-click for file
+  actions.
+- Check the versions to include. **Select all** applies to the current page when changes span
+  multiple pages. Use **Commit** in the bottom bar to enter a message or **Roll back** to review the
+  affected paths before confirming. Switching tabs preserves the page. Sensitive files and renames
+  outside the conversation directory are unavailable. You can still chat and browse files outside a
+  Git repository.
 - Open **Terminal** at the top right for an interactive shell below the input in the conversation
   directory. Use the plus button for up to 12 tabs. Hiding the panel keeps the process running.
   **End terminal process** closes the selected shell. Commands you type in the shell run with your
@@ -379,11 +386,15 @@ window, export the draft before reloading.
 - Automated checks cover command counts after completion, failure or interruption, masked copying,
   an unacknowledged follow-up and read-only recovery from paginated and legacy history. Mismatched
   directories and turns remain unconfirmed.
-- Desktop checks on isolated Linux x64 used temporary projects in Chinese and English at 1440 × 900
-  and 840 × 700. They covered workspace switching, an empty workspace, draft recovery, search across
-  projects, a working tree diff, file preview and adding a file to a conversation. Both tabs and
-  their controls fit a 220 px right sidebar. Keyboard switching and restoring the selected tab and
-  file search after reopening passed. Native Windows and macOS checks for the tabs are pending.
+- Isolated Linux x64 desktop tests used temporary projects in Chinese (dark, 1520 × 960) and English
+  (light, 840 × 720). They covered workspace switching, empty workspaces, draft recovery,
+  cross-project search, preview, attachments and recent files in a clean repository. Checks at
+  sidebar widths of 220 and 286 px covered file views, line counts, keyboard switching, commit
+  drafts, rollback cancellation, diff navigation and restoring the search and tab. The Chinese run
+  also checked 520 px. Native Windows and macOS checks are pending.
+- Component tests verified the five-file limit, duplicate removal, clearing history, directory
+  isolation and exclusion of failed, late or sensitive previews. They also checked the message for
+  non-Git directories.
 - A real shell retained a variable across tab changes and hiding the terminal, then wrote a file in
   the conversation directory. After a branch switch in that shell, a new conversation showed the
   checked-out branch.

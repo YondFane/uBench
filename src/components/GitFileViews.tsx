@@ -5,6 +5,35 @@ import { tx } from "../lib/i18n";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { ToolbarIcon } from "./SidebarIcon";
 
+export function GitFileViewPicker({
+  view,
+  onChange,
+}: {
+  view: GitChangesView;
+  onChange: (view: GitChangesView) => void;
+}) {
+  const labels = { list: tx("列表"), tree: tx("目录树"), extension: tx("按扩展名") };
+  return (
+    <label className="tw-view-picker">
+      <ToolbarIcon
+        name={view === "tree" ? "tree" : view === "extension" ? "groupFiles" : "files"}
+      />
+      <span aria-hidden="true">{labels[view]}</span>
+      <select
+        aria-label={tx("文件视图")}
+        value={view}
+        onChange={(e) => onChange(e.target.value as GitChangesView)}
+      >
+        {Object.entries(labels).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function GitFileViewButtons({
   view,
   onChange,

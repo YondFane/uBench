@@ -2974,6 +2974,23 @@ async function threadSpaces(options) {
   );
   await wait(".tw-where", (e) => e.title === options.projects[1]);
   check(!(await wait(editor)).value, "Draft crossed workspaces");
+  if (visible(".tw-mask").length) await click(".tw-mask");
+  await action("文件和变更文件");
+  await click(".tw-explorer [role=tab]:last-child");
+  await wait(".tw-empty-changes[data-centered]");
+  check(!visible(".tw-git .inspector-header,.tw-selection-bar").length, "Empty Git actions");
+  await shot("02-empty");
+  await click(".tw-empty-changes button");
+  await click(await wait(".tw-node button", (el) => el.title === "src"));
+  await click(await wait(".tw-node button", (el) => el.title === "src/order.ts"));
+  await wait(".tw-doc-body", (el) => el.textContent.includes("calculate"));
+  await click(".tw-doc-title button:last-child");
+  await wait(".tw-file-panel .tw-recent");
+  await click(".tw-explorer [role=tab]:last-child");
+  await wait(".tw-empty-changes .tw-recent", (el) => el.title === "src/order.ts");
+  await shot("02-recent");
+  await click(".tw-explorer [role=tab]:first-child");
+  await action("文件和变更文件");
   await workspace("Empty");
   await wait(".tw-empty .tw-project");
   check(
@@ -3030,15 +3047,40 @@ async function threadSpaces(options) {
     await pause(35);
   }
   await wait(() => grip.getAttribute("aria-valuenow") === "220");
-  checkChangeTools(document.querySelector(".tw-git"));
+  check(!visible(".tw-recent").length, "Recent file leaked across projects");
+  check(!visible(".tw-selection-bar").length, "No files selected yet");
+  check(bar.scrollWidth <= bar.clientWidth, "Changed files tab overflow");
+  await wait(".tw-view-picker select", (el) => el.value === "list");
+  for (const stat of visible(".tw-git .git-line-stats")) {
+    check(stat.scrollWidth <= stat.clientWidth + 1, "Clipped change statistics");
+  }
   await shot("04-compact");
   for (const selector of [".inspector-header", ".git-batch-actions", ".git-ignored-toggle"]) {
     const el = await wait(".tw-git " + selector);
     check(el.scrollWidth <= el.clientWidth + 1, "Git toolbar overflow at 220px: " + selector);
   }
+  await click(".tw-git .git-changes-select-all");
+  const bulk = await wait(".tw-selection-bar");
+  check(bulk.scrollWidth <= bulk.clientWidth, "Batch actions clipped at 220px");
+  await shot("04-selection");
+  await click(".tw-selection-bar .git-commit-toggle");
+  await input(".tw-git .git-commit-form textarea", "Draft only");
+  await click(".tw-selection-bar .git-commit-toggle");
+  await click(".tw-git .git-changes-select-all");
   grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await wait(() => grip.getAttribute("aria-valuenow") === "286");
   check(!visible(".tw-file-panel input").length, "File search covers changes");
+  check(bar.scrollWidth <= bar.clientWidth, "Default header overflow");
+  if (innerWidth >= 1400) {
+    for (let n = 0; n < 15; n++) {
+      key(grip, "ArrowLeft");
+      await pause(35);
+    }
+    await wait(() => grip.getAttribute("aria-valuenow") === "520");
+    await shot("04-wide");
+    grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await wait(() => grip.getAttribute("aria-valuenow") === "286");
+  }
   check(!visible(ignored).length, "Tracked build output was not filtered");
   await click(".tw-git .git-ignored-toggle");
   await wait(ignored);
@@ -3051,6 +3093,10 @@ async function threadSpaces(options) {
     "Stale selection after hiding files",
   );
   await click(".tw-git .git-changes-select-all");
+  await click(".tw-selection-bar .git-commit-toggle");
+  await wait(".tw-git .git-commit-form textarea", (e) => e.value === "Draft only");
+  await click(".tw-selection-bar .git-commit-toggle");
+  await shot("03-batch");
   await click(".tw-git .git-changes-rollback");
   await wait(
     ".git-rollback-paths",
@@ -3058,9 +3104,9 @@ async function threadSpaces(options) {
   );
   await press("取消", ".git-rollback-dialog");
   await click(".tw-git .git-changes-select-all");
-  await click(".tw-git .git-changes-view");
+  await input(".tw-git .tw-view-picker select", "tree");
   await wait(".tw-git .git-changes-tree");
-  await click(".tw-git .git-extension-view");
+  await input(".tw-git .tw-view-picker select", "extension");
   await wait(".tw-git details .git-file");
   await shot("03-changes");
   await rightClickRow(await wait(row));
@@ -3077,6 +3123,8 @@ async function threadSpaces(options) {
   await click(await wait(".tw-node button", (e) => e.title === "server.js"));
   await wait(".tw-doc-body", (e) => e.textContent.includes("3000"));
   await click(".tw-doc-title button:last-child");
+  await wait(".tw-file-panel .tw-recent", (el) => el.title === "server.js");
+  await shot("04-recent-files");
   await input(".tw-file-panel input", "server");
   await wait(".tw-node button", (e) => e.title === "server.js");
   await click(".tw-node .tw-ref");

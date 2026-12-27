@@ -46,6 +46,7 @@ const icons = {
   back: "m10 5-7 7 7 7M3 12h18",
   up: "M12 20V4m-7 7 7-7 7 7",
   check: "m4 12 5 5L20 6",
+  success: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6",
   pause: "M8 5v14m8-14v14",
   play: "M6 4v16l14-8z",
   stop: "M6 6h12v12H6z",

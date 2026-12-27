@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type Ref } from "react";
+import { memo, useEffect, useState, type ReactNode, type Ref } from "react";
 import { tx } from "../../lib/i18n";
 import { GitPanel } from "../DeferredPanels";
 import type { GitPanelHandle } from "../GitPanel";
@@ -16,11 +16,15 @@ export const ThreadChanges = memo(function ThreadChanges({
   id,
   diffTarget,
   gitRef,
+  empty,
+  onCount,
 }: ThreadDiff & {
   directory: string;
   revision: number;
   id: string;
   visible: boolean;
+  empty: (plain: boolean) => ReactNode;
+  onCount: (count: number) => void;
 }) {
   const desk = useOptionalDesk();
   const host = desk?.host;
@@ -47,6 +51,7 @@ export const ThreadChanges = memo(function ThreadChanges({
               key={directory}
               ref={gitRef}
               changesOnly
+              explorer={{ empty, onCount }}
               restrictFiles
               active={visible}
               headerActions={null}

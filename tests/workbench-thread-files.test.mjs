@@ -177,7 +177,17 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
       "/src/components/workbench/ThreadChanges.tsx",
     );
     const render = (path, visible = true) =>
-      act(async () => root.render(h(ThreadChanges, { key: path, directory: path, visible })));
+      act(async () =>
+        root.render(
+          h(ThreadChanges, {
+            key: path,
+            directory: path,
+            visible,
+            empty: () => null,
+            onCount() {},
+          }),
+        ),
+      );
     const click = (element) => act(async () => element.click());
     await render("/old", false);
     await act(async () => window.dispatchEvent(new window.Event("focus")));
@@ -188,7 +198,13 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     await act(async () => complete({ ...snapshot, branch: "old", changes: [] }));
     const header = document.querySelector(".tw-git .inspector-header");
     assert.equal(header.querySelector("strong"), null);
-    assert.equal(header.querySelectorAll("button[aria-label][title] svg").length, 5);
+    assert.equal(header.querySelector("select").value, "list");
+    assert.equal(header.querySelectorAll("option").length, 3);
+    assert.equal(document.querySelector(".tw-selection-bar"), null);
+    assert.equal(
+      header.querySelector(".git-changes-select-all").textContent,
+      header.querySelector(".git-changes-select-all").getAttribute("aria-label"),
+    );
     assert.equal(
       document.querySelector(".tw-git .wb-git-actions,.tw-git .git-commit-branch"),
       null,
@@ -201,16 +217,33 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     );
     assert.equal(document.querySelectorAll(".tw-git .git-file:disabled").length, 2);
     assert.equal(document.querySelectorAll(".tw-git .git-commit-checkbox:disabled").length, 2);
-    assert.ok(document.querySelector(".tw-git .git-extension-view[aria-pressed=true]"));
+    const picker = header.querySelector("select");
+    const choose = (value) =>
+      act(async () => {
+        picker.value = value;
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+      });
+    localStorage.setItem("uterm.desktop.gitChangesView.v1", "list");
+    await choose("tree");
+    assert.ok(document.querySelector(".tw-git .git-changes-tree"));
+    await choose("extension");
+    assert.ok(document.querySelector(".tw-git .git-extension-groups"));
+    assert.equal(localStorage.getItem("ubench.ai.changesView"), "extension");
+    assert.equal(localStorage.getItem("uterm.desktop.gitChangesView.v1"), "list");
     await click(document.querySelector(".git-changes-select-all"));
     assert.equal(document.querySelectorAll(".git-commit-checkbox:checked").length, 2);
-    await click(document.querySelector(".git-changes-rollback"));
+    assert.match(document.querySelector(".tw-selection-bar span").textContent, /2/);
+    await click(document.querySelector(".tw-selection-bar .git-commit-toggle"));
+    assert.ok(document.querySelector(".tw-git .git-commit-form textarea"));
+    await click(document.querySelector(".tw-selection-bar .git-commit-toggle"));
+    await click(document.querySelector(".tw-selection-bar .git-changes-rollback"));
     assert.deepEqual(
       [...document.querySelectorAll(".git-rollback-paths li")].map((el) => el.textContent),
       ["sub/app.ts", "sub/readme.md"],
     );
     await click(document.querySelector(".git-rollback-actions button"));
     await click(document.querySelector(".git-changes-select-all"));
+    assert.equal(document.querySelector(".tw-selection-bar"), null);
     for (const [index, group] of groups.entries()) {
       await click(group.querySelector(".git-file:enabled"));
       assert.deepEqual(calls.at(-1), [
@@ -366,7 +399,7 @@ async function mountExplorer(t) {
   const query = (selector) => document.querySelector(selector);
   const click = (selector) => act(async () => query(selector).click());
   const tick = (ms) => act(async () => t.mock.timers.tick(ms));
-  return { render, tick, click, query };
+  return { render, tick, click, query, server, root };
 }
 
 test("a slow directory read completes before polling again and a hidden tree stays idle", async (t) => {
@@ -436,7 +469,7 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
       assert.equal(tab.tabIndex, i === index ? 0 : -1);
       const panel = document.getElementById(tab.getAttribute("aria-controls"));
       assert.equal(panel.hidden, i !== index);
-      assert.equal(panel.getAttribute("aria-label"), tab.textContent);
+      assert.ok(tab.textContent.startsWith(panel.getAttribute("aria-label")));
     }
   };
   await render(false);
@@ -465,7 +498,8 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
   selected(1);
   assert.equal(calls.at(-1)[1].page, 1);
   calls.length = 0;
-  await click(".tw-git .git-changes-refresh");
+  assert.equal(query(".tw-change-badge").textContent, "10");
+  await click(".tw-explorer-bar .git-changes-refresh");
   assert.deepEqual(calls, [
     ["git_snapshot", { directory: "/repo", selectedOnly: true, filterIgnored: true, page: 1 }],
   ]);
@@ -482,4 +516,100 @@ test("right sidebar keeps both tabs, refreshes only the visible one and remember
   selected(0);
   await tick(1);
   assert.equal(query(".tw-node button").getAttribute("aria-expanded"), "false");
+});
+
+test("recent previews are bounded, distinct and local to a worktree, including empty Git views", async (t) => {
+  const { click, query, server, root } = await mountExplorer(t);
+  const { DeskContext } = await server.ssrLoadModule("/src/components/workbench/Bridge.tsx");
+  const { ThreadFiles } = await server.ssrLoadModule("/src/components/workbench/ThreadFiles.tsx");
+  const paths = [
+    "a.txt",
+    "b.txt",
+    "c.txt",
+    "d.txt",
+    "e.txt",
+    "docs/f.txt",
+    ".env.local",
+    "missing.txt",
+    "late.txt",
+  ];
+  const late = Promise.withResolvers();
+  let plain = false;
+  mockIPC(async (cmd, args) => {
+    if (cmd === "file_read") {
+      if (args.path === "late.txt") return late.promise;
+      if (args.path === "missing.txt") throw Error("missing file");
+      return { kind: "text", text: "example" };
+    }
+    if (cmd === "git_file_status") return null;
+    if (cmd === "files_list") return { entries: [], partial: false };
+    if (cmd === "git_snapshot") {
+      if (plain) throw Error("fatal: not a git repository");
+      return {
+        root: args.directory,
+        branch: "main",
+        references: [],
+        truncated: false,
+        changes: [],
+      };
+    }
+    throw Error(cmd);
+  });
+  const render = (directory) =>
+    act(async () =>
+      root.render(
+        h(
+          DeskContext.Provider,
+          { value: { host: {}, store: { tell() {}, showError() {} } } },
+          h(
+            ThreadFiles,
+            {
+              key: directory,
+              directory,
+              available: true,
+              explorer: true,
+              store: {},
+              error: assert.fail,
+            },
+            paths.map((path, i) =>
+              h("button", { key: path, id: "file" + i, "data-thread-path": path }, path),
+            ),
+          ),
+        ),
+      ),
+    );
+  const recent = () =>
+    [...document.querySelectorAll(".tw-file-panel .tw-recent")].map((e) => e.title);
+  const close = () => click(".tw-doc-title button:last-child");
+  await render("/repo");
+  for (const i of [0, 1, 2, 3, 4, 5, 2, 6, 7, 8]) {
+    await click("#file" + i);
+    await close();
+  }
+  await act(async () => late.resolve({ kind: "text", text: "too late" }));
+  assert.deepEqual(recent(), ["c.txt", "docs/f.txt", "e.txt", "d.txt", "b.txt"]);
+  await click(".tw-recents .tw-section-title");
+  assert.deepEqual(recent(), []);
+  await click(".tw-recents .tw-section-title");
+  await click(".tw-nav button:last-child");
+  await waitForPanel(act, () => query(".tw-empty-changes .tw-recent"));
+  assert.equal(query(".tw-empty-changes .tw-recent").title, "c.txt");
+  assert.equal(query(".tw-git .inspector-header,.tw-selection-bar"), null);
+  await click(".tw-empty-changes .tw-recent");
+  assert.equal(query(".tw-doc-title strong").title, "/repo/c.txt");
+  await close();
+  plain = true;
+  await render("/other");
+  await waitForPanel(act, () => query(".tw-empty-changes[data-centered]"));
+  assert.match(query(".tw-empty-changes").textContent, /Git/);
+  assert.deepEqual(recent(), []);
+  plain = false;
+  await render("/repo");
+  await waitForPanel(act, () => query(".tw-empty-changes .tw-recent"));
+  await click(".tw-explorer-tools > button");
+  await click(".tw-explorer-menu button:last-child");
+  assert.equal(query(".tw-recent"), null);
+  assert.ok(query(".tw-empty-changes[data-centered]"));
+  await click(".tw-empty-changes button");
+  assert.equal(query(".tw-file-panel").hidden, false);
 });

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -19,12 +20,18 @@ import {
   threadLink,
   type FileTarget,
 } from "../../lib/workbench/thread-links";
+import { sensitivePath } from "../../lib/workbench/context";
+import { gitFileKey } from "../../lib/git-file-status";
 import { useDesk } from "./Bridge";
 import { useActions } from "./Common";
 import { Icon } from "./Icons";
 import type { GitPanelHandle } from "../GitPanel";
 import { ThreadExplorer } from "./ThreadExplorer";
 import type { ThreadStore } from "../../lib/workbench/threads";
+
+// Keep only paths of successful previews in memory, scoped to their worktree.
+// 仅在内存中按工作目录保存成功预览的文件路径。
+const recentFiles = new Map<string, string[]>();
 
 type Props = {
   directory: string;
@@ -47,6 +54,24 @@ export function ThreadFiles({
   closeExplorer,
   store,
 }: Props) {
+  const [recent, setRecent] = useState(() => recentFiles.get(directory) ?? []);
+  const remember = useCallback(
+    (path: string) => {
+      if (sensitivePath(path)) return;
+      const key = gitFileKey(directory, path);
+      const previous = recentFiles.get(directory) ?? [];
+      if (previous[0] === path) return;
+      const next = [path, ...previous.filter((item) => gitFileKey(directory, item) !== key)].slice(
+        0,
+        5,
+      );
+      recentFiles.delete(directory);
+      recentFiles.set(directory, next);
+      if (recentFiles.size > 50) recentFiles.delete(recentFiles.keys().next().value!);
+      setRecent(next);
+    },
+    [directory],
+  );
   const [stack, setStack] = useState<FileTarget[]>([]);
   const target = stack.at(-1);
   const [diffTarget, setDiffTarget] = useState<HTMLDivElement | null>(null);
@@ -133,6 +158,11 @@ export function ThreadFiles({
           store={store}
           revision={revision}
           hidden={!!target}
+          recent={recent}
+          clearRecent={() => {
+            recentFiles.delete(directory);
+            setRecent([]);
+          }}
           close={closeExplorer}
         />
       )}
@@ -140,6 +170,7 @@ export function ThreadFiles({
         <DocumentPane
           key={JSON.stringify([target, available])}
           target={target}
+          onRead={remember}
           directory={directory}
           available={available}
           revision={revision}
@@ -153,6 +184,7 @@ export function ThreadFiles({
 
 function DocumentPane({
   target,
+  onRead,
   directory,
   available,
   revision,
@@ -160,6 +192,7 @@ function DocumentPane({
   back,
 }: Pick<Props, "directory" | "available" | "revision"> & {
   target: FileTarget;
+  onRead: (path: string) => void;
   close: () => void;
   back?: () => void;
 }) {
@@ -207,7 +240,9 @@ function DocumentPane({
     setError("");
     void invoke<FileData>("file_read", { directory, path })
       .then((next) => {
-        if (alive) setData(next);
+        if (!alive) return;
+        setData(next);
+        onRead(path);
       })
       .catch((reason) => {
         if (alive) {
@@ -221,7 +256,7 @@ function DocumentPane({
     return () => {
       alive = false;
     };
-  }, [directory, path, available, refresh, revision]);
+  }, [directory, path, available, refresh, revision, onRead]);
   useLayoutEffect(() => {
     const container = body.current;
     if (!container) return;
