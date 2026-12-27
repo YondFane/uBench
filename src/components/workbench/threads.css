@@ -120,7 +120,7 @@
 }
 .tw-toolbar,
 .tw main > header {
-  height: 42px;
+  height: 37px;
   display: flex;
   align-items: center;
   flex: none;
@@ -318,14 +318,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-.tw .tw-back {
-  margin: 9px;
-  padding: 0 10px;
-  height: 36px;
-  gap: 9px;
-  font-size: 13px;
-  flex: none;
 }
 .tw main {
   flex: 1;

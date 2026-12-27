@@ -436,6 +436,8 @@ function ProjectThreads({
   }
   const archived = visible.filter((t) => t.done);
   const picker = <WorkspacePicker />;
+  const backLabel = tx("返回开发工作台");
+  const backTitle = `${backLabel} (${host.mac ? "⌥ A" : "Alt+A"})`;
   const switcher = (
     <button className="tw-fold" title={tx("会话列表")} onClick={toggle}>
       <Icon name="panelLeft" size={18} />
@@ -457,6 +459,9 @@ function ProjectThreads({
       <aside aria-label={tx("会话列表")}>
         <PanelHandle edge="left" />
         <div className="tw-toolbar" data-tauri-drag-region>
+          <button className="tw-back" aria-label={backLabel} title={backTitle} onClick={back}>
+            <Icon name="terminal" size={18} />
+          </button>
           <button
             title={tx("搜索工作区会话")}
             aria-expanded={search}
@@ -539,11 +544,6 @@ function ProjectThreads({
             )}
           </ProjectGroups>
         </div>
-        <button className="tw-back" onClick={back}>
-          <Icon name="terminal" size={18} />
-          {tx("返回开发工作台")}
-          <kbd>{host.mac ? "⌥ A" : "Alt A"}</kbd>
-        </button>
       </aside>
       {mobile && (
         <button className="tw-mask" aria-label={tx("收起侧栏")} onClick={() => setMobile(false)} />
@@ -596,7 +596,7 @@ function ProjectThreads({
               </button>
             </>
           )}
-          <button className="tw-miniback" title={tx("返回开发工作台")} onClick={back}>
+          <button className="tw-miniback" aria-label={backLabel} title={backTitle} onClick={back}>
             <Icon name="back" />
           </button>
         </header>

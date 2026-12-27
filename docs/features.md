@@ -68,9 +68,13 @@ for this project.
 | Search features and project files | Ctrl+K  | Command+K |
 | Close a dismissible dialog        | Esc     | Esc       |
 
+To return from the AI workbench, click the terminal icon to the left of Search at the top of the
+sidebar. Hover over it to see **Back to development** and the shortcut. When the sidebar is hidden,
+use the back arrow in the top bar.
+
 Both workbenches share the selected project. Switching keeps development pages, editor drafts,
-terminals and API requests open. Select **Back to development** to return. Arrow keys still work
-inside inputs, terminals and editors. Custom development shortcuts take precedence.
+terminals and API requests open. Arrow keys still work inside inputs, terminals and editors. Custom
+development shortcuts take precedence.
 
 ### Use project conversations in the AI workbench
 
@@ -356,6 +360,9 @@ window, export the draft before reloading.
 
 ### Workbench validation
 
+- In Chromium on Linux, a sample project verified the return button, search and keyboard switching
+  in Chinese and English. Checks covered an open sidebar, a collapsed sidebar and a narrow window.
+  Returning to Development preserved the input value and focus.
 - On an isolated Linux x64 desktop, checks opened all 20 development pages, opened project
   conversations from **All features** and returned to Development. A temporary project covered
   drafts, history, file changes and terminal switching. A local API fixture verified that the

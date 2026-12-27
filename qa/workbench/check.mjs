@@ -2583,7 +2583,8 @@ async function threads(options) {
   const file = await invoke("file_read", { directory: options.projects[0], path: "server.js" });
   check(file.text.includes("process.env.PORT"), "Deleting a conversation changed project files");
   await side();
-  await click(".tw-back");
+  check(!visible(".tw aside > .tw-back").length, "Duplicate sidebar return button");
+  await press("返回开发工作台", ".tw-toolbar");
   check((await wait(".api-target input")).value === options.url, "Development state lost");
 }
 
@@ -3007,7 +3008,7 @@ async function threadSpaces(options) {
   await click(await wait(".tw-project-row", (e) => e.title === initial + "/src"));
   await wait(".tw-where", (e) => e.title === initial + "/src");
   await side();
-  await click(".tw-toolbar button");
+  await click(await wait(".tw-toolbar button", (e) => e.title === tx("搜索工作区会话")));
   await input(".tw-search input", "test draft");
   await click(".tw-hit");
   await wait(editor, (e) => e.value === "test draft 77");
