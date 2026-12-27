@@ -18,9 +18,8 @@ export default function Editors({ editor }: { editor: Editor }) {
       return <TerminalLinks item={editor.item} />;
     case "projects":
       return <Projects />;
-    case "features":
     case "search":
-      return <Features search={editor.kind === "search"} />;
+      return <Features />;
     case "profile":
       return <Profile />;
     case "history":
@@ -284,7 +283,7 @@ function Projects() {
   );
 }
 
-function Features({ search }: { search: boolean }) {
+function Features() {
   const { edit, host, go, recent, enterThreads } = useDesk();
   const [query, setQuery] = useState("");
   const [files, setFiles] = useState<string[]>([]);
@@ -349,7 +348,7 @@ function Features({ search }: { search: boolean }) {
   ];
   return (
     <Sheet
-      title={search ? tx("搜索功能或文件") : tx("全部功能")}
+      title={tx("搜索功能或文件")}
       wide
       close={close}
       footer={
@@ -405,7 +404,7 @@ function Features({ search }: { search: boolean }) {
         </div>
       ) : (
         <>
-          {search && recent.length > 0 && (
+          {recent.length > 0 && (
             <div className="wb-row wb-wrap">
               <small>{tx("最近使用")}</small>
               {recent.slice(0, 5).map((item) => (

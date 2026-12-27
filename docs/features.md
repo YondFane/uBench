@@ -48,13 +48,16 @@ The interface supports Simplified Chinese and English.
 The first workspace opens a local terminal in the home directory. Closing the last session reveals
 the welcome page with project, chat and connection actions. A saved empty workspace stays empty.
 
-Select the **uBench** logo to open **All features** and choose from 20 development pages or the AI
-workbench. In Development, the project list shows projects, worktrees and sessions. Open SSH hosts,
-databases, Redis, notes, global settings and Agent management from the left rail or **All
-features**. Use the right rail for files, search and source control.
+In Development, click **Search features or files** in the top bar. With the search box empty, you
+can choose from 20 development pages and the AI workbench. Type a name to filter the list and find
+project files.
 
-In Development, click the **AI workbench** sparkle next to the uBench logo to open project
-conversations. Hover over the icon to see the keyboard shortcut.
+The project list shows projects, worktrees and sessions. The left rail also opens SSH hosts,
+databases, Redis, notes, global settings and Agent management. Use the right rail for files, search
+and source control.
+
+Click the **AI workbench** sparkle at the left of the top bar to open project conversations. Hover
+over the icon to see the keyboard shortcut.
 
 In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
@@ -352,8 +355,8 @@ Search by workspace, project, Worktree, branch or path. Matches expand across wo
 search to restore the previous groups. Selecting a project or Worktree also switches to its
 workspace.
 
-Click the workspace name in the lower left or choose **Projects and sessions** under **All
-features**. The page lists projects, Worktrees and sessions in the current workspace. Open a project
+Click the workspace name in the lower left or choose **Projects and sessions** in **Search features
+or files**. The page lists projects, Worktrees and sessions in the current workspace. Open a project
 or switch to a Worktree from its row. Use the menu at the end of a row for project actions. Add
 multiple projects, add a directory workspace or create a Worktree for the current project. The
 settings icon opens workspace management.
@@ -370,9 +373,9 @@ settings icon opens workspace management.
 
 ### Chat with an Agent in a project
 
-1. Select a local project or Worktree and open **Agent chats** on the tab strip, or select **All
-   features → Agent sessions**. Pick a configured Agent. For an interactive CLI, choose **New
-   interactive session** or use the chat action in the sidebar.
+1. Select a local project or Worktree and open **Agent chats** on the tab strip, or select **Search
+   features or files → Agent sessions**. Pick a configured Agent. For an interactive CLI, choose
+   **New interactive session** or use the chat action in the sidebar.
 2. Enter a question. Use **Add context** to select an editor selection or terminal output, or paste
    text. The attachment is sent directly with this question only. **Preview** the complete message
    first, especially any logs and credentials.
@@ -418,11 +421,14 @@ window, export the draft before reloading.
   completed replies without sending another message. A simulated Codex CLI received the configured
   profile and one fork command even after the terminal was reopened. Live provider sessions and
   native Windows and macOS behavior for these actions remain unverified.
+- In Linux Chromium, wide Chinese and narrow English windows showed the AI button first in the top
+  bar. Search listed all 21 entries and opened the AI workbench. Native Windows and macOS layout
+  checks are pending.
 - In Chromium on Linux, a sample project verified the return button, search and keyboard switching
   in Chinese and English. Checks covered an open sidebar, a collapsed sidebar and a narrow window.
   Returning to Development preserved the input value and focus.
 - On an isolated Linux x64 desktop, checks opened all 20 development pages, opened project
-  conversations from **All features** and returned to Development. A temporary project covered
+  conversations from the feature list and returned to Development. A temporary project covered
   drafts, history, file changes and terminal switching. A local API fixture verified that the
   diagnostics preview masked credentials and that the request required a manual resend.
 - Automated checks cover reading saved suggestions, preserving the original archive, conflicting
@@ -1334,7 +1340,7 @@ position. Replay capacity still limits long detaches. **Close Session** terminat
 
 New installations show terminals and chats from the same directory in the tab bar. Toggle this in
 Settings. Existing settings without this option keep it off. Use the plus button to create a
-session. Opening Terminal or Chat from All features prefers a matching existing session.
+session. Opening Terminal or Chat from the feature list prefers a matching existing session.
 
 In Agent management, select whether new sessions of each CLI retain terminal output after a
 successful exit. Set in-app reminders for completion or waiting for input. Clear a reminder to

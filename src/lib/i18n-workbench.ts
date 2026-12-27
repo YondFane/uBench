@@ -413,7 +413,6 @@ export const workbenchMessages = {
   "正在加载…": "Loading…",
   选择本地项目开始工作: "Select a local project to begin",
   选择项目: "Select project",
-  全部功能: "All features",
   开发工作台: "Development",
   "AI 工作台": "AI workbench",
   "完整提示词超过 128 KiB 上限 {n} 字节，请精简输入或上下文。":

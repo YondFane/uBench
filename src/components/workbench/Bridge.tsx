@@ -106,7 +106,6 @@ export type Editor =
   | { kind: "terminalLinks"; item: Incident }
   | { kind: "profile" }
   | { kind: "history" }
-  | { kind: "features" }
   | { kind: "projects" }
   | { kind: "search" };
 export type Bridge = {
@@ -122,7 +121,6 @@ export type Bridge = {
   ask: (request: AskRequest) => void;
   diagnose: (incident: Incident | null) => void;
   read: (page?: ResourceKey) => Attachment | null;
-  guide: () => void;
   recent: Page[];
 };
 export const ResourceContext = createContext<Map<ResourceKey, Resource> | undefined>(undefined);

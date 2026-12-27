@@ -268,7 +268,23 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
       document.querySelector(".project-list").textContent,
       /Connections & data|Personal tools/,
     );
-    assert.ok(document.querySelector(".wb-brand img"));
+    assert.equal(document.querySelector(".wb-top .wb-brand"), null);
+    const checkFeatures = async () => {
+      await waitForPanel(act, () => document.querySelector(".wb-sheet[open] .wb-feature-grid"));
+      assert.ok(document.querySelector('[data-jump="threads"]'));
+      assert.ok(document.querySelector('[data-jump="terminal"]'));
+      await click(document.querySelector(".wb-sheet .wb-modal-heading button"));
+    };
+    await click(document.querySelector(".wb-top .wb-find"));
+    await checkFeatures();
+    const openSearch = (mod) =>
+      act(async () => {
+        window.dispatchEvent(
+          new window.KeyboardEvent("keydown", { code: "KeyK", key: "k", [mod]: true }),
+        );
+      });
+    await openSearch("metaKey");
+    await checkFeatures();
     assert.ok(document.querySelector(".wb-global-settings .toolbar-icon-settings"));
     assert.equal(railButton("Projects and sessions").getAttribute("aria-pressed"), "true");
     assert.equal(scope("Current workspace").getAttribute("aria-pressed"), "true");
@@ -763,7 +779,9 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.ok(controls.previousElementSibling.classList.contains("wb-avatar"));
     assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
     const aiButton = shellBar.querySelector("button.wb-switch");
-    assert.equal(shellBar.querySelectorAll(".wb-brand + button.wb-switch + .wb-sep").length, 1);
+    assert.equal(shellBar.querySelectorAll("button.wb-switch:first-child + .wb-sep").length, 1);
+    await openSearch("ctrlKey");
+    await checkFeatures();
     assert.equal(aiButton.getAttribute("aria-label"), "AI workbench");
     assert.equal(aiButton.title, "AI workbench (Alt+A)");
     assert.equal(aiButton.hasAttribute("aria-pressed"), false);
