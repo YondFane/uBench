@@ -27,13 +27,6 @@ dialog.developer-tools {
   gap: 12px;
   background: var(--ui-sidebar);
 }
-.developer-tools .flow-root {
-  font-size: 12px;
-  color: var(--ui-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .developer-tools .push-end {
   margin-inline-start: auto;
 }
@@ -501,9 +494,6 @@ dialog.developer-tools {
   }
   .developer-tools .flow-tabs button {
     padding: 0 6px;
-  }
-  .developer-tools .flow-root {
-    display: none;
   }
 }
 

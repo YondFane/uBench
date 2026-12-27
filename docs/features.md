@@ -4273,8 +4273,9 @@ on Windows and macOS remain pending.
 
 ## API client, service groups and logs
 
-Open **API client** on the right rail of a local project. Its three tabs share a window. You can
-also open **Services** or **Logs** from the run panel.
+Open **API client** on the right rail of a local project. The tab bar lets you switch between **API
+client**, **Services** and **Logs**. Check the current project in the top bar. You can also open
+**Services** or **Logs** from the run panel.
 
 ### Send and reuse a request
 
@@ -4401,6 +4402,12 @@ discarded entries. Export is limited to 8 MiB.
 
 ### Checks for the API client, services and logs
 
+Isolated Linux desktop checks in Chinese and English verified that the three tabs showed no project
+name, the right rail contained five tools and both the top bar and Ctrl+Alt+F opened project search.
+
+Automated tests covered multiline cURL with LF and CRLF endings, inline cookies, quoted request
+bodies and removal of literal credentials from saved templates. The tests sent no requests.
+
 Chromium checks covered English and Chinese with sample requests and logs. They did not cover the
 native desktop app.
 
@@ -4408,9 +4415,6 @@ native desktop app.
   export preview omitted the token. Import and preview sent no requests.
 - The log toolbar showed no **AI diagnosis** button. After filtering by trace ID, the export
   included only matching lines.
-
-Automated tests covered multiline cURL with LF and CRLF endings, inline cookies, quoted request
-bodies and removal of literal credentials from saved templates. The tests sent no requests.
 
 On an isolated Linux desktop, two local endpoints verified the Bearer authorization prompt for
 history, favorites, changed origins and deleted environments. JSON and YAML examples preserved
@@ -6112,11 +6116,11 @@ changes. File switching and Quit retain the existing draft, conflict and exit sa
 
 ### Inspector tools and panel toggles
 
-In a local project, the right rail shows Files, Project search, Git, GitHub, Working directory and
-API client. The Git Changes button uses a horizontal line with a circle in the middle. Working
-directory uses a circled exclamation mark. Select a tool to open its panel to the left of the rail.
-Select the highlighted tool again to hide it. The inspector shortcut reopens the last available
-tool. Add is at the top left.
+In a local project, the right rail shows Files, Git, GitHub, Working directory and API client. Open
+**Project search** from the top bar or the **Files** panel. The Git Changes button uses a horizontal
+line with a circle in the middle. Working directory uses a circled exclamation mark. Select a tool
+to open its panel to the left of the rail. Select the highlighted tool again to hide it. The
+inspector shortcut reopens the last available tool. Add is at the top left.
 
 The tool panel and rail start below the top bar. Open Agent management from the left rail. Select
 the gear beside the avatar to open Settings.

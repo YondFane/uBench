@@ -199,6 +199,9 @@ async function withTools(scenario, setup) {
 test("developer tools keep requests explicit, group launches scoped and log exports filtered", async () => {
   await withTools(
     async ({ enter, click, get, pick, requests, web, slowScript, address, tasks }) => {
+      const header = get(".developer-tools > header");
+      assert.equal(header.textContent, header.querySelector(".flow-tabs").textContent);
+      assert.ok(header.querySelector(".dialog-close"));
       assert.match(get(".api-actions").textContent, /导出请求/);
       assert.doesNotMatch(get(".api-actions").textContent, /生成测试用例/);
       await click(".api-actions", "导入请求");

@@ -6,7 +6,6 @@ import type { Service } from "../lib/service-groups";
 import type { useRunTasks } from "../lib/useRunTasks";
 import type { Workspace } from "../lib/workspace";
 import type { OpenFile } from "../lib/file-document";
-import { displayLocalPath } from "../lib/file-target";
 import { tx } from "../lib/i18n";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { useDialogBackdrop } from "../lib/useDialogBackdrop";
@@ -138,11 +137,6 @@ export function DeveloperTools(props: Props) {
             {tx("聚合日志")}
           </button>
         </div>
-        {directory && (
-          <span className="flow-root" title={displayLocalPath(directory)}>
-            {displayLocalPath(directory).split(/[\\/]/).at(-1)}
-          </span>
-        )}
         <button type="button" className="dialog-close" aria-label={tx("关闭")} onClick={close}>
           <ToolbarIcon name="close" plain />
         </button>
