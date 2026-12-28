@@ -27,6 +27,8 @@ export const ThreadChanges = memo(function ThreadChanges({
   diffTarget,
   gitRef,
   onPreview,
+  expanded,
+  onExpandedChange,
   empty,
   onCount,
 }: ThreadDiff & {
@@ -34,6 +36,8 @@ export const ThreadChanges = memo(function ThreadChanges({
   revision: number;
   id: string;
   visible: boolean;
+  expanded: boolean;
+  onExpandedChange: (value: boolean) => void;
   empty: (plain: boolean) => ReactNode;
   onCount: (count: number) => void;
 }) {
@@ -41,7 +45,6 @@ export const ThreadChanges = memo(function ThreadChanges({
   const host = desk?.host;
   const git = host?.threadGit;
   const [visited, setVisited] = useState(visible);
-  const [expanded, setExpanded] = useState(false);
   const changes = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = changes.current;
@@ -94,7 +97,7 @@ export const ThreadChanges = memo(function ThreadChanges({
               expanded={expanded}
               diffTarget={diffTarget}
               diffVisible={visible}
-              onExpandedChange={setExpanded}
+              onExpandedChange={onExpandedChange}
               onOpenFile={host && ((path, line) => host.openFile(path, line, directory))}
               mac={host?.mac}
               light={git?.light}

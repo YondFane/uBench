@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { tx, localizeMessage } from "../../lib/i18n";
 import type { FileData } from "../../lib/file-document";
 import { gitFileKey, type GitFileState } from "../../lib/git-file-status";
@@ -162,11 +162,33 @@ function Tree(props: TreeProps) {
   );
 }
 
+// Keep a comparison in its original pane until another file is chosen or that pane closes.
+// 差异留在最初打开它的窗格，直到选择其他文件或关闭该窗格。
+type DiffPane = Pick<ThreadDiff, "diffTarget" | "gitRef"> & { scope?: string };
+function useDiffPane(current: DiffPane) {
+  const focused = useRef(current);
+  const [owner, setOwner] = useState<DiffPane>();
+  useLayoutEffect(() => {
+    focused.current = current;
+    if (owner?.diffTarget && !owner.diffTarget.isConnected) {
+      owner.gitRef?.current?.closeDiff();
+      setOwner(undefined);
+    }
+  });
+  const expand = useCallback((value: boolean) => {
+    setOwner(value ? focused.current : undefined);
+  }, []);
+  return { pane: owner ?? current, expanded: !!owner, expand };
+}
+
 type State = { expanded: Set<string>; query: string; scroll: number };
 const views = new Map<string, State>();
 export const ThreadExplorer = memo(function ThreadExplorer({
   directory,
   revision,
+  activate,
+  scope,
+  select,
   close,
   store,
   recent = [],
@@ -179,8 +201,11 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   gitRef,
   onPreview,
 }: ThreadDiff & {
+  scope?: string;
+  select?: (scope: string) => void;
   directory: string;
   revision?: string;
+  activate?: (event: React.MouseEvent<HTMLElement>) => boolean | undefined;
   close: () => void;
   store: ThreadStore;
   recent?: string[];
@@ -191,6 +216,16 @@ export const ThreadExplorer = memo(function ThreadExplorer({
   toggleShell?: () => void;
 }) {
   const [changes, showChanges] = useLayoutFlag("changes");
+  const { pane, expanded: comparing, expand: compare } = useDiffPane({ scope, diffTarget, gitRef });
+  function focusDiff(event: React.SyntheticEvent) {
+    if (
+      pane.scope &&
+      pane.scope !== scope &&
+      event.target instanceof Node &&
+      pane.diffTarget?.contains(event.target)
+    )
+      select?.(pane.scope);
+  }
   const filesTab = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!picking) return;
@@ -330,6 +365,35 @@ export const ThreadExplorer = memo(function ThreadExplorer({
       data-left={left || undefined}
       aria-label={tx("文件和变更文件")}
       hidden={covered}
+      onFocusCapture={focusDiff}
+      onPointerDownCapture={focusDiff}
+      onClick={(event) => {
+        if (activate?.(event) && getComputedStyle(event.currentTarget).position === "absolute")
+          close();
+      }}
+      onKeyDown={(event) => {
+        if (
+          !activate ||
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          (event.target instanceof Element && event.target.closest("dialog"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (
+          pane.diffTarget?.querySelector(".git-diff") ||
+          event.currentTarget.querySelector(".tw-git:not([hidden]) .git-diff")
+        )
+          pane.gitRef?.current?.closeDiff();
+        else {
+          close();
+          diffTarget?.parentElement
+            ?.querySelector<HTMLButtonElement>(".tw-doc-title button:last-child")
+            ?.focus({ preventScroll: true });
+        }
+      }}
     >
       <PanelHandle edge="right" reverse={left} />
       <div className="tw-explorer-bar">
@@ -573,9 +637,11 @@ export const ThreadExplorer = memo(function ThreadExplorer({
         id={changesPanel}
         empty={empty}
         onCount={setCount}
-        diffTarget={diffTarget}
-        gitRef={gitRef}
+        diffTarget={pane.diffTarget}
+        gitRef={pane.gitRef}
         onPreview={onPreview}
+        expanded={comparing}
+        onExpandedChange={compare}
         directory={directory}
         revision={version}
         visible={!covered && changes}

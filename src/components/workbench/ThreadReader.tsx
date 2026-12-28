@@ -40,7 +40,17 @@ import "./thread-tabs.css";
 // 仅在内存中按工作目录保存成功预览的文件路径。
 const recentFiles = new Map<string, string[]>();
 
+export type SplitReader = ThreadDiff & {
+  scope: string;
+  directory: string;
+  picking: boolean;
+  activate: (event: MouseEvent<HTMLElement>) => boolean | undefined;
+  recent: string[];
+  clearRecent: () => void;
+};
+
 export type FileWorkspaceProps = {
+  bindExplorer?: (reader?: SplitReader) => void;
   scope?: string;
   onPreview?: ThreadDiff["onPreview"];
   directory: string;
@@ -88,6 +98,7 @@ export function DetachedReader({ directory, page }: Transfer) {
 }
 export function FileWorkspace({
   Explorer,
+  bindExplorer,
   scope,
   initial,
   mac,
@@ -116,13 +127,20 @@ export function FileWorkspace({
     bar?.memory,
     scope,
   );
-  const { target, picking, setPicking, hide, close } = reader;
+  const { target, picking, setPicking, hide, close, open } = reader;
   const browsing = !!(Explorer && explorer && available && store);
   useLayoutEffect(() => {
     if (!browsing || !target) setPicking(undefined);
     else if (picking === "files") setPicking("panel");
   }, [browsing, target, picking, setPicking]);
   const [recent, setRecent] = useState(() => recentFiles.get(directory) ?? []);
+  const clearRecent = useCallback(() => {
+    recentFiles.delete(directory);
+    setRecent([]);
+  }, [directory]);
+  useLayoutEffect(() => {
+    if (browsing) setRecent(recentFiles.get(directory) ?? []);
+  }, [browsing, directory]);
   const remember = useCallback(
     (path: string) => {
       if (sensitivePath(path)) return;
@@ -171,7 +189,7 @@ export function FileWorkspace({
     // 只有停靠的侧栏会占用会话和阅读区的可用宽度。
     const measure = () => {
       const width = pane.clientWidth;
-      const floating = width > 0 && width <= 820;
+      const floating = !bindExplorer && width > 0 && width <= 820;
       const dock = floating ? 0 : (sidebar?.offsetWidth ?? 0);
       setOverlay(floating);
       setPaneWidth(width - dock);
@@ -185,7 +203,7 @@ export function FileWorkspace({
       observer?.disconnect();
       header?.style.removeProperty("--tw-tree-width");
     };
-  }, [reading, browsing, bar?.slot]);
+  }, [reading, browsing, bar?.slot, bindExplorer]);
   useLayoutEffect(() => {
     if (!onPreview || (!diff && !fullWidth)) return;
     onPreview({
@@ -202,39 +220,70 @@ export function FileWorkspace({
     });
     return () => onPreview();
   }, [diff, fullWidth, compact, covered, onPreview, hide, setPicking]);
-  function activate(event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || !(event.target instanceof Element)) return;
-    const link = event.target.closest<HTMLElement>("[data-thread-link],[data-thread-path]");
-    if (!link) return;
-    if (
-      "key" in event &&
-      (link.tagName === "BUTTON" || (event.key !== "Enter" && event.key !== " "))
-    )
-      return;
-    event.preventDefault();
-    const doc = link.closest<HTMLElement>("[data-thread-base]");
-    const from = doc?.dataset.threadBase;
-    try {
-      const next =
-        link.dataset.threadPath !== undefined
-          ? fileTarget(
-              directory,
-              link.dataset.threadPath,
-              "",
-              Number(link.dataset.line) || undefined,
-            )
-          : threadLink(directory, link.dataset.threadLink ?? "", from);
-      if ("url" in next) {
-        void invoke("open_external", next).catch(error);
+  const activate = useCallback(
+    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+      if (event.defaultPrevented || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLElement>("[data-thread-link],[data-thread-path]");
+      if (!link) return;
+      if (
+        "key" in event &&
+        (link.tagName === "BUTTON" || (event.key !== "Enter" && event.key !== " "))
+      )
         return;
+      event.preventDefault();
+      const doc = link.closest<HTMLElement>("[data-thread-base]");
+      const from = doc?.dataset.threadBase;
+      try {
+        const next =
+          link.dataset.threadPath !== undefined
+            ? fileTarget(
+                directory,
+                link.dataset.threadPath,
+                "",
+                Number(link.dataset.line) || undefined,
+              )
+            : threadLink(directory, link.dataset.threadLink ?? "", from);
+        if ("url" in next) {
+          void invoke("open_external", next).catch(error);
+          return;
+        }
+        if (!available) throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
+        if (!from) origin.current = link;
+        open(next, !!from);
+        return true;
+      } catch (reason) {
+        error(reason);
       }
-      if (!available) throw Error(tx("工作目录已失效，请选择其他目录新建会话。"));
-      if (!from) origin.current = link;
-      reader.open(next, !!from);
-    } catch (reason) {
-      error(reason);
-    }
-  }
+    },
+    [directory, available, open, error],
+  );
+  // A split owns one explorer. Only the focused reader handles its file and diff actions.
+  // 整个分屏共用一个资源管理器，只有焦点窗格处理打开文件和查看差异的操作。
+  useLayoutEffect(() => {
+    if (!bindExplorer || !browsing || !scope) return;
+    bindExplorer({
+      scope,
+      directory,
+      activate,
+      diffTarget,
+      gitRef: git,
+      onPreview: setDiff,
+      picking: picking === "files",
+      recent,
+      clearRecent,
+    });
+    return () => bindExplorer(undefined);
+  }, [
+    bindExplorer,
+    browsing,
+    scope,
+    directory,
+    activate,
+    diffTarget,
+    picking,
+    recent,
+    clearRecent,
+  ]);
   const fileTabs = (
     <FileTabs
       reader={reader}
@@ -291,7 +340,7 @@ export function FileWorkspace({
         {children}
       </div>
       <div className="tw-git-preview" ref={setDiffTarget} />
-      {Explorer && explorer && available && store && (
+      {!bindExplorer && Explorer && explorer && available && store && (
         <Explorer
           onPreview={setDiff}
           diffTarget={diffTarget}
@@ -302,10 +351,7 @@ export function FileWorkspace({
           hidden={covered}
           picking={picking === "files"}
           recent={recent}
-          clearRecent={() => {
-            recentFiles.delete(directory);
-            setRecent([]);
-          }}
+          clearRecent={clearRecent}
           close={closeExplorer}
           showLog={showLog}
           toggleShell={toggleShell}

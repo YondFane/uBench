@@ -33,7 +33,7 @@ export async function clean() {
   await wait(".tw-box textarea");
   check(!visible(".wb-nav,.wb-page,.wb-compose").length, "Unexpected task UI");
   await shot("02-conversations");
-  await click(".tw-back, .tw-miniback");
+  await press("返回开发工作台", ".wb-top");
   await wait(".wb-top");
   await click(".wb-history");
   await wait(".wb-sheet[open]");
@@ -87,7 +87,7 @@ export async function empty() {
   await click("button.wb-switch");
   await wait(".wb-ai .wb-empty");
   await shot("121-start");
-  await press("返回开发工作台", ".tw-empty");
+  await press("返回开发工作台", ".wb-top");
   await guide("terminal");
   await wait(".local-session .terminal-status.running");
   await press("AI 排障", ".local-session");
@@ -149,7 +149,7 @@ export async function routes() {
     if (target.matches("dialog")) await click(target.querySelector(".dialog-close"));
   }
   await guide("threads");
-  await click(".tw-back, .tw-miniback");
+  await press("返回开发工作台", ".wb-top");
   await wait(".wb-overview");
   await shot("route-return");
 }
@@ -164,6 +164,53 @@ function checkModeSwitch() {
   );
   check(button.getAttribute("aria-label") === tx("AI 工作台"), "Missing AI workbench label");
   check(button.title === `${tx("AI 工作台")} (${shortcut})`, "Wrong AI workbench tooltip");
+}
+
+export async function switchPosition() {
+  checkModeSwitch();
+  const button = await wait(".wb-top .wb-switch");
+  const start = button.getBoundingClientRect();
+  const windowControls = visible(".windows-window-controls button").map((control) => [
+    control,
+    control.getBoundingClientRect(),
+  ]);
+  const icon = button.querySelector("svg").getBoundingClientRect();
+  const center = (rect) => [rect.left + rect.width / 2, rect.top + rect.height / 2];
+  const hit = (rect) => document.elementFromPoint(...center(rect))?.closest("button");
+  const verify = async (state, neighbor) => {
+    const rect = button.getBoundingClientRect();
+    const glyph = button.querySelector("svg").getBoundingClientRect();
+    for (const [control, bounds] of windowControls) {
+      check(hit(bounds) === control, "Window action moved or obstructed");
+    }
+    check(hit(start) === button && rect.width === 32 && rect.height === 32, "Lost switch target");
+    check(
+      center(glyph).every((v, i) => v === center(icon)[i]),
+      "Switch icon moved",
+    );
+    check(button.getAttribute("aria-label") === tx("返回开发工作台"), "Wrong return label");
+    const next = await wait(neighbor);
+    const bounds = next.getBoundingClientRect();
+    check(bounds.left >= rect.right && hit(bounds) === next, "Adjacent action obstructed");
+    await record({ state, center: center(glyph), target: [rect.width, rect.height] });
+  };
+  await shot("switch-development");
+  await click(button);
+  await wait(".tw-box textarea");
+  if (!visible(".tw > aside").length) await click(".tw-mini .tw-fold");
+  await verify("expanded", ".tw-toolbar button[aria-expanded]");
+  await shot("switch-expanded");
+  if (innerWidth > 880) {
+    const panel = await wait(".tw > aside");
+    panel.style.setProperty("--tw-size", "206px");
+    await verify("resized", ".tw-toolbar button[aria-expanded]");
+  }
+  await click(".tw-toolbar .tw-fold");
+  await verify("collapsed", ".tw-mini .tw-fold");
+  await shot("switch-collapsed");
+  await click(hit(start));
+  await wait(".wb-top .wb-project");
+  checkModeSwitch();
 }
 
 export async function toolbar() {

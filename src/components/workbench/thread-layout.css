@@ -403,6 +403,7 @@
     z-index: 2;
     box-shadow: -6px 4px 20px #0002;
   }
+  .tw-stage:has(.tw-git-preview:not(:empty)) > .tw-explorer,
   .tw-body:has(> .tw-git-preview:not(:empty)) .tw-explorer {
     display: none;
   }

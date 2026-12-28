@@ -240,10 +240,14 @@ test("change tab keeps staged and unstaged edits independent and drops a previou
     const { ThreadChanges } = await server.ssrLoadModule(
       "/src/components/workbench/ThreadChanges.tsx",
     );
+    function Changes(props) {
+      const [expanded, onExpandedChange] = React.useState(false);
+      return h(ThreadChanges, { ...props, expanded, onExpandedChange });
+    }
     const render = (path, visible = true) =>
       act(async () =>
         root.render(
-          h(ThreadChanges, {
+          h(Changes, {
             key: path,
             directory: path,
             visible,

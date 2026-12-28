@@ -261,7 +261,7 @@ export async function threadLayout(options) {
       .map((el) => el.dataset.id)
       .join(",");
   const saved = order();
-  await click(".tw-back");
+  await press("返回开发工作台", ".wb-top");
   await click("button.wb-switch");
   await wait(() => order() === saved);
   await wait(() => visible(".tw-turn").length === 2);
@@ -278,4 +278,89 @@ export async function threadLayout(options) {
   await click(".tw-jump");
   await wait(`[data-turn="${pages.at(-1).id}"]`);
   check(visible(".tw-turn").length === 12, "Search changed the normal history window");
+}
+
+export async function splitFiles(options) {
+  const mod = options.titlebar === "macos" ? { metaKey: true } : { ctrlKey: true };
+  await click("button.wb-switch");
+  const editor = await wait(".tw-box textarea");
+  await click(".tw-panels");
+  await click('.tw-node button[data-thread-path="README.md"]');
+  const reader = await wait(".tw-doc-body");
+  key(reader, "KeyD", mod);
+  await wait('.tw-panes[data-split="right"]');
+  const pane = (side) => visible(".tw-pane")[side];
+  const frame = () =>
+    [pane(0), pane(1), reader, ...visible(".tw-explorer")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height];
+    });
+  const overlay = document.querySelector(".tw main").clientWidth <= 820;
+  const tree = visible(".tw-explorer")[0];
+  check(!!tree !== overlay, "Splitting left the file drawer over the composer");
+  const right = await wait(".tw-pane[data-current] .tw-box textarea");
+  check(right !== editor && document.activeElement === right, "New pane did not get focus");
+  const draft = options.language === "en" ? "Check the order API" : "帮我检查一下订单接口";
+  await input(right, draft);
+  await shot("right-active");
+  const initial = frame();
+  reader.focus();
+  await click(reader);
+  await wait(() => pane(0).hasAttribute("data-current"));
+  await shot("left-active");
+  const next = frame();
+  check(
+    JSON.stringify(initial) === JSON.stringify(next),
+    "Layout moved: " + JSON.stringify([initial, next]),
+  );
+  check(tree === visible(".tw-explorer")[0], "Replaced the explorer when focusing a pane");
+  check(
+    overlay ||
+      Math.abs(
+        tree.getBoundingClientRect().right -
+          document.querySelector(".tw main").getBoundingClientRect().right,
+      ) < 2,
+    "Panel is not at the outer edge",
+  );
+  check(Math.abs(initial[0][2] - initial[1][2]) < 2, "Unequal split");
+  right.focus();
+  await wait(() => pane(1).hasAttribute("data-current"));
+  if (overlay) await click(".tw-panels");
+  await click('.tw-node button[data-thread-path="server.js"]');
+  await wait(() => pane(1).querySelector(".tw-doc-body"));
+  check(pane(0).querySelector(".tw-doc-body") === reader, "Opened in the wrong pane");
+  check(!!visible(".tw-explorer").length !== overlay, "Wrong sidebar state after opening a file");
+  await click(pane(1).querySelector(".tw-file-tab button:last-child"));
+  await wait(() => !pane(1).querySelector(".tw-doc-body"));
+  check(right.value === draft, "Lost the other draft");
+  if (overlay) await click(".tw-panels");
+  const sidebar = await wait(".tw-explorer");
+  await click(".tw-explorer [role=tab]:last-child");
+  await click('.tw-git .git-file[data-path="server.js"]');
+  const diff = await wait(".tw-pane[data-current] .tw-git-preview .git-diff");
+  reader.focus();
+  await wait(() => pane(0).hasAttribute("data-current"));
+  check(pane(1).contains(diff) && visible(".tw-doc-body")[0] === reader, "Diff followed focus");
+  await press("关闭差异", ".tw-git-preview .git-diff-actions");
+  await wait(() => !diff.isConnected);
+  await click(".tw-explorer [role=tab]:first-child");
+  await click(".tw-explorer-tools > button");
+  await press("移到左侧", ".tw-explorer-menu");
+  await wait(".tw-explorer[data-left]");
+  check(
+    sidebar.getBoundingClientRect().left ===
+      document.querySelector(".tw main").getBoundingClientRect().left,
+    "Left panel moved inside split",
+  );
+  right.focus();
+  await wait(() => pane(1).hasAttribute("data-current"));
+  key(right, "KeyD", { ...mod, shiftKey: true });
+  await wait('.tw-panes[data-split="down"]');
+  check(!!visible(".tw-explorer").length !== overlay, "Drawer covered the vertical split");
+  const vertical = frame();
+  reader.focus();
+  await click(reader);
+  await wait(() => pane(0).hasAttribute("data-current"));
+  check(JSON.stringify(vertical) === JSON.stringify(frame()), "Vertical layout moved");
+  await shot("down-active");
 }

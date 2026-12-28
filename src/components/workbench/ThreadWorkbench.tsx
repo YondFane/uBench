@@ -28,6 +28,8 @@ import { ThreadComposer } from "./ThreadComposer";
 import { ThreadTranscript } from "./ThreadTranscript";
 import { FileBar, type FileMemory } from "./ThreadFileTabs";
 import { ThreadFiles } from "./ThreadFiles";
+import { ThreadExplorer } from "./ThreadExplorer";
+import type { SplitReader } from "./ThreadReader";
 import type { PanelPreview } from "./ThreadChanges";
 import { WorkspacePicker, ProjectGroups } from "./ThreadProjects";
 import { PanelHandle, useLayoutFlag } from "./ThreadPanelHandle";
@@ -80,7 +82,7 @@ function SettingsButton() {
 
 const selectedThreads = new Map<string, string>();
 export default function ThreadWorkbench() {
-  const { host, edit, back } = useDesk();
+  const { host, edit } = useDesk();
   const projects = useMemo(
     () => host.projects.filter((p) => (p.workspaceId ?? "local") === host.workspaceId),
     [host.projects, host.workspaceId],
@@ -110,7 +112,6 @@ export default function ThreadWorkbench() {
         <Btn icon="plus" onClick={host.addProject}>
           {tx("添加项目")}
         </Btn>
-        <Btn onClick={back}>{tx("返回开发工作台")}</Btn>
       </div>
     );
   const locations: Location[] = [
@@ -141,7 +142,7 @@ function ProjectThreads({
   locations: Location[];
   loc: Location;
 }) {
-  const { host, back, agent } = useDesk();
+  const { host, agent } = useDesk();
   const projects = useMemo(
     () => host.projects.filter((p) => (p.workspaceId ?? "local") === host.workspaceId),
     [host.projects, host.workspaceId],
@@ -156,15 +157,20 @@ function ProjectThreads({
   const directory = available ? active.directory : "";
   const shell = useShellDock(host.workspaceId, directory, state.active, store.error);
   const [preview, setPreview] = useState<PanelPreview>();
+  const [reader, bindExplorer] = useState<SplitReader>();
   const filesVisible = available && explorer && !preview?.revealFiles;
   function toggleExplorer() {
     preview?.revealFiles?.();
     showExplorer(!filesVisible);
   }
+  function dismissDrawer() {
+    const sidebar = main.current?.querySelector(".tw-explorer");
+    if (!sidebar || getComputedStyle(sidebar).position !== "absolute") return false;
+    showExplorer(false);
+    return true;
+  }
   function toggleShell() {
-    const sidebar = main.current?.querySelector(".tw-pane[data-current] .tw-explorer");
-    const overlay = sidebar && getComputedStyle(sidebar).position === "absolute";
-    if (overlay) showExplorer(false);
+    const overlay = dismissDrawer();
     preview?.revealTerminal();
     if (shell.opened && (overlay || preview)) return;
     shell.toggle();
@@ -274,6 +280,7 @@ function ProjectThreads({
   }, [focusTarget, state.active, store]);
   function split(axis: Direction) {
     if (!active) return;
+    dismissDrawer();
     tabs.split(active.id, axis);
     focusInput();
   }
@@ -523,8 +530,6 @@ function ProjectThreads({
   }
   const archived = visible.filter((t) => t.done);
   const picker = <WorkspacePicker />;
-  const backLabel = tx("返回开发工作台");
-  const backTitle = `${backLabel} (${host.mac ? "⌥ A" : "Alt+A"})`;
   const switcher = (
     <button className="tw-fold" title={tx("会话列表")} onClick={toggle}>
       <Icon name="panelLeft" size={18} />
@@ -551,9 +556,6 @@ function ProjectThreads({
       <aside aria-label={tx("会话列表")}>
         <PanelHandle edge="left" />
         <div className="tw-toolbar" data-tauri-drag-region>
-          <button className="tw-back" aria-label={backLabel} title={backTitle} onClick={back}>
-            <Icon name="terminal" size={18} />
-          </button>
           <button
             title={tx("搜索工作区会话")}
             aria-expanded={search}
@@ -690,9 +692,6 @@ function ProjectThreads({
               </button>
             </>
           )}
-          <button className="tw-miniback" aria-label={backLabel} title={backTitle} onClick={back}>
-            <Icon name="back" />
-          </button>
         </header>
         {state.saveError && (
           <div className="tw-warning" role="alert">
@@ -727,31 +726,52 @@ function ProjectThreads({
               browse: () => showExplorer(true),
             }}
           >
-            <div className="tw-panes" data-split={tabs.axis}>
-              {tabs.visible.map((thread) => (
-                <ChatPane
-                  key={thread.id}
-                  thread={thread}
-                  store={store}
-                  loc={loc}
-                  locations={locations}
-                  focused={thread === active}
-                  split={!!tabs.axis}
+            <div className="tw-stage">
+              <div className="tw-pane-area">
+                <div
+                  className="tw-panes"
+                  data-split={tabs.axis}
+                  onPointerDownCapture={tabs.axis && filesVisible ? dismissDrawer : undefined}
+                >
+                  {tabs.visible.map((thread) => (
+                    <ChatPane
+                      key={thread.id}
+                      thread={thread}
+                      store={store}
+                      loc={loc}
+                      locations={locations}
+                      focused={thread === active}
+                      bindExplorer={tabs.axis ? bindExplorer : undefined}
+                      select={select}
+                      explorer={thread === active && explorer}
+                      onPreview={thread === active ? setPreview : undefined}
+                      closeExplorer={() => showExplorer(false)}
+                      terminal={thread === active && terminal}
+                      closeLog={() => showOutput(false)}
+                      find={thread === active && finding === thread.id}
+                      closeFind={() => setFinding("")}
+                      menu={chatMenu}
+                      close={() => tabs.close(thread.id)}
+                      showLog={thread.turns.length ? () => showOutput(true) : undefined}
+                      toggleShell={toggleShell}
+                      shell={thread === active ? shell.panel : null}
+                    />
+                  ))}
+                </div>
+              </div>
+              {tabs.axis && explorer && available && reader?.directory === directory && (
+                <ThreadExplorer
+                  key={directory}
+                  {...reader}
                   select={select}
-                  explorer={thread === active && explorer}
-                  onPreview={thread === active ? setPreview : undefined}
-                  closeExplorer={() => showExplorer(false)}
-                  terminal={thread === active && terminal}
-                  closeLog={() => showOutput(false)}
-                  find={thread === active && finding === thread.id}
-                  closeFind={() => setFinding("")}
-                  menu={chatMenu}
-                  close={() => tabs.close(thread.id)}
-                  showLog={thread.turns.length ? () => showOutput(true) : undefined}
+                  revision={revision}
+                  store={store}
+                  hidden={false}
+                  close={() => showExplorer(false)}
+                  showLog={active.turns.length ? () => showOutput(true) : undefined}
                   toggleShell={toggleShell}
-                  shell={thread === active ? shell.panel : null}
                 />
-              ))}
+              )}
             </div>
           </FileBar.Provider>
         ) : (
@@ -911,7 +931,7 @@ function ChatPane({
   loc,
   locations,
   focused,
-  split,
+  bindExplorer,
   select,
   explorer,
   closeExplorer,
@@ -931,7 +951,7 @@ function ChatPane({
   loc: Location;
   locations: Location[];
   focused: boolean;
-  split: boolean;
+  bindExplorer?: (reader?: SplitReader) => void;
   select: (id: string) => void;
   explorer: boolean;
   closeExplorer: () => void;
@@ -982,7 +1002,7 @@ function ChatPane({
       }}
       onContextMenu={context}
     >
-      {split && (
+      {bindExplorer && (
         <div className="tw-pane-title">
           <button onClick={activate}>
             <SessionIcon agent={thread.agent} />
@@ -995,6 +1015,7 @@ function ChatPane({
       )}
       <ThreadFiles
         scope={thread.id}
+        bindExplorer={bindExplorer}
         onPreview={onPreview}
         key={thread.directory}
         directory={thread.directory}

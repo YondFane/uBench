@@ -52,10 +52,10 @@ If the Dock icon stays red after an update,
 3. **Run and review.** Choose **Run project** in the bottom bar, then select Java, Python or
    Frontend. Review output below the editor and inspect changes in **Git** on the right.
 
-4. **Switch workbenches.** Click the **AI workbench** sparkle at the left of the top bar or press
-   Alt+A on Windows or Option+A on macOS. Press the shortcut again to return to your terminal or
-   editor with drafts intact. Open **Search features or files** with Ctrl+K or Command+K. Leave the
-   search box empty to see all tools.
+4. **Switch workbenches.** Click the **AI workbench** sparkle at the left of the top bar. Click the
+   terminal icon in the same spot to return to your terminal or editor with drafts intact. Alt+A on
+   Windows or Option+A on macOS switches in either direction. Open **Search features or files**
+   with Ctrl+K or Command+K. Leave the search box empty to see all tools.
 
 Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
 definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
@@ -105,7 +105,8 @@ works in the selected directory without a separate acceptance or merge step.
 
 Drag conversation tabs to reorder them. Right-click a tab or chat to search messages, split the view
 or close the tab. Reopen a conversation from the left sidebar. Closing its tab keeps drafts and
-running turns.
+running turns. In a split view, both panes share the file sidebar. Select a pane, then click a
+file to open it there. Switching panes keeps the sidebar in place.
 
 Click **Panels** at the top right to open the sidebar on its last tab. Click again to hide it. The
 gear opens **Settings** without leaving the conversation. Choose **Appearance → Fonts and layout →

@@ -16,6 +16,7 @@ import {
   navigation,
   routes,
   sidebarDock,
+  switchPosition,
   titlebar,
   toolbar,
 } from "./navigation.mjs";
@@ -28,7 +29,7 @@ import {
   threadQueue,
   threadReview,
 } from "./thread-controls.mjs";
-import { threadLayout } from "./thread-layout.mjs";
+import { splitFiles, threadLayout } from "./thread-layout.mjs";
 import { threadSpaces } from "./thread-spaces.mjs";
 import { threads } from "./threads.mjs";
 
@@ -51,6 +52,7 @@ async function main(options) {
       threads_images: threadImages,
       threads_review: threadReview,
       threads_layout: threadLayout,
+      split_files: splitFiles,
       threads_spaces: threadSpaces,
       threads,
       fresh,
@@ -59,6 +61,7 @@ async function main(options) {
       routes,
       chat,
       imports,
+      switch_position: switchPosition,
       titlebar,
       toolbar,
       assistance,

@@ -136,6 +136,8 @@
 .tw .tw-project-row[aria-current="true"] {
   background: var(--tw-active);
 }
+.tw-stage,
+.tw-pane-area,
 .tw-panes,
 .tw-pane {
   position: relative;
@@ -143,6 +145,14 @@
   min-height: 0;
   min-width: 0;
   flex: 1;
+}
+.tw-pane-area {
+  container-type: inline-size;
+}
+@container (min-width: 821px) {
+  .tw-stage > .tw-explorer {
+    max-width: clamp(220px, 100% - 720px, 520px);
+  }
 }
 .tw-pane {
   flex-direction: column;
@@ -175,10 +185,11 @@
   min-height: 26px;
 }
 .tw .tw-pane-title button:first-child {
-  flex: 1;
+  min-width: 0;
 }
 .tw .tw-pane-title button:last-child {
   flex: none;
+  margin-left: auto;
 }
 .tw-panes[data-split="down"] .tw-compose[data-new] {
   transform: none;
@@ -285,13 +296,10 @@
 }
 .tw-chat-head:has(+ .tw-file-slot:not(:empty)) {
   flex: 0 0 calc(100cqw - var(--tw-preview-width, 50cqw) - var(--tw-tree-width, 0px) - 2px);
-  padding-left: 7px;
+  padding-left: var(--tw-chat-start, 7px);
 }
 .tw main:has(.tw-explorer[data-left]) .tw-chat-head {
   --tw-tree-width: 0px;
-}
-[data-os="macos"] .tw[data-fold] .tw-chat-head:has(+ .tw-file-slot:not(:empty)) {
-  padding-left: 80px;
 }
 .tw-file-slot:not(:empty) {
   border-left: 1px solid var(--tw-edge);

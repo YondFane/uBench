@@ -786,6 +786,9 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     assert.equal(aiButton.title, "AI workbench (Alt+A)");
     assert.equal(aiButton.hasAttribute("aria-pressed"), false);
     await click(aiButton);
+    assert.equal(shellBar.querySelector(".wb-switch"), aiButton);
+    assert.equal(aiButton.getAttribute("aria-label"), "Back to development");
+    assert.equal(aiButton.title, "Back to development (Alt+A)");
     assert.equal(document.querySelectorAll(".windows-window-controls").length, 1);
     assert.equal(document.querySelector(".windows-window-controls"), controls);
     assert.equal(document.querySelector(".wb-launch"), null);
@@ -793,6 +796,7 @@ test("App keeps the inspector on the right and preserves editors, diff tabs and 
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "KeyA", altKey: true }));
     });
+    assert.equal(aiButton.getAttribute("aria-label"), "AI workbench");
     assert.ok(shellBar.querySelector(".wb-drag[data-tauri-drag-region]"));
     assert.ok(shellBar.querySelector(".workspace-switcher"));
     assert.ok(document.querySelector(".wb-foot .wb-launch"));

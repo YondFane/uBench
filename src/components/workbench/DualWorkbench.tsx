@@ -186,7 +186,7 @@ export function DualWorkbench({ host, children }: { host: Host; children: ReactN
           data-threads={active || undefined}
           data-os={host.mac ? "macos" : host.windows ? "windows" : undefined}
         >
-          <TopBar enterThreads={enterThreads} />
+          <TopBar />
           <div className="wb-viewport">
             <div
               className="wb-develop"
@@ -222,10 +222,10 @@ function Loading() {
     </div>
   );
 }
-function TopBar({ enterThreads }: { enterThreads: () => void }) {
-  const { host, go, edit } = useDesk();
+function TopBar() {
+  const { host, go, edit, back, enterThreads } = useDesk();
   const shortcut = host.mac ? "⌥ A" : "Alt+A";
-  const aiLabel = tx("AI 工作台");
+  const switchLabel = host.active ? tx("返回开发工作台") : tx("AI 工作台");
   const search = () => edit({ kind: "search" });
   return (
     <header
@@ -236,12 +236,12 @@ function TopBar({ enterThreads }: { enterThreads: () => void }) {
       <button
         type="button"
         className="wb-switch"
-        aria-label={aiLabel}
+        aria-label={switchLabel}
         aria-keyshortcuts="Alt+A"
-        title={`${aiLabel} (${shortcut})`}
-        onClick={enterThreads}
+        title={`${switchLabel} (${shortcut})`}
+        onClick={host.active ? back : enterThreads}
       >
-        <Icon name="sparkle" />
+        {host.active ? <Icon name="terminal" size={18} /> : <Icon name="sparkle" />}
       </button>
       <span className="wb-sep" />
       {!host.active && host.workspacePicker}

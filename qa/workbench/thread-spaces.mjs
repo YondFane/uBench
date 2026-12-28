@@ -313,6 +313,6 @@ export async function threadSpaces(options) {
   await wait(".tw-where", (e) => e.textContent.includes("qa-shell-branch"));
   await wait(editor, (e) => !e.value);
   await side();
-  await click(".tw-back");
+  await press("返回开发工作台", ".wb-top");
   await wait(".wb-top");
 }

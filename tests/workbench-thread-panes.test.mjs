@@ -423,7 +423,13 @@ test("the sidebar button and shortcut keep the focused reader open across splits
   await click(file);
   assert.ok(q(".tw-doc"));
   await key(document.activeElement, "KeyD", { metaKey: true });
-  assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
+  const tree = q(".tw-stage > .tw-explorer:not([hidden])");
+  assert.ok(tree);
+  await focus(panes()[0]);
+  assert.equal(q(".tw-explorer"), tree);
+  await focus(panes()[1]);
+  assert.equal(q(".tw-explorer"), tree);
+  assert.equal(q(".tw-pane .tw-explorer"), null);
   await toggle();
   assert.ok(q(".tw-doc"), "toggling the other pane dismissed the first preview");
   await focus(panes()[0]);
@@ -441,12 +447,54 @@ test("the sidebar button and shortcut keep the focused reader open across splits
   await waitForPanel(act, () => q(file));
   assert.ok(q(".tw-doc-body") === body);
   assert.equal(body.scrollTop, 91);
-  assert.ok(q(".tw-pane[data-current] .tw-explorer:not([hidden])"));
+  assert.ok(q(".tw-stage > .tw-explorer:not([hidden])"));
   await click(file);
   await key(q(".tw-doc-body"), "KeyW", { metaKey: true });
   assert.equal(q(".tw-doc"), null);
   assert.equal(panes().length, 2);
   assert.equal(document.activeElement, q(file));
+});
+
+test("a shared explorer opens files in the selected pane and Escape returns to its reader", async (t) => {
+  const { mount, q, all, click, key, input, focus, panes } = fixture(t);
+  mockIPC(async (cmd, args) => {
+    if (cmd === "files_list")
+      return {
+        entries: ["left.txt", "right.txt"].map((path) => ({ name: path, path, directory: false })),
+        partial: false,
+      };
+    if (cmd === "file_read") return { kind: "text", text: args.path };
+    if (cmd === "git_file_status") return null;
+  });
+  await mount();
+  await key(panes()[0], "KeyD", { ctrlKey: true });
+  await input(panes()[1], "independent draft");
+  await click(".tw-panels");
+  const file = (path) => q(`.tw-node [data-thread-path="${path}"]`);
+  await waitForPanel(act, () => file("right.txt"));
+  const tree = q(".tw-tree");
+  tree.scrollTop = 72;
+  await click(file("right.txt"));
+  const [left, right] = all(".tw-pane");
+  const body = right.querySelector(".tw-doc-body");
+  assert.ok(body);
+  body.scrollTop = 144;
+  await focus(panes()[0]);
+  assert.equal(q(".tw-tree"), tree);
+  assert.equal(tree.scrollTop, 72);
+  await click(file("left.txt"));
+  assert.equal(left.querySelector(".tw-doc-body").dataset.threadBase, "left.txt");
+  assert.equal(right.querySelector(".tw-doc-body"), body);
+  assert.equal(body.dataset.threadBase, "right.txt");
+  assert.equal(body.scrollTop, 144);
+  assert.equal(panes()[1].value, "independent draft");
+  await click(left.querySelector(".tw-file-strip .tw-add-tab"));
+  const files = q(".tw-explorer [role=tab]");
+  assert.equal(document.activeElement, files);
+  await key(files, "Escape");
+  assert.equal(q(".tw-explorer"), null);
+  assert.equal(document.activeElement, left.querySelector(".tw-doc-title button:last-child"));
+  assert.equal(all(".tw-doc").length, 2);
 });
 
 for (const width of [1480, 1000, 720]) {

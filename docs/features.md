@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # uBench feature guide
@@ -72,9 +72,9 @@ for this project.
 | Search features and project files | Ctrl+K  | Command+K |
 | Close a dismissible dialog        | Esc     | Esc       |
 
-To return from the AI workbench, click the terminal icon to the left of Search at the top of the
-sidebar. Hover over it to see **Back to development** and the shortcut. When the sidebar is hidden,
-use the back arrow in the top bar.
+To return from the AI workbench, click the terminal icon where the sparkle was. The button stays
+in the same place when you resize or collapse the sidebar, including in narrow windows. Hover over
+it to see **Back to development** and the shortcut.
 
 Both workbenches share the selected project. Switching keeps development pages, editor drafts,
 terminals and API requests open. Arrow keys still work inside inputs, terminals and editors. Custom
@@ -144,6 +144,10 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
   Each pane keeps its draft. An acknowledgement for **Add to this turn** leaves the cursor where you
   are typing. Click a pane and select a tab to change its conversation. Narrow views stack the
   panes. **Join panes** keeps both tabs.
+- Both panes share the file sidebar. It stays on the left or right edge when you switch panes.
+  Select a pane, then click a file or a changed file to open it there. Switching focus keeps each
+  document and the open diff in place. In a narrow window the floating sidebar closes when you
+  split the view or open a file from the tree.
 - **Copy context** copies redacted messages from up to 12 recent turns, limited to 24,000
   characters. Check the text before sharing it. **Copy ID** offers conversation and turn
   identifiers.
@@ -476,14 +480,18 @@ exercise native drag-and-drop across monitors.
   chat** both found the same instruction in the second turn in Chinese and English windows.
 - Isolated Linux x64 desktop checks covered right-click menus, chat search, two independent drafts,
   split directions, quick commands, closing and reopening tabs, and switching the file sidebar
-  between sides. Chinese dark and English light windows covered wide and narrow layouts. A pointer
+  between sides. At 1,860 pixels, switching panes kept the sidebar and reader in place. At 800
+  pixels, splitting the view closed the floating sidebar. In both windows a file opened in the
+  selected pane, the other document stayed open and a Git diff stayed in its original pane when
+  focus changed. Chinese dark and English light windows covered wide and narrow layouts. A pointer
   drag reordered tabs and the order survived switching workbenches. An agent handoff kept the
   completed replies without sending another message. A simulated Codex CLI received the configured
   profile and one fork command even after the terminal was reopened. Live provider sessions and
   native Windows and macOS behavior for these actions remain unverified.
-- In Linux Chromium, wide Chinese and narrow English windows showed the AI button first in the top
-  bar. Search listed all 21 entries and opened the AI workbench. Native Windows and macOS layout
-  checks are pending.
+- In Linux Chromium, search listed all 21 entries and opened the AI workbench. On an isolated
+  Linux desktop, checks in Chinese and English covered wide and narrow windows with simulated
+  macOS and Windows title bars. The switch kept the same center and 32 × 32 pixel target across
+  workbenches and sidebar sizes. Native macOS and Windows layout checks are pending.
 - In Chromium on Linux, a sample project verified the return button, search and keyboard switching
   in Chinese and English. Checks covered an open sidebar, a collapsed sidebar and a narrow window.
   Returning to Development preserved the input value and focus.

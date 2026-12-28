@@ -49,7 +49,11 @@ export async function threads(options) {
       }),
     );
   };
-  check(!visible(".wb-nav,.wb-foot,.wb-top,.wb-compose").length, "Unexpected task controls");
+  check(
+    !visible(".wb-nav,.wb-foot,.wb-top > :not(.wb-switch,.windows-window-controls),.wb-compose")
+      .length,
+    "Unexpected task controls",
+  );
   check(visible(".tw-bar .wb-agent")[0].textContent.includes("Codex"), "Missing default agent");
   check(visible(".tw main>header")[0].clientHeight <= 44, "Header is too tall");
   check(visible(".tw-compose .tw-where").length === 1, "Working directory not in composer");
@@ -273,7 +277,7 @@ export async function threads(options) {
   const file = await invoke("file_read", { directory: options.projects[0], path: "server.js" });
   check(file.text.includes("process.env.PORT"), "Deleting a conversation changed project files");
   await side();
-  check(!visible(".tw aside > .tw-back").length, "Duplicate sidebar return button");
-  await press("返回开发工作台", ".tw-toolbar");
+  check(visible("button.wb-switch").length === 1, "Expected one workbench switch");
+  await press("返回开发工作台", ".wb-top");
   check((await wait(".api-target input")).value === options.url, "Development state lost");
 }
