@@ -14,9 +14,21 @@ test("directory actions include detected IDEs and handle pending requests and lo
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root"));
   const calls = [];
+  const copied = [];
+  const directory = String.raw`\\?\D:\项目\a b`;
+  const url = "git@code.example:team/project.git";
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text) => copied.push(text) },
+  });
   let resolveOpen;
+  let resolveUrl;
   let fail = false;
   mockIPC((command, args) => {
+    if (command === "git_remote_url") {
+      assert.deepEqual(args, { directory });
+      if (fail) throw "此工作目录没有配置 Git 远程仓库。";
+      return new Promise((resolve) => (resolveUrl = resolve));
+    }
     if (command === "directory_tools")
       return [
         { id: "idea", name: "IntelliJ IDEA" },
@@ -34,7 +46,7 @@ test("directory actions include detected IDEs and handle pending requests and lo
       setUiLanguage("zh-Hans");
       root.render(
         React.createElement(DirectoryPanel, {
-          directory: String.raw`\\?\D:\项目\a b`,
+          directory,
           platform: "macos",
           resizeHandle: null,
           headerActions: null,
@@ -45,6 +57,16 @@ test("directory actions include detected IDEs and handle pending requests and lo
     const gitlab = () => buttons().find((button) => button.textContent.includes("GitLab"));
     const pycharm = () => buttons().find((button) => button.textContent.includes("PyCharm"));
     const labels = buttons().map((button) => button.textContent);
+    assert.deepEqual(labels.slice(0, 2), ["拷贝路径", "拷贝 Git 地址"]);
+    const [copyPath, copyUrl] = buttons();
+    assert.ok(copyUrl.disabled);
+    await act(async () => copyPath.click());
+    assert.equal(copyPath.textContent, "已拷贝路径");
+    await act(async () => resolveUrl(url));
+    await act(async () => copyUrl.click());
+    assert.equal(copyPath.textContent, "拷贝路径");
+    assert.deepEqual(copied, [String.raw`D:\项目\a b`, url]);
+    assert.equal(copyUrl.textContent, "已拷贝 Git 地址");
     assert.equal(labels[labels.indexOf("在 GitHub 上查看") + 1], "在 GitLab 上查看");
     assert.ok(labels.indexOf("在 GitLab 上查看") < labels.indexOf("在 IntelliJ IDEA 中打开"));
     assert.equal(labels[labels.indexOf("在 IntelliJ IDEA 中打开") + 1], "在 PyCharm 中打开");
@@ -75,6 +97,39 @@ test("directory actions include detected IDEs and handle pending requests and lo
     assert.deepEqual(calls.at(-1), { directory: String.raw`\\?\D:\项目\a b`, target: "pycharm" });
     assert.equal(document.querySelector('[role="alert"]'), null);
     await act(async () => resolveOpen());
+    fail = true;
+    const refocus = () => window.dispatchEvent(new dom.window.Event("focus"));
+    await act(async () => {
+      refocus();
+    });
+    await act(async () => copyUrl.click());
+    assert.equal(copyUrl.textContent, "Copy Git URL");
+    assert.equal(
+      document.querySelector('[role="alert"]').textContent,
+      "This working directory has no Git remote configured.",
+    );
+    assert.equal(copied.length, 2);
+    fail = false;
+    await act(async () => {
+      refocus();
+      const stale = resolveUrl;
+      refocus();
+      resolveUrl("https://code.example/updated.git");
+      stale(url);
+    });
+    await act(async () => copyUrl.click());
+    assert.equal(copyUrl.textContent, "Git URL copied");
+    assert.equal(copied.at(-1), "https://code.example/updated.git");
+    assert.equal(document.querySelector('[role="alert"]'), null);
+    navigator.clipboard.writeText = async () => {
+      throw new Error("permission denied");
+    };
+    await act(async () => copyUrl.click());
+    assert.equal(
+      document.querySelector('[role="alert"]').textContent,
+      "Could not copy. Check clipboard permissions.",
+    );
+    assert.equal(copyUrl.disabled, false);
   } finally {
     await act(async () => root.unmount());
     clearMocks();

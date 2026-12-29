@@ -295,6 +295,10 @@ export const backendMessages: Record<string, string> = {
   "链接无效。": "Invalid link.",
   "项目目录不存在。": "Project directory does not exist.",
   "工作目录不存在。": "Working directory does not exist.",
+  "当前目录不是 Git 仓库。": "This directory is not a Git repository.",
+  "此工作目录没有配置 Git 远程仓库。": "This working directory has no Git remote configured.",
+  "无法读取 Git 地址，请检查远程仓库配置。":
+    "Could not read the Git URL. Check your remote settings.",
   "此工作目录没有 GitHub 远程仓库。": "This working directory has no GitHub remote.",
   "此工作目录没有 GitLab 远程仓库。": "This working directory has no GitLab remote.",
   "编辑器未安装或无法找到。": "The editor is not installed or could not be found.",

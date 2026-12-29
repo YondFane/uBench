@@ -3957,6 +3957,24 @@ Inspect issues, pull or merge requests and diffs. Open **Workflows** to choose a
 results and open the provider page. Each build lists up to 100 jobs. The Working directory panel can
 still open self-hosted GitLab in a browser.
 
+### Copy a Git URL
+
+Open **Working directory** on the right rail and select **Copy Git URL** below **Copy path**. This
+copies the fetch URL of `origin` for the current project or Worktree. If there is no `origin`,
+uBench uses the first remote listed by Git.
+
+SSH logins and `.git` suffixes are preserved. HTTP credentials, passwords, query strings and
+fragments are removed. After changing a remote, reopen the panel or switch back to the window to
+refresh the address. If the lookup fails, the panel shows an error and leaves the clipboard
+unchanged.
+
+#### Validation and limits
+
+Tests cover remote selection, distinct fetch and push URLs, missing remotes, stale responses and
+clipboard errors. In an isolated Linux desktop app, Chinese and English checks verified the pasted
+URL and local path with temporary repositories. Copying from a project without a remote preserved
+the previous clipboard contents. Native macOS and Windows checks are pending.
+
 ### View on GitLab
 
 The Working directory panel places View on GitLab directly below View on GitHub. It opens a

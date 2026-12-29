@@ -650,6 +650,7 @@ fn main() {
             git::rewrite::git_force_push_preview,
             git::rewrite::git_force_push_apply,
             git::git_working_comparison,
+            git::git_remote_url,
             git::git_remote_branches,
             git::git_switch_remote_branch,
             git::git_branch_action,

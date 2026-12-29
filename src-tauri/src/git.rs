@@ -915,6 +915,64 @@ fn remotes(directory: &str) -> Result<Vec<String>, String> {
         .map(String::from)
         .collect())
 }
+
+fn copyable_remote_url(value: &str) -> Option<String> {
+    if value.is_empty() || value.chars().any(char::is_control) || value.starts_with('-') {
+        return None;
+    }
+    // Keep SSH shorthand and local paths intact. Never send URL credentials to the WebView.
+    // 保留 SSH 简写和本地路径，避免将网址中的凭据传给 WebView。
+    if !value.contains("://") {
+        return (!value.contains(['?', '#']) && !value.contains("::")).then(|| value.to_owned());
+    }
+    let mut url = tauri::Url::parse(value).ok()?;
+    match url.scheme() {
+        "ssh" | "ssh+git" | "git+ssh" => url.set_password(None).ok()?,
+        "http" | "https" | "git" => {
+            url.set_password(None).ok()?;
+            url.set_username("").ok()?;
+        }
+        "file" => {}
+        _ => return None,
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.into())
+}
+
+fn remote_url(directory: &str) -> Result<String, String> {
+    const INVALID: &str = "无法读取 Git 地址，请检查远程仓库配置。";
+    let names = remotes(directory).map_err(|error| {
+        if error.contains("not a git repository") {
+            "当前目录不是 Git 仓库。"
+        } else {
+            INVALID
+        }
+    })?;
+    let name = names
+        .iter()
+        .find(|name| *name == "origin")
+        .or_else(|| names.first())
+        .ok_or("此工作目录没有配置 Git 远程仓库。")?;
+    let bytes = run(directory, &["remote", "get-url", "--", name]).map_err(|_| INVALID)?;
+    let value = std::str::from_utf8(&bytes)
+        .map_err(|_| INVALID)?
+        .trim_end_matches(['\r', '\n']);
+    // Git echoes the remote name when only a fetch refspec is configured.
+    // 只配置了抓取引用规则时，Git 会返回远程名称本身。
+    if value == name {
+        return Err(INVALID.into());
+    }
+    copyable_remote_url(value).ok_or_else(|| INVALID.into())
+}
+
+#[tauri::command]
+pub async fn git_remote_url(directory: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || remote_url(&directory))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn validate_remote(directory: &str, remote: &str) -> Result<(), String> {
     if remote.starts_with('-') || !remotes(directory)?.iter().any(|name| name == remote) {
         return Err("请选择已配置的远程仓库。".into());
@@ -3347,6 +3405,70 @@ mod tests {
             Some("other")
         );
     }
+    #[test]
+    fn remote_url_prefers_origin_fetch_and_handles_missing_remotes() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().to_str().unwrap();
+        assert_eq!(
+            remote_url(directory).unwrap_err(),
+            "当前目录不是 Git 仓库。"
+        );
+        run(directory, &["init", "-q"]).unwrap();
+        assert_eq!(
+            remote_url(directory).unwrap_err(),
+            "此工作目录没有配置 Git 远程仓库。"
+        );
+        let mirror = "git@code.example:team/mirror.git";
+        run(directory, &["remote", "add", "mirror", mirror]).unwrap();
+        assert_eq!(remote_url(directory).unwrap(), mirror);
+        run(
+            directory,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://user:key@code.example:8443/team/repo.git?token=secret",
+            ],
+        )
+        .unwrap();
+        run(
+            directory,
+            &["remote", "set-url", "--push", "origin", mirror],
+        )
+        .unwrap();
+        let child = temp.path().join("sub directory");
+        std::fs::create_dir(&child).unwrap();
+        assert_eq!(
+            remote_url(child.to_str().unwrap()).unwrap(),
+            "https://code.example:8443/team/repo.git"
+        );
+        run(directory, &["config", "--unset", "remote.origin.url"]).unwrap();
+        assert!(remote_url(directory).is_err());
+    }
+
+    #[test]
+    fn remote_url_omits_secrets_and_preserves_ssh_logins() {
+        for (input, expected) in [
+            (
+                "ssh://git:secret@host:2222/team/a.git#key",
+                "ssh://git@host:2222/team/a.git",
+            ),
+            ("https://token@host/org/a.git", "https://host/org/a.git"),
+            ("git@host:group/sub/repo.git", "git@host:group/sub/repo.git"),
+            ("/tmp/local repo.git", "/tmp/local repo.git"),
+        ] {
+            assert_eq!(copyable_remote_url(input).as_deref(), Some(expected));
+        }
+        for input in [
+            "",
+            "https://token@",
+            "ext::command",
+            "git@host:a.git\nsecret",
+        ] {
+            assert!(copyable_remote_url(input).is_none());
+        }
+    }
+
     fn remote_fixture(directory: &str) -> tempfile::TempDir {
         let remote = tempfile::tempdir().unwrap();
         run(
