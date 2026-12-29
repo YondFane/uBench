@@ -56,10 +56,10 @@ The project list shows projects, worktrees and sessions. The left rail also open
 databases, Redis, notes, global settings and Agent management. Use the right rail for files, search
 and source control.
 
-Both workbenches show project names in regular 12 px text by default. Only the selected name
+Both workbench sidebars show project names in regular 12 px text by default. Only the selected name
 appears slightly heavier. In **Settings → Appearance → Fonts and layout**, the default **Interface
-font size** of 13 px keeps project and Worktree names at 12 px. Other sizes apply directly to
-these names in Development. The AI project list stays at 12 px.
+font size** of 13 px keeps project and Worktree names at 12 px. Other sizes apply directly to these
+names in Development. The AI project list stays at 12 px.
 
 Click the **AI workbench** sparkle at the left of the top bar to open project conversations. Hover
 over the icon to see the keyboard shortcut.
@@ -6883,7 +6883,9 @@ Native validation of this rendering on macOS and Windows remains pending.
 
 ### Welcome page and connection actions
 
-The welcome page uses the active interface palette, fine dividers and compact controls. Sidebar
+The welcome page uses the active interface palette, fine dividers and compact controls. The project
+name stays at 20 px as you resize the window. Long names wrap. Action labels use 13 px medium
+weight, with the description and hints in regular weight at 12 px and 11 px respectively. Sidebar
 selection, terminal pane focus and inspector tabs use consistent states.
 
 - A welcome page offers project, terminal and chat actions with configured shortcut hints;
@@ -6904,8 +6906,11 @@ selection, terminal pane focus and inspector tabs use consistent states.
 
 Automated checks cover startup-disabled controls, all eight legacy visibility-setting combinations,
 existing welcome actions, bilingual labels, and opening/cancelling each connection dialog without
-changing profiles. Current native evidence and platform limits are recorded under
-[Sidebar styles](#sidebar-styles).
+changing profiles. See [Sidebar styles](#sidebar-styles) for platform coverage of these actions.
+
+In an isolated Linux x64 desktop app with a sample project, the Chinese dark view (1250×778) and
+English light view (1150×573) both showed a 20 px heading. Font size and weight checks passed, and
+the buttons and footer fit without clipping. Native macOS and Windows typography remains unverified.
 
 ## Architecture
 

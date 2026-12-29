@@ -187,6 +187,12 @@ export async function projectFont() {
     });
   };
   await development(12);
+  await verify(".welcome h2", 20, 500);
+  await verify(".welcome-description", 12, 400);
+  await verify(".welcome-action strong", 13, 500);
+  await verify(".welcome-action small", 11, 400);
+  await verify(".welcome-connections strong", 13, 500);
+  await verify(".welcome-footer button", 11, 400);
   await click(".wb-global-settings");
   await press("外观", ".settings-layout nav");
   await click(
