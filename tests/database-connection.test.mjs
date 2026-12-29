@@ -78,6 +78,22 @@ test("Database connection setup, validation and test feedback", async (context) 
       );
     });
   try {
+    await context.test("each database type pairs its name with a distinct icon", async () => {
+      await render("en");
+      const labels = [...document.querySelectorAll(".db-engines label")];
+      const paths = new Set();
+      for (const label of labels) {
+        const kind = label.querySelector("input").value;
+        const icon = label.querySelector("svg.database-icon");
+        assert.equal(icon.dataset.engine, kind);
+        assert.equal(icon.getAttribute("aria-hidden"), "true");
+        assert.equal(label.textContent.trim().toLowerCase(), kind);
+        const path = icon.querySelector("path").getAttribute("d");
+        assert.ok(path);
+        paths.add(path);
+      }
+      assert.equal(paths.size, 5);
+    });
     await context.test(
       "Elasticsearch normalizes addresses before tests and credential saves in both languages",
       async () => {

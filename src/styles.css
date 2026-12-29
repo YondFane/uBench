@@ -1211,6 +1211,9 @@ h1 {
 .sidebar .row-label:hover {
   background: transparent;
 }
+.sidebar .database-label {
+  font-weight: 400;
+}
 .session-icon-frame {
   display: inline-flex;
   align-items: center;
@@ -4511,7 +4514,7 @@ h1 {
     justify-content: center;
     gap: 0;
   }
-  .sidebar .row-label:has(.db-environment[data-environment="production"]) .sidebar-resource-icon {
+  .sidebar .row-label:has(.db-environment[data-environment="production"]) .database-icon {
     color: color-mix(in srgb, #e45950 78%, var(--ui-text));
   }
   .sidebar .db-environment,
@@ -6169,6 +6172,10 @@ body > .workspace-error,
     flex-wrap: wrap;
   }
 }
+.document-workspace,
+.document-workspace :is(button, input, select, textarea, strong, b, pre) {
+  font-weight: 400;
+}
 .document-workspace .document-body {
   display: flex;
   flex: 1;
@@ -6251,11 +6258,14 @@ body > .workspace-error,
   width: 100%;
   gap: 10px;
   margin-bottom: 5px;
+  font-size: 13px;
+  line-height: 1.5;
   text-align: left;
 }
 .document-result pre,
 .document-metadata {
   margin: 0;
+  font-family: var(--font-mono, monospace);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -6481,6 +6491,10 @@ dialog.database-dialog {
   width: min(730px, calc(100vw - 24px));
   overflow: hidden;
 }
+.database-dialog,
+.database-dialog :is(h2, h3, label, button, input, select) {
+  font-weight: 400;
+}
 dialog.database-dialog form {
   max-height: calc(100vh - 26px);
   gap: 0;
@@ -6513,7 +6527,6 @@ dialog.database-dialog form {
 .db-setup-fields h3 {
   margin: 0;
   font-size: 13px;
-  font-weight: 650;
 }
 .db-setup-fields .toolbar-icon,
 .db-feedback .toolbar-icon,
@@ -6550,7 +6563,6 @@ dialog.database-dialog form {
 .db-engines label:has(:checked) {
   background: var(--ui-selected);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 40%, var(--ui-border));
-  font-weight: 650;
 }
 .db-engines label:has(:focus-visible) {
   outline: 2px solid var(--ui-accent);
@@ -6562,27 +6574,34 @@ dialog.database-dialog form {
   cursor: inherit;
   margin: 0;
 }
-.db-engines [data-engine="mysql"] {
+.database-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: color-mix(in srgb, var(--engine) 78%, var(--ui-text));
+}
+.database-icon[data-engine="mysql"] {
   --engine: #18a8cb;
+  stroke: currentColor;
+  stroke-width: 0.14;
 }
-.db-engines [data-engine="postgresql"] {
+.database-icon[data-engine="postgresql"] {
   --engine: #578dea;
+  stroke: currentColor;
+  stroke-width: 0.22;
 }
-.db-engines [data-engine="oracle"] {
+.database-icon[data-engine="oracle"] {
   --engine: #e9655c;
 }
-.db-engines [data-engine="elasticsearch"] {
+.database-icon[data-engine="elasticsearch"] {
   --engine: #d6a028;
 }
-.db-engines [data-engine="mongodb"] {
+.database-icon[data-engine="mongodb"] {
   --engine: #33ac6a;
 }
-.db-engines span {
-  padding: 6px 5px;
-  background: color-mix(in srgb, var(--engine) 16%, transparent);
-  color: color-mix(in srgb, var(--engine) 68%, var(--ui-text));
-  font: 700 12px/1 monospace;
-  border-radius: 5px;
+.db-engines .database-icon {
+  width: 22px;
+  height: 22px;
 }
 .db-profile {
   min-width: 0;
@@ -6686,8 +6705,9 @@ dialog.database-dialog form {
     margin: 0;
     font-size: 12px;
   }
-  .db-engines span {
-    display: none;
+  .db-engines .database-icon {
+    width: 16px;
+    height: 16px;
   }
   .db-profile {
     padding: 0 12px;
@@ -10928,7 +10948,7 @@ button.git-extension-view:hover {
   border-radius: 4px;
   padding: 2px 5px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--ui-muted);
 }
 .db-environment[data-environment="test"] {

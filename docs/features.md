@@ -7495,6 +7495,9 @@ service-name, Elasticsearch and MongoDB. SQL databases open the SQL workbench; E
 MongoDB open the document workbench. Add a profile with the section's plus button, select it and
 click Connect.
 
+- The connection list and type picker use the same icon for each database engine. Hover over a
+  connection to see its type, environment, name and address. The green ring indicates a live
+  connection.
 - The footer database icon independently shows/hides the section, retaining its connections, SQL and
   transactions. Connected, busy or dirty profiles cannot be edited or removed; referenced SSH
   profiles and workspaces are protected.
@@ -7654,6 +7657,9 @@ Saved profiles and desktop commands continue to use separate host, port and TLS 
    again from the first page before using pagination. Elasticsearch pagination fields including
    `from`, `size` and `search_after` are managed by the workbench and cannot be supplied in the
    query.
+
+Query results and the document editor use regular-weight monospace text. An outline marks the
+selected result.
 
 MongoDB uses canonical Extended JSON to preserve ObjectId, dates and numeric types. Queries, edits
 and exports retain JSON text without frontend number reserialization. Aggregation rejects `$out`,
@@ -7938,6 +7944,11 @@ and a failed batch rolls back to its savepoint. The fixture used a generated dat
 credentials. These checks do not cover other database engines.
 
 #### Connection dialog checks
+
+An isolated Linux x64 desktop app with sample connections and simulated MongoDB results showed
+matching icons for all five engines in the sidebar and dialog. Both the Chinese dark window and the
+narrow English light window used regular weight for connection names, type labels and JSON,
+including selected rows. Native macOS and Windows rendering remains unverified.
 
 Linux Chromium checks with simulated desktop commands covered Chinese and English, light and dark
 themes, narrow windows, creation from the welcome page, keyboard type selection, error focus,

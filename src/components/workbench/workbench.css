@@ -463,7 +463,7 @@
 :root[data-interface-theme="workbench"]
   .app-shell
   :is(.sidebar, .inspector-switcher, .file-panel, .git-panel)
-  button:not(.wb-assist, :where(.folder-row > .row-label)) {
+  button:not(.wb-assist, .database-label, :where(.folder-row > .row-label)) {
   font-weight: 500;
 }
 :root[data-interface-theme="workbench"] .app-shell .sidebar-rail {

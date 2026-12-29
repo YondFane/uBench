@@ -1,4 +1,5 @@
 import { useSidebarProjects } from "../lib/useSidebarProjects";
+import { DatabaseIcon } from "./DatabaseIcon";
 import { NotesList } from "./NotesList";
 import type { AgentConfig } from "../lib/useAgentConfig";
 import type { Notes } from "../lib/useNotes";
@@ -7,6 +8,7 @@ import { RunTaskRow } from "./RunTaskRow";
 import type { JavaTask } from "../lib/java-build";
 import {
   databaseEnvironmentLabel,
+  databaseNames,
   type DatabaseConfig,
   type DatabaseStatus,
 } from "../lib/database";
@@ -1903,8 +1905,8 @@ export function Sidebar({
                       }
                     >
                       <button
-                        className="row-label"
-                        title={`${databaseEnvironmentLabel(connection.environment)} · ${connection.name} — ${connection.host}:${connection.port}`}
+                        className="row-label database-label"
+                        title={`${databaseNames[connection.kind]} · ${databaseEnvironmentLabel(connection.environment)} · ${connection.name} — ${connection.host}:${connection.port}`}
                         aria-description={status?.connected ? tx("已连接") : undefined}
                         disabled={activityDisabled}
                         onClick={() => selectDatabase?.(connection)}
@@ -1914,7 +1916,7 @@ export function Sidebar({
                           data-resource-active={status?.connected || undefined}
                           aria-hidden="true"
                         >
-                          <SidebarIcon name="sqlDatabase" />
+                          <DatabaseIcon kind={connection.kind} />
                         </span>
                         <span
                           className="db-environment"

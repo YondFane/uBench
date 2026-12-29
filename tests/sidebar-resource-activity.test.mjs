@@ -70,7 +70,7 @@ test("sidebar activity rings follow open sessions and successful connections ins
       id,
       name: `Database ${id}`,
       environment: id === "connected" ? "production" : "test",
-      kind: "mysql",
+      kind: id === "connected" ? "mysql" : "mongodb",
       host: "localhost",
       port: 3306,
     }));
@@ -155,6 +155,14 @@ test("sidebar activity rings follow open sessions and successful connections ins
     assert.equal(active(connection("Redis selected")), false);
     await navigate("Database connections");
     assert.equal(active(connection("Database connected")), true);
+    for (const [id, engine] of [
+      ["connected", "MySQL"],
+      ["selected", "MongoDB"],
+    ]) {
+      const icon = connection(`Database ${id}`);
+      assert.equal(icon.querySelector(".database-icon").dataset.engine, engine.toLowerCase());
+      assert.ok(icon.parentElement.title.includes(engine));
+    }
     assert.equal(
       connection("Database connected").parentElement.querySelector(".db-environment").textContent,
       "Prod",

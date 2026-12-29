@@ -19,6 +19,7 @@ import {
   type DatabaseKind,
 } from "../lib/database";
 import { sshTargetFor, type SshConnection } from "../lib/workspace";
+import { DatabaseIcon } from "./DatabaseIcon";
 import { DatabaseComponents } from "./DatabaseComponents";
 import { ToolbarIcon } from "./SidebarIcon";
 
@@ -303,17 +304,7 @@ export function DatabaseConnectionDialog({
                     checked={config.kind === kind}
                     onChange={() => switchKind(kind)}
                   />
-                  <span aria-hidden="true">
-                    {
-                      {
-                        mysql: "MY",
-                        postgresql: "PG",
-                        oracle: "OR",
-                        elasticsearch: "ES",
-                        mongodb: "MG",
-                      }[kind]
-                    }
-                  </span>
+                  <DatabaseIcon kind={kind} />
                   {databaseNames[kind]}
                 </label>
               ))}

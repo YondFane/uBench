@@ -61,6 +61,17 @@ License 1.0.0。非商业用途及协议明确允许的其他用途可免费使�
 
 Third-party brand icons / 第三方品牌图标
 
+The MySQL, PostgreSQL, Oracle, Elasticsearch and MongoDB paths in
+src/components/DatabaseIcon.tsx are copied from Simple Icons v11.15.0
+under CC0 1.0. The MySQL icon uses the dolphin without the wordmark.
+Trademarks belong to their respective owners.
+src/components/DatabaseIcon.tsx 中的 MySQL、PostgreSQL、Oracle、
+Elasticsearch 和 MongoDB 图标路径取自 Simple Icons v11.15.0，
+采用 CC0 1.0。MySQL 图标只保留海豚图形。商标归各自所有者所有。
+
+https://github.com/simple-icons/simple-icons/tree/11.15.0/icons
+https://github.com/simple-icons/simple-icons/blob/11.15.0/LICENSE.md
+
 The Kimi, OpenCode and Grok SVG paths in src/components/SidebarIcon.tsx
 are adapted from Lobe Icons, commit 8a1b2821bb768c484fe8da20c5e1838b6bf551a9.
 Kimi、OpenCode 和 Grok 的 SVG 路径改编自 Lobe Icons，版本见上述提交。
