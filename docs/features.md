@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # uBench feature guide
@@ -55,6 +55,11 @@ project files.
 The project list shows projects, worktrees and sessions. The left rail also opens SSH hosts,
 databases, Redis, notes, global settings and Agent management. Use the right rail for files, search
 and source control.
+
+Both workbenches show project names in regular 12 px text by default. Only the selected name
+appears slightly heavier. In **Settings → Appearance → Fonts and layout**, the default **Interface
+font size** of 13 px keeps project and Worktree names at 12 px. Other sizes apply directly to
+these names in Development. The AI project list stays at 12 px.
 
 Click the **AI workbench** sparkle at the left of the top bar to open project conversations. Hover
 over the icon to see the keyboard shortcut.
@@ -463,6 +468,11 @@ image pastes, project changes, cancelled searches and checks of earlier turns. S
 transfers cover late receipts and restoration of an existing reading position. These tests do not
 exercise native drag-and-drop across monitors.
 
+- In isolated Linux x64 desktop tests, Chinese dark and English light windows showed project
+  names at 12 px in both workbenches. Regular names used weight 400 and selected names used
+  550. The Workbench and Black themes matched. Setting **Interface font size** to 16 px and
+  back to 13 px changed project and Worktree names in Development to 16 px and back to 12 px.
+  Native macOS and Windows rendering remains unverified.
 - In isolated Linux x64 desktop tests with sample conversations, Chinese and English windows
   verified the default 14 px, changing to 20 px and back, and resizing a two-line draft without
   losing text. Code and commands scaled while the sidebar stayed the same size. Automated checks

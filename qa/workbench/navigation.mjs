@@ -166,6 +166,61 @@ function checkModeSwitch() {
   check(button.title === `${tx("AI 工作台")} (${shortcut})`, "Wrong AI workbench tooltip");
 }
 
+export async function projectFont() {
+  const label = ".sidebar .folder-row";
+  const verify = async (selector, size, weight) => {
+    const el = await wait(selector);
+    const style = getComputedStyle(el);
+    const values = [style.fontSize, style.fontWeight];
+    check(values[0] === size + "px" && values[1] === String(weight), selector + ": " + values);
+    return values;
+  };
+  const development = async (size) => {
+    const normal = await verify(label + '[data-project-id="qa-1"] .sidebar-row-name', size, 400);
+    const selected = await verify(label + ".selected .sidebar-row-name", size, 550);
+    const worktree = await verify(label + ":not([data-project-id]) .sidebar-row-name", size, 400);
+    await record({
+      theme: document.documentElement.dataset.interfaceTheme,
+      normal,
+      selected,
+      worktree,
+    });
+  };
+  await development(12);
+  await click(".wb-global-settings");
+  await press("外观", ".settings-layout nav");
+  await click(
+    await wait(
+      ".interface-theme-option",
+      (el) => el.querySelector("strong").textContent.trim() === tx("暗黑"),
+    ),
+  );
+  await wait(() => document.documentElement.dataset.interfaceTheme === "black");
+  await click(".settings-close");
+  await development(12);
+  await shot("development");
+  await click(".wb-switch");
+  await verify('.tw-project-row[aria-current="false"] span', 12, 400);
+  await verify('.tw-project-row[aria-current="true"] span', 12, 550);
+  await shot("ai");
+  await click(".wb-switch");
+  for (const size of [16, 13]) {
+    await click(".wb-global-settings");
+    await press("外观", ".settings-layout nav");
+    const row = await wait(
+      ".settings-content label",
+      (el) => el.textContent.trim() === tx("界面字号"),
+    );
+    const field = row.querySelector("input");
+    field.focus();
+    await input(field, String(size));
+    field.blur();
+    await wait(() => JSON.parse(localStorage.getItem(settingsKey)).interfaceSize === size);
+    await click(".settings-close");
+    await development(size === 13 ? 12 : size);
+  }
+}
+
 export async function switchPosition() {
   checkModeSwitch();
   const button = await wait(".wb-top .wb-switch");

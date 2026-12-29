@@ -3215,6 +3215,13 @@ h1 {
 .sidebar .workspace-switcher {
   font-size: var(--interface-size, 13px);
 }
+.sidebar .folder-row > .row-label {
+  font-size: var(--project-label-size, 12px);
+  font-weight: 400;
+}
+.sidebar .folder-row.selected > .row-label {
+  font-weight: 550;
+}
 .sidebar-row {
   min-height: calc(var(--interface-size, 13px) + 19px);
 }

@@ -14,6 +14,7 @@ import {
   empty,
   fresh,
   navigation,
+  projectFont,
   routes,
   sidebarDock,
   switchPosition,
@@ -61,6 +62,7 @@ async function main(options) {
       routes,
       chat,
       imports,
+      project_font: projectFont,
       switch_position: switchPosition,
       titlebar,
       toolbar,
@@ -133,17 +135,19 @@ export async function launch() {
       createWorkspaceGroup("empty", "Empty"),
     );
     workspace.projects[1].workspaceId = "client";
-    workspace.projects[1].worktrees.push({
-      id: "qa-preview",
-      name: "preview",
-      branch: "preview",
-      path: options.projects[1] + "-preview",
-    });
     workspace.projects.push({
       ...workspace.projects[0],
       id: "qa-api",
       name: "order-api",
       directory: options.projects[0] + "/src",
+    });
+  }
+  if (["picker", "threads_spaces", "project_font"].includes(options.suite)) {
+    workspace.projects[1].worktrees.push({
+      id: "qa-preview",
+      name: "preview",
+      branch: "preview",
+      path: options.projects[1] + "-preview",
     });
   }
   if (options.suite === "database")

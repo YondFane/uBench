@@ -192,7 +192,7 @@ def project(parent, name, changes, lines=2000, varied=False):
             ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=path
         )
         assert len(status) > 2 * 1024 * 1024 and status.count(b"\0") == 2004
-    if parent.name.startswith("picker-") and name == "web":
+    if parent.name.startswith(("picker-", "project_font-")) and name == "web":
         git("worktree", "add", "-b", "preview", str(parent / "web-preview"))
     if parent.name.startswith("extensions-") and name == "order-service":
         versions = {

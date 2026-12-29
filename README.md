@@ -70,6 +70,10 @@ main toolbar extends to the window’s right edge, above the editor, tool panel 
 rail. It is 42 px high, matching the width of both side rails. Open Agent management from the left
 rail and Settings from the top right.
 
+Project names in both sidebars default to 12 px. The selected name appears slightly heavier.
+To resize project and Worktree names in Development, change **Interface font size** in
+**Settings → Appearance → Fonts and layout**.
+
 **Settings → Appearance → Toolbar style** switches both side rails and the bottom bar between
 **Icons and text** and **Icons only**. The bottom bar keeps CPU usage, memory in use and free disk
 space visible in either style.
