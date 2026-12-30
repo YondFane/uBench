@@ -5179,12 +5179,27 @@ Open **Settings → Development tools → Code navigation** to install Eclipse J
 optional tools support verified downloads and offline archive import. JDT LS 1.61.0 requires a local
 JDK 21 for the server. Pyright 1.1.414 uses local Node.js and the project's Python interpreter.
 
-Open a local Java or Python file from the project and choose **More actions → Enable code
-navigation**. Approve the first start for each language and project or Worktree. Java imports a
-Maven root with `pom.xml` and its modules. Import uses the configured project JDK, Maven user
-settings, local repository and offline option. Maven may need to resolve project dependencies and
-build plugins to import the classpath. Eclipse indexing metadata is stored in the app cache. Python
-uses the interpreter selected in **Python run** or the project's `.venv` or `venv`.
+Open a local Java or Python file. If a tool is missing, choose **Go to installation** in the editor.
+When the tool is installed, check the directory in the notice and choose **Trust project and
+enable** only if you trust its interpreter and build configuration. The notice leaves the editor
+available. **Not now** dismisses it. Press F12 to return to the choice.
+
+By default, opening a supported file in a trusted project starts its language service automatically.
+uBench remembers trust on this device for Java and Python in that directory, including after a
+restart. Other Worktrees have separate permissions. A language-specific approval covers only that
+language.
+
+Under **Settings → Development tools → Code navigation**, use **Manage trusted projects** to revoke
+trust and stop navigation for a project. Press F12 to grant permission again. Turn off **Start code
+navigation automatically** for manual startup. F12 and **More actions** still work. Turning off
+**Start automatically only in trusted projects** allows other local projects to run interpreters or
+Maven plugins after you confirm the warning. Explicit revocations still apply.
+
+Java imports a Maven root with `pom.xml` and its modules. Import uses the configured project JDK,
+Maven user settings, local repository and offline option. Maven may need to resolve project
+dependencies and build plugins to import the classpath. Eclipse indexing metadata is stored in the
+app cache. Python uses the interpreter selected in **Python run** or the project's `.venv` or
+`venv`.
 
 | Action               | In the editor                                                          |
 | -------------------- | ---------------------------------------------------------------------- |
@@ -5216,10 +5231,16 @@ the current local editor. Gradle, SSH files, historical Git diffs, Java decompil
 refactoring are outside this feature.
 
 Choose **More actions → Reindex** to rebuild the current project's index. Changing the saved Maven
-or Python run configuration or changing branches from uBench refreshes the language session on the
-next query.
+or Python run configuration or changing branches from uBench resets the language session. In manual
+mode, the next query starts it again. If startup fails, correct the reported issue and choose
+**Retry**.
 
 ### Validation and limits
+
+- Linux desktop checks with Pyright cover trusting a project, jumping with F12 before and after
+  restarting the app, opening settings for a missing Java service and revoking trust. Component
+  tests cover language-specific permissions, manual startup, switching projects during startup and
+  discarding late results after revocation.
 
 - A Linux component test with a simulated language service checks immediate definition and usage
   requests after consecutive edits in a large file and ignores a late definition after another edit.

@@ -72,6 +72,8 @@ export interface Settings {
   aiChatFontSize: number;
   fileFontSize: number;
   codeLineWrapping: boolean;
+  navigationAutoStart: boolean;
+  navigationTrustedOnly: boolean;
   gitLineBlameMode: "inline" | "status" | "off";
   gitDiffFontSize: number;
   noteFontSize: number;
@@ -125,6 +127,8 @@ export const defaults: Settings = {
   aiChatFontSize: 14,
   fileFontSize: 14,
   codeLineWrapping: false,
+  navigationAutoStart: true,
+  navigationTrustedOnly: true,
   gitLineBlameMode: "inline",
   gitDiffFontSize: 14,
   noteFontSize: 14,
@@ -286,6 +290,14 @@ export function readSettings(raw: string | null): Settings {
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
+    navigationAutoStart:
+      parsed.navigationAutoStart === undefined
+        ? defaults.navigationAutoStart
+        : parsed.navigationAutoStart,
+    navigationTrustedOnly:
+      parsed.navigationTrustedOnly === undefined
+        ? defaults.navigationTrustedOnly
+        : parsed.navigationTrustedOnly,
     // Older saves wrote the status-bar default even for unrelated edits. Keep an explicit opt-out.
     // 旧版保存其他设置时也会写入默认的状态栏位置，迁移时保留已关闭的选择。
     gitLineBlameMode:
@@ -371,6 +383,8 @@ export function readSettings(raw: string | null): Settings {
     !finite(v.fileFontSize, 10, 32) ||
     !Number.isInteger(v.fileFontSize) ||
     typeof v.codeLineWrapping !== "boolean" ||
+    typeof v.navigationAutoStart !== "boolean" ||
+    typeof v.navigationTrustedOnly !== "boolean" ||
     !["inline", "status", "off"].includes(v.gitLineBlameMode) ||
     (v.gitLineBlame !== undefined && typeof v.gitLineBlame !== "boolean") ||
     (v.gitLineBlameInline !== undefined && typeof v.gitLineBlameInline !== "boolean") ||

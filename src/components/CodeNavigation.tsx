@@ -173,7 +173,11 @@ export function NavigationToolbar({ navigation }: { navigation: Navigation }) {
       )}
       {language && status === "off" && (
         <button type="button" onClick={navigation.error ? navigation.reindex : navigation.start}>
-          {navigation.error ? tx("重新索引") : tx("启用代码导航")}
+          {navigation.error
+            ? tx("重新索引")
+            : navigation.allowed
+              ? tx("启动代码导航")
+              : tx("启用代码导航")}
         </button>
       )}
       {language && status === "ready" && (
@@ -185,18 +189,54 @@ export function NavigationToolbar({ navigation }: { navigation: Navigation }) {
   );
 }
 
+export function NavigationNotice({ navigation }: { navigation: Navigation }) {
+  const { confirmation, missing, language, openSettings } = navigation;
+  if (!language || (!confirmation && !missing)) return null;
+  const tool = language === "java" ? "Eclipse JDT LS" : "Pyright";
+  return (
+    <section className="code-navigation-confirm" aria-label={tx("代码导航")}>
+      <div role="status">
+        {missing
+          ? tx("尚未安装 {p0}，安装后可使用代码导航。", { p0: tool })
+          : confirmation && (
+              <>
+                <strong title={confirmation.root}>{confirmation.root}</strong>
+                <span>
+                  {tx("信任后允许 Pyright 使用项目解释器，允许 JDT LS 通过 Maven 解析依赖。")}
+                </span>
+              </>
+            )}
+      </div>
+      <div>
+        <button type="button" onClick={navigation.cancel}>
+          {tx("暂不启用")}
+        </button>
+        {missing ? (
+          <button type="button" onClick={openSettings}>
+            {tx("前往安装")}
+          </button>
+        ) : (
+          <button type="button" onClick={navigation.confirm}>
+            {tx("信任项目并启用")}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function NavigationDialogs({ navigation }: { navigation: Navigation }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { confirmation, results } = navigation;
-  const open = !!(confirmation || results);
+  const { results } = navigation;
+  const open = !!results;
   useEffect(() => {
     if (open && !dialog.current?.open) {
       dialog.current?.showModal();
       dialog.current?.querySelector<HTMLElement>(".code-navigation-results button")?.focus();
     }
   }, [open]);
-  if (!open) return null;
-  const heading = confirmation ? tx("启用代码导航") : title(results!.title);
+  if (!results) return null;
+  const heading = title(results.title);
   const groups = new Map<string, NonNullable<typeof results>["locations"]>();
   for (const location of results?.locations ?? []) {
     const existing = groups.get(location.path);
@@ -219,23 +259,6 @@ export function NavigationDialogs({ navigation }: { navigation: Navigation }) {
           {tx("关闭")}
         </button>
       </header>
-      {confirmation && (
-        <div className="code-navigation-confirm">
-          <p title={confirmation.root}>{confirmation.root}</p>
-          <p>
-            {confirmation.language === "java"
-              ? tx(
-                  "将在本机启动 JDT LS 索引此 Maven 项目，并按 Maven 配置解析依赖。仅对信任的项目启用。",
-                )
-              : tx(
-                  "将在本机启动 Pyright 分析此项目。优先使用 Python 运行配置中的解释器，其次使用项目的虚拟环境。仅对信任的项目启用。",
-                )}
-          </p>
-          <button type="button" onClick={navigation.confirm}>
-            {tx("启用")}
-          </button>
-        </div>
-      )}
       {results && (
         <div className="code-navigation-results">
           {results.truncated && <p role="status">{tx("结果较多，已显示前 1,500 处。")}</p>}

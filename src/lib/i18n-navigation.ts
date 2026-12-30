@@ -8,15 +8,29 @@ export const navigationMessages = {
   "正在初始化语言服务…": "Starting language server…",
   "正在查找符号…": "Finding symbol…",
   启用代码导航: "Enable code navigation",
+  启动代码导航: "Start code navigation",
+  自动启用代码导航: "Start code navigation automatically",
+  代码导航启动设置: "Code navigation startup",
+  仅在受信任的项目中自动启动: "Start automatically only in trusted projects",
+  管理受信任的项目: "Manage trusted projects",
+  "暂无受信任的项目。": "No trusted projects.",
+  撤销信任: "Revoke trust",
+  "无法读取代码导航信任设置。": "Could not read code navigation trust settings.",
+  "无法保存代码导航信任设置。": "Could not save code navigation trust settings.",
+  "允许所有本地项目启动语言服务可能运行不受信任的项目解释器或 Maven 插件。":
+    "Allowing language servers in all local projects may run untrusted interpreters or Maven plugins.",
+  允许所有本地项目: "Allow all local projects",
+  信任项目并启用: "Trust project and enable",
+  暂不启用: "Not now",
+  前往安装: "Go to installation",
+  "尚未安装 {p0}，安装后可使用代码导航。": "Install {p0} to use code navigation.",
+  "信任后允许 Pyright 使用项目解释器，允许 JDT LS 通过 Maven 解析依赖。":
+    "Trust lets Pyright use the project interpreter and JDT LS resolve dependencies through Maven.",
   启用: "Enable",
   重新索引: "Reindex",
   "类型存根，只读": "Type stub, read-only",
   "依赖源码，只读": "Dependency source, read-only",
   语言服务已就绪: "Language server ready",
-  "将在本机启动 JDT LS 索引此 Maven 项目，并按 Maven 配置解析依赖。仅对信任的项目启用。":
-    "JDT LS will index this Maven project locally and resolve dependencies with your Maven settings. Enable this for projects you trust.",
-  "将在本机启动 Pyright 分析此项目。优先使用 Python 运行配置中的解释器，其次使用项目的虚拟环境。仅对信任的项目启用。":
-    "Pyright will analyze this project locally. It uses your configured Python interpreter, then the project's virtual environment. Enable this for projects you trust.",
   "Java 使用 JDT LS 和本机 JDK 21。Python 使用 Pyright、本机 Node.js 和项目解释器。":
     "Java uses JDT LS and your local JDK 21. Python uses Pyright, local Node.js, and your project interpreter.",
   "结果较多，已显示前 1,500 处。": "Showing up to 1,500 locations.",

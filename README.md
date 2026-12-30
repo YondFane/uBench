@@ -57,8 +57,9 @@ If the Dock icon stays red after an update,
    Windows or Option+A on macOS switches in either direction. Open **Search features or files**
    with Ctrl+K or Command+K. Leave the search box empty to see all tools.
 
-Install JDT LS or Pyright in **Settings → Development tools → Code navigation** to jump to
-definitions and usages in local Maven and Python projects. **Find usages** keeps the results open
+Install JDT LS or Pyright in **Settings → Development tools → Code navigation**. Open a Java or
+Python file and choose **Trust project and enable** for a local project you trust. Navigation starts
+automatically the next time you open a supported file there. **Find usages** keeps the results open
 below the editor as you jump between matches.
 [Code navigation guide](docs/features.md#java-and-python-code-navigation)
 

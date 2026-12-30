@@ -44,11 +44,21 @@ test("font shortcuts accept plus and equals, respect platform modifiers and cust
   assert.equal(shortcutLabel("Mod+Minus", false), "Ctrl+-");
   assert.equal(shortcutLabel("Mod+Equal", true), "⌘++");
 });
+test("navigation starts automatically only with project trust by default", () => {
+  const { navigationAutoStart, navigationTrustedOnly, ...old } = defaults;
+  const migrated = readSettings(JSON.stringify(old));
+  assert.equal(migrated.navigationAutoStart, true);
+  assert.equal(migrated.navigationTrustedOnly, true);
+  const manual = { ...defaults, navigationAutoStart: false, navigationTrustedOnly: false };
+  assert.deepEqual(readSettings(JSON.stringify(manual)), manual);
+});
 test("settings round trip and invalid data is rejected without normalizing it away", () => {
   assert.deepEqual(readSettings(JSON.stringify(defaults)), defaults);
   for (const patch of [
     { version: 2 },
     { automaticUpdates: "yes" },
+    { navigationAutoStart: 1 },
+    { navigationTrustedOnly: "false" },
     { fileTabLimit: 0 },
     { fileTabLimit: 1.5 },
     { fileTabLimit: "10" },

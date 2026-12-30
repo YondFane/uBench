@@ -52,6 +52,7 @@ import {
 } from "../lib/code-navigation";
 import {
   NavigationDialogs,
+  NavigationNotice,
   NavigationMenu,
   NavigationToolbar,
   type NavigationAnchor,
@@ -1064,9 +1065,15 @@ export function FileEditor({
           )}
         </>
       )}
+      {codeNavigation && !changes && <NavigationNotice navigation={codeNavigation} />}
       {codeNavigation?.error && (
         <p className="editor-error" role="alert">
           {codeNavigation.error}
+          {codeNavigation.status === "off" && codeNavigation.language && (
+            <button type="button" onClick={codeNavigation.start}>
+              {tx("重试")}
+            </button>
+          )}
         </p>
       )}
       {navigationAnchor && (

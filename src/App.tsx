@@ -406,7 +406,7 @@ export function App() {
   }, []);
   const [sshLaunches, setSshLaunches] = useState<ReadonlySet<string>>(() => new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsFromWorkspace, setSettingsFromWorkspace] = useState(false);
+  const [settingsTarget, setSettingsTarget] = useState<"workspace" | "navigation">();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const runTasks = useRunTasks(!!runtime);
   const latestRunTasks = runTasks.latestRunTasks;
@@ -1721,7 +1721,16 @@ export function App() {
       ? (runLanguages.find(runCapabilities.available) ?? "java")
       : runLanguages.find((language) => !!latestRunTasks[language]));
   const activeRun = activeRunTab?.key ?? null;
-  const codeNavigation = useCodeNavigation(editor, selectedRunDirectory, repositoryRevision);
+  const codeNavigation = useCodeNavigation(
+    editor,
+    selectedRunDirectory,
+    repositoryRevision,
+    settings,
+    () => {
+      setSettingsTarget("navigation");
+      setSettingsOpen(true);
+    },
+  );
   const usages =
     codeNavigation.usages?.directory === selectedRunDirectory ? codeNavigation.usages : undefined;
   const usageDockVisible =
@@ -2890,7 +2899,7 @@ export function App() {
   const benchPage = activeDeveloperPage({
     agentOpen,
     settingsOpen,
-    settingsFromWorkspace,
+    settingsFromWorkspace: settingsTarget === "workspace",
     conflict: !!benchConflict,
     search: !!projectSearch,
     toolPage,
@@ -2949,7 +2958,7 @@ export function App() {
   }
   async function openDeveloper(page: DevPage) {
     if (page === "settings") {
-      setSettingsFromWorkspace(false);
+      setSettingsTarget(undefined);
       setSettingsOpen(true);
       return;
     }
@@ -3594,7 +3603,7 @@ export function App() {
         newWorkspace={() => setEditing({ kind: "new", id: "", name: "" })}
         addDirectoryWorkspace={() => void chooseDirectoryWorkspace()}
         manageWorkspaces={() => {
-          setSettingsFromWorkspace(true);
+          setSettingsTarget("workspace");
           setSettingsOpen(true);
         }}
         refreshDirectoryWorkspace={(id) => void directoryWorkspaces.refresh(id)}
@@ -4798,7 +4807,7 @@ export function App() {
           menu={setMenu}
           close={leaveTools}
           settings={() => {
-            setSettingsFromWorkspace(true);
+            setSettingsTarget("workspace");
             setSettingsOpen(true);
           }}
           addDirectory={() => void chooseDirectoryWorkspace()}
@@ -5305,9 +5314,9 @@ export function App() {
           updates={updates}
           close={() => {
             setSettingsOpen(false);
-            setSettingsFromWorkspace(false);
+            setSettingsTarget(undefined);
           }}
-          initialTab={settingsFromWorkspace ? "workspace" : undefined}
+          initialTab={settingsTarget}
           workspaceActivityBlock={(state, id) => {
             const projects = state.projects.filter((project) => project.workspaceId === id);
             if (!projects.length && !state.groups?.find((group) => group.id === id)?.directoryRoot)
@@ -5320,7 +5329,7 @@ export function App() {
           }}
           addDirectoryWorkspace={() => {
             setSettingsOpen(false);
-            setSettingsFromWorkspace(false);
+            setSettingsTarget(undefined);
             void chooseDirectoryWorkspace();
           }}
           reloadAgents={async () => setRuntime(await getRuntimeInfo())}

@@ -2,6 +2,7 @@ import { DatabaseComponents } from "./DatabaseComponents";
 import { RuntimeDefaults } from "./RuntimeDefaults";
 import { MavenSettings } from "./MavenSettings";
 import { JavaComponents } from "./JavaComponents";
+import { setNavigationTrust, useTrustedProjects } from "../lib/navigation-trust";
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import { localizeMessage } from "../lib/i18n";
@@ -64,16 +65,108 @@ const tabs = [
   ["快捷键", "keyboard"],
   ["Agent", "agent"],
   ["本地控制", "shield"],
-  ["开发工具", "command"],
+  ["开发工具", "command", "navigation"],
   ["软件更新", "download"],
 ] as const;
 
+function NavigationPreferences({ change }: { change: (patch: Partial<Settings>) => void }) {
+  const { settings } = useSettings();
+  const projects = useTrustedProjects();
+  const [error, setError] = useState("");
+  const [confirmAll, setConfirmAll] = useState(false);
+  return (
+    <section
+      className="dialog-field-group navigation-preferences"
+      aria-label={tx("代码导航启动设置")}
+    >
+      <label>
+        {tx("自动启用代码导航")}
+        <input
+          type="checkbox"
+          role="switch"
+          checked={settings.navigationAutoStart}
+          onChange={(e) => {
+            setConfirmAll(false);
+            change({ navigationAutoStart: e.target.checked });
+          }}
+        />
+      </label>
+      <label>
+        {tx("仅在受信任的项目中自动启动")}
+        <input
+          type="checkbox"
+          role="switch"
+          disabled={!settings.navigationAutoStart}
+          checked={settings.navigationTrustedOnly}
+          onChange={(e) => {
+            if (e.target.checked) change({ navigationTrustedOnly: true });
+            else setConfirmAll(!confirmAll);
+          }}
+        />
+      </label>
+      {confirmAll && (
+        <div className="navigation-warning">
+          <span>
+            {tx("允许所有本地项目启动语言服务可能运行不受信任的项目解释器或 Maven 插件。")}
+          </span>
+          <button type="button" onClick={() => setConfirmAll(false)}>
+            {tx("取消")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmAll(false);
+              change({ navigationTrustedOnly: false });
+            }}
+          >
+            {tx("允许所有本地项目")}
+          </button>
+        </div>
+      )}
+      <details>
+        <summary>
+          {tx("管理受信任的项目")} · {projects?.length ?? 0}
+        </summary>
+        {projects?.length === 0 && <p className="muted">{tx("暂无受信任的项目。")}</p>}
+        {projects?.map(([path, scope]) => (
+          <div className="java-component-row" key={path}>
+            <div>
+              <strong>{path}</strong>
+              <small>
+                {scope === "project" ? "Java · Python" : scope === "java" ? "Java" : "Python"}
+              </small>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  setNavigationTrust(path, false);
+                  setError("");
+                } catch {
+                  setError(tx("无法保存代码导航信任设置。"));
+                }
+              }}
+            >
+              {tx("撤销信任")}
+            </button>
+          </div>
+        ))}
+        {(!projects || error) && <p role="alert">{error || tx("无法读取代码导航信任设置。")}</p>}
+      </details>
+    </section>
+  );
+}
+
 function DevelopmentToolsSettings({
   directory,
+  navigationFirst,
+  change,
   mavenBusy,
   mavenBusyChanged,
 }: {
   directory: string;
+  navigationFirst: boolean;
+  change: (patch: Partial<Settings>) => void;
   mavenBusy: boolean;
   mavenBusyChanged: (busy: boolean) => void;
 }) {
@@ -86,8 +179,10 @@ function DevelopmentToolsSettings({
   ] as const;
   type DevelopmentTab = (typeof developmentTabs)[number][0];
   const id = useId();
-  const [selected, setSelected] = useState<DevelopmentTab>("database");
-  const [opened, setOpened] = useState<DevelopmentTab[]>(["database"]);
+  const [selected, setSelected] = useState<DevelopmentTab>(
+    navigationFirst ? "navigation" : "database",
+  );
+  const [opened, setOpened] = useState<DevelopmentTab[]>([selected]);
 
   function select(tab: DevelopmentTab) {
     setSelected(tab);
@@ -164,7 +259,10 @@ function DevelopmentToolsSettings({
             ) : tab === "java" ? (
               <JavaComponents />
             ) : (
-              <JavaComponents navigation />
+              <>
+                <NavigationPreferences change={change} />
+                <JavaComponents navigation />
+              </>
             ))}
         </div>
       ))}
@@ -189,7 +287,7 @@ export function SettingsPanel({
   reloadAgents: () => Promise<void>;
   workspace: Workspace | null;
   updateWorkspace: (change: (previous: Workspace) => Workspace) => boolean | void;
-  initialTab?: "workspace";
+  initialTab?: "workspace" | "navigation";
   workspaceActivityBlock?: (state: Workspace, id: string) => string | undefined;
   addDirectoryWorkspace?: () => void;
 }) {
@@ -1061,6 +1159,8 @@ export function SettingsPanel({
           )}
           {tab === "开发工具" && (
             <DevelopmentToolsSettings
+              navigationFirst={initialTab === "navigation"}
+              change={change}
               directory={
                 workspace?.projects.find((project) => project.id === workspace.selectedProject)
                   ?.directory ?? ""

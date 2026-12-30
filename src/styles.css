@@ -10336,9 +10336,63 @@ button.git-extension-view:hover {
   background: var(--ui-surface, var(--ui-canvas));
   border-bottom: 1px solid var(--ui-border);
 }
+.settings-content .navigation-preferences > label:has(input[type="checkbox"]) {
+  justify-content: space-between;
+}
+.navigation-preferences details {
+  border-top: 1px solid var(--ui-border);
+}
+.navigation-preferences .java-component-row:last-child {
+  border-bottom: none;
+}
+.navigation-preferences summary {
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+.code-navigation-confirm,
+.navigation-warning {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .code-navigation-confirm {
-  padding: 4px 12px 12px;
+  padding: 7px 12px;
+  background: var(--code-surface);
+  border-top: 1px solid var(--code-border);
+  color: var(--code-muted);
+}
+.code-navigation-confirm > div:first-child {
+  min-width: 0;
+  flex: 1 1 270px;
   overflow-wrap: anywhere;
+}
+.code-navigation-confirm strong {
+  display: block;
+  color: var(--code-text);
+  font-weight: 500;
+  max-height: 3em;
+  overflow: auto;
+}
+.code-navigation-confirm > div:last-child {
+  display: flex;
+  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.code-navigation-confirm button {
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.code-navigation-confirm button:last-child {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
 }
 .code-navigation-results {
   padding: 6px 10px 12px;

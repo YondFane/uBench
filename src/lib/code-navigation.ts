@@ -6,6 +6,9 @@ import { isDesktop } from "./desktop";
 import { editorText, type CodePosition, type CodeRange, type FileData } from "./file-document";
 import { isRemoteDirectory } from "./file-target";
 import { tx } from "./i18n";
+import type { JavaComponentsStatus } from "./java-build";
+import { navigationTrust, setNavigationTrust, useNavigationTrust } from "./navigation-trust";
+import type { Settings } from "./settings";
 import type { useFileDocument } from "./useFileDocument";
 
 export type NavigationLanguage = "java" | "python";
@@ -29,7 +32,8 @@ export type UsageResults = {
 type Request = { query: NavigationQuery; position: CodePosition; document: number; text: string };
 type Status = "off" | "indexing" | "ready" | "querying";
 type Editor = ReturnType<typeof useFileDocument>;
-const enabledKey = "uterm.desktop.navigation.enabled.v1";
+type Startup = { epoch: number; promise: Promise<string>; cancelled?: boolean };
+const startupKey = (root: string, language: NavigationLanguage) => JSON.stringify([root, language]);
 
 export function codeLanguage(path: string): NavigationLanguage | null {
   if (/\.(java)$/i.test(path)) return "java";
@@ -61,6 +65,7 @@ function projectBuffers(
       (file) =>
         file.directory === root &&
         !file.external &&
+        !file.dependency &&
         file.kind === "text" &&
         codeLanguage(file.path) === language &&
         (file.id === active || file.text !== file.saved),
@@ -76,9 +81,6 @@ function symbolAt(text: string, position: CodePosition) {
   const before = line.slice(0, position.character).match(/[$_\p{ID_Continue}]+$/u)?.[0] ?? "";
   const after = line.slice(position.character).match(/^[$_\p{ID_Continue}]+/u)?.[0] ?? "";
   return before + after;
-}
-function trusted(root: string, language: NavigationLanguage) {
-  return localStorage.getItem(JSON.stringify([enabledKey, root, language])) === "true";
 }
 function stop(session: string) {
   return invoke("navigation_stop", { session }).catch(() => {});
@@ -123,12 +125,75 @@ export function navigationError(reason: unknown): string {
   }
 }
 
-export function useCodeNavigation(editor: Editor, root: string | null, repositoryRevision: number) {
+function canStart(
+  trust: ReturnType<typeof navigationTrust>,
+  language: NavigationLanguage,
+  allowAll: boolean,
+) {
+  return (
+    trust === "project" ||
+    trust === language ||
+    (allowAll && trust !== "revoked" && trust !== "unavailable")
+  );
+}
+
+function useNavigationTools(enabled: boolean) {
+  const [tools, setTools] = useState<JavaComponentsStatus>();
+  const [toolsError, setToolsError] = useState("");
+  const [toolsRevision, setToolsRevision] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setTools(undefined);
+      setToolsError("");
+      return;
+    }
+    let disposed = false;
+    let request = 0;
+    const check = () => {
+      const id = ++request;
+      void invoke<JavaComponentsStatus>("navigation_components", {
+        action: "status",
+        id: null,
+      }).then(
+        (value) => {
+          if (disposed || request !== id) return;
+          setTools(value);
+          setToolsError("");
+        },
+        (reason) => {
+          if (disposed || request !== id) return;
+          setTools(undefined);
+          setToolsError(navigationError(reason));
+        },
+      );
+    };
+    check();
+    const unlisten = listen("java-components-changed", check).catch(() => undefined);
+    return () => {
+      disposed = true;
+      void unlisten.then((stop) => stop?.()).catch(() => {});
+    };
+  }, [enabled, toolsRevision]);
+
+  return { tools, toolsError, refreshTools: () => setToolsRevision((v) => v + 1) };
+}
+
+export function useCodeNavigation(
+  editor: Editor,
+  root: string | null,
+  repositoryRevision: number,
+  {
+    navigationAutoStart = true,
+    navigationTrustedOnly = true,
+  }: Partial<Pick<Settings, "navigationAutoStart" | "navigationTrustedOnly">> = {},
+  openSettings?: () => void,
+) {
   const doc = editor.document;
   const language =
     root &&
     doc?.directory === root &&
     !doc.external &&
+    !doc.dependency &&
     !isRemoteDirectory(root) &&
     doc.kind === "text" &&
     isDesktop()
@@ -136,11 +201,35 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       : null;
   const [status, setStatus] = useState<Status>("off");
   const [error, setError] = useState("");
-  const [confirmation, setConfirmation] = useState<{
+  const trust = useNavigationTrust(root);
+  const allowAll = navigationAutoStart && !navigationTrustedOnly;
+  const allowed = !!language && canStart(trust, language, allowAll);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const { tools, toolsError, refreshTools } = useNavigationTools(!!language);
+  const [refreshId, setRefreshId] = useState(0);
+  const tool = language === "java" ? "jdtls" : "pyright";
+  const installed = tools?.items?.find((item) => item.id === tool)?.installed;
+  const [prompt, setPrompt] = useState<{
     root: string;
     language: NavigationLanguage;
+    document: number;
     request?: Request;
   }>();
+  const pending =
+    prompt && prompt.root === root && prompt.language === language && prompt.document === doc?.id
+      ? prompt
+      : undefined;
+  const suggest =
+    navigationAutoStart &&
+    !!root &&
+    !dismissed.has(root) &&
+    trust !== "revoked" &&
+    trust !== "unavailable";
+  const missing = !!language && installed === false && (!!pending || suggest);
+  const confirmation =
+    root && language && installed && !allowed && (suggest || pending)
+      ? { root, language }
+      : undefined;
   const [results, setResults] = useState<{
     title: NavigationQuery;
     locations: NavigationDestination[];
@@ -155,47 +244,57 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   const active = useRef({ editor, root, language });
   active.current = { editor, root, language };
   const sessions = useRef(new Map<NavigationLanguage, string>());
-  const starting = useRef(new Map<NavigationLanguage, Promise<string>>());
+  const starting = useRef(new Map<string, Startup>());
   const revision = useRef(0);
   const requestVersion = useRef(0);
   const generation = useRef(0);
+  const attempted = useRef(new Set<NavigationLanguage>());
 
   function invalidate() {
     generation.current++;
     requestVersion.current++;
     const closing = [...sessions.current.values()];
     sessions.current.clear();
-    starting.current.clear();
+    attempted.current.clear();
     return Promise.all(closing.map(stop));
   }
 
-  useEffect(() => {
-    setConfirmation(undefined);
+  function clearNavigation(message = "") {
+    setPrompt(undefined);
     setResults(undefined);
     setUsages(undefined);
     setHistory({ items: [], index: -1 });
-    setError("");
+    setError(message);
     setStatus("off");
+  }
+
+  useEffect(() => {
+    clearNavigation();
     return () => {
       void invalidate();
     };
   }, [root]);
 
   useEffect(() => {
+    setPrompt(undefined);
     setResults(undefined);
     setError("");
-    setStatus(language && sessions.current.has(language) ? "ready" : "off");
-  }, [doc?.id]);
+    const task = root && language ? starting.current.get(startupKey(root, language)) : undefined;
+    setStatus(
+      language && sessions.current.has(language)
+        ? "ready"
+        : task?.epoch === generation.current && !task.cancelled
+          ? "indexing"
+          : "off",
+    );
+  }, [doc?.id, language]);
 
   useEffect(() => {
     if (!root || !isDesktop() || isRemoteDirectory(root)) return;
     const refresh = () => {
       void invalidate();
-      setResults(undefined);
-      setUsages(undefined);
-      setHistory({ items: [], index: -1 });
-      setStatus("off");
-      setError("");
+      clearNavigation();
+      setRefreshId((v) => v + 1);
     };
     refresh();
     let disposed = false;
@@ -211,7 +310,36 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       disposed = true;
       unsubscribe?.();
     };
-  }, [root, repositoryRevision]);
+  }, [root, repositoryRevision, navigationAutoStart, navigationTrustedOnly]);
+
+  useEffect(() => {
+    if (trust !== "revoked" && trust !== "unavailable") return;
+    void invalidate();
+    clearNavigation(trust === "unavailable" ? tx("无法读取代码导航信任设置。") : "");
+  }, [trust]);
+
+  useEffect(() => {
+    if (!root || !language || !allowed || !installed || editor.pending || editor.transitioning)
+      return;
+    if (pending) {
+      // A user can keep typing while the notice is visible. Never replay stale cursor positions.
+      // 提示显示期间用户可以继续编辑，不重放已过期的光标位置。
+      const request = pending.request;
+      void run(request?.text === editor.flushEdits().document?.text ? request : undefined);
+    } else if (navigationAutoStart && !attempted.current.has(language)) {
+      void run();
+    }
+  }, [
+    root,
+    language,
+    navigationAutoStart,
+    allowed,
+    installed,
+    editor.pending,
+    editor.transitioning,
+    refreshId,
+    pending,
+  ]);
 
   useEffect(() => {
     if (!root || !sessions.current.size || status === "querying") return;
@@ -234,25 +362,47 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   async function sessionFor(root: string, language: NavigationLanguage, reset = false) {
     const existing = sessions.current.get(language);
     if (existing) return existing;
-    const pending = starting.current.get(language);
-    if (pending) return pending;
+    const key = startupKey(root, language);
+    const previous = starting.current.get(key);
     const epoch = generation.current;
+    if (previous?.epoch === epoch && !previous.cancelled) return previous.promise;
     setStatus("indexing");
-    const started = invoke<string>("navigation_start", { directory: root, language, reset }).then(
-      async (session) => {
-        if (active.current.root !== root || generation.current !== epoch) {
-          await stop(session);
-          throw "NAVIGATION_CANCELLED";
-        }
-        sessions.current.set(language, session);
-        return session;
-      },
-    );
-    starting.current.set(language, started);
+    // Native startup is exclusive per directory and language, even while a stale start drains.
+    // 同一目录和语言的原生启动操作互斥，必须等待过期的启动请求结束。
+    const current = () => {
+      const task = starting.current.get(key);
+      return (
+        active.current.root === root &&
+        generation.current === epoch &&
+        task?.epoch === epoch &&
+        !task.cancelled &&
+        task.promise === started &&
+        canStart(navigationTrust(root), language, allowAll)
+      );
+    };
+    const started: Promise<string> = (async () => {
+      if (previous) {
+        await previous.promise.catch(() => {});
+        if (!current()) throw "NAVIGATION_CANCELLED";
+      }
+      const session = await invoke<string>("navigation_start", {
+        directory: root,
+        language,
+        reset,
+      });
+      if (!current()) {
+        await stop(session);
+        throw "NAVIGATION_CANCELLED";
+      }
+      sessions.current.set(language, session);
+      if (active.current.language === language) setStatus("ready");
+      return session;
+    })();
+    starting.current.set(key, { epoch, promise: started });
     try {
       return await started;
     } finally {
-      if (starting.current.get(language) === started) starting.current.delete(language);
+      if (starting.current.get(key)?.promise === started) starting.current.delete(key);
     }
   }
 
@@ -290,17 +440,32 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
     if (!root || !language || !document || editor.pending || editor.transitioning) return;
     if (request && (request.document !== document.id || request.text !== document.text)) return;
     setError("");
-    if (!trusted(root, language)) {
-      setConfirmation({ root, language, request });
+    const permission = navigationTrust(root);
+    if (permission === "unavailable") {
+      setError(tx("无法读取代码导航信任设置。"));
       return;
     }
+    if (!installed || !canStart(permission, language, allowAll)) {
+      if (toolsError) refreshTools();
+      setPrompt({ root, language, document: document.id, request });
+      return;
+    }
+    setPrompt(undefined);
     if (reset) {
-      await invalidate();
-      if (active.current.root !== root || active.current.editor.document?.id !== document.id)
+      const closing = invalidate();
+      const token = generation.current;
+      await closing;
+      if (
+        token !== generation.current ||
+        active.current.root !== root ||
+        active.current.editor.document?.id !== document.id ||
+        !canStart(navigationTrust(root), language, allowAll)
+      )
         return;
       setUsages(undefined);
       setHistory({ items: [], index: -1 });
     }
+    attempted.current.add(language);
     const epoch = generation.current;
     const version = ++requestVersion.current;
     setResults(undefined);
@@ -308,7 +473,8 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       active.current.root === root &&
       generation.current === epoch &&
       requestVersion.current === version &&
-      active.current.editor.document?.id === document.id;
+      active.current.language === language &&
+      (!request || active.current.editor.document?.id === document.id);
     let session: string | undefined;
     try {
       session = await sessionFor(root, language, reset);
@@ -362,6 +528,14 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
       else setResults({ ...response, locations, title: request.query, origin });
     } catch (reason) {
       if (!current()) return;
+      if (String(reason) === "NAVIGATION_COMPONENT_REQUIRED") {
+        refreshTools();
+        setDismissed((previous) => {
+          const next = new Set(previous);
+          next.delete(root);
+          return next;
+        });
+      }
       if (String(reason) === "NAVIGATION_STOPPED") sessions.current.delete(language);
       setStatus(session && sessions.current.has(language) ? "ready" : "off");
       setError(navigationError(reason));
@@ -370,14 +544,11 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   function confirm() {
     if (!confirmation || confirmation.root !== root || confirmation.language !== language) return;
     try {
-      localStorage.setItem(
-        JSON.stringify([enabledKey, confirmation.root, confirmation.language]),
-        "true",
-      );
-      setConfirmation(undefined);
-      void run(confirmation.request);
-    } catch (reason) {
-      setError(String(reason));
+      setNavigationTrust(confirmation.root, true);
+      if (!pending && doc)
+        setPrompt({ root: confirmation.root, language: confirmation.language, document: doc.id });
+    } catch {
+      setError(tx("无法保存代码导航信任设置。"));
     }
   }
   function choose(target: NavigationDestination) {
@@ -406,15 +577,23 @@ export function useCodeNavigation(editor: Editor, root: string | null, repositor
   }
   function cancel() {
     requestVersion.current++;
+    if (status === "indexing" && root && language) {
+      const task = starting.current.get(startupKey(root, language));
+      if (task) task.cancelled = true;
+    }
     setStatus(language && sessions.current.has(language) ? "ready" : "off");
     setResults(undefined);
-    setConfirmation(undefined);
+    if (root && (confirmation || missing)) setDismissed((previous) => new Set(previous).add(root));
+    setPrompt(undefined);
   }
   return {
     language,
     status,
-    error,
+    error: language && !missing ? error || (pending || suggest ? toolsError : "") : "",
     confirmation,
+    allowed,
+    missing,
+    openSettings,
     results,
     usages,
     closeUsages: () => setUsages(undefined),
