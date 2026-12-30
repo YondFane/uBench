@@ -2188,6 +2188,10 @@ simulate credential selection and storage failures. They do not verify a native 
 
 ### Code and configuration files
 
+Finder saves folder view settings in `.DS_Store` files on macOS. Local and SSH file trees and local
+**Quick open** hide these files. Other dotfiles such as `.env` and `.gitignore` keep their usual
+visibility. The files remain on disk and Git status is unchanged.
+
 Open a code or configuration file from the file tree or quick open to read and edit it in the center
 pane. YAML (`.yml`/`.yaml`), Properties, TypeScript (`.ts`/`.tsx`) and the other registered
 languages load syntax highlighting on demand. Extension matching accepts uppercase names and both
@@ -2254,7 +2258,10 @@ match.
   focus after closing it, inline commit details after switching files, source and diff switching,
   selection and draft retention, file duplication and AI split panes. A Java fixture verifies gutter
   alignment in Black and Paper and word wrap at 640 pixels.
-- On Linux x64, 707 frontend checks, 351 backend checks and 81 local host checks pass with no
+- File listing tests cover `.DS_Store` in the project root, nested folders and ignored configuration
+  folders. They verify that a folder with that name and files such as `.DS_Store.bak` stay visible.
+  An isolated Linux desktop check and a local OpenSSH SFTP server confirmed the filter.
+- On Linux x64, 707 frontend checks, 352 backend checks and 81 local host checks pass with no
   failures. The suites skip 11, 14 and 3 checks respectively. Native Windows and macOS interaction
   checks remain pending.
 

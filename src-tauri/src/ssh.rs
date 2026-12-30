@@ -760,6 +760,10 @@ pub async fn ssh_files_list(
                     if item.filename == "."
                         || item.filename == ".."
                         || (!hidden && item.filename.starts_with('.'))
+                        || crate::files::is_finder_metadata(
+                            &item.filename,
+                            item.attrs.file_type().is_file(),
+                        )
                     {
                         continue;
                     }

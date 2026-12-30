@@ -583,6 +583,11 @@ pub async fn file_open_document(
 pub(crate) fn version(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+
+pub(crate) fn is_finder_metadata(name: &str, is_file: bool) -> bool {
+    is_file && name == ".DS_Store"
+}
+
 fn walk_builder(path: &Path, hidden: bool, depth: Option<usize>) -> WalkBuilder {
     let mut builder = WalkBuilder::new(path);
     builder
@@ -597,6 +602,7 @@ fn walk_builder(path: &Path, hidden: bool, depth: Option<usize>) -> WalkBuilder 
             let name = entry.file_name().to_string_lossy();
             entry.depth() == 0
                 || (name != ".git"
+                    && !is_finder_metadata(&name, entry.file_type().is_some_and(|t| t.is_file()))
                     && !name.starts_with(".ubench-editor-")
                     && !name.starts_with(".uterm-editor-"))
         });
@@ -1453,6 +1459,8 @@ mod tests {
         }
         for file in [
             ".env",
+            ".DS_Store",
+            ".settings/.DS_Store",
             ".settings/nested/options.json",
             "build.log",
             "main.txt",
@@ -1479,6 +1487,34 @@ mod tests {
             .unwrap()
             .matches
             .is_empty());
+    }
+
+    #[test]
+    fn finder_metadata_stays_on_disk_but_out_of_the_tree_and_quick_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let folder = dir.path().join("src/main/java");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".DS_Store"), "metadata").unwrap();
+        std::fs::write(folder.join(".DS_Store.bak"), "backup").unwrap();
+        std::fs::create_dir(dir.path().join(".DS_Store")).unwrap();
+
+        let listing = list(root, "src/main/java", true).unwrap();
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(listing.entries[0].name, ".DS_Store.bak");
+        assert_eq!(listing.skipped, 0);
+        assert!(list(root, "", true)
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| entry.name == ".DS_Store" && entry.directory));
+        let found = search(root, ".DS_Store", false, false, true).unwrap();
+        assert_eq!(found.matches.len(), 1);
+        assert_eq!(found.matches[0].path, "src/main/java/.DS_Store.bak");
+        assert_eq!(
+            std::fs::read(folder.join(".DS_Store")).unwrap(),
+            b"metadata"
+        );
     }
 
     #[test]
