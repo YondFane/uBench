@@ -2544,42 +2544,154 @@ h1 {
 }
 .editor-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ui-hover);
-}
-.editor-header > div {
-  flex: 1 1 120px;
-  min-width: 0;
-}
-.editor-header strong,
-.editor-header small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.editor-header strong {
-  font-size: 13px;
-  font-weight: 600;
-}
-.editor-header small {
-  font-size: 10px;
-  color: var(--ui-muted);
-  margin-top: 3px;
-}
-.editor-header button {
-  font-size: 11px;
-  padding: 4px 7px;
-}
-.editor-header > .editor-font-controls {
-  flex: 0 0 auto;
-  display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: none;
+  height: 33px;
+  min-width: 0;
+  padding: 3px 8px 3px 14px;
+  color: var(--code-muted);
+  background: var(--code-canvas);
+  border-bottom: 1px solid var(--code-border);
+}
+.editor-header button,
+.file-editor .editor-status button,
+.editor-git-line {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.editor-header button:hover:not(:disabled),
+.editor-header button[aria-pressed="true"],
+.editor-header .editor-icon[aria-expanded="true"],
+.file-editor .editor-status button:hover,
+.editor-git-line-inline:hover {
+  background: var(--code-hover);
+  color: var(--code-text);
+}
+.editor-header .editor-path {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  text-align: left;
+  padding: 3px 0;
+  font: 400 12px/1.5 var(--code-font);
+}
+.editor-header .editor-path:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+.editor-path span,
+.editor-path strong {
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.editor-path span {
+  text-align: left;
+}
+.editor-path strong {
+  color: var(--code-text);
+  font: inherit;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.editor-header .editor-icon {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 26px;
+  height: 25px;
+  flex: none;
+}
+.editor-view-mode {
+  display: flex;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--code-surface);
+  border: 1px solid var(--code-border);
+}
+.editor-view-mode .editor-icon {
+  height: 20px;
+  border-radius: 4px;
+}
+.editor-save-state {
+  font-size: 11px;
+  white-space: nowrap;
+  max-width: 20%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.editor-save-state[data-quiet] {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+}
+.editor-more-options:not([hidden]) {
+  position: absolute;
+  top: 32px;
+  right: 6px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  gap: 2px;
+  border: 1px solid var(--code-border);
+  border-radius: 9px;
+  background: var(--code-surface);
+  color: var(--code-text);
+  box-shadow: 0 10px 32px #0004;
+  width: min(254px, calc(100% - 12px));
+  max-height: calc(100% - 40px);
+  overflow: auto;
+  font-size: 12px;
+}
+.editor-more-options > * {
+  flex-shrink: 0;
+}
+.editor-more-options button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  min-height: 27px;
+  justify-content: space-between;
+}
+.editor-more-options > button,
+.editor-preferences > button {
+  width: 100%;
+}
+.editor-header .editor-font-controls,
+.editor-preferences > div {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.editor-preferences > div button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 4px;
+}
+.editor-preferences > span {
+  display: block;
+  margin: 5px 7px;
+  color: var(--code-muted);
+}
+.editor-preferences:has(> span) {
+  padding: 2px 0 6px;
+  border-block: 1px solid var(--code-border);
+}
+.editor-header .editor-font-controls {
+  padding-left: 7px;
+}
+.editor-header .editor-font-controls > span {
+  flex: 1;
 }
 .editor-font-controls output {
   min-width: 32px;
@@ -2588,10 +2700,47 @@ h1 {
   font-variant-numeric: tabular-nums;
   color: var(--ui-muted);
 }
-.editor-save-state {
-  color: var(--ui-muted);
-  font-size: 10px;
-  white-space: nowrap;
+.editor-copy-feedback {
+  position: absolute;
+  z-index: 10;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 6px;
+  pointer-events: none;
+  padding: 6px 12px;
+  font-size: 12px;
+  background: var(--code-hover);
+  color: var(--code-text);
+  box-shadow: 0 3px 14px #0004;
+}
+.file-editor .cm-editor button.editor-copy-context {
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--code-surface);
+  color: var(--code-text);
+  border: 1px solid var(--code-border);
+  box-shadow: 0 4px 14px #0003;
+  font:
+    400 12px/1.45 system-ui,
+    sans-serif;
+}
+.file-editor .cm-editor button.editor-copy-context:hover {
+  background: var(--code-hover);
+}
+.file-editor .editor-diff {
+  border-top: 0;
+}
+.editor-diff > header {
+  background: var(--code-surface);
+  border-bottom: 1px solid var(--code-border);
+}
+.editor-diff > header > button[aria-pressed="true"] {
+  background: var(--code-hover);
+  border-color: var(--code-muted);
+}
+.editor-diff > header > button:last-child {
+  margin-left: auto;
 }
 .editor-code {
   flex: 1;
@@ -2615,9 +2764,31 @@ h1 {
   font-size: 10px;
   border-top: 1px solid var(--ui-hover);
 }
+.file-editor .editor-code {
+  position: relative;
+  container-type: inline-size;
+}
 .file-editor .editor-status {
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  flex: none;
+  padding: 0 12px;
+  height: 27px;
+  font-size: 11px;
+  white-space: nowrap;
+  border-color: var(--code-border);
+  color: var(--code-muted);
+  background: var(--code-surface);
+}
+.file-editor .editor-status .editor-language {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-editor .editor-status button {
+  font-size: 11px;
+  padding: 3px 5px;
 }
 .file-editor .code-editor-host {
   position: relative;
@@ -2625,20 +2796,61 @@ h1 {
 .editor-git-line {
   min-width: 0;
   overflow: hidden;
-  color: var(--ui-muted);
-  opacity: 0.85;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.editor-git-line-inline {
+.file-editor .editor-git-line-inline {
   position: absolute;
   z-index: 1;
   transform: translateY(-50%);
-  font: italic 12px / 1.25 var(--code-editor-font-family, monospace);
+  padding: 1px 4px;
+  color: var(--code-muted);
+  font: 400 12px/1.25 var(--code-font);
 }
 .editor-git-line-status {
-  flex: 1 1 100px;
-  text-align: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 42%;
+  flex-shrink: 2;
+}
+.editor-git-line-status span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.editor-commit-details {
+  position: absolute;
+  bottom: 30px;
+  left: 8px;
+  z-index: 6;
+  padding: 10px 12px;
+  color: var(--code-text);
+  background: var(--code-surface);
+  border: 1px solid var(--code-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0004;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: min(440px, calc(100% - 16px));
+  max-height: 70%;
+  overflow: auto;
+  user-select: text;
+}
+@container (max-width:500px) {
+  .file-editor .editor-status {
+    gap: 5px;
+    padding: 0 7px;
+  }
+  .editor-status .editor-encoding {
+    display: none;
+  }
+}
+@container (max-width:300px) {
+  .editor-status .editor-font-trigger {
+    display: none;
+  }
 }
 .editor-error,
 .editor-notice {
@@ -3696,8 +3908,9 @@ h1 {
   min-width: 0;
   min-height: 0;
   overflow: hidden auto;
-  color: var(--ui-text);
-  font-family: monospace;
+  color: var(--code-text);
+  background: var(--code-canvas);
+  font-family: var(--code-font);
   font-size: var(--git-diff-font-size, 14px);
   line-height: 1.6;
   font-variant-ligatures: none;
@@ -5144,6 +5357,27 @@ body > .workspace-error,
   margin: 4px 0;
   border: 0;
   border-top: 1px solid var(--ui-border);
+}
+.workspace-tabs:has([id^="workspace-file-"]) {
+  padding: 4px 6px;
+  gap: 3px;
+  background: var(--code-surface);
+  border-color: var(--code-border);
+}
+.workspace-tabs:has([id^="workspace-file-"]) .workspace-tab {
+  color: var(--code-muted);
+  border: 0;
+  border-radius: 6px;
+  max-width: min(240px, 100%);
+  overflow: hidden;
+}
+.workspace-tabs:has([id^="workspace-file-"]) .workspace-tab[data-active] {
+  background: var(--code-hover);
+  color: var(--code-text);
+}
+.workspace-tabs:has([id^="workspace-file-"]) .workspace-tab[data-active] > .workspace-tab-close {
+  opacity: 1;
+  pointer-events: auto;
 }
 .workspace-tab-dirty {
   font-size: 8px;
@@ -9914,7 +10148,9 @@ button.git-extension-view:hover {
   z-index: 70;
   display: grid;
   gap: 2px;
-  width: 240px;
+  width: min(240px, 100vw);
+  max-height: calc(100vh - 8px);
+  overflow: auto;
   padding: 5px;
 }
 .code-navigation-menu button,

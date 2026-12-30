@@ -76,7 +76,14 @@ test("code wrapping defaults migrate, persist and reject non-boolean preferences
     assert.throws(() => readSettings(JSON.stringify({ ...defaults, codeLineWrapping: value })));
 });
 test("Git line history is enabled for old settings and preserves an explicit disable", () => {
-  const { gitLineBlame, ...old } = defaults;
+  const { gitLineBlame, gitLineBlameInline, ...old } = defaults;
+  assert.equal(gitLineBlameInline, false);
+  assert.equal(readSettings(JSON.stringify(old)).gitLineBlameInline, false);
+  assert.equal(
+    readSettings(JSON.stringify({ ...defaults, gitLineBlameInline: true })).gitLineBlameInline,
+    true,
+  );
+  assert.throws(() => readSettings(JSON.stringify({ ...defaults, gitLineBlameInline: "true" })));
   assert.equal(gitLineBlame, true);
   assert.equal(readSettings(JSON.stringify(old)).gitLineBlame, true);
   assert.equal(

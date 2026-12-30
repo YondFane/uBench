@@ -212,7 +212,7 @@ fn has_git_marker(path: &Path) -> bool {
         marker.is_file() || marker.join("HEAD").is_file()
     })
 }
-fn file_status(directory: &str) -> Result<Option<FileStatus>, String> {
+fn file_status(directory: &str, relative: Option<&str>) -> Result<Option<FileStatus>, String> {
     let path = Path::new(directory);
     if !path.is_dir() {
         return Err("项目目录不存在。".into());
@@ -221,7 +221,28 @@ fn file_status(directory: &str) -> Result<Option<FileStatus>, String> {
         return Ok(None);
     }
     let root = root(directory)?;
-    let result = working_changes(directory, true, StatusScope::Page(0))?;
+    let scope = if let Some(relative) = relative {
+        // Porcelain names are rooted at the repository even when the selected project is a subfolder.
+        // 即使当前项目是子目录，Git 状态中的路径也从仓库根目录开始。
+        if relative.is_empty()
+            || Path::new(relative)
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err("文件路径无效。".into());
+        }
+        let prefix = String::from_utf8(run(directory, &["rev-parse", "--show-prefix"])?)
+            .map_err(|_| "Git 路径包含无法显示的字符。")?;
+        #[cfg(windows)]
+        let relative = relative.replace('\\', "/");
+        StatusScope::EditorFile(format!(
+            "{}{relative}",
+            prefix.trim_end_matches(['\r', '\n'])
+        ))
+    } else {
+        StatusScope::Page(0)
+    };
+    let result = working_changes(directory, true, scope)?;
     Ok(Some(FileStatus {
         root,
         changes: result.changes,
@@ -917,13 +938,42 @@ fn remotes(directory: &str) -> Result<Vec<String>, String> {
 }
 
 fn copyable_remote_url(value: &str) -> Option<String> {
-    if value.is_empty() || value.chars().any(char::is_control) || value.starts_with('-') {
+    if value.trim().is_empty()
+        || value.chars().any(char::is_control)
+        || value.trim_start().starts_with('-')
+    {
         return None;
     }
     // Keep SSH shorthand and local paths intact. Never send URL credentials to the WebView.
     // 保留 SSH 简写和本地路径，避免将网址中的凭据传给 WebView。
     if !value.contains("://") {
-        return (!value.contains(['?', '#']) && !value.contains("::")).then(|| value.to_owned());
+        // Reject ambiguous credentials and remote helpers. IPv6 SSH hosts require brackets.
+        // 拒绝疑似含凭据的歧义地址和远程助手语法。SSH 的 IPv6 主机必须使用方括号。
+        if value.contains(['?', '#']) {
+            return None;
+        }
+        let mut host = value;
+        if let Some((user, target)) = value.split_once('@') {
+            if let Some((scheme, _)) = user.split_once(':') {
+                if !user.contains(['/', '\\'])
+                    || matches!(
+                        scheme.to_ascii_lowercase().as_str(),
+                        "http" | "https" | "ssh" | "git+ssh" | "ssh+git"
+                    )
+                {
+                    return None;
+                }
+            }
+            host = target;
+        }
+        if value.contains("::") {
+            let (address, path) = host.strip_prefix('[')?.split_once("]:")?;
+            address.parse::<std::net::Ipv6Addr>().ok()?;
+            if path.is_empty() || path.starts_with(':') {
+                return None;
+            }
+        }
+        return Some(value.to_owned());
     }
     let mut url = tauri::Url::parse(value).ok()?;
     match url.scheme() {
@@ -1243,8 +1293,11 @@ pub async fn git_branch_action(
 }
 
 #[tauri::command]
-pub async fn git_file_status(directory: String) -> Result<Option<FileStatus>, String> {
-    tauri::async_runtime::spawn_blocking(move || file_status(&directory))
+pub async fn git_file_status(
+    directory: String,
+    path: Option<String>,
+) -> Result<Option<FileStatus>, String> {
+    tauri::async_runtime::spawn_blocking(move || file_status(&directory, path.as_deref()))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -2155,7 +2208,19 @@ mod tests {
         std::fs::write(temp.path().join("src/ignored.tmp"), "ignored\n").unwrap();
         let before = std::fs::read(temp.path().join(".git/index")).unwrap();
         let selected = temp.path().join("src");
-        let result = file_status(selected.to_str().unwrap()).unwrap().unwrap();
+        let selected = selected.to_str().unwrap();
+        let result = file_status(selected, None).unwrap().unwrap();
+        let exact = file_status(selected, Some("nested/中文 & %.txt"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(exact.changes.len(), 1);
+        assert_eq!(exact.changes[0].path, "src/nested/中文 & %.txt");
+        assert!(file_status(selected, Some("../file.txt")).is_err());
+        assert!(file_status(selected, Some("ignored.tmp"))
+            .unwrap()
+            .unwrap()
+            .changes
+            .is_empty());
         assert!(!result.truncated);
         assert_eq!(result.changes.len(), 3);
         assert!(result
@@ -2186,12 +2251,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().to_str().unwrap();
         std::fs::create_dir(temp.path().join(".git")).unwrap();
-        assert!(file_status(directory).unwrap().is_none());
+        assert!(file_status(directory, None).unwrap().is_none());
         assert!(current_branch(directory).unwrap().is_none());
-        assert!(file_status(temp.path().join("missing").to_str().unwrap()).is_err());
+        assert!(file_status(temp.path().join("missing").to_str().unwrap(), None).is_err());
         run(directory, &["init", "--initial-branch=main"]).unwrap();
         std::fs::write(temp.path().join("new.txt"), "new\n").unwrap();
-        let result = file_status(directory).unwrap().unwrap();
+        let result = file_status(directory, None).unwrap().unwrap();
         assert_eq!(result.changes.len(), 1);
         assert_eq!(result.changes[0].path, "new.txt");
         assert_eq!(result.changes[0].index, "?");
@@ -2204,7 +2269,9 @@ mod tests {
         run(nested.to_str().unwrap(), &["init", "--initial-branch=main"]).unwrap();
         std::fs::write(nested.join("new.txt"), "nested fixture\n").unwrap();
         for selected in [temp.path().to_path_buf(), temp.path().join("vendor")] {
-            let result = file_status(selected.to_str().unwrap()).unwrap().unwrap();
+            let result = file_status(selected.to_str().unwrap(), None)
+                .unwrap()
+                .unwrap();
             let entry = result
                 .changes
                 .iter()
@@ -3455,6 +3522,7 @@ mod tests {
             ),
             ("https://token@host/org/a.git", "https://host/org/a.git"),
             ("git@host:group/sub/repo.git", "git@host:group/sub/repo.git"),
+            ("git@[::1]:team/repo.git", "git@[::1]:team/repo.git"),
             ("/tmp/local repo.git", "/tmp/local repo.git"),
         ] {
             assert_eq!(copyable_remote_url(input).as_deref(), Some(expected));
@@ -3462,6 +3530,10 @@ mod tests {
         for input in [
             "",
             "https://token@",
+            "https:/user:token@host/repo.git",
+            "user:password@host:team/repo.git",
+            "   --remote",
+            "  ",
             "ext::command",
             "git@host:a.git\nsecret",
         ] {

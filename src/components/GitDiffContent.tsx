@@ -13,7 +13,7 @@ import type { Language, LanguageDescription } from "@codemirror/language";
 import { tx } from "../lib/i18n";
 import { capturePanel } from "../lib/workbench/panel-check";
 import { useUiLanguage } from "../lib/useUiLanguage";
-import { fileCodeHighlightStyle, fileHighlightLimit } from "../lib/file-code";
+import { fileCodeHighlightStyle, fileHighlightLimit, fileSyntaxSupport } from "../lib/file-code";
 import {
   highlightDiffLines,
   diffHighlightSides,
@@ -301,15 +301,18 @@ function useDiffParser(language: LanguageDescription | null) {
     language: LanguageDescription;
     parser: Language["parser"];
   }>();
-  const parser =
-    language?.support?.language.parser ??
-    (language === loaded?.language ? loaded?.parser : undefined);
+  const parser = language?.support
+    ? fileSyntaxSupport(language, language.support).language.parser
+    : language === loaded?.language
+      ? loaded?.parser
+      : undefined;
   useEffect(() => {
     if (!language || parser) return;
     let active = true;
     void language.load().then(
       (support) => {
-        if (active) setLoaded({ language, parser: support.language.parser });
+        if (active)
+          setLoaded({ language, parser: fileSyntaxSupport(language, support).language.parser });
       },
       () => {},
     );

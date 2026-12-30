@@ -777,7 +777,7 @@ mod tests {
         assert!(first.truncated);
         assert_eq!(first.changes.len(), 2000);
         assert_eq!(first.page.unwrap().total, 14_002);
-        let tree = super::super::file_status(repo).unwrap().unwrap();
+        let tree = super::super::file_status(repo, None).unwrap().unwrap();
         assert!(tree.truncated);
         assert_eq!(tree.changes, first.changes);
         let last = super::super::snapshot_page(repo, true, 7).unwrap();

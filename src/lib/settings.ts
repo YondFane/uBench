@@ -73,6 +73,7 @@ export interface Settings {
   fileFontSize: number;
   codeLineWrapping: boolean;
   gitLineBlame: boolean;
+  gitLineBlameInline: boolean;
   gitDiffFontSize: number;
   noteFontSize: number;
   noteFontFamily: string;
@@ -126,6 +127,7 @@ export const defaults: Settings = {
   fileFontSize: 14,
   codeLineWrapping: false,
   gitLineBlame: true,
+  gitLineBlameInline: false,
   gitDiffFontSize: 14,
   noteFontSize: 14,
   noteFontFamily: defaultMonospaceFont,
@@ -286,6 +288,10 @@ export function readSettings(raw: string | null): Settings {
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
+    gitLineBlameInline:
+      parsed.gitLineBlameInline === undefined
+        ? defaults.gitLineBlameInline
+        : parsed.gitLineBlameInline,
     gitLineBlame: parsed.gitLineBlame === undefined ? defaults.gitLineBlame : parsed.gitLineBlame,
     gitDiffFontSize:
       parsed.gitDiffFontSize === undefined ? defaults.gitDiffFontSize : parsed.gitDiffFontSize,
@@ -365,6 +371,7 @@ export function readSettings(raw: string | null): Settings {
     !Number.isInteger(v.fileFontSize) ||
     typeof v.codeLineWrapping !== "boolean" ||
     typeof v.gitLineBlame !== "boolean" ||
+    typeof v.gitLineBlameInline !== "boolean" ||
     !finite(v.gitDiffFontSize, 10, 32) ||
     !Number.isInteger(v.gitDiffFontSize) ||
     !finite(v.noteFontSize, 10, 32) ||

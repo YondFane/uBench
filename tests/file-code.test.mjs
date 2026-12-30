@@ -8,7 +8,81 @@ import { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree, highlightingFor, syntaxTree } from "@codemirror/language";
 import { highlightTree } from "@lezer/highlight";
 import { undo } from "@codemirror/commands";
-import { fileCodeAppearance, fileLanguage, isCodeFile } from "../src/lib/file-code.ts";
+import { selectedLines, selectionContext } from "../src/lib/file-selection.ts";
+import {
+  fileCodeHighlightStyle,
+  fileSyntaxSupport,
+  guideStep,
+  fileCodeAppearance,
+  fileLanguage,
+  isCodeFile,
+} from "../src/lib/file-code.ts";
+
+test("Java highlighting separates annotation names and arguments, and normalizes modifiers", async () => {
+  const java = fileLanguage("Demo.JAVA");
+  const support = await java.load();
+  const syntax = fileSyntaxSupport(java, support);
+  assert.equal(syntax, fileSyntaxSupport(java, support));
+  const source = '@Data @example.Model(value="名称") public class Demo { private int id; }';
+  const tree = syntax.language.parser.parse(source);
+  for (const light of [true, false]) {
+    const tokens = [];
+    const style = fileCodeHighlightStyle(light);
+    highlightTree(tree, style, (from, to, cls) => tokens.push({ from, to, cls }));
+    const token = (word) => {
+      const at = source.indexOf(word);
+      return tokens.find((t) => t.from <= at && t.to > at).cls;
+    };
+    assert.equal(token("@"), token("Data"));
+    assert.equal(token("Data"), token("Model"));
+    assert.notEqual(token("Data"), token("名称"));
+    assert.notEqual(token("Data"), token("value"));
+    assert.equal(token("public"), token("class"));
+    assert.equal(token("int"), token("private"));
+    assert.notEqual(token("private"), token("id"));
+  }
+});
+
+test("indent guides follow the source and never change literal whitespace", () => {
+  const block = "    /**\n     * Field. 字段。\n     */\n    String name;\n";
+  const state = EditorState.create({ doc: "class Test {\n" + block.repeat(3) + "}" });
+  assert.equal(guideStep({ state }), 4);
+  for (const [prefix, step] of [
+    ["  ", 2],
+    ["    ", 4],
+    ["\t", 4],
+  ]) {
+    const doc =
+      "class Demo {\n" +
+      prefix +
+      "void test() {\n" +
+      prefix.repeat(2) +
+      "run();\n" +
+      prefix +
+      "}\n}";
+    const state = EditorState.create({ doc });
+    assert.equal(guideStep({ state }), step);
+    assert.equal(state.doc.toString(), doc);
+  }
+});
+
+test("context copy preserves reversed selections, trailing newlines and embedded Markdown fences", () => {
+  const doc = "before\n  first\n  second " + "`".repeat(3) + "\nafter";
+  const start = doc.indexOf("  first");
+  const end = doc.indexOf("after");
+  const state = EditorState.create({ doc, selection: { anchor: end, head: start } });
+  assert.deepEqual(selectedLines(state), { from: start, to: end, start: 2, end: 3 });
+  const fence = "`".repeat(4);
+  assert.equal(
+    selectionContext(state, "src/Demo.java"),
+    "src/Demo.java:2-3\n\n" + fence + "java\n" + doc.slice(start, end) + fence,
+  );
+  assert.equal(selectionContext(EditorState.create({ doc }), "file.txt"), null);
+  assert.equal(
+    selectedLines(EditorState.create({ doc, selection: { anchor: 0, head: start } })).end,
+    1,
+  );
+});
 
 test("code filenames support Windows paths and uppercase extensions with real language highlighting", async () => {
   for (const [path, name] of [
@@ -177,6 +251,12 @@ test("file presentation preserves drafts, selection and undo across theme/wrap c
     await act(async () => render());
     await flushUntil(() => status() === "YAML");
     const originalView = view();
+    const options = document.querySelector(".editor-more-options");
+    assert.ok(options.hidden);
+    await act(async () => document.querySelector(".editor-header [aria-expanded]").click());
+    assert.ok(!options.hidden);
+    assert.equal(document.querySelector(".editor-path").textContent, "APP.YML");
+    assert.ok(options.contains(wrap()));
     assert.equal(originalView.contentDOM.classList.contains("cm-lineWrapping"), false);
     assert.ok(document.querySelector(".cm-file-indent"));
     assert.equal(
@@ -244,6 +324,22 @@ test("file presentation preserves drafts, selection and undo across theme/wrap c
     await act(async () => render());
     assert.match(status(), /large file/);
     assert.equal(syntaxTree(view().state).length, 0);
+    const large = view();
+    await act(async () => {
+      large.dispatch({
+        changes: { from: 0, to: large.state.doc.length, insert: "const reloaded = true;" },
+      });
+      render();
+    });
+    await flushUntil(() => status() === "TypeScript");
+    assert.equal(view(), large);
+    assert.ok(syntaxTree(large.state).length > 0);
+    await act(async () => {
+      assert.ok(undo(large));
+      render();
+    });
+    assert.match(status(), /large file/);
+    assert.equal(syntaxTree(large.state).length, 0);
     let resolveYaml;
     let rejectTs;
     yaml.load = () =>
@@ -288,6 +384,17 @@ test("file presentation preserves drafts, selection and undo across theme/wrap c
     assert.equal(view().contentDOM.classList.contains("cm-lineWrapping"), true);
     assert.equal(document.querySelector(".cm-file-indent"), null);
     assert.equal(view().state.facet(EditorView.darkTheme), true);
+    const { ThreadSource } = await load("components/workbench/ThreadSource.tsx");
+    const sample = '@Data\nclass Name {\n    String phone = "<img />";\n}';
+    const code = (text, at) => React.createElement(ThreadSource, { path: "User.java", text, at });
+    await act(async () => root.render(code(sample, { start: 6, end: 18 })));
+    await flushUntil(() => document.querySelector(".tw-source span"));
+    assert.equal(document.querySelector(".tw-source").textContent, sample);
+    assert.equal(document.querySelector(".tw-source mark").textContent, "class Name {");
+    assert.equal(document.querySelector(".tw-source img"), null);
+    await act(async () => root.render(code("x".repeat(fileHighlightLimit))));
+    assert.equal(document.querySelector(".tw-source span"), null);
+    assert.equal(document.querySelector(".tw-source").textContent.length, fileHighlightLimit);
   } finally {
     yaml.load = yamlLoad;
     ts.load = tsLoad;

@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # uBench feature guide
@@ -77,9 +77,9 @@ for this project.
 | Search features and project files | Ctrl+K  | Command+K |
 | Close a dismissible dialog        | Esc     | Esc       |
 
-To return from the AI workbench, click the terminal icon where the sparkle was. The button stays
-in the same place when you resize or collapse the sidebar, including in narrow windows. Hover over
-it to see **Back to development** and the shortcut.
+To return from the AI workbench, click the terminal icon where the sparkle was. The button stays in
+the same place when you resize or collapse the sidebar, including in narrow windows. Hover over it
+to see **Back to development** and the shortcut.
 
 Both workbenches share the selected project. Switching keeps development pages, editor drafts,
 terminals and API requests open. Arrow keys still work inside inputs, terminals and editors. Custom
@@ -151,8 +151,8 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
   panes. **Join panes** keeps both tabs.
 - Both panes share the file sidebar. It stays on the left or right edge when you switch panes.
   Select a pane, then click a file or a changed file to open it there. Switching focus keeps each
-  document and the open diff in place. In a narrow window the floating sidebar closes when you
-  split the view or open a file from the tree.
+  document and the open diff in place. In a narrow window the floating sidebar closes when you split
+  the view or open a file from the tree.
 - **Copy context** copies redacted messages from up to 12 recent turns, limited to 24,000
   characters. Check the text before sharing it. **Copy ID** offers conversation and turn
   identifiers.
@@ -168,9 +168,9 @@ Right-click a tab or the chat area. On macOS use Command instead of Ctrl.
 #### Inspect changes, files and terminals
 
 Click **Panels** at the top right to open the sidebar in the focused pane. Click again to hide it.
-Ctrl+E or Command+E does the same. The active document keeps its tab, reading position and
-preview or source mode. If a full-width Git diff covers the sidebar, the button or shortcut
-returns to the sidebar.
+Ctrl+E or Command+E does the same. The active document keeps its tab, reading position and preview
+or source mode. If a full-width Git diff covers the sidebar, the button or shortcut returns to the
+sidebar.
 
 The gear next to **Panels** opens **Settings** without leaving the conversation or losing the draft.
 You can confirm or cancel a directory workspace import or an update from the AI workbench.
@@ -345,8 +345,11 @@ it.
 - The conversation and file initially share the pane equally. Drag the divider or focus it and use
   the arrow keys. uBench remembers the proportion. Double-click the divider to restore equal widths.
 - Choose **Read at full width** to fill the space beside the sidebar. **Return to split view**
-  restores the previous proportions. The reader automatically fills the available space when
-  less than 900 pixels remain.
+  restores the previous proportions. The reader automatically fills the available space when less
+  than 900 pixels remain.
+- Source views in file tabs and separate windows use the file font size and the editor's syntax
+  colors. Large files and files with more than 12,000 highlighted spans stay in plain text. Links to
+  lines still highlight the target.
 - For Markdown, switch between **Preview** and **Source**. Scroll wide tables horizontally. Relative
   links start at the document’s folder. After opening another file, use the back arrow to return to
   your reading position.
@@ -468,22 +471,22 @@ image pastes, project changes, cancelled searches and checks of earlier turns. S
 transfers cover late receipts and restoration of an existing reading position. These tests do not
 exercise native drag-and-drop across monitors.
 
-- In isolated Linux x64 desktop tests, Chinese dark and English light windows showed project
-  names at 12 px in both workbenches. Regular names used weight 400 and selected names used
-  550. The Workbench and Black themes matched. Setting **Interface font size** to 16 px and
-  back to 13 px changed project and Worktree names in Development to 16 px and back to 12 px.
-  Native macOS and Windows rendering remains unverified.
+- In isolated Linux x64 desktop tests, Chinese dark and English light windows showed project names
+  at 12 px in both workbenches. Regular names used weight 400 and selected names used 550. The
+  Workbench and Black themes matched. Setting **Interface font size** to 16 px and back to 13 px
+  changed project and Worktree names in Development to 16 px and back to 12 px. Native macOS and
+  Windows rendering remains unverified.
 - In isolated Linux x64 desktop tests with sample conversations, Chinese and English windows
   verified the default 14 px, changing to 20 px and back, and resizing a two-line draft without
   losing text. Code and commands scaled while the sidebar stayed the same size. Automated checks
   cover older settings, range limits, saving failures and reset. Native Windows and macOS font
   checks are pending.
 - On an isolated Linux x64 desktop, Chinese (1280×840) and English (780×720) checks verified
-  one-click sidebar toggling, tab restoration and reopening the same shell from a Git diff.
-  The narrow sidebar collapsed when the terminal opened. Closing **Settings** restored keyboard
-  focus and preserved the draft. Automated tests used simulated
-  workspace scans and updates to check both confirmation dialogs and cancellation. Native Windows
-  and macOS checks for these controls are pending.
+  one-click sidebar toggling, tab restoration and reopening the same shell from a Git diff. The
+  narrow sidebar collapsed when the terminal opened. Closing **Settings** restored keyboard focus
+  and preserved the draft. Automated tests used simulated workspace scans and updates to check both
+  confirmation dialogs and cancellation. Native Windows and macOS checks for these controls are
+  pending.
 - Automated checks cover split focus, delayed acknowledgements, cancelled menu requests and shared
   image previews. In a 145-turn conversation, finding an early follow-up loaded one additional page
   of 12 turns. Closing search restored the recent page. On Linux x64, workspace search and **Find in
@@ -498,10 +501,10 @@ exercise native drag-and-drop across monitors.
   completed replies without sending another message. A simulated Codex CLI received the configured
   profile and one fork command even after the terminal was reopened. Live provider sessions and
   native Windows and macOS behavior for these actions remain unverified.
-- In Linux Chromium, search listed all 21 entries and opened the AI workbench. On an isolated
-  Linux desktop, checks in Chinese and English covered wide and narrow windows with simulated
-  macOS and Windows title bars. The switch kept the same center and 32 × 32 pixel target across
-  workbenches and sidebar sizes. Native macOS and Windows layout checks are pending.
+- In Linux Chromium, search listed all 21 entries and opened the AI workbench. On an isolated Linux
+  desktop, checks in Chinese and English covered wide and narrow windows with simulated macOS and
+  Windows title bars. The switch kept the same center and 32 × 32 pixel target across workbenches
+  and sidebar sizes. Native macOS and Windows layout checks are pending.
 - In Chromium on Linux, a sample project verified the return button, search and keyboard switching
   in Chinese and English. Checks covered an open sidebar, a collapsed sidebar and a narrow window.
   Returning to Development preserved the input value and focus.
@@ -1247,13 +1250,13 @@ connections before removing it.
 3. In a **directory workspace**, the new folder goes directly under the workspace root. In a
    **logical workspace**, use **Choose folder…** or enter the absolute path to an existing parent
    folder. Only the cloned project joins the logical workspace.
-4. Check the destination path and select **Clone and add**. uBench selects the new project when
-   the clone finishes. Existing folders are preserved. If the name is taken, choose another name.
+4. Check the destination path and select **Clone and add**. uBench selects the new project when the
+   clone finishes. Existing folders are preserved. If the name is taken, choose another name.
 
 Use an installed Git client and configure a credential manager or SSH key for private repositories.
 Keep passwords and tokens out of the address. You can cancel a running clone. A clone times out
-after 30 minutes. If the clone succeeds but the workspace cannot be saved, **Retry adding** uses
-the completed checkout.
+after 30 minutes. If the clone succeeds but the workspace cannot be saved, **Retry adding** uses the
+completed checkout.
 
 #### Copy to a directory workspace
 
@@ -1282,11 +1285,11 @@ an independent project at the destination and keeps the source directory and ses
 
 #### Directory workspace validation
 
-- An isolated Linux desktop run in Chinese and English verified cloning from a local HTTP server
-  and a local Git path. Checks covered both workspace types, destination paths, project selection,
+- An isolated Linux desktop run in Chinese and English verified cloning from a local HTTP server and
+  a local Git path. Checks covered both workspace types, destination paths, project selection,
   commit IDs, the HTTP remote, cancellation cleanup and name collisions. A frontend test covers
-  retrying registration after a save failure and refreshing after an earlier scan. Private HTTPS
-  and SSH authentication and native Windows and macOS cloning remain unverified.
+  retrying registration after a save failure and refreshing after an earlier scan. Private HTTPS and
+  SSH authentication and native Windows and macOS cloning remain unverified.
 
 - Frontend tests verify that refresh and reload preserve project identifiers, settings and sessions.
   They cover missing directories and independent destination projects. Backend tests with temporary
@@ -2191,39 +2194,58 @@ languages load syntax highlighting on demand. Extension matching accepts upperca
 local path separators. Keys, values, comments, keywords and types use distinct syntax styles; colors
 follow the actual interface appearance, including Paper and Clear Sky.
 
-The editor shows line numbers, the current line, indentation guides in leading whitespace and the
-detected language. Code and configuration files default to horizontal scrolling. Line numbers and
-fold arrows stay visible at the left edge as code scrolls horizontally. Choose **Word wrap** in the
-file toolbar to wrap long lines. The preference is shared across code files and survives restart.
-Changing wrapping, appearance or font size preserves the current editor, selection, undo history and
-unsaved text. Markdown source and unknown text files continue to wrap. Notepad, Redis and SQL
-editors retain their independent display behavior.
+The tab shows the file name. Click the path below the tab to copy the project-relative path. Hover
+for the full path. Narrow panes keep the file name in view. Use **Find/Replace** to search and
+**More actions** for wrapping, font size, line navigation and file operations.
+
+- Code defaults to 14 px regular text. Indent guides follow the spacing in the file. Hover over the
+  fold gutter to see available folds. Folded lines keep their indicator. Java annotations and their
+  arguments use separate colors.
+- Code and configuration files scroll horizontally with fixed line numbers. **More actions → Word
+  wrap** applies to all code files and persists across restarts. Changing wrapping, appearance or
+  size preserves your selection, undo history and draft. Markdown source and unknown text wrap
+  automatically. Notepad, Redis and SQL retain their own settings.
+- Select several lines and choose **Copy context** beside the selection or in the context menu. This
+  copies the relative path, line range and selected text in a fenced code block. Ordinary copy only
+  copies the selection. For eligible project files, choose **Explain code** from the context menu or
+  **More actions**.
+- In a local Git project, choose **View changes** to inspect saved changes. If both staged and
+  unstaged changes exist, select the version to view. Auto-save keeps that choice while both
+  versions are available. Use **Refresh** after external edits. You can open a file's changes even
+  when it falls outside the first 2,000 changed paths. **Source** returns to the same editor with
+  its draft and undo history intact. Unsaved edits stay out of the diff. A notice identifies
+  truncated diffs.
 
 Unknown files display **Plain text**. At the existing highlighting threshold of 262,144 UTF-16 code
 units, recognized files display a large-file/plain-text status and remain editable without syntax
+highlighting. Editing or undoing a change that reduces the file below this limit restores
 highlighting. A failed language load shows an error and keeps plain-text editing available. Reading
 limits, read-only access, BOM/line endings and save/conflict protection still apply.
 
 #### Validation and limits
 
-- Linux regressions exercise real YAML, Properties and TypeScript parsers, uppercase and Windows
-  paths, old-setting migration, failed preference saves, stale language loads, large-file fallback,
-  read-only state, CRLF/BOM preservation and retained drafts, selection and undo history. The full
-  frontend suite passes 363 checks with ten optional checks skipped. TypeScript, production/Linux
-  desktop builds, formatting, localization and documentation checks pass.
-- Chromium inspection uses the actual file editor and document hook with simulated file IPC. It
-  covers syntax colors, interface themes, wrapping persistence, English/Chinese controls and a 640 ×
-  420 layout with horizontal scrolling and wrapping.
-- An isolated Linux x64 Tauri window opened a local Java fixture. It verified that the line number
-  gutter stays opaque, fixed horizontally and aligned vertically in Black and Paper themes. It also
-  verified word wrap in a 640-pixel window. Windows and macOS interactive checks remain pending.
+- Tests cover Java annotation colors, YAML, Properties and TypeScript parsing, indentation, reversed
+  selections, embedded code fences, line targets in AI source views, language loading failures,
+  crossing the highlighting limit while editing, read-only files and draft recovery. Git checks
+  cover a renamed file beyond the first status page, nested projects, delayed responses, failed
+  diffs and keeping the selected version after auto-save.
+- Chromium uses simulated file and Git operations to check both appearances, Chinese and English,
+  widths of 320, 460 and 640 pixels, folding, font size, context copying, commit details and staged
+  changes. Checks include scrolling a 25,000-line file, read-only files, non-Git folders, undo and
+  retrying a failed save.
+- Isolated Linux x64 desktop tests use a local Git repository to check source and diff switching,
+  selection and draft retention, file duplication and AI split panes. A Java fixture verifies gutter
+  alignment in Black and Paper and word wrap at 640 pixels.
+- On Linux x64, 703 frontend checks, 351 backend checks and 81 local host checks pass with no
+  failures. The suites skip 11, 14 and 3 checks respectively. Native Windows and macOS interaction
+  checks remain pending.
 
 ### Export or duplicate a file
 
-Use **File actions** in the local text editor to copy the path, export the current file, open a copy
-in the same folder or choose a detected external editor. Export and duplication include current
-edits and refuse to overwrite existing files. External editors open the on-disk version. If the file
-changed on disk, compare it with the draft first.
+Use **More actions → File actions** in the local text editor to copy the path, export the current
+file, open a copy in the same folder or choose a detected external editor. Export and duplication
+include current edits and refuse to overwrite existing files. External editors open the on-disk
+version. If the file changed on disk, compare it with the draft first.
 
 ### File structure
 
@@ -2252,14 +2274,14 @@ remain pending.
 
 ### View the current line's Git commit
 
-Open a tracked text file in a local Git project or Worktree and move the cursor to a line. The
-editor shows the author, time and commit subject beside that line. Hover over the annotation for the
-full subject and commit hash. When space is limited, look in the bottom status bar.
+Place the caret on a line in a tracked local Git or Worktree file. The status bar shows the author
+and relative time. Click the entry to see the commit hash, date and full subject. Saved edits
+awaiting a commit show **Uncommitted**.
 
-Use **Git line history** in the file toolbar to turn the annotation off or on. It is on by default
-and the choice survives restart. Saved changes awaiting a commit show **Uncommitted**. Unsaved
-drafts pause the annotation until you save or undo the edits. New files without history and SSH
-files open without line annotations.
+Choose **More actions → Git line history** to select **Status bar** (default), **End of line** or
+**Off**. The preference persists across restarts. End-of-line mode falls back to the status bar on
+blank lines, with a selection or when space runs out. Drafts pause attribution until you save or
+undo. Files without history and SSH files have no attribution.
 
 Git fixtures cover multiple commits by the same author, CRLF, Unicode paths, Worktrees and local
 changes. Frontend tests cover stale responses on tab switches and refresh after saving or refocusing
@@ -3065,18 +3087,18 @@ results do not fill the list, the search continues automatically. Refresh reread
 history and branches with the applied filters. Clear the search and the author, date and path
 filters to return to the commit graph.
 
-Changing filters or closing history stops the old query’s log and branch checks. Other windows
-keep their searches. A history search examines up to 100,000 commits. If older commits remain, paging stops with a prompt
-to narrow the branch, date or path filters. **Cherry-pick** becomes available only after uBench
-confirms the commit is absent from the current branch. This also applies when searching all
-branches.
+Changing filters or closing history stops the old query’s log and branch checks. Other windows keep
+their searches. A history search examines up to 100,000 commits. If older commits remain, paging
+stops with a prompt to narrow the branch, date or path filters. **Cherry-pick** becomes available
+only after uBench confirms the commit is absent from the current branch. This also applies when
+searching all branches.
 
 #### Git dock validation
 
-On Linux, temporary repositories cover changes between rollback confirmation and execution,
-checks across multiple paths and history paging at a reduced test limit. Component tests cover
-cancellation on filter changes. After a jump across pages, a late list scroll leaves the graph
-settings menu open. A process test verifies cancellation stops an active reader.
+On Linux, temporary repositories cover changes between rollback confirmation and execution, checks
+across multiple paths and history paging at a reduced test limit. Component tests cover cancellation
+on filter changes. After a jump across pages, a late list scroll leaves the graph settings menu
+open. A process test verifies cancellation stops an active reader.
 
 A temporary Git repository with 282 commits and 140 long connections verified previews, jumps across
 pages and back, all three modes, expanded edges and context menus in isolated Linux windows using
@@ -3164,6 +3186,9 @@ inspector, use **Expand in inspector** in the diff toolbar.
   placement is covered under [Expanded Git diffs](#expanded-git-diffs).
 
 ### Expanded Git diffs
+
+Git diffs use the file editor's syntax colors. Added and removed lines keep their green and red
+backgrounds and plus or minus signs. The diff font size is independent.
 
 Click a file in **Changes**, **Commit details** or a branch comparison to view its diff in the
 center. The right inspector keeps the current project’s changes, and the bottom Git dock keeps the
@@ -3963,17 +3988,18 @@ Open **Working directory** on the right rail and select **Copy Git URL** below *
 copies the fetch URL of `origin` for the current project or Worktree. If there is no `origin`,
 uBench uses the first remote listed by Git.
 
-SSH logins and `.git` suffixes are preserved. HTTP credentials, passwords, query strings and
-fragments are removed. After changing a remote, reopen the panel or switch back to the window to
-refresh the address. If the lookup fails, the panel shows an error and leaves the clipboard
-unchanged.
+SSH logins, bracketed IPv6 hosts and `.git` suffixes are preserved. HTTP credentials, passwords,
+query strings and fragments are removed. uBench rejects ambiguous addresses that may expose
+credentials. After changing a remote, reopen the panel or switch back to the window to refresh the
+address. If the lookup fails, the panel shows an error and leaves the clipboard unchanged.
 
 #### Validation and limits
 
-Tests cover remote selection, distinct fetch and push URLs, missing remotes, stale responses and
-clipboard errors. In an isolated Linux desktop app, Chinese and English checks verified the pasted
-URL and local path with temporary repositories. Copying from a project without a remote preserved
-the previous clipboard contents. Native macOS and Windows checks are pending.
+Tests cover remote selection, distinct fetch and push URLs, missing remotes, credential removal,
+malformed addresses, IPv6 SSH hosts, stale responses and clipboard errors. In an isolated Linux
+desktop app, Chinese and English checks verified the pasted URL and local path with temporary
+repositories. Copying from a project without a remote preserved the previous clipboard contents.
+Native macOS and Windows checks are pending.
 
 ### View on GitLab
 
@@ -5119,19 +5145,19 @@ Open **Settings → Development tools → Code navigation** to install Eclipse J
 optional tools support verified downloads and offline archive import. JDT LS 1.61.0 requires a local
 JDK 21 for the server. Pyright 1.1.414 uses local Node.js and the project's Python interpreter.
 
-Open a local Java or Python file from the project and choose **Enable code navigation**. Approve the
-first start for each language and project or Worktree. Java imports a Maven root with `pom.xml` and
-its modules. Import uses the configured project JDK, Maven user settings, local repository and
-offline option. Maven may need to resolve project dependencies and build plugins to import the
-classpath. Eclipse indexing metadata is stored in the app cache. Python uses the interpreter
-selected in **Python run** or the project's `.venv` or `venv`.
+Open a local Java or Python file from the project and choose **More actions → Enable code
+navigation**. Approve the first start for each language and project or Worktree. Java imports a
+Maven root with `pom.xml` and its modules. Import uses the configured project JDK, Maven user
+settings, local repository and offline option. Maven may need to resolve project dependencies and
+build plugins to import the classpath. Eclipse indexing metadata is stored in the app cache. Python
+uses the interpreter selected in **Python run** or the project's `.venv` or `venv`.
 
 | Action               | In the editor                                                          |
 | -------------------- | ---------------------------------------------------------------------- |
 | Go to definition     | Ctrl-click on Windows, Command-click on macOS, F12 or the context menu |
 | Go to implementation | Ctrl+F12 or Command+F12 in Java, or the context menu                   |
 | Find usages          | Shift+F12 or the context menu                                          |
-| Walk jump history    | Back and Forward in the editor toolbar                                 |
+| Walk jump history    | Back and Forward under **More actions**                                |
 
 One definition or implementation opens directly. Multiple targets are grouped by file with line and
 column positions. Navigation uses current editor text, including unsaved changes, and follows the
@@ -5155,8 +5181,9 @@ Python runtime-generated symbols depend on static types and available stubs. Nav
 the current local editor. Gradle, SSH files, historical Git diffs, Java decompilation and
 refactoring are outside this feature.
 
-Choose **Reindex** to rebuild the current project's index. Changing the saved Maven or Python run
-configuration or changing branches from uBench refreshes the language session on the next query.
+Choose **More actions → Reindex** to rebuild the current project's index. Changing the saved Maven
+or Python run configuration or changing branches from uBench refreshes the language session on the
+next query.
 
 ### Validation and limits
 
@@ -5969,8 +5996,8 @@ increases the multiplier up to six times.
 Settings → Appearance provides independent File font size and Git diff font size controls alongside
 the existing font controls. Both default to 14 px and accept whole numbers from 10 to 32 px.
 
-File viewing also provides **A−**, the current pixel size and **A+** in the file header, before the
-save status. Each click changes the shared file font size by 1 px and saves it immediately. The
+Choose **More actions** or click the size in the editor status bar for **A−**, the current pixel
+size and **A+**. Each click changes the shared file font size by 1 px and saves it immediately. The
 buttons disable at the size limits and are available for editable/read-only text, HTML source and
 Markdown previews. Image, PDF and static HTML previews keep their own sizing controls or styles.
 
@@ -6873,9 +6900,10 @@ preferences.
 
 - Existing settings without an interface theme use Black. Invalid values are rejected.
 
-In Black's dark mode, the welcome page, file editor, toolbar and side panels share the same base
-background. Dividers, selected items and Git diff highlights still distinguish their respective
-states. Terminal and Agent sessions use the configured terminal colors and background effects.
+In Black's dark mode, the welcome page, toolbar and side panels share a base background. Code uses a
+blue-black background. Dividers, selected items and Git diff highlights still distinguish their
+respective states. Terminal and Agent sessions use the configured terminal colors and background
+effects.
 
 In light color mode, the renderer improves the contrast of colored, dim and inverse video text
 against the selected terminal background. The selected palette and background opacity stay saved.

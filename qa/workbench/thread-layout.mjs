@@ -327,7 +327,13 @@ export async function splitFiles(options) {
   await wait(() => pane(1).hasAttribute("data-current"));
   if (overlay) await click(".tw-panels");
   await click('.tw-node button[data-thread-path="server.js"]');
-  await wait(() => pane(1).querySelector(".tw-doc-body"));
+  const source = await wait(() => pane(1).querySelector(".tw-doc-body .tw-source"));
+  await wait(() => source.querySelector("span"));
+  check(
+    source.textContent.includes("const port = 3000;"),
+    "Source text changed during highlighting",
+  );
+  await shot("right-source");
   check(pane(0).querySelector(".tw-doc-body") === reader, "Opened in the wrong pane");
   check(!!visible(".tw-explorer").length !== overlay, "Wrong sidebar state after opening a file");
   await click(pane(1).querySelector(".tw-file-tab button:last-child"));
@@ -357,10 +363,17 @@ export async function splitFiles(options) {
   key(right, "KeyD", { ...mod, shiftKey: true });
   await wait('.tw-panes[data-split="down"]');
   check(!!visible(".tw-explorer").length !== overlay, "Drawer covered the vertical split");
+  // The reader's ResizeObserver switches between full width and split view after the axis changes.
+  // 拆分方向改变后，阅读器的 ResizeObserver 会切换全宽和分栏布局。
+  await shot("down-initial");
   const vertical = frame();
   reader.focus();
   await click(reader);
   await wait(() => pane(0).hasAttribute("data-current"));
-  check(JSON.stringify(vertical) === JSON.stringify(frame()), "Vertical layout moved");
   await shot("down-active");
+  const focused = frame();
+  check(
+    JSON.stringify(vertical) === JSON.stringify(focused),
+    "Vertical layout moved: " + JSON.stringify([vertical, focused]),
+  );
 }

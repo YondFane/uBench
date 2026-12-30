@@ -23,6 +23,22 @@ export async function editor() {
   const area = await wait(".file-editor .cm-content");
   const view = EditorView.findFromDOM(area);
   check(view && !view.state.readOnly, "File editor is not editable");
+  const font = getComputedStyle(area);
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = font.fontSize + " " + font.fontFamily;
+  check(
+    Math.abs(context.measureText("iiiiiiii").width - context.measureText("WWWWWWWW").width) < 1,
+    "Source code is not monospaced: " + font.fontFamily,
+  );
+  await wait(".editor-git-line-status");
+  await press("查看变更", ".editor-header");
+  await wait(".editor-diff .diff-added", (e) => e.textContent.includes("3000"));
+  await shot("69-file-changes");
+  await press("源码", ".editor-header");
+  check(
+    EditorView.findFromDOM(await wait(".file-editor .cm-content")) === view,
+    "Replaced the source editor",
+  );
   const insert = "const unsaved = 'new value';";
   const length = view.state.doc.length;
   view.focus();
@@ -31,6 +47,11 @@ export async function editor() {
     selection: { anchor: length, head: length + insert.length },
   });
   await pause(180);
+  await press("查看变更", ".editor-header");
+  await wait(".file-editor .editor-diff .editor-notice");
+  await press("源码", ".editor-header");
+  check(view.state.doc.toString().endsWith(insert), "Missing draft on return from diff");
+  view.focus();
   check(key(area, "KeyA", { altKey: true }), "Alt+A not handled");
   await wait(".tw-box textarea");
   check(key(document.body, "KeyA", { altKey: true }), "Could not return to editor");
@@ -48,6 +69,7 @@ export async function editor() {
     tabs: visible(".workspace-tab").map((t) => t.innerText),
   });
   await shot("70-file");
+  await press("更多操作", ".editor-header");
   await press("解释代码", ".editor-header");
   const source = await wait(".wb-sheet textarea.wb-mono");
   check(
@@ -58,9 +80,11 @@ export async function editor() {
   await press("确认发送");
   await wait(".wb-sheet textarea[rows='12']", (el) => el.value.includes("order.ts"));
   await press("关闭");
+  await press("更多操作", ".editor-header");
   await press("文件操作", ".editor-header");
   await click(await wait(".wb-sheet button", (e) => e.innerText === "VS Code"));
   await wait(() => !visible(".wb-sheet").length);
+  await press("更多操作", ".editor-header");
   await press("文件操作", ".editor-header");
   await input('.wb-sheet input[name="copy"]', "server.js");
   await press("创建并打开副本");

@@ -70,6 +70,16 @@ export function SettingsProvider({ children, reader }: { children: ReactNode; re
       "--project-label-size",
       settings.interfaceSize === defaults.interfaceSize ? "12px" : "var(--interface-size)",
     );
+    // On Linux, WebKit may resolve missing macOS fonts to proportional text before the fallback.
+    // Linux 上的 WebKit 可能把缺失的 macOS 字体映射为非等宽字体，跳过后续候选。
+    root.style.setProperty(
+      "--code-font",
+      navigator.platform.startsWith("Mac")
+        ? 'ui-monospace, "SFMono-Regular", Menlo, monospace'
+        : navigator.platform.startsWith("Win")
+          ? 'Consolas, "Cascadia Mono", monospace'
+          : "monospace",
+    );
     root.style.setProperty("--file-font-size", `${settings.fileFontSize}px`);
     root.style.setProperty("--git-diff-font-size", `${settings.gitDiffFontSize}px`);
     root.style.setProperty("--row-padding", `${settings.rowPadding}px`);
@@ -110,6 +120,11 @@ export function SettingsProvider({ children, reader }: { children: ReactNode; re
     </Context.Provider>
   );
 }
+export function useInterfaceLight() {
+  const context = useContext(Context);
+  return context ? isLightInterfaceTheme(context.settings.interfaceTheme, context.light) : false;
+}
+
 export function useSettings() {
   const context = useContext(Context);
   if (!context) throw new Error("Settings provider is missing");

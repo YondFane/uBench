@@ -11,6 +11,24 @@ export type LineBlame = {
   commits: Record<string, { author: string; timestamp: string; subject: string }>;
 };
 
+function relativeCommitTime(stamp: number, language: string) {
+  const elapsed = (stamp - Date.now()) / 1000;
+  for (const [unit, seconds] of [
+    ["year", 31536000],
+    ["month", 2592000],
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+    ["second", 1],
+  ] as const) {
+    if (Math.abs(elapsed) >= seconds || unit === "second")
+      return new Intl.RelativeTimeFormat(language, { numeric: "auto", style: "short" }).format(
+        Math.trunc(elapsed / seconds),
+        unit,
+      );
+  }
+}
+
 export function lineLabel(blame: LineBlame | null, line: number, language: string) {
   if (!blame) return null;
   let left = 0;
@@ -26,8 +44,15 @@ export function lineLabel(blame: LineBlame | null, line: number, language: strin
         return { text, title: text };
       }
       const commit = blame.commits[range.commit];
-      const text = `${commit.author} · ${formatCommitTimestamp(commit.timestamp, language)} · ${commit.subject}`;
-      return { text, title: `${text}\n${range.commit}` };
+      if (!commit) return null;
+      const stamp = Date.parse(commit.timestamp);
+      const valid = Number.isFinite(stamp);
+      const date = valid ? formatCommitTimestamp(commit.timestamp, language) : commit.timestamp;
+      const text = commit.author + " · " + (valid ? relativeCommitTime(stamp, language) : date);
+      return {
+        text,
+        title: commit.author + " · " + date + "\n" + commit.subject + "\n" + range.commit,
+      };
     }
   }
   return null;
@@ -112,7 +137,8 @@ export function useGitLinePlacement(
         key: container,
         read(view): Placement | null {
           if (line > view.state.doc.lines) return null;
-          const { from, to: end } = view.state.doc.line(line);
+          const { from, to: end, text } = view.state.doc.line(line);
+          if (!text.trim()) return null;
           if (!view.visibleRanges.some((range) => end >= range.from && end <= range.to))
             return null;
           const anchor = view.coordsAtPos(end, from === end ? 1 : -1);

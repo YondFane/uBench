@@ -1,15 +1,23 @@
-import { countColumn } from "@codemirror/state";
+import { countColumn, RangeSet, type Range } from "@codemirror/state";
 import {
   HighlightStyle,
   LanguageDescription,
-  defaultHighlightStyle,
+  LRLanguage,
+  LanguageSupport,
+  foldState,
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { Decoration, EditorView, ViewPlugin, type DecorationSet } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
-import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  type DecorationSet,
+  GutterMarker,
+  gutterLineClass,
+} from "@codemirror/view";
+import { styleTags, tags } from "@lezer/highlight";
 
 export const fileHighlightLimit = 256 * 1024;
 
@@ -26,10 +34,51 @@ export function isCodeFile(path: string) {
   return !!language && language.name !== "Markdown";
 }
 
-function guides(view: EditorView): DecorationSet {
+const javaSupport = new WeakMap<LanguageSupport, LanguageSupport>();
+
+export function fileSyntaxSupport(mode: LanguageDescription, support: LanguageSupport) {
+  if (mode.name !== "Java" || !(support.language instanceof LRLanguage)) return support;
+  const cached = javaSupport.get(support);
+  if (cached) return cached;
+  // Color the annotation name together with @, leaving its arguments to the Java parser.
+  // 注解名与 @ 使用相同颜色，参数仍由 Java 解析器按原语法处理。
+  const java = support.language.configure({
+    props: [
+      styleTags({
+        "Annotation MarkerAnnotation Annotation/Identifier MarkerAnnotation/Identifier Annotation/ScopedIdentifier! MarkerAnnotation/ScopedIdentifier!":
+          tags.annotation,
+        PrimitiveType: tags.keyword,
+      }),
+    ],
+  });
+  const configured = new LanguageSupport(java, support.support);
+  javaSupport.set(support, configured);
+  return configured;
+}
+
+const indentSampleSize = 8192;
+
+export function guideStep(view: Pick<EditorView, "state">) {
+  const { doc, tabSize } = view.state;
+  const fallback = countColumn(view.state.facet(indentUnit), tabSize) || 2;
+  // Sample a bounded prefix for display without changing Tab or automatic indentation.
+  // 只在文件开头有限范围内推断参考线间隔，不影响 Tab 或自动缩进。
+  const counts = new Map<number, number>();
+  let previous = 0;
+  for (const line of doc.sliceString(0, indentSampleSize).split("\n", 180)) {
+    const match = /^([ \t]*)\S/.exec(line);
+    if (!match || /^\s*\*(?:\s|\/|$)/.test(line)) continue;
+    const next = countColumn(match[1], tabSize);
+    const delta = next - previous;
+    if (delta > 0 && delta <= 8) counts.set(delta, (counts.get(delta) ?? 0) + 1);
+    previous = next;
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? fallback;
+}
+
+function guides(view: EditorView, step: number): DecorationSet {
   const lines = new Set<number>();
   const marks = [];
-  const step = countColumn(view.state.facet(indentUnit), view.state.tabSize) || 2;
   // Decorate visible leading whitespace only; never insert characters into the document.
   // 只装饰可见行的前导空白，不向文档插入字符。
   for (const { from, to } of view.visibleRanges) {
@@ -57,41 +106,74 @@ function guides(view: EditorView): DecorationSet {
 }
 
 export const fileIndentGuides = ViewPlugin.define(
-  (view) => ({
-    decorations: guides(view),
-    update(update) {
-      if (
-        update.docChanged ||
-        update.viewportChanged ||
-        update.startState.tabSize !== update.state.tabSize ||
-        update.startState.facet(indentUnit) !== update.state.facet(indentUnit)
-      )
-        this.decorations = guides(update.view);
-    },
-  }),
+  (view) => {
+    const step = guideStep(view);
+    return {
+      step,
+      decorations: guides(view, step),
+      update(update) {
+        const indentChanged =
+          update.startState.tabSize !== update.state.tabSize ||
+          update.startState.facet(indentUnit) !== update.state.facet(indentUnit);
+        if (!indentChanged && !update.docChanged && !update.viewportChanged) return;
+        if (
+          indentChanged ||
+          (update.docChanged && update.changes.touchesRange(0, indentSampleSize))
+        )
+          this.step = guideStep(update.view);
+        this.decorations = guides(update.view, this.step);
+      },
+    };
+  },
   { decorations: (plugin) => plugin.decorations },
 );
 
+const foldedMarker = new (class extends GutterMarker {
+  elementClass = "cm-file-folded";
+})();
+export const fileFoldMarkers = gutterLineClass.compute([foldState], (state) => {
+  const markers: Range<GutterMarker>[] = [];
+  for (let cursor = state.field(foldState).iter(); cursor.value; cursor.next())
+    markers.push(foldedMarker.range(state.doc.lineAt(cursor.from).from));
+  return RangeSet.of(markers);
+});
+
 export function fileCodeHighlightStyle(light: boolean) {
   return HighlightStyle.define([
-    ...(light ? defaultHighlightStyle : oneDarkHighlightStyle).specs,
-    { tag: tags.keyword, color: light ? "#9b2376" : "#df9af0" },
     {
-      tag: [tags.string, tags.special(tags.string), tags.quote, tags.content],
-      color: light ? "#21663d" : "#a4d69a",
+      tag: [tags.variableName, tags.propertyName, tags.name],
+      color: light ? "#202939" : "#e1e5ed",
+    },
+    { tag: tags.paren, class: "file-parens" },
+    {
+      tag: tags.definition(tags.variableName),
+      color: light ? "#202939" : "#e1e5ed",
+      "&:has(+ .file-parens)": { color: light ? "#185f9b" : "#94c8fa" },
+    },
+    { tag: [tags.typeName, tags.className, tags.namespace], color: light ? "#2b3f5d" : "#dbe1ec" },
+    { tag: [tags.operator, tags.punctuation, tags.meta], color: light ? "#475a71" : "#b2bdca" },
+    {
+      tag: [tags.keyword, tags.modifier, tags.definitionKeyword, tags.self, tags.tagName],
+      color: light ? "#7444b0" : "#bfa8ff",
     },
     {
-      tag: [tags.number, tags.bool, tags.null, tags.atom],
-      color: light ? "#97501b" : "#efbd83",
+      tag: [
+        tags.function(tags.variableName),
+        tags.function(tags.propertyName),
+        tags.definition(tags.function(tags.variableName)),
+        tags.attributeName,
+      ],
+      color: light ? "#185f9b" : "#94c8fa",
     },
+    { tag: [tags.annotation, tags.processingInstruction], color: light ? "#935409" : "#f1be72" },
     {
-      tag: [tags.propertyName, tags.definition(tags.variableName)],
-      color: light ? "#155e9a" : "#83c9f4",
+      tag: [tags.string, tags.special(tags.string), tags.quote, tags.content, tags.regexp],
+      color: light ? "#327044" : "#a1d79b",
     },
-    { tag: [tags.typeName, tags.className], color: light ? "#7553a1" : "#d4b3f4" },
-    { tag: tags.function(tags.variableName), color: light ? "#855b0d" : "#e6cf91" },
-    { tag: tags.comment, color: light ? "#647266" : "#9ba9a0", fontStyle: "italic" },
-    { tag: [tags.meta, tags.operator], color: light ? "#475a71" : "#b6c7dd" },
+    { tag: [tags.number, tags.bool, tags.null, tags.atom], color: light ? "#9b421c" : "#f6a777" },
+    { tag: tags.comment, color: light ? "#576779" : "#8d9fac", fontStyle: "normal" },
+    { tag: [tags.heading, tags.strong], fontWeight: "600" },
+    { tag: tags.link, textDecoration: "underline" },
     {
       tag: tags.invalid,
       textDecoration: "underline wavy",
@@ -105,12 +187,14 @@ export function fileCodeAppearance(light: boolean) {
     syntaxHighlighting(fileCodeHighlightStyle(light)),
     EditorView.theme(
       {
-        "&": { color: "var(--ui-text)" },
-        ".cm-scroller": { lineHeight: "1.6", fontVariantLigatures: "none" },
+        "&": { color: "var(--code-text)", fontWeight: "400" },
+        ".cm-scroller": { lineHeight: "1.64", fontVariantLigatures: "none" },
         ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ui-text)" },
-        ".cm-gutters": { color: "var(--ui-muted)", borderRightColor: "var(--ui-border)" },
+        ".cm-gutters": { color: "var(--code-muted)" },
+        ".cm-foldGutter:not(:hover) .cm-gutterElement:not(.cm-file-folded) span": { opacity: "0" },
         ".cm-lineNumbers .cm-gutterElement": { minWidth: "3ch", padding: "0 8px" },
-        ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--ui-selected)" },
+        ".cm-activeLine": { backgroundColor: light ? "#3857780d" : "#9ab5e010" },
+        ".cm-activeLineGutter": { backgroundColor: "var(--code-line)", color: "var(--code-text)" },
         "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
           backgroundColor: light ? "#527fa63b" : "#93b8e34d",
         },
@@ -118,7 +202,7 @@ export function fileCodeAppearance(light: boolean) {
         ".cm-file-indent": {
           backgroundImage: `repeating-linear-gradient(to right, ${light ? "#64748b38" : "#a8b7cc38"} 0 1px, transparent 1px var(--file-indent-step))`,
           backgroundPosition: "12px 0",
-          backgroundSize: "var(--file-indent-width) 1.6em",
+          backgroundSize: "var(--file-indent-width) 1.64em",
           backgroundRepeat: "no-repeat",
         },
       },

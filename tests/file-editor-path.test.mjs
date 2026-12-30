@@ -50,8 +50,8 @@ test("file viewer headers omit Windows extended prefixes without changing file i
       );
       const result = dom.window.document.createElement("div");
       result.innerHTML = markup;
-      assert.equal(result.querySelector(".editor-header small").textContent, expected);
-      assert.equal(result.querySelector(".editor-header > div").title, expected);
+      assert.equal(result.querySelector(".editor-path").textContent, path);
+      assert.equal(result.querySelector(".editor-path").title, expected);
       assert.equal(
         result.querySelector(".editor-header strong").textContent,
         path.split("/").at(-1),

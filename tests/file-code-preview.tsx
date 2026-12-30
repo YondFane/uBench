@@ -43,12 +43,77 @@ export function describe(workspace: Workspace): string {
   return "Inactive";
 }
 `,
+  "portal-service/src/main/java/com/core/PortalUser.java": `package com.core;
+
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.annotations.ApiModel;
+import io.swagger.annotations.ApiModelProperty;
+import lombok.Data;
+
+import java.io.Serializable;
+
+@Data
+@ApiModel(description = "门户用户")
+public class PortalUser implements Serializable {
+    private static final long serialVersionUID = 1024L;
+
+    @ApiModelProperty(value = "用户 ID")
+    private Integer userId;
+
+    /** Mobile number for lookup. 手机号码，用于查找已有成员。 */
+    @ApiModelProperty(value = "手机号")
+    private String mobileNumber;
+
+    @ApiModelProperty(value = "用户名")
+    private String username;
+
+    // Accept both numbers and strings. 兼容数字和字符串两种输入格式。
+    @JsonSetter("mobileNumber")
+    public void setMobileNumber(JsonNode value) {
+        this.mobileNumber = value == null ? null : value.textValue();
+    }
+}`,
   "plain.unknown": "Plain text\n  Keep wrapping for prose and unknown file types.\n",
 };
 if (!localStorage.getItem(settingsKey))
   localStorage.setItem(settingsKey, JSON.stringify({ ...defaults, language: "en" }));
 const versions = new Map<string, number>();
 const reply = (command: string, args: Record<string, unknown>) => {
+  if (command === "git_branch") return "release";
+  if (command === "git_file_status")
+    return {
+      root: "/file-code-qa",
+      truncated: false,
+      changes: [
+        {
+          path: Object.keys(samples).find((name) => name.endsWith(".java")),
+          index: "M",
+          working: "M",
+          original: null,
+        },
+      ].filter((item) => !args.path || item.path === args.path),
+    };
+  if (command === "git_line_blame")
+    return {
+      ranges: [{ start: 1, count: 32, commit: "2345abc" }],
+      commits: {
+        "2345abc": {
+          author: "Lin",
+          timestamp: new Date(Date.now() - 172800000).toISOString(),
+          subject: "Handle phone numbers / 兼容手机号格式",
+        },
+      },
+    };
+  if (command === "git_diff")
+    return {
+      text:
+        '@@ -20,2 +20,2 @@\n @ApiModelProperty(value = "手机号")\n-    private String ' +
+        (args.mode === "working" ? "phone" : "phoneNumber") +
+        ";\n+    private String mobileNumber;\n",
+      truncated: false,
+      full_file: true,
+    };
   if (command === "file_read") {
     const path = String(args.path);
     return {
@@ -71,7 +136,10 @@ const reply = (command: string, args: Record<string, unknown>) => {
   return null;
 };
 Object.assign(globalThis, { __fileCodeQaReply: reply });
-if (!isTauri()) mockIPC(reply);
+if (!isTauri()) {
+  mockIPC(reply);
+  Object.assign(globalThis, { isTauri: true });
+}
 
 function Preview() {
   const editor = useFileDocument();
@@ -124,7 +192,7 @@ function Preview() {
         <span>{tx("文件语言")}</span>
       </div>
       <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
-        <FileEditor editor={editor} />
+        <FileEditor editor={editor} projectDirectory="/file-code-qa" />
       </div>
       <UnsavedDialog editor={editor} />
     </div>

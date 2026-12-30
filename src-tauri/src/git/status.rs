@@ -17,6 +17,7 @@ pub(super) enum StatusScope {
     Page(usize),
     All,
     Paths(HashSet<String>),
+    EditorFile(String),
 }
 
 #[derive(Default)]
@@ -92,6 +93,9 @@ fn parse_filtered(
                 current <= *requested
             }
             StatusScope::Paths(paths) => paths.contains(path),
+            StatusScope::EditorFile(target) => {
+                target == path || (cfg!(windows) && target.to_lowercase() == path.to_lowercase())
+            }
             StatusScope::All => true,
         };
         if keep {
@@ -308,6 +312,25 @@ mod tests {
         assert_eq!(last.changes.len(), 2);
         assert_eq!(last.changes[0].original.as_deref(), Some("中文\n新路径"));
         assert_eq!(last.changes[1].path, "gone");
+    }
+
+    #[test]
+    fn editor_file_includes_rename_beyond_first_page() {
+        let mut data = (0..PAGE_SIZE)
+            .map(|i| format!("?? dir/{i}.txt\0"))
+            .collect::<String>();
+        data.push_str("RM dir/中文.java\0dir/old.java\0?? dir/中文.java.bak\0");
+        let selected = parse(
+            data.as_bytes(),
+            StatusScope::EditorFile("dir/中文.java".into()),
+        )
+        .unwrap();
+        assert!(selected.page.is_none());
+        assert_eq!(selected.changes.len(), 1);
+        let change = &selected.changes[0];
+        assert_eq!(change.path, "dir/中文.java");
+        assert_eq!(change.original.as_deref(), Some("dir/old.java"));
+        assert_eq!((&*change.index, &*change.working), ("R", "M"));
     }
 
     #[test]

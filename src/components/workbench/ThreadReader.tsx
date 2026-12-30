@@ -26,6 +26,7 @@ import { gitFileKey } from "../../lib/git-file-status";
 import { createPortal } from "react-dom";
 import { FileBar, FileTabs, useFileTabs, type Page, type Transfer } from "./ThreadFileTabs";
 import { Icon } from "./Icons";
+import { ThreadSource } from "./ThreadSource";
 import type { GitPanelHandle } from "../GitPanel";
 import type { PanelPreview, ThreadDiff } from "./ThreadChanges";
 import type { ThreadExplorer } from "./ThreadExplorer";
@@ -676,19 +677,7 @@ function DocumentPane({
         ) : data?.kind === "pdf" ? (
           <p>{openFile ? tx("在编辑器中打开以阅读 PDF。") : tx("用系统应用打开")}</p>
         ) : (
-          data?.kind === "text" && (
-            <pre className="tw-source">
-              {at ? (
-                <>
-                  {text.slice(0, at.start)}
-                  <mark>{text.slice(at.start, at.end) || " "}</mark>
-                  {text.slice(at.end)}
-                </>
-              ) : (
-                text
-              )}
-            </pre>
-          )
+          data?.kind === "text" && <ThreadSource path={path} text={text} at={at} />
         )}
       </div>
     </section>

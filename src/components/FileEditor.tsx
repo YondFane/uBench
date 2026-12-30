@@ -1,5 +1,9 @@
+import { FileToolbar } from "./FileToolbar";
+import { FileChanges, useFileRepository } from "./FileChanges";
+import { Icon } from "./workbench/Icons";
+import { contextCopyTooltip, selectedLines, selectionContext } from "../lib/file-selection";
 import { EditorActions } from "./EditorActions";
-import { useOptionalDesk, useResource, Assist } from "./workbench/Bridge";
+import { useOptionalDesk, useResource } from "./workbench/Bridge";
 import { sensitivePath } from "../lib/workbench/context";
 import type { DocumentEdit } from "../lib/editor-drafts";
 import { localizeMessage } from "../lib/i18n";
@@ -15,7 +19,7 @@ import { basicSetup } from "codemirror";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
-import { openSearchPanel, searchPanelOpen, gotoLine, search } from "@codemirror/search";
+import { openSearchPanel, searchPanelOpen, search } from "@codemirror/search";
 import { LanguageDescription } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -26,7 +30,9 @@ import { lineLabel, useGitLineBlame, useGitLinePlacement } from "../lib/git-line
 import type { LineBlame } from "../lib/git-line-blame";
 import {
   fileCodeAppearance,
+  fileSyntaxSupport,
   fileHighlightLimit,
+  fileFoldMarkers,
   fileIndentGuides,
   fileLanguage,
   isCodeFile,
@@ -69,6 +75,8 @@ export function CodeEditor({
   lightTheme,
   searchAtTop = false,
   filePresentation = false,
+  copyContext,
+  showFontControls,
   gitBlame = null,
   gitBlameError = "",
   navigation,
@@ -101,6 +109,8 @@ export function CodeEditor({
   lightTheme?: boolean;
   searchAtTop?: boolean;
   filePresentation?: boolean;
+  copyContext?: (view: EditorView) => void;
+  showFontControls?: () => void;
   gitBlame?: LineBlame | null;
   gitBlameError?: string;
   navigation?: {
@@ -130,14 +140,25 @@ export function CodeEditor({
   const wrapping = useRef(new Compartment());
   const locale = useRef(new Compartment());
   const host = useRef<HTMLDivElement>(null);
-  const latest = useRef({ change, editLarge, save, close, navigation, onCaretChange });
-  latest.current = { change, editLarge, save, close, navigation, onCaretChange };
+  const latest = useRef({ change, editLarge, save, close, navigation, onCaretChange, copyContext });
+  latest.current = { change, editLarge, save, close, navigation, onCaretChange, copyContext };
   const editable = useRef(new Compartment());
   const language = useRef(new Compartment());
-  const [selection, setSelection] = useState({ documentId: document.id, line: 1, column: 1 });
+  const [selection, setSelection] = useState({
+    documentId: document.id,
+    line: 1,
+    column: 1,
+    selected: false,
+  });
   const position = selection.documentId === document.id ? selection : { line: 1, column: 1 };
-  const attribution = lineLabel(gitBlame, position.line, uiLanguage);
+  const attribution = useMemo(
+    () => lineLabel(gitBlame, position.line, uiLanguage),
+    [gitBlame, position.line, uiLanguage],
+  );
+  const [details, setDetails] = useState(false);
+  useEffect(() => setDetails(false), [attribution, document.id]);
   const [languageError, setLanguageError] = useState("");
+  const largeFile = document.text.length >= fileHighlightLimit;
   const previousView = useRef<{
     id: number;
     anchor: number;
@@ -165,6 +186,10 @@ export function CodeEditor({
           : undefined,
         extensions: [
           basicSetup,
+          filePresentation ? fileFoldMarkers : [],
+          filePresentation && copyContext
+            ? contextCopyTooltip((view) => latest.current.copyContext?.(view))
+            : [],
           appearance.current.of(editorAppearance),
           wrapping.current.of(lineWrapping ? EditorView.lineWrapping : []),
           searchAtTop ? search({ top: true }) : [],
@@ -259,6 +284,7 @@ export function CodeEditor({
                 documentId: document.id,
                 line: line.number,
                 column: update.state.selection.main.head - line.from + 1,
+                selected: !update.state.selection.main.empty,
               });
             }
             if (update.geometryChanged || update.viewportChanged || update.docChanged) {
@@ -268,18 +294,20 @@ export function CodeEditor({
           EditorView.theme({
             "&": {
               height: "100%",
-              backgroundColor: "transparent",
+              backgroundColor: filePresentation ? "var(--code-canvas)" : "transparent",
               fontSize: "var(--code-editor-font-size, var(--file-font-size, 14px))",
             },
             ".cm-scroller": {
               overflow: "auto",
-              fontFamily: `var(--code-editor-font-family, ${defaultMonospaceFont})`,
+              fontFamily: filePresentation
+                ? "var(--code-editor-font-family,var(--code-font))"
+                : `var(--code-editor-font-family, ${defaultMonospaceFont})`,
             },
             ".cm-gutters": {
-              backgroundColor: filePresentation ? "var(--ui-canvas)" : "transparent",
-              borderRight: "1px solid #8884",
+              backgroundColor: filePresentation ? "var(--code-canvas)" : "transparent",
+              borderRight: filePresentation ? "none" : "1px solid #8884",
             },
-            ".cm-content": { padding: "12px 0" },
+            ".cm-content": { padding: filePresentation ? "8px 0" : "12px 0" },
             ".cm-line": { padding: "0 12px" },
           }),
         ],
@@ -294,6 +322,7 @@ export function CodeEditor({
         documentId: document.id,
         line: line.number,
         column: selection.head - line.from + 1,
+        selected: !selection.empty,
       });
       view.requestMeasure({
         read: () => previous,
@@ -327,7 +356,7 @@ export function CodeEditor({
       setLanguageState(syntax ? "ready" : "plain");
       return;
     }
-    if (document.text.length >= fileHighlightLimit) {
+    if (largeFile) {
       setLanguageState("large");
       return;
     }
@@ -337,7 +366,7 @@ export function CodeEditor({
         if (disposed) return;
         view.dispatch({
           effects: language.current.reconfigure([
-            support,
+            filePresentation ? fileSyntaxSupport(mode, support) : support,
             filePresentation && isCodeFile(document.path) ? fileIndentGuides : [],
           ]),
         });
@@ -352,7 +381,15 @@ export function CodeEditor({
     return () => {
       disposed = true;
     };
-  }, [syntax, document.id, document.diskRevision, document.path, mode, filePresentation]);
+  }, [
+    syntax,
+    document.id,
+    document.diskRevision,
+    document.path,
+    mode,
+    filePresentation,
+    largeFile,
+  ]);
   useEffect(() => {
     controls.current?.dispatch({
       effects: locale.current.reconfigure([
@@ -401,15 +438,13 @@ export function CodeEditor({
     });
     view.focus();
   }, [document.id, document.line, document.range, document.jump]);
-  const {
-    placement: gitLinePlacement,
-    measured: gitLineMeasured,
-    measure: measureGitLine,
-  } = useGitLinePlacement(
+  const { placement: gitLinePlacement, measure: measureGitLine } = useGitLinePlacement(
     controls,
     host,
     position.line,
-    attribution ? JSON.stringify([document.id, position.line, attribution.title]) : null,
+    settings.gitLineBlameInline && !selection.selected && attribution
+      ? JSON.stringify([document.id, document.diskRevision, position.line, attribution.title])
+      : null,
   );
   return (
     <>
@@ -424,8 +459,18 @@ export function CodeEditor({
         }
       >
         {attribution && gitLinePlacement && (
-          <span
+          <button
+            type="button"
             className="editor-git-line editor-git-line-inline"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setDetails(!details);
+            }}
+            onBlur={() => setDetails(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setDetails(false);
+            }}
+            aria-expanded={details}
             style={{
               left: gitLinePlacement.left,
               top: gitLinePlacement.center,
@@ -434,14 +479,41 @@ export function CodeEditor({
             title={attribution.title}
           >
             {attribution.text}
-          </span>
+          </button>
         )}
       </div>
       {languageError && <p role="alert">{localizeMessage(languageError)}</p>}
       <footer className="editor-status">
         <span>{tx("行 {p0}，列 {p1}", { p0: position.line, p1: position.column })}</span>
+        {attribution && !gitLinePlacement && (
+          <button
+            type="button"
+            className="editor-git-line editor-git-line-status"
+            title={attribution.title}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setDetails(!details);
+            }}
+            onBlur={() => setDetails(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setDetails(false);
+            }}
+            aria-expanded={details}
+          >
+            <Icon name="git" size={12} /> <span>{attribution.text}</span>
+          </button>
+        )}
+        {attribution && details && (
+          <span
+            className="editor-commit-details"
+            role="status"
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            {attribution.title}
+          </span>
+        )}
         {filePresentation && (
-          <span role="status" aria-label={tx("文件语言")}>
+          <span className="editor-language" role="status" aria-label={tx("文件语言")}>
             {languageState === "loading"
               ? tx("正在加载语法高亮…")
               : languageState === "large"
@@ -453,11 +525,6 @@ export function CodeEditor({
                   : tx("纯文本")}
           </span>
         )}
-        {attribution && gitLineMeasured && !gitLinePlacement && (
-          <span className="editor-git-line editor-git-line-status" title={attribution.title}>
-            {attribution.text}
-          </span>
-        )}
         {gitBlameError && (
           <span
             className="editor-git-line editor-git-line-status"
@@ -466,11 +533,20 @@ export function CodeEditor({
             {tx("无法读取 Git 行提交信息")}
           </span>
         )}
-        <span>
+        <span className="editor-encoding">
           {document.line_ending === "\r\n" ? "CRLF" : document.line_ending === "\r" ? "CR" : "LF"} ·
           UTF-8{document.bom ? " BOM" : ""}
           {document.readonly ? tx(" · 只读") : ""}
         </span>
+        {showFontControls && (
+          <button
+            className="editor-font-trigger"
+            title={tx("文件查看字号")}
+            onClick={showFontControls}
+          >
+            {tx("{p0} px", { p0: settings.fileFontSize })}
+          </button>
+        )}
       </footer>
     </>
   );
@@ -544,7 +620,7 @@ export function FileEditor({
   onCaretChange?: (documentId: number, offset: number) => void;
 }) {
   const uiLanguage = useUiLanguage();
-  const { settings, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
+  const { settings, light, resizeFont: adjustFontSize, save: saveSettings } = useSettings();
   const [actions, setActions] = useState<number>();
   useEffect(() => setActions(undefined), [editor.document?.id]);
   const [fontError, setFontError] = useState("");
@@ -561,6 +637,20 @@ export function FileEditor({
 
   const { document } = editor;
   const view = useRef<EditorView | null>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const [changesFor, setChangesFor] = useState<number>();
+  const [feedback, setFeedback] = useState<{ id: number; message: string; failed: boolean }>();
+  const copyRequest = useRef(0);
+  useEffect(() => {
+    if (!feedback || feedback.failed) return;
+    const timer = window.setTimeout(() => setFeedback(undefined), 1800);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+  useEffect(() => {
+    setChangesFor(undefined);
+    setFeedback(undefined);
+    copyRequest.current++;
+  }, [document?.id]);
   const [navigationAnchor, setNavigationAnchor] = useState<NavigationAnchor>();
   useEffect(
     () => setNavigationAnchor(undefined),
@@ -577,12 +667,20 @@ export function FileEditor({
   const canShowBlame =
     document?.kind === "text" &&
     !document.external &&
+    !document.dependency &&
     document.directory === projectDirectory &&
     !isRemoteDirectory(document.directory) &&
     isDesktop();
+  const repository = useFileRepository(canShowBlame ? projectDirectory : null, repositoryRevision);
+  const changes = repository && !!document && changesFor === document.id;
   const { blame, error: gitBlameError } = useGitLineBlame(
     document,
-    canShowBlame && settings.gitLineBlame && !preview && !editor.pending && !editor.transitioning,
+    canShowBlame &&
+      settings.gitLineBlame &&
+      !preview &&
+      !changes &&
+      !editor.pending &&
+      !editor.transitioning,
     repositoryRevision,
   );
   useEffect(() => {
@@ -590,11 +688,14 @@ export function FileEditor({
     setPreviewError("");
   }, [document?.id]);
   useEffect(() => {
-    if (document?.line) setPreview(false);
+    if (document?.line) {
+      setPreview(false);
+      setChangesFor(undefined);
+    }
   }, [document?.jump]);
   const markdownPreview = useMemo(
-    () => (preview && isMarkdown ? renderMarkdownPreview(previewSource) : null),
-    [preview, isMarkdown, previewSource, uiLanguage, document?.id],
+    () => (preview && isMarkdown && !changes ? renderMarkdownPreview(previewSource) : null),
+    [preview, changes, isMarkdown, previewSource, uiLanguage, document?.id],
   );
   useEffect(() => {
     const article = markdownArticle.current;
@@ -630,6 +731,7 @@ export function FileEditor({
   }, [document?.directory, document?.path, document?.external, markdownPreview]);
   const desk = useOptionalDesk();
   const attachable =
+    !changes &&
     !!document &&
     document.kind === "text" &&
     !document.external &&
@@ -641,7 +743,7 @@ export function FileEditor({
     if (!attachable || !document) return null;
     const current = view.current?.state;
     const selection = current?.selection.main;
-    const selected = !!selection && !selection.empty && !!current;
+    const selected = !!selection && !selection.empty && !!current && !preview;
     const text = selected
       ? current.sliceDoc(selection.from, Math.min(selection.to, selection.from + 32000))
       : (editor.flushEdits().document?.text ?? document.text).slice(0, 32000);
@@ -650,7 +752,7 @@ export function FileEditor({
       page: "files" as const,
       title:
         document.path +
-        (selected ? " · L" + line + "–L" + current.doc.lineAt(selection.to).number : ""),
+        (selected ? " · L" + line + "–L" + current.doc.lineAt(selection.to - 1).number : ""),
       path: document.path,
       line,
       text,
@@ -658,167 +760,151 @@ export function FileEditor({
   };
   useResource("files", attachable, { attachment });
   if (!document) return null;
-  const filePath = openFilePath(document);
+  const filePath = document.external ? openFilePath(document) : document.path;
+  const copy = async (text: string) => {
+    const current = ++copyRequest.current;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (current === copyRequest.current)
+        setFeedback({ id: document.id, message: tx("已复制"), failed: false });
+    } catch (reason) {
+      if (current === copyRequest.current)
+        setFeedback({
+          id: document.id,
+          message: tx("复制失败：{p0}", { p0: String(reason) }),
+          failed: true,
+        });
+    }
+  };
+  const copyContext = (editorView: EditorView) => {
+    const label = document.external ? filePath.split(/[\\/]/).at(-1) || filePath : filePath;
+    const text = selectionContext(editorView.state, label);
+    if (text) void copy(text);
+  };
+  const explain =
+    attachable && desk
+      ? () => {
+          const source = attachment();
+          if (source)
+            desk.ask({
+              title: tx("解释代码"),
+              instruction: tx("解释当前选区或文件的职责、调用关系和风险，引用具体行。"),
+              source,
+            });
+        }
+      : undefined;
+  const savePreference = (mode: "wrap" | "status" | "inline" | "off") => {
+    try {
+      saveSettings(
+        mode === "wrap"
+          ? { ...settings, codeLineWrapping: !settings.codeLineWrapping }
+          : { ...settings, gitLineBlame: mode !== "off", gitLineBlameInline: mode === "inline" },
+        navigator.platform.startsWith("Mac"),
+      );
+      setFilePreferenceError("");
+    } catch (reason) {
+      setFilePreferenceError(
+        mode === "wrap"
+          ? tx("无法保存代码换行设置：{p0}", { p0: String(reason) })
+          : tx("无法保存 Git 行提交设置：{p0}", { p0: String(reason) }),
+      );
+    }
+  };
+  const selected = view.current && selectedLines(view.current.state);
   return (
     <section className="file-editor" aria-label={tx("文件编辑器 {p0}", { p0: document.path })}>
-      <header className="editor-header">
-        <div title={filePath}>
-          <strong>{document.path.split(/[\\/]/).at(-1)}</strong>
-          <small>{filePath}</small>
-        </div>
-        {document.kind === "text" && !(isHtml && preview) && (
-          <div className="editor-font-controls" role="group" aria-label={tx("文件查看字号")}>
-            <button
-              type="button"
-              aria-label={tx("减小文件字号")}
-              title={tx("减小文件字号")}
-              disabled={settings.fileFontSize <= 10}
-              onClick={() => resizeFont(-1)}
-            >
-              {tx("A−")}
-            </button>
-            <output aria-live="polite">{tx("{p0} px", { p0: settings.fileFontSize })}</output>
-            <button
-              type="button"
-              aria-label={tx("增大文件字号")}
-              title={tx("增大文件字号")}
-              disabled={settings.fileFontSize >= 32}
-              onClick={() => resizeFont(1)}
-            >
-              {tx("A+")}
-            </button>
-          </div>
-        )}
-        <span className="editor-save-state" role="status">
-          {editor.saving
-            ? tx("正在保存…")
-            : isDirty(document)
-              ? tx("未保存")
-              : document.dependency
-                ? document.path.toLowerCase().endsWith(".pyi")
-                  ? tx("类型存根，只读")
-                  : tx("依赖源码，只读")
-                : document.readonly
-                  ? tx("只读")
-                  : tx("已保存")}
-        </span>
-        {attachable && desk && (
-          <>
-            <Assist
-              title={tx("解释代码")}
-              disabled={editor.transitioning || editor.pending}
-              request={() => ({
-                title: tx("解释代码"),
-                instruction: tx("解释当前选区或文件的职责、调用关系和风险，引用具体行。"),
-                source: attachment()!,
-              })}
-            />
-          </>
-        )}
-        {codeNavigation && <NavigationToolbar navigation={codeNavigation} />}
-        {(isMarkdown || isHtml) && (
-          <button
-            aria-pressed={preview}
-            onClick={() => {
-              editor.flushEdits?.();
-              setPreview(!preview);
-            }}
-          >
-            {preview ? tx("编辑") : tx("预览")}
-          </button>
-        )}
-        {document.kind === "text" && (
+      <FileToolbar
+        key={document.id}
+        file={document}
+        editor={editor}
+        view={view}
+        more={more}
+        preview={preview}
+        togglePreview={
+          isMarkdown || isHtml
+            ? () => {
+                editor.flushEdits?.();
+                setPreview(!preview);
+              }
+            : undefined
+        }
+        changes={changes}
+        toggleChanges={
+          repository
+            ? (show) => {
+                setChangesFor(show ? document.id : undefined);
+                setPreview(false);
+                setNavigationAnchor(undefined);
+              }
+            : undefined
+        }
+        copyPath={() => void copy(filePath)}
+        resizeFont={resizeFont}
+        openActions={
+          !document.external && !document.dependency && !isRemoteDirectory(document.directory)
+            ? () => {
+                editor.flushEdits();
+                setActions(document.id);
+              }
+            : undefined
+        }
+        options={
           <>
             {codeFile && (
-              <button
-                aria-pressed={settings.codeLineWrapping}
-                disabled={preview}
-                onClick={() => {
-                  try {
-                    saveSettings(
-                      { ...settings, codeLineWrapping: !settings.codeLineWrapping },
-                      navigator.platform.startsWith("Mac"),
-                    );
-                    setFilePreferenceError("");
-                  } catch (reason) {
-                    setFilePreferenceError(
-                      tx("无法保存代码换行设置：{p0}", { p0: String(reason) }),
-                    );
-                  }
-                }}
-              >
-                {tx("自动换行")}
+              <div className="editor-preferences">
+                <button
+                  aria-pressed={settings.codeLineWrapping}
+                  disabled={preview}
+                  onClick={() => savePreference("wrap")}
+                >
+                  {tx("自动换行")}
+                  {settings.codeLineWrapping && <Icon name="check" size={14} />}
+                </button>
+              </div>
+            )}
+            {canShowBlame && !preview && !changes && (
+              <div className="editor-preferences">
+                <span>{tx("Git 行提交")}</span>
+                <div role="group" aria-label={tx("Git 行提交")}>
+                  <button
+                    aria-pressed={settings.gitLineBlame && !settings.gitLineBlameInline}
+                    onClick={() => savePreference("status")}
+                  >
+                    {tx("状态栏")}
+                  </button>
+                  <button
+                    aria-pressed={settings.gitLineBlame && settings.gitLineBlameInline}
+                    onClick={() => savePreference("inline")}
+                  >
+                    {tx("行尾")}
+                  </button>
+                  <button
+                    aria-pressed={!settings.gitLineBlame}
+                    onClick={() => savePreference("off")}
+                  >
+                    {tx("关闭")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {explain && !changes && (
+              <button disabled={editor.transitioning || editor.pending} onClick={explain}>
+                {tx("解释代码")}
               </button>
             )}
-            {canShowBlame && (
-              <button
-                type="button"
-                className="editor-git-line-toggle"
-                aria-pressed={settings.gitLineBlame}
-                disabled={preview}
-                onClick={() => {
-                  try {
-                    saveSettings(
-                      { ...settings, gitLineBlame: !settings.gitLineBlame },
-                      navigator.platform.startsWith("Mac"),
-                    );
-                    setFilePreferenceError("");
-                  } catch (reason) {
-                    setFilePreferenceError(
-                      tx("无法保存 Git 行提交设置：{p0}", { p0: String(reason) }),
-                    );
-                  }
-                }}
-              >
-                {tx("Git 行提交")}
-              </button>
-            )}
-            <button
-              disabled={preview}
-              onClick={() => {
-                if (view.current) openSearchPanel(view.current);
-              }}
-            >
-              {tx("查找/替换")}
-            </button>
-            <button
-              disabled={preview}
-              onClick={() => {
-                if (view.current) gotoLine(view.current);
-              }}
-            >
-              {tx("跳转行")}
-            </button>
-            <button
-              disabled={
-                document.readonly || editor.saving || editor.transitioning || !isDirty(document)
-              }
-              onClick={() => void editor.save()}
-            >
-              {tx("保存")}
-            </button>
+            {codeNavigation && !changes && <NavigationToolbar navigation={codeNavigation} />}
           </>
-        )}
-        {!document.dependency && (
-          <button disabled={editor.transitioning} onClick={() => void editor.reload()}>
-            {tx("重新读取")}
-          </button>
-        )}
-        {!document.external && !document.dependency && !isRemoteDirectory(document.directory) && (
-          <button
-            type="button"
-            aria-label={tx("文件操作")}
-            title={tx("文件操作")}
-            disabled={editor.transitioning || editor.pending || editor.saving}
-            onClick={() => {
-              editor.flushEdits();
-              setActions(document.id);
-            }}
-          >
-            •••
-          </button>
-        )}
-      </header>
+        }
+      />
+      {feedback?.id === document.id && (
+        <div
+          className={feedback.failed ? "editor-error" : "editor-copy-feedback"}
+          role={feedback.failed ? "alert" : "status"}
+        >
+          {feedback.message}
+          {feedback.failed && <button onClick={() => setFeedback(undefined)}>{tx("关闭")}</button>}
+        </div>
+      )}
       {actions === document.id && (
         <EditorActions
           file={document}
@@ -868,7 +954,10 @@ export function FileEditor({
         </Suspense>
       ) : (
         <>
-          <div className={`editor-code${preview ? " concealed" : ""}`} inert={preview}>
+          <div
+            className={`editor-code${preview || changes ? " concealed" : ""}`}
+            inert={preview || changes}
+          >
             <CodeEditor
               document={document}
               blocked={editor.transitioning || editor.pending}
@@ -878,15 +967,23 @@ export function FileEditor({
               close={() => void editor.close()}
               controls={view}
               filePresentation
+              copyContext={copyContext}
+              showFontControls={() => {
+                more.current?.focus();
+                more.current?.click();
+              }}
               lineWrapping={codeFile ? settings.codeLineWrapping : true}
               gitBlame={blame}
               gitBlameError={gitBlameError}
               onCaretChange={onCaretChange}
               navigation={
-                codeNavigation?.language && !editor.transitioning && !editor.pending
+                !changes && !preview && !editor.transitioning && !editor.pending
                   ? {
                       query(query, view, offset = view.state.selection.main.head) {
-                        if (query === "implementation" && codeNavigation.language !== "java")
+                        if (
+                          !codeNavigation?.language ||
+                          (query === "implementation" && codeNavigation.language !== "java")
+                        )
                           return false;
                         codeNavigation.runQuery(query, codePosition(view, offset));
                         return true;
@@ -898,6 +995,7 @@ export function FileEditor({
                             !event.target.closest(".cm-content"))
                         )
                           return false;
+                        if (!codeNavigation?.language && !selectedLines(view.state)) return false;
                         const offset = event
                           ? view.posAtCoords({ x: event.clientX, y: event.clientY })
                           : view.state.selection.main.head;
@@ -915,7 +1013,19 @@ export function FileEditor({
               }
             />
           </div>
-          {preview && isHtml && <StaticHtmlPreview key={document.id} file={document} />}
+          {changes && (
+            <FileChanges
+              key={document.id}
+              directory={document.directory}
+              path={document.path}
+              version={document.version}
+              repositoryRevision={repositoryRevision}
+              dirty={isDirty(document)}
+              wrap={settings.codeLineWrapping}
+              light={isLightInterfaceTheme(settings.interfaceTheme, light)}
+            />
+          )}
+          {preview && !changes && isHtml && <StaticHtmlPreview key={document.id} file={document} />}
           {markdownPreview && (
             <article
               key={document.id}
@@ -957,9 +1067,25 @@ export function FileEditor({
           {codeNavigation.error}
         </p>
       )}
-      {navigationAnchor && codeNavigation?.language && (
+      {navigationAnchor && (
         <NavigationMenu
           anchor={navigationAnchor}
+          copySelection={
+            selected
+              ? () => {
+                  if (view.current)
+                    void copy(view.current.state.sliceDoc(selected.from, selected.to));
+                }
+              : undefined
+          }
+          copyContext={
+            selected
+              ? () => {
+                  if (view.current) copyContext(view.current);
+                }
+              : undefined
+          }
+          explain={selected ? explain : undefined}
           navigation={codeNavigation}
           close={() => {
             setNavigationAnchor(undefined);

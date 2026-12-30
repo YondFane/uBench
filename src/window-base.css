@@ -1,4 +1,23 @@
 :root {
+  --code-font: monospace;
+  --code-canvas: #0d1016;
+  --code-surface: #141820;
+  --code-hover: #292f39;
+  --code-border: #292f39;
+  --code-text: #e1e5ed;
+  --code-muted: #929fb3;
+  --code-line: #171c25;
+}
+:root[data-appearance="light"] {
+  --code-canvas: var(--ui-canvas);
+  --code-surface: var(--ui-sidebar);
+  --code-hover: var(--ui-hover);
+  --code-border: var(--ui-border);
+  --code-text: #202939;
+  --code-muted: #576779;
+  --code-line: var(--ui-selected);
+}
+:root {
   --java-panel-height: 380px;
   --ui-canvas: #090909;
   --ui-sidebar: #090909;

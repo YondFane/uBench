@@ -15,9 +15,15 @@ function title(query: NavigationQuery) {
 export function NavigationMenu({
   navigation,
   anchor,
+  copySelection,
+  copyContext,
+  explain,
   close,
 }: {
-  navigation: Navigation;
+  navigation?: Navigation;
+  copySelection?: () => void;
+  copyContext?: () => void;
+  explain?: () => void;
   anchor: NavigationAnchor;
   close: () => void;
 }) {
@@ -40,8 +46,9 @@ export function NavigationMenu({
       buttons[(index + direction + buttons.length) % buttons.length]?.focus();
     }
   }
-  const queries: NavigationQuery[] =
-    navigation.language === "java"
+  const queries: NavigationQuery[] = !navigation?.language
+    ? []
+    : navigation.language === "java"
       ? ["definition", "implementation", "references"]
       : ["definition", "references"];
   const shortcuts = {
@@ -57,10 +64,58 @@ export function NavigationMenu({
       ref={menu}
       style={{
         left: Math.max(0, Math.min(anchor.x, window.innerWidth - 245)),
-        top: Math.max(0, Math.min(anchor.y, window.innerHeight - 140)),
+        top: Math.max(
+          0,
+          Math.min(
+            anchor.y,
+            window.innerHeight -
+              (queries.length +
+                Number(!!copySelection) +
+                Number(!!copyContext) +
+                Number(!!explain)) *
+                36 -
+              18,
+          ),
+        ),
       }}
       onKeyDown={keyboard}
     >
+      {copySelection && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            copySelection();
+            close();
+          }}
+        >
+          {tx("复制")}
+        </button>
+      )}
+      {copyContext && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            copyContext();
+            close();
+          }}
+        >
+          {tx("复制上下文")}
+        </button>
+      )}
+      {explain && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            close();
+            explain();
+          }}
+        >
+          {tx("解释代码")}
+        </button>
+      )}
       {queries.map((query) => (
         <button
           key={query}
@@ -68,7 +123,7 @@ export function NavigationMenu({
           role="menuitem"
           onClick={() => {
             close();
-            navigation.runQuery(query, anchor.position);
+            navigation?.runQuery(query, anchor.position);
           }}
         >
           <span>{title(query)}</span>
