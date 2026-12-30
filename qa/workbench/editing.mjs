@@ -18,9 +18,47 @@ import {
 
 export async function editor() {
   check(key(document.body, "KeyK", { ctrlKey: true }), "Missing Ctrl+K");
+  await input(".wb-sheet input[data-autofocus]", "order.test.mjs");
+  await click(await wait(".wb-selection button", (el) => el.innerText.includes("order.test.mjs")));
+  const inline = await wait(".editor-git-line-inline");
+  check(
+    /^QA, .*\d{2}:\d{2} • Order lookup 0$/.test(inline.textContent) &&
+      inline.title.includes("Order lookup 0"),
+    "Missing inline commit information: " + inline.textContent,
+  );
+  await shot("68-inline-commit");
+  await click(inline);
+  await wait(".editor-commit-details", (e) => /[a-f0-9]{40}/.test(e.textContent));
+  await press("更多操作", ".editor-header");
+  await press("状态栏", ".editor-preferences");
+  await wait(".editor-git-line-status", (e) => e.textContent.includes("QA"));
+  await press("行尾", ".editor-preferences");
+  await wait(".editor-git-line-inline");
+  await press("更多操作", ".editor-header");
+  await press("查找/替换", ".editor-header");
+  const panel = await wait(".file-editor .cm-panels-top .file-search");
+  const find = panel.querySelector('[name="search"]');
+  const replace = panel.querySelector('input[name="replace"]');
+  const bounds = panel.getBoundingClientRect();
+  const editorBounds = panel.closest(".cm-editor").getBoundingClientRect();
+  check(
+    Math.abs(bounds.top - editorBounds.top) < 3 && Math.abs(bounds.right - editorBounds.right) < 20,
+    "Find panel is outside the editor's upper right corner",
+  );
+  check(find === document.activeElement && !replace.getClientRects().length, "Expected Find only");
+  await input(find, "assert");
+  await click('.file-search button[name="next"]');
+  await wait('.file-search [role="status"]', (el) => el.textContent === "1 / 3");
+  check(key(find, "KeyH", { ctrlKey: true }), "Missing Ctrl+H");
+  await wait(() => document.activeElement === replace && replace.getClientRects().length);
+  await input(replace, "verify");
+  await shot("67-file-search");
+  check(key(replace, "Escape"), "Missing Escape");
+  await wait(() => !panel.isConnected && document.activeElement?.matches(".cm-content"));
+  check(key(document.body, "KeyK", { ctrlKey: true }), "Missing Ctrl+K");
   await input(".wb-sheet input[data-autofocus]", "server.js");
   await click(await wait(".wb-selection button", (el) => el.innerText.includes("server.js")));
-  const area = await wait(".file-editor .cm-content");
+  const area = await wait(".file-editor .cm-content", (e) => e.textContent.includes("3000"));
   const view = EditorView.findFromDOM(area);
   check(view && !view.state.readOnly, "File editor is not editable");
   const font = getComputedStyle(area);
@@ -30,7 +68,7 @@ export async function editor() {
     Math.abs(context.measureText("iiiiiiii").width - context.measureText("WWWWWWWW").width) < 1,
     "Source code is not monospaced: " + font.fontFamily,
   );
-  await wait(".editor-git-line-status");
+  await wait(".editor-git-line-inline", (e) => e.textContent === tx("未提交"));
   await press("查看变更", ".editor-header");
   await wait(".editor-diff .diff-added", (e) => e.textContent.includes("3000"));
   await shot("69-file-changes");

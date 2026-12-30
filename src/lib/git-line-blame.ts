@@ -41,16 +41,29 @@ export function lineLabel(blame: LineBlame | null, line: number, language: strin
     else {
       if (!range.commit) {
         const text = tx("未提交");
-        return { text, title: text };
+        return { text, inline: text, title: text };
       }
       const commit = blame.commits[range.commit];
       if (!commit) return null;
       const stamp = Date.parse(commit.timestamp);
       const valid = Number.isFinite(stamp);
       const date = valid ? formatCommitTimestamp(commit.timestamp, language) : commit.timestamp;
+      const inlineDate = valid
+        ? new Intl.DateTimeFormat(language, {
+            year: "numeric",
+            month: "numeric",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).format(stamp)
+        : date;
       const text = commit.author + " · " + (valid ? relativeCommitTime(stamp, language) : date);
       return {
         text,
+        inline:
+          [commit.author, inlineDate].filter(Boolean).join(", ") +
+          (commit.subject ? " • " + commit.subject : ""),
         title: commit.author + " · " + date + "\n" + commit.subject + "\n" + range.commit,
       };
     }

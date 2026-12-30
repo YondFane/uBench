@@ -65,11 +65,22 @@ test("Git line history rejects stale tab responses and refreshes a saved file", 
   try {
     setUiLanguage("en");
     assert.equal(lineLabel(history("Fixture"), 3, "en").text, "Uncommitted");
+    assert.equal(lineLabel(history("Fixture"), 3, "en").inline, "Uncommitted");
     assert.equal(lineLabel(history("Fixture"), 4, "en"), null);
     const label = lineLabel(history("Fixture"), 1, "en");
     assert.match(label.text, /Fixture · /);
     assert.equal(label.text.includes(sha), false);
     assert.ok(label.title.includes(sha) && label.title.includes("\nFixture\n"));
+    const fixture = history("修复登录");
+    fixture.commits[sha].timestamp = "2026-09-11T14:33:42";
+    const zh = lineLabel(fixture, 2, "zh-Hans");
+    assert.equal(zh.inline, "Fixture, 2026/9/11 14:33 • 修复登录");
+    assert.equal(zh.text.includes("修复登录"), false);
+    assert.ok(zh.title.includes("14:33:42") && zh.title.endsWith(sha));
+    assert.match(lineLabel(fixture, 1, "en").inline, /^Fixture, .*2026.*14:33 • 修复登录$/);
+    fixture.commits[sha].timestamp = "unknown";
+    fixture.commits[sha].subject = "";
+    assert.equal(lineLabel(fixture, 1, "en").inline, "Fixture, unknown");
     await render(first);
     await waitFor(() => requests.length === 1);
     await render(second);

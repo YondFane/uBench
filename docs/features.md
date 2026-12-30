@@ -2195,8 +2195,8 @@ local path separators. Keys, values, comments, keywords and types use distinct s
 follow the actual interface appearance, including Paper and Clear Sky.
 
 The tab shows the file name. Click the path below the tab to copy the project-relative path. Hover
-for the full path. Narrow panes keep the file name in view. Use **Find/Replace** to search and
-**More actions** for wrapping, font size, line navigation and file operations.
+for the full path. Narrow panes keep the file name in view. Use **More actions** for wrapping, font
+size, line navigation and file operations.
 
 - Code defaults to 14 px regular text. Indent guides follow the spacing in the file. Hover over the
   fold gutter to see available folds. Folded lines keep their indicator. Java annotations and their
@@ -2222,8 +2222,25 @@ highlighting. Editing or undoing a change that reduces the file below this limit
 highlighting. A failed language load shows an error and keeps plain-text editing available. Reading
 limits, read-only access, BOM/line endings and save/conflict protection still apply.
 
+#### Find and replace in a file
+
+Select **Find/replace** or press `Ctrl+F` (`⌘F` on macOS) to search in the upper-right corner of the
+editor. The panel reserves space above the code in narrow panes or when it would cover the selected
+match.
+
+- Toggle case sensitivity, whole words or regular expressions in the search box. Press `Enter` for
+  the next match or `Shift+Enter` for the previous one.
+- Use the arrow to the left of the search box or press `Ctrl+H` (`⌘⌥F` on macOS) to expand
+  **Replace** and **Replace all**. Read-only files only offer search.
+- Press `Esc` to close the panel and return focus to the code. With more than 1,000 matches, the
+  counter shows `1000+` and **All matches** is unavailable. You can still navigate between matches.
+
 #### Validation and limits
 
+- Tests cover search options, replacement, undo, read-only access and counting matches in large
+  files. Chromium checks the panel at widths from 250 to 1,030 pixels and verifies that a selected
+  match on a long first line stays visible. It also checks read-only controls and simulates macOS
+  key bindings.
 - Tests cover Java annotation colors, YAML, Properties and TypeScript parsing, indentation, reversed
   selections, embedded code fences, line targets in AI source views, language loading failures,
   crossing the highlighting limit while editing, read-only files and draft recovery. Git checks
@@ -2233,10 +2250,11 @@ limits, read-only access, BOM/line endings and save/conflict protection still ap
   widths of 320, 460 and 640 pixels, folding, font size, context copying, commit details and staged
   changes. Checks include scrolling a 25,000-line file, read-only files, non-Git folders, undo and
   retrying a failed save.
-- Isolated Linux x64 desktop tests use a local Git repository to check source and diff switching,
+- Isolated Linux x64 desktop tests use a local Git repository to check the search panel position,
+  focus after closing it, inline commit details after switching files, source and diff switching,
   selection and draft retention, file duplication and AI split panes. A Java fixture verifies gutter
   alignment in Black and Paper and word wrap at 640 pixels.
-- On Linux x64, 703 frontend checks, 351 backend checks and 81 local host checks pass with no
+- On Linux x64, 707 frontend checks, 351 backend checks and 81 local host checks pass with no
   failures. The suites skip 11, 14 and 3 checks respectively. Native Windows and macOS interaction
   checks remain pending.
 
@@ -2274,20 +2292,29 @@ remain pending.
 
 ### View the current line's Git commit
 
-Place the caret on a line in a tracked local Git or Worktree file. The status bar shows the author
-and relative time. Click the entry to see the commit hash, date and full subject. Saved edits
-awaiting a commit show **Uncommitted**.
+Place the caret on a line in a tracked local Git or Worktree file. By default, the author, local
+date and time, and commit subject appear after the code on that line. Click the entry for the full
+subject, timestamp and commit hash. Saved changes awaiting a commit show **Uncommitted**.
 
-Choose **More actions → Git line history** to select **Status bar** (default), **End of line** or
-**Off**. The preference persists across restarts. End-of-line mode falls back to the status bar on
-blank lines, with a selection or when space runs out. Drafts pause attribution until you save or
-undo. Files without history and SSH files have no attribution.
+Choose **More actions → Git line history** to switch between **End of line**, **Status bar** and
+**Off**. The choice persists across restarts. The status bar shows the author and relative time. It
+also takes over on blank lines, when text is selected or when there is too little room after the
+code.
+
+Drafts pause attribution until you save or undo. Files without history and SSH files have no
+attribution.
+
+#### Validation
 
 Git fixtures cover multiple commits by the same author, CRLF, Unicode paths, Worktrees and local
-changes. Frontend tests cover stale responses on tab switches and refresh after saving or refocusing
-the window. An isolated Linux x64 Tauri window verified both themes, a 640-pixel window, wrapping,
-horizontal scrolling, draft suspension, and preference persistence. Windows and macOS interactive
-checks remain pending.
+changes. Frontend tests cover inline timestamps and subjects, saved preferences, stale responses on
+tab switches and refresh after saving or refocusing the window. Chromium checks with simulated Git
+data cover selection, a 390-pixel window and all three display choices across reloads.
+
+Isolated Linux x64 Tauri windows in Chinese and English verified inline history, commit details,
+switching to the status bar and back, and uncommitted lines in a local Git repository. Desktop
+checks also cover both themes, a 640-pixel window, wrapping, horizontal scrolling, draft suspension
+and preference persistence. Windows and macOS interactive checks remain pending.
 
 ### File type icons
 

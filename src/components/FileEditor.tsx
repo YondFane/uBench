@@ -8,6 +8,7 @@ import { sensitivePath } from "../lib/workbench/context";
 import type { DocumentEdit } from "../lib/editor-drafts";
 import { localizeMessage } from "../lib/i18n";
 import { editorPhrases } from "../lib/editor-i18n";
+import { fileSearch } from "../lib/file-search";
 import { useUiLanguage } from "../lib/useUiLanguage";
 import { tx } from "../lib/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -150,7 +151,8 @@ export function CodeEditor({
     column: 1,
     selected: false,
   });
-  const position = selection.documentId === document.id ? selection : { line: 1, column: 1 };
+  const position =
+    selection.documentId === document.id ? selection : { line: 1, column: 1, selected: false };
   const attribution = useMemo(
     () => lineLabel(gitBlame, position.line, uiLanguage),
     [gitBlame, position.line, uiLanguage],
@@ -192,7 +194,7 @@ export function CodeEditor({
             : [],
           appearance.current.of(editorAppearance),
           wrapping.current.of(lineWrapping ? EditorView.lineWrapping : []),
-          searchAtTop ? search({ top: true }) : [],
+          filePresentation ? fileSearch : searchAtTop ? search({ top: true }) : [],
           language.current.of(syntax ?? []),
           editable.current.of([
             EditorState.readOnly.of(document.readonly || blocked),
@@ -250,7 +252,7 @@ export function CodeEditor({
                 return true;
               },
             },
-            { key: "Mod-h", run: openSearchPanel },
+            ...(!filePresentation ? [{ key: "Mod-h", run: openSearchPanel }] : []),
             {
               key: "Escape",
               run: (view) => {
@@ -315,15 +317,15 @@ export function CodeEditor({
     });
     controls.current = view;
     if (previous ? previous.focused : autoFocus) view.focus();
+    const selection = view.state.selection.main;
+    const line = view.state.doc.lineAt(selection.head);
+    setSelection({
+      documentId: document.id,
+      line: line.number,
+      column: selection.head - line.from + 1,
+      selected: !selection.empty,
+    });
     if (previous) {
-      const selection = view.state.selection.main;
-      const line = view.state.doc.lineAt(selection.head);
-      setSelection({
-        documentId: document.id,
-        line: line.number,
-        column: selection.head - line.from + 1,
-        selected: !selection.empty,
-      });
       view.requestMeasure({
         read: () => previous,
         write: ({ top, left }) => {
@@ -442,7 +444,7 @@ export function CodeEditor({
     controls,
     host,
     position.line,
-    settings.gitLineBlameInline && !selection.selected && attribution
+    settings.gitLineBlameMode === "inline" && !position.selected && attribution
       ? JSON.stringify([document.id, document.diskRevision, position.line, attribution.title])
       : null,
   );
@@ -478,7 +480,7 @@ export function CodeEditor({
             }}
             title={attribution.title}
           >
-            {attribution.text}
+            {attribution.inline}
           </button>
         )}
       </div>
@@ -676,7 +678,7 @@ export function FileEditor({
   const { blame, error: gitBlameError } = useGitLineBlame(
     document,
     canShowBlame &&
-      settings.gitLineBlame &&
+      settings.gitLineBlameMode !== "off" &&
       !preview &&
       !changes &&
       !editor.pending &&
@@ -798,7 +800,7 @@ export function FileEditor({
       saveSettings(
         mode === "wrap"
           ? { ...settings, codeLineWrapping: !settings.codeLineWrapping }
-          : { ...settings, gitLineBlame: mode !== "off", gitLineBlameInline: mode === "inline" },
+          : { ...settings, gitLineBlameMode: mode },
         navigator.platform.startsWith("Mac"),
       );
       setFilePreferenceError("");
@@ -867,19 +869,19 @@ export function FileEditor({
                 <span>{tx("Git 行提交")}</span>
                 <div role="group" aria-label={tx("Git 行提交")}>
                   <button
-                    aria-pressed={settings.gitLineBlame && !settings.gitLineBlameInline}
-                    onClick={() => savePreference("status")}
-                  >
-                    {tx("状态栏")}
-                  </button>
-                  <button
-                    aria-pressed={settings.gitLineBlame && settings.gitLineBlameInline}
+                    aria-pressed={settings.gitLineBlameMode === "inline"}
                     onClick={() => savePreference("inline")}
                   >
                     {tx("行尾")}
                   </button>
                   <button
-                    aria-pressed={!settings.gitLineBlame}
+                    aria-pressed={settings.gitLineBlameMode === "status"}
+                    onClick={() => savePreference("status")}
+                  >
+                    {tx("状态栏")}
+                  </button>
+                  <button
+                    aria-pressed={settings.gitLineBlameMode === "off"}
                     onClick={() => savePreference("off")}
                   >
                     {tx("关闭")}

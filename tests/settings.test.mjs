@@ -75,22 +75,24 @@ test("code wrapping defaults migrate, persist and reject non-boolean preferences
   for (const value of ["false", 0, null])
     assert.throws(() => readSettings(JSON.stringify({ ...defaults, codeLineWrapping: value })));
 });
-test("Git line history is enabled for old settings and preserves an explicit disable", () => {
-  const { gitLineBlame, gitLineBlameInline, ...old } = defaults;
-  assert.equal(gitLineBlameInline, false);
-  assert.equal(readSettings(JSON.stringify(old)).gitLineBlameInline, false);
-  assert.equal(
-    readSettings(JSON.stringify({ ...defaults, gitLineBlameInline: true })).gitLineBlameInline,
-    true,
-  );
-  assert.throws(() => readSettings(JSON.stringify({ ...defaults, gitLineBlameInline: "true" })));
-  assert.equal(gitLineBlame, true);
-  assert.equal(readSettings(JSON.stringify(old)).gitLineBlame, true);
-  assert.equal(
-    readSettings(JSON.stringify({ ...defaults, gitLineBlame: false })).gitLineBlame,
-    false,
-  );
-  assert.throws(() => readSettings(JSON.stringify({ ...defaults, gitLineBlame: "true" })));
+test("Git line history defaults to inline and migrates old saves without re-enabling disabled history", () => {
+  const { gitLineBlameMode, ...old } = defaults;
+  const read = (options) => readSettings(JSON.stringify({ ...old, ...options }));
+  assert.equal(gitLineBlameMode, "inline");
+  assert.equal(readSettings(null).gitLineBlameMode, "inline");
+  assert.equal(read({}).gitLineBlameMode, "inline");
+  for (const gitLineBlameInline of [undefined, false, true]) {
+    assert.deepEqual(read({ gitLineBlame: true, gitLineBlameInline }), defaults);
+    assert.equal(read({ gitLineBlame: false, gitLineBlameInline }).gitLineBlameMode, "off");
+  }
+  for (const mode of ["inline", "status", "off"]) {
+    const saved = read({ gitLineBlameMode: mode });
+    assert.equal(readSettings(JSON.stringify(saved)).gitLineBlameMode, mode);
+  }
+  for (const mode of [null, true, "false", "hidden"])
+    assert.throws(() => read({ gitLineBlameMode: mode }));
+  assert.throws(() => read({ gitLineBlameInline: "true" }));
+  assert.throws(() => read({ gitLineBlame: "true" }));
 });
 test("note editor preferences migrate and persist independently of file and terminal fonts", () => {
   const { noteFontSize, noteFontFamily, noteLineWrapping, ...old } = defaults;

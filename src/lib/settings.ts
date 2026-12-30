@@ -72,8 +72,7 @@ export interface Settings {
   aiChatFontSize: number;
   fileFontSize: number;
   codeLineWrapping: boolean;
-  gitLineBlame: boolean;
-  gitLineBlameInline: boolean;
+  gitLineBlameMode: "inline" | "status" | "off";
   gitDiffFontSize: number;
   noteFontSize: number;
   noteFontFamily: string;
@@ -126,8 +125,7 @@ export const defaults: Settings = {
   aiChatFontSize: 14,
   fileFontSize: 14,
   codeLineWrapping: false,
-  gitLineBlame: true,
-  gitLineBlameInline: false,
+  gitLineBlameMode: "inline",
   gitDiffFontSize: 14,
   noteFontSize: 14,
   noteFontFamily: defaultMonospaceFont,
@@ -288,11 +286,14 @@ export function readSettings(raw: string | null): Settings {
     fileFontSize: parsed.fileFontSize === undefined ? defaults.fileFontSize : parsed.fileFontSize,
     codeLineWrapping:
       parsed.codeLineWrapping === undefined ? defaults.codeLineWrapping : parsed.codeLineWrapping,
-    gitLineBlameInline:
-      parsed.gitLineBlameInline === undefined
-        ? defaults.gitLineBlameInline
-        : parsed.gitLineBlameInline,
-    gitLineBlame: parsed.gitLineBlame === undefined ? defaults.gitLineBlame : parsed.gitLineBlame,
+    // Older saves wrote the status-bar default even for unrelated edits. Keep an explicit opt-out.
+    // 旧版保存其他设置时也会写入默认的状态栏位置，迁移时保留已关闭的选择。
+    gitLineBlameMode:
+      parsed.gitLineBlameMode !== undefined
+        ? parsed.gitLineBlameMode
+        : parsed.gitLineBlame === false
+          ? "off"
+          : defaults.gitLineBlameMode,
     gitDiffFontSize:
       parsed.gitDiffFontSize === undefined ? defaults.gitDiffFontSize : parsed.gitDiffFontSize,
     noteFontSize:
@@ -370,8 +371,9 @@ export function readSettings(raw: string | null): Settings {
     !finite(v.fileFontSize, 10, 32) ||
     !Number.isInteger(v.fileFontSize) ||
     typeof v.codeLineWrapping !== "boolean" ||
-    typeof v.gitLineBlame !== "boolean" ||
-    typeof v.gitLineBlameInline !== "boolean" ||
+    !["inline", "status", "off"].includes(v.gitLineBlameMode) ||
+    (v.gitLineBlame !== undefined && typeof v.gitLineBlame !== "boolean") ||
+    (v.gitLineBlameInline !== undefined && typeof v.gitLineBlameInline !== "boolean") ||
     !finite(v.gitDiffFontSize, 10, 32) ||
     !Number.isInteger(v.gitDiffFontSize) ||
     !finite(v.noteFontSize, 10, 32) ||
