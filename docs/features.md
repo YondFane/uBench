@@ -2245,10 +2245,12 @@ match.
 
 #### Validation and limits
 
-- Tests cover search options, replacement, undo, read-only access and counting matches in large
-  files. Chromium checks the panel at widths from 250 to 1,030 pixels and verifies that a selected
-  match on a long first line stays visible. It also checks read-only controls and simulates macOS
-  key bindings.
+- All four file search tests passed on Linux using native shortcuts and again with simulated macOS
+  and Windows shortcuts. They cover search options, replacement, undo, read-only access and counting
+  matches in large files.
+- Chromium on Linux verified that each shortcut pair opens Find and Replace and that `Esc` returns
+  focus to the code. Checks also cover read-only controls, panel widths from 250 to 1,030 pixels and
+  visibility of a selected match on a long first line.
 - Tests cover Java annotation colors, YAML, Properties and TypeScript parsing, indentation, reversed
   selections, embedded code fences, line targets in AI source views, language loading failures,
   crossing the highlighting limit while editing, read-only files and draft recovery. Git checks
@@ -2265,7 +2267,7 @@ match.
 - File listing tests cover `.DS_Store` in the project root, nested folders and ignored configuration
   folders. They verify that a folder with that name and files such as `.DS_Store.bak` stay visible.
   An isolated Linux desktop check and a local OpenSSH SFTP server confirmed the filter.
-- On Linux x64, 707 frontend checks, 352 backend checks and 81 local host checks pass with no
+- On Linux x64, 715 frontend checks, 352 backend checks and 81 local host checks pass with no
   failures. The suites skip 11, 14 and 3 checks respectively. Native Windows and macOS interaction
   checks remain pending.
 

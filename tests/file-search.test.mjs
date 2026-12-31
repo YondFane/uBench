@@ -10,6 +10,12 @@ import { fileHighlightLimit } from "../src/lib/file-code.ts";
 import { fileSearch } from "../src/lib/file-search.ts";
 import { setUiLanguage } from "../src/lib/i18n.ts";
 
+// CodeMirror chooses its keymap from the host navigator when the module loads.
+// CodeMirror 在模块加载时根据宿主的 navigator 选择快捷键。
+const mac = globalThis.navigator?.platform.startsWith("Mac");
+const findShortcut = ["f", mac ? { metaKey: true } : { ctrlKey: true }];
+const replaceShortcut = mac ? ["f", { metaKey: true, altKey: true }] : ["h", { ctrlKey: true }];
+
 function editor(t, doc) {
   const dom = new JSDOM("<main></main>", { pretendToBeVisual: true });
   for (const key of ["window", "document", "MutationObserver", "Window"]) {
@@ -37,20 +43,21 @@ function editor(t, doc) {
     view.destroy();
     dom.window.close();
   });
-  const press = (target, key, options = {}) =>
-    target.dispatchEvent(
-      new dom.window.KeyboardEvent("keydown", {
-        key,
-        bubbles: true,
-        cancelable: true,
-        ...options,
-      }),
-    );
+  const press = (target, key, options = {}) => {
+    const event = new dom.window.KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    target.dispatchEvent(event);
+    assert.ok(event.defaultPrevented, `Unhandled key: ${key} ${JSON.stringify(options)}`);
+  };
   const input = (target, text) => {
     target.value = text;
     target.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
   };
-  press(view.contentDOM, "f", { ctrlKey: true });
+  press(view.contentDOM, ...findShortcut);
   const panel = view.dom.querySelector(".cm-panels-top .file-search");
   assert.ok(panel);
   const find = panel.querySelector("input[name=search]");
@@ -77,7 +84,7 @@ test("file find keeps the selected result in sync with search options, navigatio
   assert.equal(count.textContent, "1 / 2");
   press(find, "Enter", { shiftKey: true });
   assert.equal(count.textContent, "2 / 2");
-  press(find, "h", { ctrlKey: true });
+  press(find, ...replaceShortcut);
   assert.equal(document.activeElement, replace);
   assert.ok(!replace.parentElement.hidden);
   input(replace, "dog");
@@ -106,7 +113,7 @@ test("invalid patterns and read-only files prevent replacement without blocking 
   button("replace").click();
   assert.equal(view.state.doc.toString(), "bar2 foo3");
   view.dispatch({ effects: access.reconfigure(EditorState.readOnly.of(true)) });
-  press(find, "h", { ctrlKey: true });
+  press(find, ...replaceShortcut);
   assert.ok(button("toggle").hidden && replace.parentElement.hidden);
   assert.ok(button("replace").disabled && button("replaceAll").disabled);
   button("next").click();
