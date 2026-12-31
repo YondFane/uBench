@@ -329,6 +329,7 @@ function TopBar() {
 function LaunchBar() {
   const { host, go } = useDesk();
   const pages = ["terminal", "run", "services", "logs", "branches"] as const;
+  const runStatus = host.runStatusUnavailable ? tx("运行状态暂不可用") : "";
   return (
     <div className="wb-launch">
       {pages.map((p) => {
@@ -351,6 +352,14 @@ function LaunchBar() {
           </button>
         );
       })}
+      {runStatus && (
+        <div className="wb-run-status">
+          <span role="status" title={runStatus} aria-label={runStatus}>
+            <Icon name="warning" size={14} />
+            <span>{runStatus}</span>
+          </span>
+        </div>
+      )}
       <ResourceReadings key={host.directory} directory={host.directory} />
     </div>
   );

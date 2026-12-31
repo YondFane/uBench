@@ -3,7 +3,7 @@ title: uBench feature guide
 status: active
 type: reference
 created: 2026-09-24
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # uBench feature guide
@@ -67,6 +67,10 @@ over the icon to see the keyboard shortcut.
 In Development, the 34 px bottom bar opens Terminal, Run project, Services, Logs and Git branches.
 Right-click **Run project** or focus it and press Shift+F10 to list running projects. Click **Git
 branches** again to close the history panel.
+
+If uBench cannot read the project task list, **Run status is temporarily unavailable** appears to
+the left of the CPU reading in the bottom bar. When space is tight, hover over the warning icon to
+read the message. The warning clears when the next check succeeds.
 
 Use **Recent activity** to reopen tools, return to sessions with reminders or read suggestions saved
 for this project.
@@ -6804,6 +6808,10 @@ the window.
 
 - Development has a 42 px top bar and a 34 px bottom bar. The AI workbench uses a conversation
   sidebar and chat area. Native window controls still need verification on macOS and Windows.
+
+- Linux Chromium checks used simulated task queries in Chinese and English at 17 window widths from
+  640 to 1400 px. The warning stayed clear of the buttons and resource readings. Recovery left the
+  main area in place. Native desktop verification of this warning is pending.
 
 - Selecting Git branches in the bottom bar opens the Git dock directly above it. The Linux desktop
   check verifies that the two edges meet. The frontend suite passed 586 tests with 11 skipped. The

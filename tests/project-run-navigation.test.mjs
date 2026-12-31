@@ -487,9 +487,17 @@ test("the bottom run dock retains drafts and keeps the editor and inspector inde
     await refreshRuns();
     assert.ok(resource("Two").querySelector(".toolbar-icon-java.toolbar-icon-running"));
     assert.match(resource("Two").title, /temporarily unavailable/);
+    const runStatus = () => document.querySelector('.wb-foot .wb-run-status [role="status"]');
+    assert.equal(runStatus()?.textContent, "Run status is temporarily unavailable");
+    assert.equal(runStatus().title, runStatus().textContent);
+    assert.doesNotMatch(
+      document.querySelector(".app-shell > main").textContent,
+      /Run status is temporarily unavailable/,
+    );
     listFailure = false;
     listValues = tasks.filter((value) => !["Java one", "Python tree"].includes(value.spec.id));
     await refreshRuns();
+    assert.equal(runStatus(), null);
     assert.ok(!resource("Two").querySelector(".toolbar-icon-running"));
     assert.ok(!resource("Tree").querySelector(".toolbar-icon-running"));
 

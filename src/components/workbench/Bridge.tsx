@@ -58,6 +58,7 @@ export interface Host {
   onCommand: () => void;
   customKey: (event: KeyboardEvent) => boolean;
   busy: boolean;
+  runStatusUnavailable: boolean;
   runButton?: ReactNode;
   closeHistory?: () => void;
   sessionNotices: { session: string; agent: string; text: string; at: number }[];

@@ -3199,6 +3199,7 @@ export function App() {
     attachment: benchAttachment,
     busy: editor.transitioning || !!editor.pending || gitBusy || !!menu || !runtime,
     closeHistory: gitDockVisible && !toolPage ? closeGitDock : undefined,
+    runStatusUnavailable: showProjectTools && runTasks.status.stale,
     runButton: showProjectTools && runtime && selectedRunDirectory && (
       <ProjectRunButton
         title={tx("项目运行")}
@@ -4505,11 +4506,6 @@ export function App() {
               open={(task) => void selectDockRun(task)}
             />
           )}
-        {showProjectTools && runTasks.error && (
-          <p className="java-help" role="status">
-            {tx("运行状态暂不可用")}
-          </p>
-        )}
       </main>
       {showToolRail && inspectorActions}
       <RunDock
